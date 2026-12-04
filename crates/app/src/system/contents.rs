@@ -16,6 +16,11 @@
 //! lookups then return `None`, discarding closes the tab's browser as before, a tab
 //! that started an audio stream counts as sounding until it navigates, and the browser
 //! says so once on standard error.
+//!
+//! Another patch (`patches/cef/blocked-popups.patch`, ADR 0040) exports
+//! `cef_set_blocked_popup_callback`: Chrome's pop-up blocker refuses a window a page
+//! opens without a click before CEF asks the browser, and Alloy style has none of
+//! Chrome's UI for it, so only the patch lets the browser say that one was blocked.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod exports {
@@ -35,13 +40,32 @@ mod exports {
         pub audible: Option<ById>,
     }
 
-    fn find(name: &CStr) -> Option<ById> {
+    /// The function the patched libcef tells about a blocked pop-up: the opener's
+    /// browser identifier, the target URL (valid during the call only), the
+    /// `WindowOpenDisposition`, and the width and height asked for (0 when not given).
+    pub type BlockedPopup = extern "C" fn(i32, *const std::ffi::c_char, i32, i32, i32);
+
+    /// `cef_set_blocked_popup_callback`.
+    pub type SetBlockedPopup = unsafe extern "C" fn(Option<BlockedPopup>);
+
+    fn symbol(name: &CStr) -> Option<*mut c_void> {
         // SAFETY: a null handle is RTLD_DEFAULT (libcef is loaded at start as a
         // dependency of the executable) and the name is NUL-terminated.
         let found = unsafe { dlsym(std::ptr::null_mut(), name.as_ptr()) };
-        if found.is_null() {
-            return None;
-        }
+        (!found.is_null()).then_some(found)
+    }
+
+    /// `cef_set_blocked_popup_callback`, when the libcef has the pop-up patch.
+    pub fn set_blocked_popup() -> Option<SetBlockedPopup> {
+        let found = symbol(c"cef_set_blocked_popup_callback")?;
+        // SAFETY: the patch defines the symbol as `void name(BlockedPopupCallback)` with
+        // C linkage, where the callback is `void (*)(int, const char*, int, int, int)`:
+        // the ABI of `SetBlockedPopup` (a nullable function pointer is `Option<fn>`).
+        Some(unsafe { std::mem::transmute::<*mut c_void, SetBlockedPopup>(found) })
+    }
+
+    fn find(name: &CStr) -> Option<ById> {
+        let found = symbol(name)?;
         // SAFETY: the patch defines these symbols as `int name(int)` with C linkage, the
         // ABI of `ById`; a symbol of the same name and another type would have to come
         // from a library other than the project's libcef.
@@ -144,6 +168,79 @@ pub fn is_audible(browser_id: i32) -> Option<bool> {
     {
         let _ = browser_id;
         None
+    }
+}
+
+/// A pop-up Chrome's blocker refused because the page had no user gesture, as the
+/// patched libcef reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockedPopup {
+    /// The opener's browser.
+    pub browser_id: i32,
+    /// Where the pop-up was to go (Chromium already turned `javascript:` and other
+    /// addresses the page may not open into `about:blank`).
+    pub url: String,
+    /// How it was to open: a `WindowOpenDisposition` value.
+    pub disposition: i32,
+    /// The size the page asked for; 0 where it gave none.
+    pub width: i32,
+    pub height: i32,
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+static BLOCKED_POPUP_REPORT: std::sync::OnceLock<fn(BlockedPopup)> = std::sync::OnceLock::new();
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+extern "C" fn blocked_popup(
+    browser_id: i32,
+    url: *const std::ffi::c_char,
+    disposition: i32,
+    width: i32,
+    height: i32,
+) {
+    let Some(report) = BLOCKED_POPUP_REPORT.get() else {
+        return;
+    };
+    let url = if url.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the patch passes a NUL-terminated string that lives for the call
+        // (`GURL::spec().c_str()`); it is copied here before the call returns.
+        unsafe { std::ffi::CStr::from_ptr(url) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    report(BlockedPopup {
+        browser_id,
+        url,
+        disposition,
+        width: width.max(0),
+        height: height.max(0),
+    });
+}
+
+/// Has the patched libcef tell `report` about every pop-up Chrome's blocker refuses,
+/// on the UI thread while Chromium decides about the window (so `report` must not call
+/// back into CEF; it posts a task). Returns `false` without the pop-up patch, or when a
+/// report function was set before.
+pub fn report_blocked_popups(report: fn(BlockedPopup)) -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let Some(set) = exports::set_blocked_popup() else {
+            return false;
+        };
+        if BLOCKED_POPUP_REPORT.set(report).is_err() {
+            return false;
+        }
+        // SAFETY: `blocked_popup` has the C signature the patch calls, never unwinds
+        // (it only copies and calls `report`), and lives as long as the process.
+        unsafe { set(Some(blocked_popup)) };
+        true
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        let _ = report;
+        false
     }
 }
 

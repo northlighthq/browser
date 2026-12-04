@@ -282,6 +282,13 @@ export function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
   return { name, fn, timeout };
 }
 /**
+ * Thrown by a check whose subject the environment lacks (a libcef without a patch the
+ * feature needs), after checking what it can: the run prints it as "SKIP" with the
+ * reason, never as a pass.
+ */
+export class Skipped extends Error {}
+
+/**
  * Something done at its place in the run that is not a check: it is run whatever
  * BROWSER_E2E_ONLY selects, and a failure ends the run as a harness failure.
  */
@@ -309,8 +316,8 @@ export const activeTitle = async () => {
 
 /**
  * Runs `plan` (checks and steps, in order) against one browser and prints the results:
- * "PASS  name" or "FAIL  name" with the reason, then "N/M passed". Exits non-zero if a
- * check failed.
+ * "PASS  name", or "FAIL  name" or "SKIP  name" with the reason, then "N/M passed" and
+ * how many were skipped. Exits non-zero if a check failed.
  *
  * BROWSER_E2E_ONLY=<regular expression> runs only the checks whose name matches it (for
  * working on a group of checks; the full run is what counts). BROWSER_E2E_LIST=1 prints
@@ -343,7 +350,7 @@ export async function runSuite(plan) {
         await Promise.race([item.fn(), limit]);
         results.push([item.name, "PASS"]);
       } catch (e) {
-        results.push([item.name, `FAIL: ${e.message}`]);
+        results.push([item.name, e instanceof Skipped ? `SKIP: ${e.message}` : `FAIL: ${e.message}`]);
       } finally {
         clearTimeout(timer);
       }
@@ -365,12 +372,15 @@ export async function runSuite(plan) {
   }
 
   let failed = 0;
+  let skipped = 0;
   for (const [name, status] of results) {
-    if (status !== "PASS") failed++;
+    if (status.startsWith("SKIP")) skipped++;
+    else if (status !== "PASS") failed++;
     console.log(`${status.padEnd(6).slice(0, 4)}  ${name}${status === "PASS" ? "" : `\n      ${status}`}`);
   }
   const errors = stderr.split("\n").filter((l) => /^error:|^warning:|:ERROR:/.test(l) && !/portal\.Secret/.test(l));
   if (errors.length) console.log(`\nstderr errors:\n  ${errors.join("\n  ")}`);
-  console.log(`\n${results.length - failed}/${results.length} passed`);
+  const passed = results.length - failed - skipped;
+  console.log(`\n${passed}/${results.length} passed${skipped ? `, ${skipped} skipped` : ""}`);
   process.exit(failed ? 1 : 0);
 }

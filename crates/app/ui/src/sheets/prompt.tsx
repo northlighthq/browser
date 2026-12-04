@@ -21,8 +21,9 @@ const REMEMBER_LABELS: Record<RememberScope, string> = {
 };
 
 /**
- * A page dialog or permission request, always naming the site that asks. A permission
- * request's answer applies this time only unless the user turns on "remember".
+ * A page dialog, permission request or blocked pop-up, always naming the site that asks.
+ * A permission request's answer applies this time only unless the user turns on
+ * "remember"; for a pop-up, remembering "Open" allows the site's pop-ups.
  */
 export function PromptSheet(props: { prompt: UiPrompt }) {
   let input: HTMLInputElement | undefined;
@@ -41,6 +42,8 @@ export function PromptSheet(props: { prompt: UiPrompt }) {
     switch (props.prompt.kind) {
       case "permission":
         return { accept: "Allow", decline: "Block" };
+      case "popup":
+        return { accept: "Open", decline: "Keep blocked" };
       case "leave":
         return { accept: "Leave", decline: "Stay" };
       case "alert":

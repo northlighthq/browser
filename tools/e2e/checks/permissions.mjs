@@ -1,5 +1,6 @@
 // Site permissions: answers given only this time, answers remembered for a site,
-// forgetting them in the lock card, private sessions, and what lasts across a restart.
+// forgetting them in the lock card, private sessions, pop-ups blocked without a click,
+// and what lasts across a restart.
 //
 // Camera requests use Chromium's fake camera (`--use-fake-device-for-media-stream` in the
 // harness); every request still goes through the browser's prompt. Each check uses
@@ -16,7 +17,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin, server, privateToken } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, step, ui, surf, uiState, command, profile, sleep } from "../lib/harness.mjs";
+import { targets, waitFor, Session, Skipped, check, step, ui, surf, uiState, command, profile, sleep, stderr } from "../lib/harness.mjs";
 import { centerOf, leftClick, press } from "../lib/input.mjs";
 import { drawnCard, cardClosed } from "../lib/surface.mjs";
 
@@ -162,6 +163,77 @@ export const privateRemembered = check("a private tab's remembered answers stay 
     await command({ cmd: "close_tab", id: privateTab });
   }
   await command({ cmd: "activate", id: normalTab, focus: true });
+  (await openPage(`${origin}/one.html`)).close();
+});
+
+/** The prompt about pop-ups blocked in the active tab, once it says `message`. */
+const popupNotice = (message) => waitFor(`notice "${message}"`, async () => {
+  const p = (await uiState()).prompt;
+  if (p && p.kind !== "popup") throw new Error(`unexpected prompt ${JSON.stringify(p)}`);
+  return p?.message === message ? p : null;
+});
+
+/**
+ * Opens `url` from page `s` without a click, with window `features` if given; returns
+ * whether the page got a window (only a pop-up window: the browser opens one without
+ * features as a tab of its own, and the page gets none).
+ */
+const openUnasked = (s, url, features = "") =>
+  s.eval(`(window.popup = window.open(${JSON.stringify(url)}, "_blank", ${JSON.stringify(features)})) !== null`);
+
+/** The tab showing `url`, once there is one. */
+const tabShowing = (url) => waitFor(`a tab showing ${url}`, async () => (await uiState()).tabs.find((t) => t.url === url));
+
+export const blockedPopups = check("a pop-up opened without a click is blocked, announced, and opened on request", async () => {
+  const startTab = (await uiState()).active;
+  const target = `${site("popup-target")}/two.html`;
+  const host = new URL(target).host;
+  const asker = await openPage(`${site("popup-ask")}/one.html`);
+  if (await openUnasked(asker, target)) throw new Error("the page got a window without a click");
+  if (stderr.includes("cannot report blocked pop-ups")) {
+    await noPrompt("a pop-up without the pop-up patch");
+    asker.close();
+    throw new Skipped("the notice needs the libcef pop-up patch (docs/adr/0040-blocked-popup-notice.md); the pop-up stayed blocked");
+  }
+  const first = await popupNotice(`tried to open a pop-up to ${host} without a click. It was blocked.`);
+  if (first.remember !== "site") throw new Error(`the notice offers to remember ${first.remember}`);
+  const label = await ui.eval(`[...document.querySelectorAll(".prompt-actions button")].map((b) => b.textContent).join("|")`);
+  if (label !== "Keep blocked|Open") throw new Error(`the notice's buttons are ${label}`);
+  // A second one joins the waiting notice instead of queueing another.
+  await openUnasked(asker, target);
+  const second = await popupNotice(`tried to open 2 pop-ups without a click, the latest to ${host}. They were blocked.`);
+  if (second.id !== first.id) throw new Error("the second pop-up made a second notice");
+  // "Open" this time: a new tab, and the next pop-up is blocked and announced again.
+  const tabs = (await uiState()).tabs.length;
+  await command({ cmd: "answer_prompt", id: second.id, accept: true, text: "" });
+  const opened = await tabShowing(target);
+  if ((await uiState()).tabs.length !== tabs + 1) throw new Error("Open did not open exactly one tab");
+  await command({ cmd: "close_tab", id: opened.id });
+  await command({ cmd: "activate", id: startTab, focus: true });
+  if (await openUnasked(asker, target)) throw new Error("an answer given once allowed the next pop-up");
+  const again = await popupNotice(`tried to open a pop-up to ${host} without a click. It was blocked.`);
+  // Kept blocked for the site: no window and no notice from then on.
+  await command({ cmd: "answer_prompt", id: again.id, accept: false, text: "", remember: true });
+  await waitFor("the answer in the profile", () => fileText().includes(site("popup-ask")) && fileText().includes(`"popups"`));
+  if (await openUnasked(asker, target)) throw new Error("a site whose pop-ups are blocked got a window");
+  await noPrompt("a pop-up of a site whose pop-ups are blocked");
+  asker.close();
+  // Allowed for another site: "Open" opens this one, and the next opens by itself as
+  // after a click: a pop-up window the page holds (`window.opener` works).
+  const allower = await openPage(`${site("popup-allow")}/one.html`);
+  await openUnasked(allower, target);
+  const allow = await popupNotice(`tried to open a pop-up to ${host} without a click. It was blocked.`);
+  await command({ cmd: "answer_prompt", id: allow.id, accept: true, text: "", remember: true });
+  await command({ cmd: "close_tab", id: (await tabShowing(target)).id });
+  await command({ cmd: "activate", id: startTab, focus: true });
+  const tabsBefore = (await uiState()).tabs.length;
+  if (!(await openUnasked(allower, target, "width=400,height=400"))) throw new Error("a site whose pop-ups are allowed got no window");
+  await noPrompt("a pop-up of a site whose pop-ups are allowed");
+  await waitFor("the pop-up's page", async () => (await targets()).some((t) => t.url === target));
+  if ((await uiState()).tabs.length !== tabsBefore) throw new Error("the allowed pop-up opened as a tab");
+  await allower.eval("window.popup.close(); true");
+  await waitFor("the pop-up closed", async () => !(await targets()).some((t) => t.url === target));
+  allower.close();
   (await openPage(`${origin}/one.html`)).close();
 });
 

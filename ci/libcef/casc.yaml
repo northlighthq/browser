@@ -1,0 +1,84 @@
+# Jenkins configuration as code for the libcef builds (docs/libcef-builds.md). Secrets
+# are files the node keeps outside the repository, mounted at /run/secrets.
+jenkins:
+  systemMessage: "Patched libcef builds (docs/libcef-builds.md). Only main is built."
+  # Nothing runs on the controller; builds run on the agent only.
+  numExecutors: 0
+  mode: EXCLUSIVE
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${readFile:/run/secrets/admin-password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  crumbIssuer: "standard"
+  remotingSecurity:
+    enabled: true
+  nodes:
+    - permanent:
+        name: "libcef-builder"
+        labelString: "libcef"
+        numExecutors: 1
+        mode: EXCLUSIVE
+        remoteFS: "/build/ci-workspace"
+        launcher:
+          ssh:
+            host: "browser-ci-agent"
+            port: 22
+            credentialsId: "agent-ssh"
+            javaPath: "/usr/bin/java"
+            sshHostKeyVerificationStrategy:
+              manuallyProvidedKeyVerificationStrategy:
+                key: "${readFile:/run/secrets/agent-host-key.pub}"
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - basicSSHUserPrivateKey:
+              scope: SYSTEM
+              id: "agent-ssh"
+              username: "root"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${readFile:/run/secrets/agent-ssh-key}"
+security:
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+unclassified:
+  location:
+    url: "http://127.0.0.1:18480/"
+  timestamper:
+    allPipelines: true
+jobs:
+  # Night: the official build releases use. Midday: the development build. Both build
+  # only main, fetched from GitHub; pull requests and forks are never built here.
+  - script: |
+      [
+        'libcef-official': 'H(0-14) 3 * * *',
+        'libcef-dev': 'H(0-14) 14 * * *'
+      ].each { name, when ->
+        pipelineJob(name) {
+          properties {
+            pipelineTriggers {
+              triggers {
+                cron { spec("TZ=Europe/Madrid\n" + when) }
+              }
+            }
+          }
+          definition {
+            cpsScm {
+              scm {
+                git {
+                  remote { url('https://github.com/northlighthq/browser.git') }
+                  branch('refs/heads/main')
+                }
+              }
+              scriptPath('ci/libcef/Jenkinsfile')
+              lightweight(true)
+            }
+          }
+        }
+      }

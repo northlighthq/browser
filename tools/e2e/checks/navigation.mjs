@@ -8,7 +8,7 @@
 // page that "page dialogs are asked" leaves open.
 
 import { origin, server } from "../lib/fixtures.mjs";
-import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui } from "../lib/harness.mjs";
+import { allTargets, targets, waitFor, Session, check, uiState, command, activeTitle, ui, stderr } from "../lib/harness.mjs";
 
 export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
   await command({ cmd: "navigate", input: `127.0.0.1:${server.address().port}/two.html` });
@@ -107,6 +107,21 @@ export const popupWindows = check("window.open with a size opens a pop-up window
   await s.eval(`window.open(${JSON.stringify(unasked)}, "w", "width=300,height=300"); window.open(${JSON.stringify(unasked)}); true`);
   await new Promise((r) => setTimeout(r, 1000));
   if ((await targets()).some((t) => t.url === unasked) || (await uiState()).tabs.length !== tabs) throw new Error("a page opened a window without a click");
+  // With the pop-up patch the opener's tab says so (permissions.mjs checks the notice).
+  // The opener is not the active tab, so the notice waits there: keep the pop-ups
+  // blocked in it, so that no later check meets the question when the tab comes back.
+  if (!stderr.includes("cannot report blocked pop-ups")) {
+    const before = (await uiState()).active;
+    const openerTab = (await uiState()).tabs.find((t) => t.url.startsWith(`${origin}/two.html`));
+    await command({ cmd: "activate", id: openerTab.id, focus: true });
+    const notice = await waitFor("the blocked pop-ups' notice", async () => {
+      const p = (await uiState()).prompt;
+      return p?.kind === "popup" ? p : null;
+    });
+    await command({ cmd: "answer_prompt", id: notice.id, accept: false, text: "" });
+    await command({ cmd: "activate", id: before, focus: true });
+    await waitFor("the tab before back", async () => (await uiState()).active === before && !(await uiState()).prompt);
+  }
   s.close();
 });
 

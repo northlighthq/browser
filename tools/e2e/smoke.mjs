@@ -119,6 +119,7 @@ await runSuite([
   permissions.rememberedAllow,
   permissions.rememberedBlock,
   permissions.privateRemembered,
+  permissions.blockedPopups,
   privacy.gpcEverywhere,
   privacy.privacySettingsApply,
   privacy.privacySettingsPage,

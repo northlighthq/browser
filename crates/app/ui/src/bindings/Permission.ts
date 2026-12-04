@@ -3,4 +3,4 @@
 /**
  * Something a site can ask for, by a stable name used in the file and the UI.
  */
-export type Permission = "camera" | "microphone" | "location" | "notifications" | "clipboard" | "multiple_downloads" | "pointer_lock" | "screen" | "system_audio";
+export type Permission = "camera" | "microphone" | "location" | "notifications" | "clipboard" | "multiple_downloads" | "pointer_lock" | "screen" | "system_audio" | "popups";
