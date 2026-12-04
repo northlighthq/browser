@@ -119,3 +119,14 @@ body.dragging * {
 .tabs > .row.shift-down {
   transform: translateY(34px);
 }
+
+/* The new tab row after the last tab (Appearance settings) makes room too: the rows
+   below the drop slot slide down by one row, and the last of them would otherwise slide
+   under it. */
+.tabs + .new-tab-row {
+  transition: transform 180ms var(--spring);
+}
+
+.tabs:has(.row.shift-down) + .new-tab-row {
+  transform: translateY(34px);
+}
