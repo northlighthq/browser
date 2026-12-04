@@ -646,6 +646,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
         if !s.tabs.activate(id) {
             return None;
         }
+        s.selection.activated(id);
         // Search results and the hovered link belonged to the previous tab.
         if previous != Some(id) {
             s.find = None;

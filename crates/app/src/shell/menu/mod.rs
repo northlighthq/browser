@@ -147,19 +147,46 @@ fn ui_menu_parts(
     match target {
         MenuTarget::Tab { id } => {
             let entry = s.entries.get(id).ok_or_else(|| format!("no tab {id}"))?;
+            // A tab of the selection stands for every selected tab: the facts tell
+            // whether all of them are pinned (muted, kept active), whether any is
+            // audible (grouped, a web page), and whether the group they would make
+            // is private.
+            let targets = targets_of(s, *id);
+            let entries: Vec<&TabEntry> = targets.iter().filter_map(|t| s.entries.get(t)).collect();
+            let all = |f: fn(&TabEntry) -> bool| entries.iter().all(|e| f(e));
+            let any = |f: fn(&TabEntry) -> bool| entries.iter().any(|e| f(e));
             let others = workspace_tabs(s, entry.workspace)
                 .iter()
-                .any(|t| t != id && s.entries.get(t).is_some_and(|e| !e.pinned));
+                .any(|t| !targets.contains(t) && s.entries.get(t).is_some_and(|e| !e.pinned));
+            let group = spaces::new_group_members(
+                &targets
+                    .iter()
+                    .filter_map(|t| s.entries.get(t).map(|e| (*t, e.pinned, e.session)))
+                    .collect::<Vec<_>>(),
+            );
+            let private = group
+                .as_ref()
+                .and_then(|(leader, _)| s.entries.get(leader))
+                .map_or(entry.session, |e| e.session)
+                .private_id()
+                .is_some();
             facts
-                .set("tab.active", s.tabs.active() == Some(*id))
-                .set("tab.pinned", entry.pinned)
-                .set("tab.muted", entry.muted)
-                .set("tab.keep_active", entry.keep_active)
-                .set("tab.audible", entry.audible)
-                .set("tab.grouped", entry.group.is_some())
-                .set("tab.private", entry.session.private_id().is_some())
-                .set("tab.web", is_web(&entry.url))
-                .set("tabs.others", others);
+                .set(
+                    "tab.active",
+                    s.tabs.active().is_some_and(|a| targets.contains(&a)),
+                )
+                .set("tab.pinned", all(|e| e.pinned))
+                .set("tab.muted", all(|e| e.muted))
+                .set("tab.keep_active", all(|e| e.keep_active))
+                .set("tab.audible", any(|e| e.audible))
+                .set("tab.grouped", any(|e| e.group.is_some()))
+                .set("tab.private", private)
+                .set("tab.web", any(|e| is_web(&e.url)))
+                .set("tabs.others", others)
+                .set("tabs.selection", targets.len() > 1)
+                .set("tabs.count", targets.len().to_string())
+                .set("tabs.pair", targets.len() == 2)
+                .set("tabs.groupable", targets.len() > 1 && group.is_some());
             data.workspaces = s
                 .spaces
                 .workspaces()

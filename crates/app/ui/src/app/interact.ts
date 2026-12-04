@@ -8,9 +8,12 @@
 // groups expand under a dragged tab.
 //
 // While dragging, the system delivers no clicks, but it reports the modifier keys:
-// hovering another tab with Shift held adds it to the drag, in that order. The data
-// handed to other applications is fixed when the drag starts, so tabs added on the way
-// move with it inside the browser but are not part of what another application gets.
+// moving over other tabs with Ctrl (or Shift) held picks them up, in that order. The
+// data handed to other applications and the system's drag image are fixed when the drag
+// starts, so tabs picked up on the way move with it inside the browser but are not part
+// of what another application gets; the page shows how many the drag carries below the
+// image. Other mouse buttons cannot pick tabs up: on X11 the system's drag loop drops
+// at the release of any button and reports the buttons only with pointer movements.
 //
 // Targets are found from `dragover` events, which the system sends whether or not the
 // window paints frames, so a drag lands where the pointer is even when the window is
@@ -33,10 +36,12 @@ export interface Target {
 
 export interface Drag {
   payload: Payload;
+  /** How many tabs the drag carried when it started (shown on the system's image). */
+  started: number;
   /** The element of the target under the pointer, if it accepts the payload. */
   over: HTMLElement | null;
-  /** Where the pointer holds the drag image, from its top left corner. */
-  grab: { x: number; y: number };
+  /** Where the pointer holds the drag image, from its top left corner, and its height. */
+  grab: { x: number; y: number; h: number };
 }
 
 /** Media type of the browser's own tab drags, for drops between its windows. */
@@ -69,15 +74,63 @@ function targetFrom(start: Element | null, payload: Payload): [HTMLElement, Targ
 
 let over: [HTMLElement, Target] | null = null;
 let dwellTimer = 0;
-let shiftWasDown = false;
 let sources: HTMLElement[] = [];
 
-/** Hook asked, on Shift over an element during a tab drag, for a tab to add. */
-let addOnShift: ((el: Element) => number | null) | null = null;
+/** How the tab list takes part in picking up tabs during a drag. */
+export interface PickUp {
+  /** The tab whose row or tile holds `el`, if any. */
+  find(el: Element): number | null;
+  /** The element that stands for tab `id` (its row or tile). */
+  element(id: number): HTMLElement | null;
+}
+let pickUp: PickUp | null = null;
 
-/** Lets the tab list name the tab under the pointer for Shift-to-add. */
-export function onShiftAdd(find: (el: Element) => number | null) {
-  addOnShift = find;
+/** Lets the tab list name the tabs under the pointer to pick up during a drag. */
+export function onPickUp(p: PickUp) {
+  pickUp = p;
+}
+
+/**
+ * How the last drag ended: dropped on a target of this page, let go outside the
+ * browser's window (nothing in the window handles that yet), or anywhere else.
+ */
+export type DragEnd = "dropped" | "outside" | "cancelled";
+const [ended, setEnded] = createSignal<DragEnd | null>(null);
+export const lastDragEnd = ended;
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * Adds tab `id` to a tab drag: its row joins the lifted ones, and a copy of it flies
+ * from where it was to the pointer at `x`, `y`, shrinking into the stack.
+ */
+function pick(d: Drag, id: number, x: number, y: number) {
+  if (d.payload.kind !== "tab" || d.payload.ids.includes(id)) return;
+  setCurrent({ ...d, payload: { kind: "tab", ids: [...d.payload.ids, id] } });
+  const el = pickUp?.element(id);
+  if (!el) return;
+  if (!reducedMotion.matches) {
+    const r = el.getBoundingClientRect();
+    const ghost = el.cloneNode(true) as HTMLElement;
+    ghost.classList.add("pick-ghost");
+    ghost.classList.remove("active", "selected", "shift-down", "shift-up", "drag-over");
+    ghost.style.setProperty("--x", `${r.left}px`);
+    ghost.style.setProperty("--y", `${r.top}px`);
+    ghost.style.setProperty("--w", `${r.width}px`);
+    ghost.style.setProperty("--h", `${r.height}px`);
+    document.body.append(ghost);
+    const dx = x - (r.left + r.width / 2);
+    const dy = y - (r.top + r.height / 2);
+    ghost.animate(
+      [
+        { transform: "translate(0, 0) scale(1)", opacity: 1 },
+        { transform: `translate(${dx}px, ${dy}px) scale(0.55)`, opacity: 0 },
+      ],
+      { duration: 260, easing: "cubic-bezier(0.55, 0, 0.75, 0.4)", fill: "forwards" },
+    ).onfinish = () => ghost.remove();
+  }
+  el.classList.add("drag-source");
+  sources.push(el);
 }
 
 function enter(found: [HTMLElement, Target] | null, payload: Payload) {
@@ -101,7 +154,8 @@ function enter(found: [HTMLElement, Target] | null, payload: Payload) {
   }
 }
 
-function finish() {
+function finish(end: DragEnd) {
+  setEnded(end);
   clearTimeout(dwellTimer);
   over?.[0].classList.remove("drag-over");
   over = null;
@@ -110,6 +164,8 @@ function finish() {
   document.querySelectorAll(".drag-source").forEach((el) => el.classList.remove("drag-source"));
   document.body.classList.remove("dragging");
   delete document.body.dataset.drag;
+  count?.remove();
+  count = null;
   setCurrent(null);
 }
 
@@ -119,20 +175,11 @@ function finish() {
 function onDragOver(e: DragEvent) {
   const d = current();
   if (!d) return;
-  // Shift pressed over another tab adds it to the drag.
-  if (e.shiftKey && !shiftWasDown && d.payload.kind === "tab" && addOnShift) {
-    const id = addOnShift(e.target as Element);
-    if (id !== null && !d.payload.ids.includes(id)) {
-      const payload: Payload = { kind: "tab", ids: [...d.payload.ids, id] };
-      setCurrent({ ...d, payload });
-      const row = document.querySelector<HTMLElement>(`[data-id="${id}"]`);
-      if (row) {
-        row.classList.add("drag-source");
-        sources.push(row);
-      }
-    }
+  // Ctrl or Shift held over another tab picks it up.
+  if ((e.ctrlKey || e.shiftKey) && pickUp) {
+    const id = pickUp.find(e.target as Element);
+    if (id !== null) pick(d, id, e.clientX, e.clientY);
   }
-  shiftWasDown = e.shiftKey;
   const payload = current()?.payload ?? d.payload;
   const found = targetFrom(e.target as Element, payload);
   enter(found, payload);
@@ -142,6 +189,31 @@ function onDragOver(e: DragEvent) {
     found[1].over?.(payload, e.clientX, e.clientY, found[0]);
   }
   if (current()?.over !== (over?.[0] ?? null)) setCurrent({ ...d, payload, over: over?.[0] ?? null });
+  showCount(payload, d, e.clientX, e.clientY);
+}
+
+/**
+ * Below the system's drag image, how many tabs the drag carries once it picked up more
+ * than it started with: the image itself cannot change during the drag.
+ */
+let count: HTMLElement | null = null;
+function showCount(payload: Payload, d: Drag, x: number, y: number) {
+  const n = payload.kind === "tab" ? payload.ids.length : 0;
+  if (n <= d.started) return;
+  if (!count) {
+    count = document.createElement("div");
+    count.className = "drag-pile";
+    document.body.append(count);
+  }
+  const text = `${n} tabs`;
+  if (count.textContent !== text) {
+    count.textContent = text;
+    if (!reducedMotion.matches) {
+      count.animate([{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 220, easing: "cubic-bezier(0.22, 1.18, 0.36, 1)" });
+    }
+  }
+  count.style.setProperty("--x", `${x - d.grab.x + 10}px`);
+  count.style.setProperty("--y", `${y - d.grab.y + d.grab.h + 6}px`);
 }
 document.addEventListener("dragenter", onDragOver);
 document.addEventListener("dragover", onDragOver);
@@ -152,10 +224,16 @@ document.addEventListener("drop", (e) => {
   e.preventDefault();
   const found = targetFrom(e.target as Element, d.payload);
   if (found) found[1].drop(d.payload, e.clientX, e.clientY, found[0]);
-  finish();
+  finish(found ? "dropped" : "cancelled");
 });
 
-document.addEventListener("dragend", () => finish());
+document.addEventListener("dragend", (e) => {
+  // A drop on this page has finished the drag already.
+  if (!current()) return;
+  // Let go outside the window: past its edges on the screen.
+  const outside = e.screenX < screenX || e.screenY < screenY || e.screenX >= screenX + outerWidth || e.screenY >= screenY + outerHeight;
+  finish(outside ? "outside" : "cancelled");
+});
 
 export interface DragSource {
   payload(): Payload;
@@ -204,12 +282,12 @@ export function draggable(el: HTMLElement, source: DragSource) {
     document.body.append(image);
     dt.setDragImage(image, e.clientX - rect.left, e.clientY - rect.top);
     setTimeout(() => image.remove(), 0);
-    shiftWasDown = e.shiftKey;
     sources = source.lifted?.(payload) ?? [el];
     for (const s of sources) s.classList.add("drag-source");
     document.body.classList.add("dragging");
     // What is dragged, for styles that differ by kind (`body[data-drag="tab"]`).
     document.body.dataset.drag = payload.kind;
-    setCurrent({ payload, over: null, grab: { x: e.clientX - rect.left, y: e.clientY - rect.top } });
+    const started = payload.kind === "tab" ? payload.ids.length : 0;
+    setCurrent({ payload, started, over: null, grab: { x: e.clientX - rect.left, y: e.clientY - rect.top, h: rect.height } });
   });
 }

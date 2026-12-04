@@ -58,6 +58,9 @@ struct UiState<'a> {
     dock_open: bool,
     active_workspace: WorkspaceId,
     split: Option<TabId>,
+    /// Tabs selected together in the sidebar, in the order they were picked; empty
+    /// when fewer than two are (see `tabs::Selection`).
+    selection: Vec<TabId>,
     containers: &'a [Container],
     /// A message for the user, such as why a container cannot be opened; shown until
     /// the UI dismisses it.
@@ -550,6 +553,7 @@ pub(super) fn send_pending_state() {
             dock_open: s.dock.open,
             active_workspace: s.active_workspace,
             split: s.split,
+            selection: selected(s),
             window_buttons: FRAMELESS,
             containers: s.containers.list(),
             notice: s.notice.as_deref(),

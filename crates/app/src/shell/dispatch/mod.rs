@@ -18,6 +18,7 @@ use options::*;
 #[cfg(target_os = "linux")]
 pub(super) use plugin::carry;
 use shortcut::*;
+pub(super) use space::group_tabs;
 use space::*;
 pub(super) use tab::set_pinned;
 use tab::*;
@@ -61,16 +62,26 @@ pub(super) fn run(command: Command) {
         Command::RestoreContainerTabs { container, restore } => {
             passwords::answer_offer(container, restore)
         }
+        Command::CloseTab { id: None } => close_selection_or_active(),
         Command::CloseTab { id } => {
             close_tab(id);
             Ok(())
         }
+        Command::CloseTabs { ids } => close_tabs(&ids),
         Command::CloseTabUnprompted => close_card_tab_unprompted(),
         Command::Activate { id, focus } => {
             activate(id, focus);
             Ok(())
         }
         Command::SetPinned { id, pinned } => set_pinned(id, pinned),
+        Command::MoveTabs {
+            ids,
+            before,
+            workspace,
+            group,
+        } => place_stack(ids, before, workspace, group),
+        Command::SelectTab { id, mode } => select_tab(id, mode),
+        Command::ClearSelection => clear_selection(),
         Command::MoveTab {
             id,
             before,

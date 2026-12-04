@@ -312,3 +312,34 @@ pub(super) fn close_group(id: GroupId) -> Result<(), String> {
         Ok(())
     }
 }
+
+/// Puts tabs `ids` in a new group, led by the first tab that is not pinned; the others
+/// that may join it follow in list order (see `spaces::new_group_members`).
+pub(in crate::shell) fn group_tabs(ids: &[TabId]) -> Result<(), String> {
+    let plan = with_shell(|s| {
+        let tabs: Vec<_> = in_list_order(s, ids)
+            .into_iter()
+            .filter_map(|t| s.entries.get(&t).map(|e| (t, e.pinned, e.session)))
+            .collect();
+        spaces::new_group_members(&tabs)
+    });
+    let (leader, members) =
+        plan.ok_or("cannot make a group of these tabs: pinned tabs are never grouped")?;
+    group_tab(leader)?;
+    let (group, workspace) = with_shell(|s| s.entries.get(&leader).map(|e| (e.group, e.workspace)))
+        .and_then(|(g, w)| g.map(|g| (g, w)))
+        .ok_or_else(|| format!("tab {leader} is in no group after grouping it"))?;
+    for id in members {
+        let before = with_shell(|s| {
+            let order = workspace_tabs(s, workspace);
+            let grouped: Vec<TabId> = order
+                .iter()
+                .copied()
+                .filter(|t| s.entries.get(t).is_some_and(|e| e.group == Some(group)))
+                .collect();
+            spaces::group_end(&order, &grouped)
+        });
+        place_tab(id, before, Some(workspace), Some(group))?;
+    }
+    Ok(())
+}

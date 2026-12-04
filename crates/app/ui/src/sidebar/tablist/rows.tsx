@@ -80,7 +80,7 @@ function Tab(props: { tab: UiTab }) {
       data-container={containerOf(props.tab)?.color}
       role="tab"
       aria-selected={active()}
-      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}\nShift+click to select, right-click for more`}
+      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}\nCtrl+click to select, Shift+click to select a range, right-click for more`}
       onPointerDown={pointer.onPointerDown}
       onClick={pointer.onClick}
       onMouseDown={pointer.onMouseDown}

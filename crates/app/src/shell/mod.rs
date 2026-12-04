@@ -57,7 +57,7 @@ use crate::workspace::session::{
     self, Container, ContainerId, Containers, Open, PrivateId, Session,
 };
 use crate::workspace::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
-use crate::workspace::tabs::{self, TabId, TabList};
+use crate::workspace::tabs::{self, SelectMode, Selection, TabId, TabList};
 use crate::workspace::zoom;
 use cef::wrapper::message_router::{
     BrowserSideCallback, BrowserSideHandler, BrowserSideRouter, MessageRouterBrowserSide,

@@ -66,7 +66,12 @@ themes: UiThemes | null,
 /**
  * The dock shows the active tab's DevTools (see `dock`).
  */
-dockOpen: boolean, activeWorkspace: number, split: number | null, containers: Array<Container>, 
+dockOpen: boolean, activeWorkspace: number, split: number | null, 
+/**
+ * Tabs selected together in the sidebar, in the order they were picked; empty
+ * when fewer than two are (see `tabs::Selection`).
+ */
+selection: Array<number>, containers: Array<Container>, 
 /**
  * A message for the user, such as why a container cannot be opened; shown until
  * the UI dismisses it.

@@ -19,6 +19,8 @@ Chrome's or Google's user interface.
 - A single slim bar: back, forward, reload/stop, address bar and tabs.
 - Tabs: open, close, switch, cycle; `target=_blank` links and popups without a size open
   as tabs, sized `window.open` popups (sign-in, payment) in a window of their own.
+  Several tabs are selected with Ctrl+click and Shift+click, or picked up with Ctrl
+  while dragging, and are then dragged, pinned, grouped, moved or closed together.
 - Address bar: URLs, bare host names and search queries. `javascript:` and `data:` input
   is treated as a search; input with a user name and password (`user:pass@host`) is
   refused rather than searched or opened.

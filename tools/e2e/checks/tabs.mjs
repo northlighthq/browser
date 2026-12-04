@@ -1,4 +1,5 @@
-// Tabs: the start tab, opening, switching, pinning, reordering, closing and reopening.
+// Tabs: the start tab, opening, switching, selecting several, pinning, reordering,
+// closing and reopening.
 //
 // Order: these checks count tabs. "first tab loads the start URL" runs first, on the one
 // tab the browser starts with. "new tab opens next to the active tab" expects exactly
@@ -7,10 +8,19 @@
 // pinned (the drag checks between them restore both). "closing the active tab selects a
 // neighbour" expects the first tab to show Fixture Two (left by the navigation checks)
 // and leaves one tab. "a closed tab can be reopened" expects no other tab at
-// /one.html.
+// /one.html. The selection checks open the tabs they select and close them, and put
+// back the active tab, so the two tabs are as they found them.
 
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, targets, waitFor, Session, check, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { sleep, targets, waitFor, Session, check, ui, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { modifiedClick, rightClick } from "../lib/input.mjs";
+import { openTabsToSelect, rowOf, selection, settleUiFocus } from "../lib/sidebar.mjs";
+import { openMenu, chooseItem, labelsOf } from "../lib/surface.mjs";
+
+// DevTools modifiers.
+const CTRL = 2;
+const SHIFT = 8;
+const selectedRows = () => ui.eval(`[...document.querySelectorAll(".tab.selected")].map((e) => e.dataset.id).join()`);
 
 export const firstTabLoads = check("first tab loads the start URL", async () => {
   await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
@@ -95,4 +105,67 @@ export const reopenClosedTab = check("a closed tab can be reopened", async () =>
   await waitFor("tab reopened", async () => (await uiState()).tabs.some((t) => t.url === url));
   await command({ cmd: "close_tab", id: (await uiState()).tabs.find((t) => t.url === url).id });
   await waitFor("reopened tab closed", async () => !(await uiState()).tabs.some((t) => t.url === url));
+});
+
+export const selectWithCtrlAndShift = check("Ctrl+click and Shift+click select tabs, and Escape or a plain click ends the selection", async () => {
+  const { opened, done } = await openTabsToSelect(4);
+  try {
+    const [a, b, c, d] = opened;
+    // The first Ctrl+click selects the active tab too; the order is the order picked.
+    await modifiedClick(ui, await rowOf(c), CTRL);
+    await waitFor(`selection ${a},${c}`, async () => (await selection()) === `${a},${c}`);
+    await modifiedClick(ui, await rowOf(b), CTRL);
+    await waitFor(`selection ${a},${c},${b}`, async () => (await selection()) === `${a},${c},${b}`);
+    await waitFor("rows marked", async () => (await selectedRows()) === `${a},${b},${c}`);
+    // Ctrl+click on a selected tab takes it out.
+    await modifiedClick(ui, await rowOf(a), CTRL);
+    await waitFor(`selection ${c},${b}`, async () => (await selection()) === `${c},${b}`);
+    // Shift+click selects from the tab clicked last (a) to the clicked one, in list order.
+    await modifiedClick(ui, await rowOf(d), SHIFT);
+    await waitFor(`range ${a}..${d}`, async () => (await selection()) === `${a},${b},${c},${d}`);
+    if ((await uiState()).active !== a) throw new Error("selecting changed the active tab");
+    // Escape ends it.
+    await ui.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await ui.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await waitFor("no selection after Escape", async () => (await selection()) === "" && (await selectedRows()) === "");
+    // So does a plain click, which shows the tab.
+    await modifiedClick(ui, await rowOf(b), CTRL);
+    await waitFor(`selection ${a},${b}`, async () => (await selection()) === `${a},${b}`);
+    await modifiedClick(ui, await rowOf(d), 0);
+    await waitFor("no selection after a click", async () => (await selection()) === "" && (await uiState()).active === d);
+  } finally {
+    await done();
+  }
+});
+
+export const closeSelection = check("Ctrl+W and the tab menu close every selected tab", async () => {
+  const { opened, done } = await openTabsToSelect(4);
+  try {
+    const [a, b, c, d] = opened;
+    await modifiedClick(ui, await rowOf(b), CTRL);
+    await waitFor(`selection ${a},${b}`, async () => (await selection()) === `${a},${b}`);
+    // Ctrl+W, sent to the UI page as a user's key press is; the nearest tab that stays
+    // is shown, not the other selected one.
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await ui.send("Input.dispatchKeyEvent", { type, key: "w", code: "KeyW", windowsVirtualKeyCode: 0x57, nativeVirtualKeyCode: 0x57, modifiers: CTRL });
+    }
+    await waitFor(`${a} and ${b} closed`, async () => !(await uiState()).tabs.some((t) => t.id === a || t.id === b));
+    const s = await uiState();
+    if (s.active !== c) throw new Error(`tab ${s.active} shown after closing the selection, not ${c}`);
+    if (!s.tabs.some((t) => t.id === c) || !s.tabs.some((t) => t.id === d)) throw new Error("a tab that was not selected closed");
+    // The menu of a selected tab acts on them all.
+    await settleUiFocus();
+    await modifiedClick(ui, await rowOf(d), CTRL);
+    await waitFor(`selection ${c},${d}`, async () => (await selection()) === `${c},${d}`);
+    await rightClick(ui, await rowOf(d));
+    const menu = await openMenu("tab");
+    const labels = labelsOf(menu.items);
+    for (const want of ["Pin 2 tabs", "Show side by side", "New group with these tabs", "Close 2 tabs"]) {
+      if (!labels.includes(want)) throw new Error(`no "${want}" in ${JSON.stringify(labels)}`);
+    }
+    await chooseItem(menu, "Close 2 tabs");
+    await waitFor(`${c} and ${d} closed`, async () => !(await uiState()).tabs.some((t) => t.id === c || t.id === d));
+  } finally {
+    await done();
+  }
 });

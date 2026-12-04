@@ -7,6 +7,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Selecting several tabs: Ctrl+click adds a tab to the selection or takes it out (the
+  first one also selects the tab on screen), Shift+click selects the tabs shown from
+  the last one clicked to the clicked one, pinned tiles included and tabs hidden in a
+  collapsed group left out. Escape, a plain click or clicking elsewhere ends it. The
+  menu of a selected tab acts on all of them: pin or unpin, mute, keep active or let
+  sleep, show two of them side by side, put them in a new group (pinned tabs and tabs
+  of another private session stay out), move them to another workspace, or close them;
+  Ctrl+W closes the selection and shows the nearest tab left. Dragging a selected tab
+  carries the whole selection, to a place in the list, into a group, onto the pinned
+  tiles or to another workspace, and the tabs land in the order they were picked.
+- Picking up tabs during a drag: with Ctrl held, every tab the pointer passes joins the
+  dragged stack (its row flies into the stack), and a count below the dragged tab says
+  how many tabs it carries.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the
@@ -492,6 +505,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Ctrl+click on a tab selects it instead of showing it side by side (the tab's menu
+  still offers "Open side by side"), and Shift+click selects a range instead of adding
+  one tab; during a drag, Ctrl picks up tabs as Shift does.
 - The accent colour, density, corners and glass of Settings › Appearance are kept as
   overrides of the theme's values; settings from earlier versions are converted when
   the browser starts. In the light theme the orange accent is slightly darker, so that

@@ -181,6 +181,9 @@ pub(super) struct Shell {
     pub(super) active_workspace: WorkspaceId,
     /// Tab shown next to the active one in split view.
     pub(super) split: Option<TabId>,
+    /// Tabs selected together in the sidebar (see `tabs::Selection`); read through
+    /// `selected`, which leaves out tabs that closed or left the workspace on screen.
+    pub(super) selection: Selection,
     /// Service worker versions, followed through DevTools on the UI browser.
     pub(super) workers: Workers,
     pub(super) worker_observer: Option<Registration>,
