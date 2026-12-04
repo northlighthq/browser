@@ -179,16 +179,10 @@ body.light .level-limits .level-warn {
   animation: row-in 220ms var(--spring);
 }
 
-.container-add {
-  justify-content: flex-start;
-  width: 100%;
-  color: var(--text-3);
-  text-align: left;
-}
-
-.container-add:hover {
-  background: var(--fill-hover);
-  color: var(--text);
+/* Setting up a protected container: Cancel and the next step, at the end. */
+.container-new-actions {
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* The container a workspace opens its tabs in, on its row in the workspace sheet. */

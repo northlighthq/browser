@@ -5,7 +5,7 @@ import type { Container } from "../bindings/Container";
 import type { Protection } from "../bindings/Protection";
 import { send } from "../app/bridge";
 import { editInline } from "../app/editinline";
-import { BoxIcon, LockIcon, PlusIcon } from "../components/icons";
+import { BoxIcon, LockIcon } from "../components/icons";
 import { COLOR_NAMES } from "../sidebar/spaces";
 import { ui } from "../app/store";
 import { registerCategory, type SettingItem } from "./registry";
@@ -117,41 +117,62 @@ function levelNote(c: Container): string {
 }
 
 /** Choosing a level, then creating a protected container with it. */
+/** Whether the new protected container's choices are shown. */
+const [protecting, setProtecting] = createSignal(false);
+
+/**
+ * A new protected container: folded to a row until "Set up…", then what it keeps
+ * encrypted and the step to choose how it unlocks.
+ */
 function NewProtected() {
   return (
     <div class="setting column">
       <div class="setting-row">
         <span class="setting-text">
           <span class="setting-label">New protected container</span>
-          <span class="setting-note">{LEVELS.find((l) => l.value === level())?.note}</span>
+          <span class="setting-note">{protecting() ? noteOf(level()) : "Encrypted, and opened with a password, a security key or this computer"}</span>
         </span>
+        <Show when={!protecting()}>
+          <button class="button" onClick={() => setProtecting(true)}>
+            Set up…
+          </button>
+        </Show>
       </div>
-      <div class="segmented" role="radiogroup" aria-label="What is encrypted">
-        <For each={LEVELS}>
-          {(l) => (
-            <button
-              class="segment"
-              classList={{ selected: level() === l.value }}
-              role="radio"
-              aria-checked={level() === l.value}
-              title={l.note}
-              onClick={() => setLevel(l.value)}
-            >
-              {l.label}
-            </button>
-          )}
-        </For>
-      </div>
-      <Show when={level() === "everything"}>
-        <EverythingLimits />
+      <Show when={protecting()}>
+        <div class="segmented" role="radiogroup" aria-label="What is encrypted">
+          <For each={LEVELS}>
+            {(l) => (
+              <button
+                class="segment"
+                classList={{ selected: level() === l.value }}
+                role="radio"
+                aria-checked={level() === l.value}
+                title={l.note}
+                onClick={() => setLevel(l.value)}
+              >
+                {l.label}
+              </button>
+            )}
+          </For>
+        </div>
+        <Show when={level() === "everything"}>
+          <EverythingLimits />
+        </Show>
+        <div class="setting-row container-new-actions">
+          <button class="button" onClick={() => setProtecting(false)}>
+            Cancel
+          </button>
+          <button
+            class="button primary"
+            onClick={() => {
+              setProtecting(false);
+              send({ cmd: "passwords", action: { do: "new_protected_container", protection: level() } });
+            }}
+          >
+            Choose how to unlock it…
+          </button>
+        </div>
       </Show>
-      <button
-        class="setting container-add"
-        onClick={() => send({ cmd: "passwords", action: { do: "new_protected_container", protection: level() } })}
-      >
-        <LockIcon />
-        <span class="setting-label">Choose how to unlock it…</span>
-      </button>
     </div>
   );
 }
@@ -243,20 +264,32 @@ registerCategory({
   icon: BoxIcon,
   order: 45,
   sections: () => [
+    ...(ui.containers.length
+      ? [
+          {
+            items: ui.containers.map(
+              (c): SettingItem => ({ kind: "custom", id: `container-${c.id}`, label: c.name, render: () => <ContainerSetting container={c} /> }),
+            ),
+          },
+        ]
+      : []),
     {
+      title: "Add",
       items: [
-        ...ui.containers.map(
-          (c): SettingItem => ({ kind: "custom", id: `container-${c.id}`, label: c.name, render: () => <ContainerSetting container={c} /> }),
-        ),
         {
           kind: "custom",
           id: "new-container",
           label: "New container",
           render: () => (
-            <button class="setting container-add" onClick={() => send({ cmd: "new_container" })}>
-              <PlusIcon />
-              <span class="setting-label">New container</span>
-            </button>
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">New container</span>
+                <span class="setting-note">Its own cookies and site data, kept on disk like the browser's</span>
+              </span>
+              <button class="button" onClick={() => send({ cmd: "new_container" })}>
+                Add
+              </button>
+            </div>
           ),
         },
         { kind: "custom", id: "new-protected-container", label: "New protected container", render: () => <NewProtected /> },
