@@ -100,8 +100,11 @@ export const themeSwitch = check("a theme switch changes every surface at once a
       await command({ cmd: "set_address_bar", position: "sidebar" });
     }
     // The browser's own pages are drawn in it too.
+    // The page of the tab opened here: a new tab page an earlier check left open was
+    // drawn before the switch.
+    const earlier = new Set((await targets()).filter((t) => t.title === "New tab").map((t) => t.id));
     await command({ cmd: "new_tab" });
-    const page = new Session((await waitFor("new tab page", async () => (await targets()).find((t) => t.title === "New tab"))).webSocketDebuggerUrl);
+    const page = new Session((await waitFor("new tab page", async () => (await targets()).find((t) => t.title === "New tab" && !earlier.has(t.id)))).webSocketDebuggerUrl);
     try {
       const pageGround = "getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()";
       await waitFor("the new tab page in Ember", async () => (await page.eval(pageGround)) === `#${ember[0]}`);
