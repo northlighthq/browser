@@ -9,10 +9,91 @@ use crate::navigation::history;
 use crate::navigation::search::Template;
 use theme::{Colour, Look, Variant};
 
-/// Builds the HTML for a failed navigation.
+/// The site a failed address names, as the error page shows it: the host (with its port)
+/// of a web address, "this file" for a file, otherwise the address itself. Not escaped.
+fn site_of(url: &str) -> &str {
+    if url.starts_with("file://") {
+        return "this file";
+    }
+    let Some((_, rest)) = url.split_once("://") else {
+        return url;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    // User and password before an `@` are not the site.
+    let host = authority.rsplit('@').next().unwrap_or(authority);
+    if host.is_empty() { url } else { host }
+}
+
+/// What a failed navigation means, in words: a heading naming the site (`{site}`) and
+/// what the user can do. Codes are Chromium's (`net/base/net_error_list.h`); any other
+/// gets a plain heading, and the page still shows Chromium's own name for the error.
+fn explain(error_code: i32) -> (&'static str, &'static str) {
+    match error_code {
+        // NAME_NOT_RESOLVED, NAME_RESOLUTION_FAILED
+        -105 | -137 => (
+            "Cannot find {site}",
+            "The address may be mistyped, or the site may no longer exist.",
+        ),
+        // INTERNET_DISCONNECTED
+        -106 => (
+            "You are offline",
+            "Check the network connection, then try again.",
+        ),
+        // NETWORK_CHANGED
+        -21 => (
+            "The network changed",
+            "The connection was cut while the network changed. Try again.",
+        ),
+        // CONNECTION_REFUSED
+        -102 => (
+            "{site} refused to connect",
+            "Nothing answers at this address. The site may be down, or the port may be wrong.",
+        ),
+        // TIMED_OUT, CONNECTION_TIMED_OUT
+        -7 | -118 => (
+            "{site} took too long to answer",
+            "The site may be busy or down, or the network slow.",
+        ),
+        // CONNECTION_CLOSED, CONNECTION_RESET, EMPTY_RESPONSE
+        -100 | -101 | -324 => (
+            "{site} closed the connection",
+            "The site stopped answering before it sent the page.",
+        ),
+        // CONNECTION_FAILED, ADDRESS_UNREACHABLE
+        -104 | -109 => (
+            "Cannot reach {site}",
+            "The network has no way to this address.",
+        ),
+        // UNSAFE_PORT
+        -312 => (
+            "The browser does not open {site}",
+            "Its port belongs to other services, such as mail, so browsers refuse it.",
+        ),
+        // FILE_NOT_FOUND
+        -6 => (
+            "Cannot find {site}",
+            "It may have been moved, renamed or deleted.",
+        ),
+        // TOO_MANY_REDIRECTS
+        -310 => (
+            "{site} sends the browser in circles",
+            "It keeps redirecting to another address. Clearing its cookies may help.",
+        ),
+        _ => (
+            "{site} did not load",
+            "Something went wrong on the way to the page.",
+        ),
+    }
+}
+
+/// Builds the HTML for a failed navigation: what happened in words (`explain`), the
+/// site, and Chromium's name and code for the error below.
 pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) -> String {
     let url = escape(failed_url);
     let text = escape(error_text);
+    let site = escape(site_of(failed_url));
+    let (heading, advice) = explain(error_code);
+    let heading = heading.replace("{site}", &site);
     let style = page_style(look);
     // Only web and file addresses get a retry link; anything else could be a scheme
     // the address bar refuses on purpose.
@@ -28,15 +109,15 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
          <title>Page not available</title><style>{style}\
-         main{{max-width:440px;padding:32px}}\
-         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
-         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
+         main{{width:min(520px,100%);box-sizing:border-box;padding:32px}}\
+         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}}\
          p{{margin:0;color:var(--text-2)}}\
-         .retry{{display:inline-block;margin-top:20px;padding:8px 14px;border-radius:8px;\
+         .retry{{display:inline-block;margin-top:24px;padding:7px 14px;border-radius:8px;\
          background:var(--fill);color:var(--text);text-decoration:none}}\
          .retry:hover{{background:var(--fill-hover)}}\
-         </style></head><body><main><h1>This page is not available</h1>\
-         <code>{url}</code><p>{text} ({error_code})</p>{retry}</main></body></html>"
+         .detail{{margin-top:32px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
+         </style></head><body><main><h1>{heading}</h1><p>{advice}</p>{retry}\
+         <p class=\"detail\">{url}<br>{text} ({error_code})</p></main></body></html>"
     )
 }
 
@@ -52,12 +133,12 @@ pub fn stopped(blocked_url: &str, heading: &str, text: &str, look: &Look) -> Str
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
          <title>{heading}</title><style>{style}\
-         main{{max-width:480px;padding:32px}}\
-         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
-         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
-         p{{margin:0 0 12px;color:var(--text-2)}}\
+         main{{width:min(520px,100%);box-sizing:border-box;padding:32px}}\
+         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}}\
+         p{{margin:0 0 8px;color:var(--text-2)}}\
+         code{{display:block;margin-top:32px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
          </style></head><body><main><h1>{heading}</h1>\
-         <code>{url}</code><p>{text}</p><p>The sidebar offers to go back or to continue.</p></main></body></html>"
+         <p>{text}</p><p>The sidebar offers to go back or to continue.</p><code>{url}</code></main></body></html>"
     )
 }
 
@@ -441,6 +522,43 @@ mod tests {
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("bad &quot;thing&quot; &amp; &#39;more&#39;"));
+    }
+
+    #[test]
+    fn the_heading_names_the_site_by_its_host() {
+        let html = render(
+            "https://user:pw@shop.test:8443/a?b#c",
+            "ERR_NAME_NOT_RESOLVED",
+            -105,
+            &dark(),
+        );
+        assert!(html.contains("<h1>Cannot find shop.test:8443</h1>"));
+        assert!(html.contains("mistyped"));
+    }
+
+    #[test]
+    fn every_explained_code_has_its_own_words_and_others_a_plain_heading() {
+        for code in [
+            -105, -137, -106, -21, -102, -7, -118, -100, -101, -324, -104, -109, -310, -312, -6,
+        ] {
+            assert_ne!(explain(code), explain(-1), "code {code}");
+        }
+        let html = render("https://x.test", "ERR_SOMETHING", -999, &dark());
+        assert!(html.contains("<h1>x.test did not load</h1>"));
+    }
+
+    #[test]
+    fn a_file_or_odd_address_is_named_without_a_host() {
+        assert_eq!(site_of("file:///home/a/b.html"), "this file");
+        assert_eq!(site_of("about:nothing"), "about:nothing");
+        assert_eq!(site_of("https:///path"), "https:///path");
+    }
+
+    #[test]
+    fn the_site_in_the_heading_is_escaped() {
+        let html = render("https://<b>x/", "e", -105, &dark());
+        assert!(html.contains("Cannot find &lt;b&gt;x"));
+        assert!(!html.contains("<b>x"));
     }
 
     #[test]
