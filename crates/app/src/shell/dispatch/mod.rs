@@ -341,6 +341,10 @@ pub(super) fn run(command: Command) {
             show_surface(token, veil.as_deref());
             Ok(())
         }
+        Command::UiDrawn => {
+            ui_drawn();
+            Ok(())
+        }
         Command::SurfaceDrawn { token } => {
             hide_veil(Some(token));
             Ok(())

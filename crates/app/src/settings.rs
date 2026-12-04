@@ -30,6 +30,9 @@ pub struct Settings {
     pub light: bool,
     /// Follow the system's light or dark preference; `light` then holds the last one.
     pub follow_system: bool,
+    /// The system asked for reduced motion when the UI page last reported it: the
+    /// startup cover shows before the page can report it again.
+    pub reduced_motion: bool,
     /// Sidebar shows icons only.
     pub compact: bool,
     /// Where address-bar searches go: a built-in engine or one of `custom_engines`.
@@ -159,6 +162,7 @@ impl Default for Settings {
         Self {
             light: false,
             follow_system: false,
+            reduced_motion: false,
             compact: false,
             search: EngineId::default(),
             custom_engines: Vec::new(),
@@ -511,6 +515,12 @@ mod tests {
     use crate::navigation::omnibox::SearchEngine;
 
     #[test]
+    fn reduced_motion_is_off_until_saved_on() {
+        assert!(!Settings::default().reduced_motion);
+        assert!(parse(r#"{"reduced_motion":true}"#).unwrap().reduced_motion);
+    }
+
+    #[test]
     fn missing_fields_take_defaults() {
         assert_eq!(parse("{}"), Ok(Settings::default()));
         assert_eq!(
@@ -752,6 +762,8 @@ mod tests {
     fn rejects_unknown_fields_and_wrong_types() {
         assert!(parse(r#"{"light":true,"history":["https://x.test"]}"#).is_err());
         assert!(parse(r#"{"light":"yes"}"#).is_err());
+        assert!(parse(r#"{"reduced_motion":"yes"}"#).is_err());
+        assert!(parse(r#"{"reduced_motion":1}"#).is_err());
         // Workspaces keep names, icons and colours only, never tabs.
         assert!(
             parse(r#"{"workspaces":[{"name":"a","icon":"home","color":"blue","urls":[]}]}"#)
@@ -848,6 +860,7 @@ mod tests {
         assert_eq!(load(&file), Ok(Settings::default()));
         let saved = Settings {
             light: true,
+            reduced_motion: true,
             compact: true,
             theme: "builtin.fjord".to_string(),
             theme_overrides: Overrides::default()

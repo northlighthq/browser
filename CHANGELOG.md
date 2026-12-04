@@ -15,6 +15,13 @@ All notable changes to this project are documented in this file. The format is b
   once: finishing or skipping it records that in the settings (quitting during it
   shows it again at the next start), and existing profiles never see it. Nothing is
   reported about it.
+- The window no longer shows an empty sidebar, a white page and the page jumping down
+  while the interface loads at startup. It shows the theme's background until the
+  interface has drawn, then fades the interface in. When that takes longer than a
+  moment, a small ring with a dot in the accent colour fades in at the centre and
+  breathes slowly. When the system asks for reduced motion, the ring is still and the
+  interface appears at once. On X11 the window can still show the desktop toolkit's
+  window colour for its first few frames.
 - Tabs come back after a restart or a crash. The open tabs, with their workspaces,
   groups and pinned state, are saved encrypted to the saved passwords' keyring, also
   while it is locked; at the next start the browser offers them ("Restore tabs"), and
