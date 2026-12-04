@@ -12,6 +12,7 @@ registerCategory({
   order: 20,
   sections: () => [
     {
+      title: "Search engine",
       items: [
         {
           kind: "custom",
