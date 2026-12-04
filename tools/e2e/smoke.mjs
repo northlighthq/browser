@@ -159,6 +159,7 @@ await runSuite([
   downloads.sanitizedName,
   files.noPortalNotice,
   files.portalChooses,
+  downloads.printSavesPdf,
   groups.groupLifecycle,
   groups.groupDrag,
   groups.rowsHoldStillForGroup,

@@ -249,6 +249,9 @@ pub enum Command {
     FocusAddressBar,
     /// Opens the find bar in the UI.
     FocusFind,
+    /// Prints the active tab's page, which saves it as a PDF in the download folder once
+    /// the user agrees (`shell::handlers::print`, ADR 0043).
+    Print,
     /// Finds `text` in the active tab; `next` continues the current search instead of
     /// starting a new one, `forward` picks the direction.
     Find {
@@ -1047,6 +1050,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::FocusAddressBar | Command::FocusFind => {
             Silent("moves the keyboard focus; typed text never produces events")
         }
+        Command::Print => Silent("the saved PDF reports itself as a download (download.completed)"),
         Command::Find { .. } => Emits(&[K::FindStarted, K::FindEnded]),
         Command::StopFind => Emits(&[K::FindEnded]),
         Command::ZoomIn | Command::ZoomOut | Command::ZoomReset => {
@@ -1776,6 +1780,7 @@ mod tests {
             Command::Home,
             Command::FocusAddressBar,
             Command::FocusFind,
+            Command::Print,
             Command::Find {
                 text: "a".into(),
                 forward: true,

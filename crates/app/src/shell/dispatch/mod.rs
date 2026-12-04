@@ -141,6 +141,12 @@ pub(super) fn run(command: Command) {
             Ok(())
         }
         Command::FocusFind => focus_find(),
+        Command::Print => {
+            with_active_browser(|b| {
+                print_page(b);
+            });
+            Ok(())
+        }
         Command::Find {
             text,
             forward,

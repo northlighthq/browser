@@ -48,6 +48,8 @@ export function PromptSheet(props: { prompt: UiPrompt }) {
         return { accept: "Leave", decline: "Stay" };
       case "alert":
         return { accept: "OK", decline: null };
+      case "print":
+        return { accept: "Save as PDF", decline: "Cancel" };
       default:
         return { accept: "OK", decline: "Cancel" };
     }

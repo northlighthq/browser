@@ -63,11 +63,13 @@ pub enum Action {
     /// Locks every keyring; protected containers' tabs are saved sealed and closed. No
     /// chord by default.
     LockEverything,
+    /// Prints the active tab's page: saves it as a PDF in the download folder.
+    Print,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 33] = [
+    pub const ALL: [Action; 34] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -101,6 +103,7 @@ impl Action {
         Action::ToggleDevTools,
         Action::NewContainerTab,
         Action::LockEverything,
+        Action::Print,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -123,6 +126,7 @@ impl Action {
             Action::Home => Some(Command::Home),
             Action::FocusAddressBar => Some(Command::FocusAddressBar),
             Action::FocusFind => Some(Command::FocusFind),
+            Action::Print => Some(Command::Print),
             Action::ZoomIn => Some(Command::ZoomIn),
             Action::ZoomOut => Some(Command::ZoomOut),
             Action::ZoomReset => Some(Command::ZoomReset),

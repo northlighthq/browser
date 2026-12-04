@@ -6,5 +6,6 @@ pub(crate) mod error_page;
 pub(crate) mod fetch;
 pub(crate) mod history;
 pub(crate) mod omnibox;
+pub(crate) mod printing;
 pub(crate) mod search;
 pub(crate) mod suggest;

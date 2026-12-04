@@ -135,6 +135,14 @@ enum FileJob {
         file: String,
         text: String,
     },
+    /// Copy print job `id`'s PDF at `source` to `dir`, or else the default folder, as
+    /// `name` or a free name like it; [`PrintSavedTask`] gets the path or the error.
+    SavePrint {
+        id: u32,
+        dir: Option<std::path::PathBuf>,
+        name: String,
+        source: std::path::PathBuf,
+    },
 }
 
 /// The downloads thread's queue, started by the first job.
@@ -188,6 +196,18 @@ fn run_file_job(job: FileJob) {
             let mut task = ExportedTask::new(write_new_file(&dir, &file, &text));
             post_task(ThreadId::UI, Some(&mut task))
         }
+        FileJob::SavePrint {
+            id,
+            dir,
+            name,
+            source,
+        } => {
+            let saved = dir
+                .map_or_else(download_directory, Ok)
+                .and_then(|dir| copy_to_new_file(&source, &dir, &name));
+            let mut task = PrintSavedTask::new(id, saved);
+            post_task(ThreadId::UI, Some(&mut task))
+        }
     };
     if posted != 1 {
         eprintln!("error: cannot post the downloads thread's answer to the UI thread");
@@ -212,6 +232,66 @@ fn write_new_file(
     file.write_all(text.as_bytes())
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(path)
+}
+
+/// Copies the file at `source` to a file in `dir` named `name`, or `name (1)` and so on
+/// when that exists; never replaces a file, even one created meanwhile. Returns the path
+/// written and its size.
+fn copy_to_new_file(
+    source: &std::path::Path,
+    dir: &std::path::Path,
+    name: &str,
+) -> Result<(std::path::PathBuf, u64), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let mut from = std::fs::File::open(source)
+        .map_err(|e| format!("cannot read the printed PDF {}: {e}", source.display()))?;
+    let path = downloads::unique_path(dir, name, std::path::Path::exists);
+    let mut to = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
+    let size = std::io::copy(&mut from, &mut to)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok((path, size))
+}
+
+/// Download ids of saved print jobs start here, far above the ids CEF gives downloads
+/// (counted from 1 in each run), so that both share the downloads list.
+const FIRST_PRINT_ID: u32 = 1 << 31;
+
+/// Saves a print job, rendered by CEF into the PDF at `source`, as `name` in the
+/// download folder, where it shows as a finished download. The copy runs on the
+/// downloads thread; `callback` runs once it is done, which lets CEF delete `source`.
+/// A failure is said in a notice.
+pub(in crate::shell) fn save_print_job(
+    name: String,
+    source: std::path::PathBuf,
+    callback: PrintJobCallback,
+) {
+    let (id, dir) = with_shell(|s| {
+        s.next_print = s.next_print.wrapping_add(1) % FIRST_PRINT_ID;
+        let id = FIRST_PRINT_ID + s.next_print;
+        s.print_jobs.insert(id, callback.clone());
+        (id, s.download_dir.clone())
+    });
+    if let Err(e) = queue_file_job(FileJob::SavePrint {
+        id,
+        dir,
+        name,
+        source,
+    }) {
+        with_shell(|s| s.print_jobs.remove(&id));
+        print_not_saved(&e);
+        callback.cont();
+    }
+}
+
+/// Says that a print job was not saved, and why.
+fn print_not_saved(why: &str) {
+    eprintln!("error: cannot save the page as a PDF: {why}");
+    with_shell(|s| s.notice = Some(format!("Cannot save the page as a PDF: {why}.")));
+    push_state();
 }
 
 /// Writes an exported theme to `dir` on the downloads thread: the UI thread does no
@@ -282,6 +362,49 @@ wrap_task! {
             };
             with_shell(|s| s.theme_exported = Some(outcome));
             push_state();
+        }
+    }
+}
+
+wrap_task! {
+    struct PrintSavedTask {
+        id: u32,
+        saved: Result<(std::path::PathBuf, u64), String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let callback = with_shell(|s| s.print_jobs.remove(&self.id));
+            match &self.saved {
+                Ok((path, size)) => {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let size = i64::try_from(*size).unwrap_or(i64::MAX);
+                    let entry = DownloadEntry {
+                        id: self.id,
+                        name: name.clone(),
+                        received: size,
+                        total: size,
+                        state: DownloadState::Done,
+                        warning: None,
+                        cancel: None,
+                        path: path.clone(),
+                    };
+                    with_shell(|s| s.downloads.push(entry));
+                    push_state();
+                    let id = self.id;
+                    emit(EventKind::DownloadStarted, || Event::DownloadStarted { download: id, name: Text::truncated(&name) });
+                    emit(EventKind::DownloadCompleted, || Event::DownloadCompleted { download: id });
+                }
+                Err(e) => print_not_saved(e),
+            }
+            // CEF deletes its file once the job is done.
+            match callback {
+                Some(callback) => callback.cont(),
+                None => eprintln!("error: print job {} has no callback to finish", self.id),
+            }
         }
     }
 }

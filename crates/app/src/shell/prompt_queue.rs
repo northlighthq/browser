@@ -1,5 +1,6 @@
 //! Questions waiting for the user: page dialogs (`alert`, `confirm`, `prompt`,
-//! `beforeunload`) and permission requests, shown by the UI page while their tab is active.
+//! `beforeunload`), permission requests and print jobs, shown by the UI page while their
+//! tab is active.
 //!
 //! Each CEF callback is answered exactly once: by the user's answer, or declined when its
 //! tab closes or navigates. Permission answers are noted for the lock card, and those the
@@ -32,6 +33,8 @@ pub(super) enum PromptKind {
     Permission,
     /// A pop-up the page opened without a click was blocked (`popup_blocker`).
     Popup,
+    /// A print job, to save as a PDF (printers are not supported, `handlers/print.rs`).
+    Print,
 }
 
 pub(super) enum PromptReply {
@@ -44,13 +47,15 @@ pub(super) enum PromptReply {
     /// The latest pop-up blocked in the tab, and how many were blocked while the
     /// question waited; "Open" opens the latest.
     Popup(contents::BlockedPopup, u32),
+    /// The print dialog's callback: continued with the default settings to save the job.
+    Print(PrintDialogCallback),
 }
 
 impl Prompt {
     /// What a permission request asks for; empty for a page dialog.
     pub(super) fn permissions(&self) -> &[Permission] {
         match &self.reply {
-            PromptReply::Js(_) => &[],
+            PromptReply::Js(_) | PromptReply::Print(_) => &[],
             PromptReply::Permission(_, kinds) | PromptReply::Media(_, _, kinds) => kinds,
             PromptReply::Popup(..) => &[Permission::Popups],
         }
@@ -118,6 +123,17 @@ fn reply(prompt: Prompt, accept: bool, text: &str, remembered: bool) {
         // The pop-up is blocked already; "Open" opens it now, from the browser.
         PromptReply::Popup(popup, _) if accept => open_blocked_popup(prompt.tab, popup),
         PromptReply::Popup(..) => {}
+        PromptReply::Print(callback) if accept => match print_settings_create() {
+            Some(mut settings) => {
+                default_print_settings(&mut settings);
+                callback.cont(Some(&mut settings));
+            }
+            None => {
+                eprintln!("error: printing cancelled: cannot create print settings");
+                callback.cancel();
+            }
+        },
+        PromptReply::Print(callback) => callback.cancel(),
     }
 }
 

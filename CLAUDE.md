@@ -103,7 +103,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/navigation/     omnibox.rs (input to URL), search.rs (custom engines, templates,
                       keywords), suggest.rs (remote suggestions), history.rs (session
                       history, memory only), bookmarks.rs, error_page.rs (error and new
-                      tab pages), downloads.rs
+                      tab pages), downloads.rs, printing.rs (paper and file name of
+                      print jobs, which are saved as PDFs)
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
                       layers, gestures, the escape chord), menus.rs (context menus of
                       every surface, `when` predicates), menu_actions.rs (menu actions
@@ -741,6 +742,11 @@ let a human decide (for example a separate `style:` commit).
   applying). Answers from a session attached to a frame carry a `sessionId`, and CEF
   gives them to observers only as raw messages (`on_dev_tools_message`), never to
   `on_dev_tools_method_result`.
+- **Printing:** Alloy has no print dialog; `shell/handlers/print.rs` answers CEF's print
+  handler and saves each job as a PDF (ADR 0043). Out-of-process printing
+  (`EnableOopPrintDrivers`, disabled in `tuning.rs`) bypasses CEF's handler and fails
+  every job with Chromium's own error dialog; on every CEF bump check that
+  `downloads.printSavesPdf` still passes.
 - **`BoxLayout` shrinks children:** a child larger than its panel's room is resized,
   never clipped, so a panel cannot slide a view that keeps its size. A preferred size
   with a zero side is "use the default" (the view's current size): hide a view instead

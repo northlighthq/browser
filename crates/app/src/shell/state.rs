@@ -200,6 +200,13 @@ pub(super) struct Shell {
     pub(super) next_probe_message: i32,
     /// Id of the next DevTools message that styles a PDF viewer (see `pdf_viewer`).
     pub(super) next_viewer_message: i32,
+    /// Print jobs whose PDF is being copied to the download folder, by download id,
+    /// with the callback that ends each (see `save_print_job`).
+    pub(super) print_jobs: HashMap<u32, PrintJobCallback>,
+    /// Download id of the next print job (see `save_print_job`).
+    pub(super) next_print: u32,
+    /// Tabs whose next print job the user asked for, not the page (see `print_page`).
+    pub(super) user_prints: HashSet<TabId>,
     /// The open site card, or the last one (see `OpenCard`).
     pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.

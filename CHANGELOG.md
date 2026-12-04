@@ -37,6 +37,10 @@ All notable changes to this project are documented in this file. The format is b
   annotation tools follow the chosen theme (in its dark variant, also when the browser
   is light, since the viewer draws the space around the pages dark), and change with
   it while a PDF is open. A PDF embedded in a page keeps Chromium's look.
+- Printing works by saving a PDF: `Ctrl+P`, Print… in the page menu, a page's own print
+  button and the PDF viewer's print button ask first, then save the page (every page of
+  a PDF) in the download folder and list it with the downloads. Printing to a printer
+  is not supported yet, and the question says so; before, printing did nothing.
 - Linux: Settings › Plugins installs a plugin from a signed package file. Before
   anything is installed, a card shows what the plugin may do, grouped by how much it
   reveals, with the riskiest highlighted, which parts of the interface it replaces, the
