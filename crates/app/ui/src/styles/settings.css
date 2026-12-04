@@ -25,33 +25,6 @@ body:has(.settings) {
   background: var(--settings-page);
 }
 
-.settings-footer {
-  gap: 10px;
-  height: auto;
-  padding: 10px 8px;
-}
-
-.avatar.large {
-  width: 36px;
-  height: 36px;
-}
-
-.avatar.large svg {
-  width: 20px;
-  height: 20px;
-}
-
-.settings-account {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.settings-account-name {
-  color: var(--text);
-  font-weight: 600;
-}
-
 .settings-nav {
   display: flex;
   flex-direction: column;

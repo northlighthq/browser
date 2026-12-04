@@ -6,7 +6,7 @@
 import { createEffect, createMemo, createRoot, createSignal, For, onMount, Show } from "solid-js";
 import { send } from "../app/bridge";
 import { moveHighlight } from "../app/highlight";
-import { BackIcon, SearchIcon, UserIcon } from "../components/icons";
+import { BackIcon, SearchIcon } from "../components/icons";
 import { PluginSheets } from "../plugins/card";
 import { Item, noteOf } from "./items";
 import { registry, type SettingsCategory, type SettingsSection } from "./registry";
@@ -171,15 +171,6 @@ export function SettingsView() {
             )}
           </For>
         </div>
-        <footer class="footer settings-footer">
-          <span class="avatar large">
-            <UserIcon />
-          </span>
-          <span class="settings-account">
-            <span class="settings-account-name">Local profile</span>
-            <span class="setting-note">Nothing is synced</span>
-          </span>
-        </footer>
       </aside>
       <main class="settings-page" ref={page}>
         <Show when={current()} keyed>
