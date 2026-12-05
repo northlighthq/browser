@@ -10,6 +10,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { origin } from "../lib/fixtures.mjs";
 import { sleep, profile, waitFor, check, ui, uiState, command } from "../lib/harness.mjs";
 import { rightClick, press, nativeDrag } from "../lib/input.mjs";
 import { shownIn, rectOf, groupOfLastTwo } from "../lib/sidebar.mjs";
