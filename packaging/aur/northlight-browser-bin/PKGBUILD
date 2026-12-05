@@ -3,8 +3,8 @@
 # a staged release; edit the rest here.
 pkgname=northlight-browser-bin
 _name=northlight-browser
-_version=0.0.1+git202612051922.g74706b626.dirty
-pkgver=0.0.1.git202612051922.g74706b626.dirty
+_version=0.0.1+git202612051940.g17db58058
+pkgver=0.0.1.git202612051940.g17db58058
 pkgrel=1
 pkgdesc='Web browser for many open tabs (development snapshot)'
 arch=('x86_64')
@@ -20,7 +20,7 @@ conflicts=("$_name")
 # The tree holds release builds and libcef as they are tested.
 options=('!strip' '!debug')
 source=("$url/releases/download/v$_version/$_name-$_version-x86_64.tar.zst")
-sha256sums=('303fdbb326798098e21206289aa2a0526d9165fa1c6ee660e0de3712b881af62')
+sha256sums=('dfddb774a62dea4dfaaab5a542f45f7847ca748824ffd986f5ff42aa08af3f61')
 
 package() {
   cd "$srcdir/$_name-$_version-x86_64"

@@ -1,6 +1,6 @@
 pkgbase = northlight-browser-bin
 	pkgdesc = Web browser for many open tabs (development snapshot)
-	pkgver = 0.0.1.git202612051922.g74706b626.dirty
+	pkgver = 0.0.1.git202612051940.g17db58058
 	pkgrel = 1
 	url = https://github.com/northlighthq/browser
 	arch = x86_64
@@ -38,7 +38,7 @@ pkgbase = northlight-browser-bin
 	conflicts = northlight-browser
 	options = !strip
 	options = !debug
-	source = https://github.com/northlighthq/browser/releases/download/v0.0.1+git202612051922.g74706b626.dirty/northlight-browser-0.0.1+git202612051922.g74706b626.dirty-x86_64.tar.zst
-	sha256sums = 303fdbb326798098e21206289aa2a0526d9165fa1c6ee660e0de3712b881af62
+	source = https://github.com/northlighthq/browser/releases/download/v0.0.1+git202612051940.g17db58058/northlight-browser-0.0.1+git202612051940.g17db58058-x86_64.tar.zst
+	sha256sums = dfddb774a62dea4dfaaab5a542f45f7847ca748824ffd986f5ff42aa08af3f61
 
 pkgname = northlight-browser-bin
