@@ -1054,6 +1054,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- With a libcef built with the browser's keyboard lock patch, no page can lock the
+  keyboard (`navigator.keyboard.lock()` is refused), so the browser's shortcuts and
+  Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
+  a stock libcef such a page could keep them until it unlocked or was left; the
+  browser now says so on standard error at startup.
 - Choices made in chrome://flags and stored in the profile's `Local State` file no
   longer reach Chromium. Any program that could write that file could turn off site
   isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real
