@@ -133,7 +133,7 @@ pub fn start(
         .spawn(move || {
             let mut lists = Lists::new(dir, enabled);
             lists.scriptlets.enabled = scriptlets;
-            lists.scriptlets.load_stored();
+            lists.scriptlets.load_stored(SystemTime::now());
             run(lists, &rx, &report)
         });
     match spawned {
@@ -244,7 +244,7 @@ fn run(mut lists: Lists, rx: &Receiver<Control>, report: &dyn Fn(FilterStatus)) 
                 false
             }
             Ok(Control::Scriptlets(enabled)) => {
-                if lists.scriptlets.set_enabled(enabled) {
+                if lists.scriptlets.set_enabled(enabled, SystemTime::now()) {
                     install_all(&mut lists);
                 }
                 false

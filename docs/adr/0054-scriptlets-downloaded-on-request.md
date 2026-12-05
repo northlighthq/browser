@@ -153,7 +153,14 @@ scripts where CEF allows it.
       and signs; then publish `scriptlets-manifest.json` and its `.sig` at that URL,
       and sign again before the expiry (default 90 days).
    The pinned release in the browser stays the fallback, and a manifest can only name
-   files that its signer reviewed.
+   files that its signer reviewed. A manifest authorizes releases only while it is
+   current: once it expires (also when the host keeps serving the expired copy, or the
+   stored copy is read at a start) only the pinned release is accepted, a release only
+   the expired manifest listed is unloaded, and the settings say so; its serial and
+   hash still guard against rollback. A clock set before 1970 is reported and accepts
+   no manifest. A newer manifest that no longer lists the loaded release unloads it at
+   once, before its replacement is downloaded. Revoking the pinned release needs a
+   browser release.
 
 7. **Not in this change.** `$redirect` resources: a rule with `$redirect` still blocks
    the request. Scriptlets in the isolated world.

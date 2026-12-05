@@ -1140,6 +1140,10 @@ All notable changes to this project are documented in this file. The format is b
   Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
   a stock libcef such a page could keep them until it unlocked or was left; the
   browser now says so on standard error at startup.
+- An expired manifest of reviewed scriptlet releases no longer authorizes anything but
+  the release built into the browser, a release a newer manifest drops is unloaded at
+  once, and a clock set before 1970 is reported instead of counting as 1970 (which made
+  every manifest look current). The settings say why.
 - Choices made in chrome://flags and stored in the profile's `Local State` file no
   longer reach Chromium. Any program that could write that file could turn off site
   isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real
