@@ -228,28 +228,6 @@ export function Onboarding() {
         if (e.key === "Escape") e.preventDefault();
       }}
     >
-      <header class="onboarding-bar">
-        <ol class="onboarding-progress" aria-label="Steps">
-          <For each={STEPS}>
-            {(s, i) => (
-              <li>
-                <button
-                  class="onboarding-dot"
-                  classList={{ current: i() === index(), done: i() < index() }}
-                  aria-current={i() === index() ? "step" : undefined}
-                  aria-label={`${s.name}, step ${i() + 1} of ${STEPS.length}`}
-                  title={s.name}
-                  data-step={s.id}
-                  onClick={() => go(i())}
-                />
-              </li>
-            )}
-          </For>
-        </ol>
-        <button class="button onboarding-skip" id="onboarding-skip" onClick={finish}>
-          Skip
-        </button>
-      </header>
       <main class="onboarding-stage">
         <Show when={step()} keyed>
           {(s) => (
@@ -275,21 +253,45 @@ export function Onboarding() {
           )}
         </Show>
       </main>
+      {/* One bar under the step, as wide as the panel: Skip, where the flow is, and the
+          way on. Its order is the order Tab walks it in. */}
       <footer class="onboarding-actions" classList={{ welcome: index() === 0 }}>
-        {/* The welcome has nothing to go back to: only its button. */}
-        <Show when={index() > 0}>
-          <button class="button" id="onboarding-back" onClick={() => go(index() - 1)}>
-            Back
-          </button>
-        </Show>
-        <button
-          ref={primary}
-          class="button primary"
-          id="onboarding-next"
-          onClick={() => (last() ? finish() : go(index() + 1))}
-        >
-          {step().next?.() ?? "Next"}
+        <button class="button onboarding-skip" id="onboarding-skip" onClick={finish}>
+          Skip
         </button>
+        <ol class="onboarding-progress" aria-label="Steps">
+          <For each={STEPS}>
+            {(s, i) => (
+              <li>
+                <button
+                  class="onboarding-dot"
+                  classList={{ current: i() === index(), done: i() < index() }}
+                  aria-current={i() === index() ? "step" : undefined}
+                  aria-label={`${s.name}, step ${i() + 1} of ${STEPS.length}`}
+                  title={s.name}
+                  data-step={s.id}
+                  onClick={() => go(i())}
+                />
+              </li>
+            )}
+          </For>
+        </ol>
+        <div class="onboarding-way">
+          {/* The welcome has nothing to go back to: only its button. */}
+          <Show when={index() > 0}>
+            <button class="button" id="onboarding-back" onClick={() => go(index() - 1)}>
+              Back
+            </button>
+          </Show>
+          <button
+            ref={primary}
+            class="button primary"
+            id="onboarding-next"
+            onClick={() => (last() ? finish() : go(index() + 1))}
+          >
+            {step().next?.() ?? "Next"}
+          </button>
+        </div>
       </footer>
     </div>
   );
