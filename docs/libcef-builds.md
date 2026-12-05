@@ -42,7 +42,7 @@ The `admin` password is in `/services/jenkins/secrets/admin-password` on the nod
 mkdir -p ~/.cache/cef-patched/158.0.6
 cp -al ~/.cache/cef/158.0.6/cef_linux_x86_64 ~/.cache/cef-patched/158.0.6/   # stock layout
 zstd -dc libcef-official-*.tar.zst | tar -x -C /tmp && \
-  cp -f /tmp/libcef-official-*/{libcef.so,*.pak,icudtl.dat,v8_context_snapshot.bin,chrome-sandbox} \
+  cp --remove-destination /tmp/libcef-official-*/{libcef.so,*.pak,icudtl.dat,v8_context_snapshot.bin,chrome-sandbox} \
     ~/.cache/cef-patched/158.0.6/cef_linux_x86_64/
 CEF_PATH=~/.cache/cef-patched cargo build
 ```
