@@ -11,10 +11,12 @@
 // Requires Node.js >= 22, zram as the only swap, and per-renderer cgroups: a process
 // manager that regroups executables by name can take a binary called "browser" out of
 // its scope, so pass a copy with another name (e.g. target/debug/nldev) there. Takes
-// about two minutes (the freeze delay is 30 s).
+// about two minutes (the freeze delay is 30 s). On Linux with Xvfb installed the browser
+// runs on a display of its own, as in smoke.mjs, so its windows never cover the desktop;
+// BROWSER_E2E_DISPLAY=shared uses the desktop instead.
 
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -24,6 +26,26 @@ const binary = resolve(process.argv[2] ?? "target/debug/browser");
 // by default only tabs unused for 12 hours are discarded, and only with 100 tabs open.
 const DISCARD_EAGERLY = ["--memory-budget-mb=128", "--discard-after-minutes=0", "--discard-min-tabs=0"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A display of the browser's own (Xvfb), or null for the desktop's. */
+async function isolatedDisplay() {
+  if (process.platform !== "linux" || process.env.BROWSER_E2E_DISPLAY === "shared") return null;
+  try {
+    await run("which", ["Xvfb"]);
+  } catch {
+    return null;
+  }
+  for (let n = 90 + (process.pid % 50); n < 190; n++) {
+    if (existsSync(`/tmp/.X11-unix/X${n}`) || existsSync(`/tmp/.X${n}-lock`)) continue;
+    const server = spawn("Xvfb", [`:${n}`, "-screen", "0", "1400x900x24", "-nolisten", "tcp"], { stdio: "ignore" });
+    if (await waitFor("Xvfb", () => existsSync(`/tmp/.X11-unix/X${n}`), 5000).catch(() => false)) {
+      return { name: `Xvfb :${n}`, server, env: { DISPLAY: `:${n}`, WAYLAND_DISPLAY: undefined }, args: ["--ozone-platform=x11"] };
+    }
+    server.kill("SIGTERM");
+    return null;
+  }
+  return null;
+}
 
 // A page with a ticking counter, served from two ports (= two origins).
 const page = (name) => `<!doctype html><title>${name}</title>
@@ -154,8 +176,11 @@ async function waitFor(what, fn, timeout = 15000) {
 async function launch(extraArgs, startUrl) {
   const port = 9300 + Math.floor(Math.random() * 500);
   const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
-  const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...extraArgs, startUrl],
-    { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
+  // Settings of their own, so the first-run flow does not cover the window (it hides
+  // the pages); `{}` keeps every default and is read by older builds too.
+  writeFileSync(join(profile, "settings.json"), "{}");
+  const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...(display?.args ?? []), ...extraArgs, startUrl],
+    { env: { ...process.env, ...display?.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
   const exited = new Promise((r) => child.on("exit", r));
   const allTargets = async () => (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
@@ -193,6 +218,10 @@ async function check(name, fn) {
   try { await fn(); results.push([name, "PASS"]); } catch (e) { results.push([name, `FAIL: ${e.message}`]); }
 }
 
+const display = await isolatedDisplay();
+// Stopped however the run ends, a failed launch included.
+process.on("exit", () => display?.server.kill("SIGTERM"));
+console.log(display ? `display: ${display.name}` : "display: shared desktop (Xvfb is not installed or BROWSER_E2E_DISPLAY=shared)");
 const a = await serve("Page A");
 const b = await serve("Page B");
 const c = await serve("Page C");

@@ -490,6 +490,9 @@ async function switchProbe(count, command) {
 
 // ------------------------------------------------------------------ run
 const profile = mkdtempSync(join(tmpdir(), "browser-bench-"));
+// Settings of their own, so the first-run flow does not cover the window (it hides
+// the pages); `{}` keeps every default and is read by older builds too.
+writeFileSync(join(profile, "settings.json"), "{}");
 await sleep(2000);
 const idleBaseline = usedSystem();
 // Free zram changes what memory.reclaim can achieve; runs with very different free swap

@@ -1,6 +1,7 @@
 // The UI page's entry point: receives what the browser pushes, keeps the page's layout
-// classes in step with the state, and draws the sidebar (or the settings) here and the
-// top bar, the surface and the dock in the windows this page opens.
+// classes in step with the state, and draws the sidebar (or the settings, or the
+// first-run flow) here and the top bar, the surface and the dock in the windows this
+// page opens.
 
 import { createEffect, createRoot, createSignal, onCleanup, Show } from "solid-js";
 import { produce, reconcile } from "solid-js/store";
@@ -22,6 +23,7 @@ import { onPasswordCard } from "./overlays/passwords/state";
 import "./settings/builtin";
 import { performSetting } from "./settings/registry";
 import { SettingsView, showSettingsCategory } from "./settings/view";
+import { Onboarding } from "./settings/onboarding";
 import "./settings/shortcuts";
 import "./plugins/settings";
 import { onPlugins } from "./plugins/installed";
@@ -193,7 +195,10 @@ createRoot(() => {
 render(
   () => (
     <Show when={ui.settingsOpen} fallback={<Sidebar />}>
-      <SettingsView />
+      {/* On a new profile the settings open for the first-run flow instead. */}
+      <Show when={ui.onboarding} fallback={<SettingsView />}>
+        <Onboarding />
+      </Show>
     </Show>
   ),
   document.body,

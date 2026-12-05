@@ -63,6 +63,11 @@ warning: UiWarning | null, light: boolean,
  */
 theme: UiTheme, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
 /**
+ * The settings are open for the first-run flow, which the UI page shows in their
+ * place until it is finished or skipped.
+ */
+onboarding: boolean, 
+/**
  * The theme gallery and editor; only while the settings are open.
  */
 themes: UiThemes | null, 

@@ -170,7 +170,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       one file per built-in category, engines.tsx (search engines),
                       shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
                       accent swatches, the editor and export; docs/themes.md),
-                      plugins.tsx (one category per plugin and the browser's area)
+                      plugins.tsx (one category per plugin and the browser's area),
+                      onboarding.tsx (the first-run flow, drawn in the settings' place
+                      from their own items on a new profile)
                       import.tsx (the "Import" category: profiles, review, results)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);

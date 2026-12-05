@@ -184,6 +184,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             profile_notices.push(message);
         }
     }
+    // Before the settings writer or CEF could create what tells a used profile apart.
+    let new_profile = paths
+        .as_ref()
+        .is_some_and(|p| settings::is_new_profile(&p.root));
     // Read before CEF starts, so no CEF thread waits on the disk.
     let mut settings = match paths
         .as_ref()
@@ -202,6 +206,17 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
         None => settings::Settings::default(),
     };
+    // Only a new profile gets the first-run flow, shown when the window opens. Saved at
+    // once: CEF creates `Default` during this run, so a profile quit before anything
+    // else saved the settings would count as used next time and lose the flow.
+    if let (true, Some(p)) = (new_profile, &paths) {
+        settings.onboarded = false;
+        if let Err(e) = settings::save(&settings::path(&p.root), &settings) {
+            eprintln!(
+                "warning: {e}; the first-run flow is not shown again if the browser quits before it ends"
+            );
+        }
+    }
     // Data of containers the user deleted goes before CEF starts, while no request
     // context can use it. Unreadable settings define and delete nothing (the defaults
     // have no containers), so then every container's data is kept.

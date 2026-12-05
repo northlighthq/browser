@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A first-run flow on a new profile: a short welcome, then one screen each for
+  setting up saved passwords (with its recovery code; "Not now" postpones it), so that
+  passwords imported next are saved at once, importing from another browser, the
+  theme and layout with the window drawn in the choice at once, which tabs come back
+  at start, and a read-only summary of what is blocked by default. "Skip" ends it at
+  any step, and every step is also in Settings. It is shown once: finishing or
+  skipping it records that in the settings (quitting during it shows it again at the
+  next start), and existing profiles never see it. Nothing is reported about it.
 - The window no longer shows an empty sidebar, a white page and the page jumping down
   while the interface loads at startup. It shows the theme's background until the
   interface has drawn, then fades the interface in. When that takes longer than a

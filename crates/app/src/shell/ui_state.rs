@@ -52,6 +52,9 @@ struct UiState<'a> {
     groups: &'a [Group],
     settings: UiSettings<'a>,
     settings_open: bool,
+    /// The settings are open for the first-run flow, which the UI page shows in their
+    /// place until it is finished or skipped.
+    onboarding: bool,
     /// The theme gallery and editor; only while the settings are open.
     themes: Option<UiThemes<'a>>,
     /// Settings, Chromium; only while the settings are open.
@@ -559,6 +562,7 @@ pub(super) fn send_pending_state() {
                 glass: appearance.glass,
             },
             settings_open: s.settings_open,
+            onboarding: s.settings_open && !s.onboarded,
             themes: s.settings_open.then(|| ui_themes(s, variant)),
             chromium: s.settings_open.then(|| ui_chromium(s)),
             backups: s.settings_open.then(|| backups::ui_backups(s)),

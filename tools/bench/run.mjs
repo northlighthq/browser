@@ -457,6 +457,9 @@ async function startCompositor() {
 async function launch(target, url) {
   const t = TARGETS[target];
   const profile = mkdtempSync(join(tmpdir(), "browser-bench-"));
+  // Settings of their own, so our first-run flow does not cover the window (it hides
+  // the pages); `{}` keeps every default and is read by older builds too.
+  if (t.kind === "ours") writeFileSync(join(profile, "settings.json"), "{}");
   const port = await freePort();
   const args = [...(t.kind === "chromium" ? CHROMIUM_ARGS : []), `--user-data-dir=${profile}`,
                 `--remote-debugging-port=${port}`, ...t.switches, ...extra, url];
