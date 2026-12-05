@@ -41,9 +41,9 @@ All notable changes to this project are documented in this file. The format is b
   which opens a new window where they are let go, and dragging them onto another
   window's sidebar, which shows where they will land as within a window. A window
   keeps at least one tab of its own when tabs are dragged out. Tabs dropped on another
-  application give it their addresses and also move to a new window. On Wayland,
-  where the window cannot tell where the pointer is on the screen, dragging out is
-  untested.
+  application give it their addresses (only tabs of the default session) and also
+  move to a new window. On Wayland, where the window cannot tell where the pointer is
+  on the screen, dragging out is untested.
 - Restored sessions bring back every window, with its place on the screen, the
   workspace it showed and the tab it showed; sessions saved by earlier versions come
   back in one window as before.
@@ -1130,6 +1130,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Dragging a private or container tab no longer hands its address to what it is
+  dropped on (another window's page, a text field, another application); tabs of the
+  default session still give theirs.
 - A copied password or recovery code is cleared from the clipboard after 30 s also when
   the window it was copied in closed before: another window clears it, and if none
   can, the window says so.

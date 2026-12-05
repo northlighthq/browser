@@ -212,6 +212,7 @@ await runSuite([
   sessions.protectedContainerRefused,
   sessions.deleteContainer,
   sessions.shieldInSessions,
+  sessions.dragsKeepSessionAddresses,
   gestures.eventsLogged,
   gestures.shortcuts,
   gestures.reloadBypassingCache,

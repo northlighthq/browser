@@ -113,10 +113,17 @@ function dragged(id: number): Payload {
   return { kind: "tab", ids: s.includes(id) ? [...s] : [id] };
 }
 
-/** Web addresses of the tabs a drag carries, handed to other applications. */
+/**
+ * Web addresses of the tabs a drag carries, handed to other applications. Only tabs of
+ * the default session: what a drag carries reaches whatever it is dropped on, another
+ * window's page included, and a private or container tab's address would leave its
+ * session there.
+ */
 const urlsOf = (p: Payload) =>
   carried(p)
-    .map((t) => tabById(t)?.url ?? "")
+    .map((t) => tabById(t))
+    .filter((t) => t?.session.kind === "default")
+    .map((t) => t?.url ?? "")
     .filter((u) => /^(https?|file):/.test(u));
 
 /** The rows (and tiles) of the tabs a drag carries. */
