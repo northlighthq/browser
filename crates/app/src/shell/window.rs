@@ -478,6 +478,7 @@ wrap_task! {
         fn execute(&self) {
             fit_startup_cover(self.window);
             rearrange(self.window);
+            refresh_sidebar_screen(self.window);
         }
     }
 }
@@ -787,6 +788,26 @@ fn adopt_sidebar(w: WindowId, window: &Window) -> Result<(), String> {
     place_sidebar(w);
     overlay.set_visible(1);
     Ok(())
+}
+
+/// Tells window `w`'s UI page the window's new place and size on the screen (its
+/// `screenX` and `outerWidth`, which the sidebar's tab drags compare with where they
+/// were let go). A page in an overlay learns them only when the overlay's own bounds
+/// change, which a window that changed only its width does not do: the overlay is
+/// sized one DIP narrower and back.
+fn refresh_sidebar_screen(w: WindowId) {
+    let Some(overlay) = with_shell(|s| s.win(w).sidebar_overlay.clone()) else {
+        return;
+    };
+    let bounds = overlay.bounds();
+    if bounds.width < 2 {
+        return;
+    }
+    overlay.set_bounds(Some(&Rect {
+        width: bounds.width - 1,
+        ..bounds
+    }));
+    overlay.set_bounds(Some(&bounds));
 }
 
 /// Puts window `w`'s UI view's overlay over the sidebar's room, as wide as a wide
