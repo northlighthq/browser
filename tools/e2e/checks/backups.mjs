@@ -134,8 +134,8 @@ export const exportedWithRecoveryCode = check("a backup protected by a recovery 
   let path = null;
   try {
     await backupsState();
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Backups")).click(); true`);
-    await waitFor("the Backups category", () => ui.eval("!!document.querySelector('#backup-export')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Import & backups")).click(); true`);
+    await waitFor("the Import & backups category", () => ui.eval("!!document.querySelector('#backup-export')"));
     await command({ cmd: "backups", action: { do: "export" } });
     path = await waitFor("exported", async () => (await uiState()).backups?.exported, 60000);
     const code = await waitFor("the code shown", () => ui.eval(`document.querySelector(".backups-code code")?.textContent ?? null`));
