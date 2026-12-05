@@ -114,6 +114,8 @@ actions! {
     FindPrevious = "find.previous",
     /// Opens the history sheet in the sidebar (carried out by the UI page).
     HistoryShow = "history.show",
+    /// Opens the tab search sheet in the sidebar (carried out by the UI page).
+    TabsSearch = "tabs.search",
     SplitCenter = "split.center",
     SplitClose = "split.close",
     NavBack = "nav.back",
@@ -245,6 +247,7 @@ impl MenuAction {
             MenuAction::PagePrint => Action::Print,
             MenuAction::PageSave => Action::SavePage,
             MenuAction::HistoryShow => Action::ShowHistory,
+            MenuAction::TabsSearch => Action::SearchTabs,
             MenuAction::DownloadsShow => Action::ShowDownloads,
             MenuAction::FindNext => Action::FindNext,
             MenuAction::FindPrevious => Action::FindPrevious,

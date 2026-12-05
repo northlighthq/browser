@@ -340,6 +340,7 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::SavePage, VK_S, CONTROL),
     (Action::ToggleBookmark, VK_D, CONTROL),
     (Action::ToggleFullscreen, VK_F11, 0),
+    (Action::SearchTabs, VK_A, CONTROL | SHIFT),
 ];
 
 /// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
@@ -419,6 +420,7 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::SavePage, VK_S, CONTROL),
     (Action::ToggleBookmark, VK_D, CONTROL),
     (Action::ToggleFullscreen, VK_F11, 0),
+    (Action::SearchTabs, VK_A, CONTROL | SHIFT),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin

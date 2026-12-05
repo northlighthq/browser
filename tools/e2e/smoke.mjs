@@ -164,6 +164,7 @@ await runSuite([
   layout.topBarAndSidebarSide,
   layout.everyOwnLayout,
   workspaces.keepOwnTabs,
+  workspaces.tabSearch,
   menus.tabMenuPins,
   menus.sidebarMenus,
   menus.keyboardMenus,

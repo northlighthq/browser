@@ -89,6 +89,10 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
             run(w, Command::ToggleBookmark { id });
             Ok(())
         }
+        (actions::Action::SearchTabs, None) => {
+            perform_in_ui(w, MenuAction::TabsSearch, None, None);
+            Ok(())
+        }
         (actions::Action::ShowDownloads, None) => {
             perform_in_ui(w, MenuAction::DownloadsShow, None, None);
             Ok(())

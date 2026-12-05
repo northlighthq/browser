@@ -66,6 +66,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   save_page: "Save page",
   toggle_bookmark: "Bookmark the page",
   toggle_fullscreen: "Full screen",
+  search_tabs: "Search tabs",
   lock_everything: "Lock everything",
   print: "Print (saves a PDF)",
 };
@@ -74,7 +75,7 @@ export const ACTION_LABELS: Record<Action, string> = {
 const GROUPS: { title: string; actions: Action[]; folded?: { label: string; actions: Action[] } }[] = [
   {
     title: "Tabs",
-    actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"],
+    actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "search_tabs", "close_split"],
     folded: {
       label: "Show tab 1 to 8, or the last tab",
       actions: ["select_tab_1", "select_tab_2", "select_tab_3", "select_tab_4", "select_tab_5", "select_tab_6", "select_tab_7", "select_tab_8", "select_last_tab"],

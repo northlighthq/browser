@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
+  finds open tabs in every workspace by title or address; Enter or a click shows the
+  tab, switching to its workspace.
 - F11 makes the window fill the screen, or gives it back its size; the sidebar stays.
   Pressed while a page has the window, it gives the window back, like Escape.
 - Ctrl+S saves the page and Ctrl+D bookmarks it, or removes its bookmark. A page that

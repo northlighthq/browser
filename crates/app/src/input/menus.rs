@@ -1142,6 +1142,7 @@ const ENTRIES: &[Entry] = &[
     item(C::Sidebar, 0, A::TabNewPrivate, "New private tab").icon(I::Private),
     item(C::Sidebar, 0, A::WindowNew, "New window").icon(I::Window),
     item(C::Sidebar, 0, A::TabReopen, "Reopen closed tab").enabled("closed_tabs").icon(I::Reload),
+    item(C::Sidebar, 0, A::TabsSearch, "Search tabs").icon(I::Search),
     item(C::Sidebar, 1, A::SidebarToggleCompact, "Compact sidebar").checked("compact").icon(I::Sidebar),
     submenu(C::Sidebar, 1, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Sidebar, 1, A::SettingsOpen, "Settings").icon(I::Gear),
