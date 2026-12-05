@@ -48,6 +48,8 @@ struct UiState<'a> {
     warning: Option<UiWarning<'a>>,
     /// The active tab skipped a SponsorBlock segment a moment ago.
     skip_notice: Option<sponsorblock::UiSkipNotice>,
+    /// This window's "Clear" closed tabs a moment ago; its Undo reopens them.
+    clear_notice: Option<UiClearNotice>,
     light: bool,
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
@@ -106,6 +108,18 @@ struct UiState<'a> {
     plugins: Vec<UiPlugin>,
     /// Plugins' notices, each named after its plugin.
     plugin_notices: Vec<UiPluginNotice>,
+}
+
+/// The notice after "Clear" closed tabs, as the sidebar shows it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiClearNotice {
+    id: u32,
+    /// How many tabs it closed.
+    count: u32,
+    /// Its Undo has tabs to reopen: not when every closed tab was private.
+    undoable: bool,
 }
 
 /// Blocking in the active tab, as the address bar shows it.
@@ -669,6 +683,15 @@ fn send_state(w: WindowId) {
                 }),
             warning: ui_warning(s, active),
             skip_notice: s.sponsorblock.notice_for(active),
+            clear_notice: s
+                .cleared
+                .as_ref()
+                .filter(|c| c.window == w)
+                .map(|c| UiClearNotice {
+                    id: c.id,
+                    count: u32::try_from(c.count).unwrap_or(u32::MAX),
+                    undoable: !c.tabs.is_empty(),
+                }),
             prompt: s
                 .prompts
                 .iter()

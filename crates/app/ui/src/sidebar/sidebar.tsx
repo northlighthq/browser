@@ -29,6 +29,8 @@ import { PasswordSheetSlot, sheetCard } from "../sheets/passwords";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
 import { placed, status, ui } from "../app/store";
 import { NewTabRow } from "./tablist/newtab";
+import { TabsDivider } from "./tablist/divider";
+import { ClearNotice } from "./clearnotice";
 import { PinnedGrid } from "./tablist/pinned";
 import { TabRows } from "./tablist/rows";
 import { acceptsRows, dropInList, rowsMoving, setSlot, shownTabs, slotFromY, viewedWorkspace } from "./tablist/state";
@@ -207,6 +209,7 @@ export function Sidebar() {
       <PluginSlot placement="sidebar.top" />
       <PluginSlot placement="sidebar.compact" />
       <PinnedGrid />
+      <TabsDivider />
       <div
         class="list"
         classList={{ moving: rowsMoving() }}
@@ -299,6 +302,9 @@ export function Sidebar() {
       <PluginSlot placement="sidebar.bottom" />
       <Show when={ui.skipNotice} keyed>
         {(notice) => <SkipNotice notice={notice} />}
+      </Show>
+      <Show when={!ui.skipNotice && ui.clearNotice} keyed>
+        {(notice) => <ClearNotice notice={notice} />}
       </Show>
       <span class="status" classList={{ visible: status() !== "" }} title={status()} aria-live="polite">
         {status()}

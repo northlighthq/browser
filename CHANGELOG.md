@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A line between the pinned tabs and the others, with "Clear", which closes the
+  workspace's unpinned tabs. A notice in the sidebar offers Undo for a few seconds,
+  which reopens them in their order; private tabs cannot be reopened. When no pinned
+  tab is left, a new tab takes their place. The first-run flow's Look step also offers
+  the new tab button's place, above the tabs or after them.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's

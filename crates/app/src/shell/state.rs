@@ -28,6 +28,20 @@ pub(super) struct TabDrag {
     pub(super) serial: u64,
 }
 
+/// Tabs closed together by "Clear" under the pinned tabs (`dispatch::tab::clear_tabs`).
+pub(super) struct Cleared {
+    pub(super) id: u32,
+    pub(super) window: WindowId,
+    /// How many tabs it closed, private ones included.
+    pub(super) count: usize,
+    /// The URL and session of each tab its Undo reopens, in list order; private tabs are
+    /// not among them, since their session ends with them.
+    pub(super) tabs: Vec<(String, Session)>,
+    /// The new tab it opened because nothing else was left; its Undo closes it again
+    /// while it still shows the new tab page.
+    pub(super) placeholder: Option<TabId>,
+}
+
 #[derive(Default)]
 pub(super) struct Shell {
     /// The browser's windows, in the order they opened (see `WindowState`).
@@ -113,6 +127,9 @@ pub(super) struct Shell {
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
     pub(super) closed: Vec<(String, Session)>,
+    /// The tabs the last "Clear" closed, while its notice can still bring them back.
+    pub(super) cleared: Option<Cleared>,
+    pub(super) next_cleared: u32,
     /// Questions waiting for the user, oldest first.
     pub(super) prompts: Vec<Prompt>,
     pub(super) next_prompt: u32,

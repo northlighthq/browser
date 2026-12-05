@@ -392,6 +392,107 @@ pub(super) fn close_tabs(w: WindowId, ids: &[TabId]) -> Result<(), String> {
     Ok(())
 }
 
+/// How long the notice of a "Clear" stays, in ms; long enough to reach its Undo.
+const CLEARED_NOTICE_MS: i64 = 6000;
+
+/// Closes the unpinned tabs of the workspace on screen ("Clear" under the pinned tabs).
+/// A workspace that would be left without tabs gets a new tab first, so that the window
+/// stays open. The closed tabs are kept for the notice's Undo until it goes.
+pub(super) fn clear_tabs(w: WindowId) -> Result<(), String> {
+    let (ids, tabs, all) = with_shell(|s| {
+        let all = workspace_tabs(s, w, s.win(w).active_workspace);
+        let ids: Vec<TabId> = all
+            .iter()
+            .copied()
+            .filter(|id| s.entries.get(id).is_some_and(|e| !e.pinned))
+            .collect();
+        let tabs = ids
+            .iter()
+            .filter_map(|id| s.entries.get(id))
+            .filter(|e| records_history(s, e.session))
+            .map(|e| (e.url.clone(), e.session))
+            .collect::<Vec<_>>();
+        (ids, tabs, all.len())
+    });
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut placeholder = None;
+    if ids.len() == all {
+        new_tab(w, NEW_TAB_URL, Open::Normal, None)?;
+        placeholder = with_shell(|s| s.win(w).tabs.active());
+    } else {
+        let next = with_shell(|s| {
+            tabs::after_closing(
+                &workspace_tabs(s, w, s.win(w).active_workspace),
+                &ids,
+                s.win(w).tabs.active(),
+            )
+        });
+        if let Some(next) = next {
+            activate(next, true);
+        }
+    }
+    for &id in &ids {
+        close_tab(w, Some(id));
+    }
+    let notice = with_shell(|s| {
+        s.next_cleared = s.next_cleared.wrapping_add(1);
+        let id = s.next_cleared;
+        s.cleared = Some(Cleared {
+            id,
+            window: w,
+            count: ids.len(),
+            tabs,
+            placeholder,
+        });
+        id
+    });
+    push_state();
+    schedule(ClearedExpiry::new(notice), CLEARED_NOTICE_MS);
+    Ok(())
+}
+
+wrap_task! {
+    struct ClearedExpiry {
+        id: u32,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            let id = self.id;
+            let gone = with_shell(|s| s.cleared.take_if(|c| c.id == id).is_some());
+            if gone {
+                push_state();
+            }
+        }
+    }
+}
+
+/// Reopens the tabs of "Clear" notice `notice` in its window, in their order, after the
+/// active tab, and closes the new tab it opened if that is still unused. A notice that
+/// is gone does nothing.
+pub(super) fn undo_clear(notice: u32) -> Result<(), String> {
+    let cleared = with_shell(|s| s.cleared.take_if(|c| c.id == notice));
+    push_state();
+    let Some(cleared) = cleared else {
+        return Ok(());
+    };
+    if !with_shell(|s| s.windows.contains_key(&cleared.window)) {
+        return Ok(());
+    }
+    for (url, session) in &cleared.tabs {
+        new_tab(cleared.window, url, Open::FromOpener(*session), None)?;
+    }
+    let untouched = cleared
+        .placeholder
+        .filter(|&id| with_shell(|s| s.entries.get(&id).is_some_and(|e| e.url == NEW_TAB_URL)));
+    if let Some(id) = untouched {
+        close_tab(cleared.window, Some(id));
+    }
+    Ok(())
+}
+
 /// Closes the selection, or the active tab when nothing is selected (Ctrl+W).
 pub(super) fn close_selection_or_active(w: WindowId) -> Result<(), String> {
     let selected = with_shell(|s| selected(s, w));

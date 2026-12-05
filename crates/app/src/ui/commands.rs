@@ -185,6 +185,9 @@ pub enum Command {
     CloseTabs {
         ids: Vec<TabId>,
     },
+    /// Closes the unpinned tabs of the workspace on screen ("Clear" under the pinned
+    /// tabs); a notice offers to reopen them for a few seconds.
+    ClearTabs,
     /// Pins a tab (listed above the other tabs) or unpins it.
     SetPinned {
         id: TabId,
@@ -610,6 +613,10 @@ pub enum Command {
     },
     /// Plays the segment a skip notice is about after all (its Undo).
     UndoSkip {
+        notice: u32,
+    },
+    /// Reopens the tabs a "Clear" closed (its notice's Undo).
+    UndoClear {
         notice: u32,
     },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
@@ -1171,6 +1178,8 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
         Command::CloseTabs { .. } => Emits(&[K::TabClosed, K::TabActivated]),
+        Command::ClearTabs => Emits(&[K::TabClosed, K::TabCreated, K::TabActivated]),
+        Command::UndoClear { .. } => Emits(&[K::TabCreated, K::TabActivated]),
         Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
@@ -2134,6 +2143,8 @@ mod tests {
                 sponsorblock: crate::media::sponsorblock::Choices::default(),
             },
             Command::UndoSkip { notice: 1 },
+            Command::ClearTabs,
+            Command::UndoClear { notice: 1 },
             Command::RunAction {
                 action: Action::Reload,
             },

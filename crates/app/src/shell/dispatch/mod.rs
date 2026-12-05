@@ -78,6 +78,8 @@ pub(super) fn run(w: WindowId, command: Command) {
             Ok(())
         }
         Command::CloseTabs { ids } => close_tabs(w, &ids),
+        Command::ClearTabs => clear_tabs(w),
+        Command::UndoClear { notice } => undo_clear(notice),
         Command::CloseTabUnprompted => close_card_tab_unprompted(w),
         Command::Activate { id, focus } => {
             activate(id, focus);
