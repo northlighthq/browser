@@ -1130,6 +1130,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- A copied password or recovery code is cleared from the clipboard after 30 s also when
+  the window it was copied in closed before: another window clears it, and if none
+  can, the window says so.
 - Password cards stay in their window: a card takes answers only from the window that
   shows it, a save offered in another window's tab gets a card of its own there instead
   of taking over the open one, and a revealed or copied password goes only to the

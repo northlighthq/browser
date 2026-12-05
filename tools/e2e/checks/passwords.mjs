@@ -9,8 +9,8 @@
 // That check, and "a saved password typed or sent on another site" after it, rely on
 // the password check being on, as it is by default. "a login
 // saved while locked" adds a second login on the fixture's site, which "with hints on"
-// fills from a hint. "a password card in another window" opens a second window, uses
-// the saved login there and closes it.
+// fills from a hint. "a password card in another window" and "a password copied in a
+// window that closes" open a second window, use the saved login there and close it.
 // shutdown.mjs searches the profile for the passwords after exit.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -1107,6 +1107,22 @@ export const cardsStayInTheirWindow = check("a password card in another window t
     await closeWindow(second);
   }
 });
+
+export const clipboardClearedAfterItsWindow = check("a password copied in a window that closes still leaves the clipboard after 30 s", async () => {
+  const { second, alice } = await secondWindowAtPasswords();
+  let copied;
+  try {
+    await commandIn(second.session, { cmd: "passwords", action: { do: "copy", id: alice.id } });
+    await confirmIn(second.session);
+    copied = Date.now();
+    await waitFor("copied", async () => (await clipboardText()) === loginPassword);
+  } finally {
+    await closeWindow(second);
+  }
+  await sleep(Math.max(0, copied + 31000 - Date.now()));
+  const after = await clipboardText();
+  if (after === loginPassword) throw new Error("the password is still on the clipboard 30 s after its window closed");
+}, 90000);
 
 export const settingsCardsInTheirColumn = check("a card from Passwords & keys rises as a sheet in the settings' column, not over the page", async () => {
   await command({ cmd: "set_settings_open", open: true });

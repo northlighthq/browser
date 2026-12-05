@@ -251,6 +251,7 @@ await runSuite([
   permissions.protectedStreamForgotten,
   passwords.revealAndCopy,
   passwords.cardsStayInTheirWindow,
+  passwords.clipboardClearedAfterItsWindow,
   passwords.settingsCardsInTheirColumn,
   passwords.listedNotExported,
   // The importer is Linux-only; it needs the Passwords keyring set up above.
