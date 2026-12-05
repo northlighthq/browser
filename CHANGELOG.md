@@ -26,7 +26,9 @@ All notable changes to this project are documented in this file. The format is b
   notice in the sidebar offers Undo for a few seconds; other kinds of segments
   (self-promotion, intros, endcards and more) can be chosen one by one. Each new video
   is looked up at sponsor.ajay.app with only 5 characters of a hash of its id, without
-  cookies or the page's address. The segment data is SponsorBlock's, under CC BY-NC-SA
+  cookies or the page's address. Answers are kept in memory for each session apart
+  (private tabs and each container their own, gone when the session ends), and at most
+  two lookups run at once. The segment data is SponsorBlock's, under CC BY-NC-SA
   4.0. Shorts and players embedded in other sites are not covered.
 - More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
   menus, opens a window with its own sidebar, tabs and layout. Each window shows one

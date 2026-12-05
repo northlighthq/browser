@@ -3,15 +3,17 @@
 //! and the notice with its Undo after a skip.
 //!
 //! The video comes from the address the browser committed for the tab's main frame,
-//! never from the page. Lookups run on a worker thread outside Chromium's network
+//! never from the page. Lookups run on worker threads outside Chromium's network
 //! stack, only while the feature is on, and send only a prefix of the video id's hash
-//! (`media::sponsorblock`). A renderer's report of a skip is checked against what the
-//! browser sent that tab, and the notice is built from the browser's own data.
+//! (`media::sponsorblock`). Answers are kept per session (`sb::Lookups`), so how soon
+//! a page gets its skip script says nothing about what another session looked up. A
+//! renderer's report of a skip is checked against what the browser sent that tab, and
+//! the notice is built from the browser's own data.
 
 use super::*;
 use crate::media::lookup;
 use crate::media::sponsorblock::{
-    self as sb, Answer, Cache, Category, Choices, Endpoint, MSG_SEGMENTS, MSG_SKIPPED, MSG_UNDO,
+    self as sb, Answer, Category, Choices, Endpoint, Lookups, MSG_SEGMENTS, MSG_SKIPPED, MSG_UNDO,
     Segment,
 };
 
@@ -25,10 +27,8 @@ const REPEAT_GAP: Duration = Duration::from_secs(2);
 pub(super) struct SponsorBlock {
     pub(super) choices: Choices,
     endpoint: Endpoint,
-    /// Answers by video id (see `sb::Cache`).
-    cache: Cache,
-    /// Videos whose lookup is running.
-    pending: HashSet<String>,
+    /// Answers and lookups by session and video id (see `sb::Lookups`).
+    lookups: Lookups<Session>,
     /// What each tab's renderer was last sent; skip reports index into it.
     sent: HashMap<TabId, Sent>,
     notice: Option<Notice>,
@@ -74,6 +74,11 @@ impl SponsorBlock {
         }
     }
 
+    /// `session` ended: its answers go with it.
+    pub(super) fn session_ended(&mut self, session: Session) {
+        self.lookups.forget(session);
+    }
+
     /// The notice to show while `active` is the window's active tab.
     pub(super) fn notice_for(&self, active: Option<TabId>) -> Option<UiSkipNotice> {
         let notice = self.notice.as_ref().filter(|n| Some(n.tab) == active)?;
@@ -94,7 +99,7 @@ fn now_secs() -> u64 {
 
 enum Step {
     Send(Browser, String, Vec<Segment>),
-    Lookup(String),
+    Lookup(Session, String),
 }
 
 /// UI thread: tab `tab` committed an address in its main frame (a new page, or a
@@ -107,6 +112,7 @@ pub(super) fn page_changed(tab: TabId) {
     let (step, notice_gone) = with_shell(|s| {
         let s = &mut *s;
         let entry = s.entries.get(&tab);
+        let session = entry.map_or(Session::Default, |e| e.session);
         let state = &mut s.sponsorblock;
         let video = entry
             .filter(|_| state.choices.enabled)
@@ -125,7 +131,8 @@ pub(super) fn page_changed(tab: TabId) {
                 .sent
                 .remove(&tab)
                 .map(|old| Step::Send(browser, old.video, Vec::new())),
-            (Some(video), Some(browser)) => match state.cache.get(&video, now_secs()) {
+            (Some(video), Some(browser)) => match state.lookups.answer(session, &video, now_secs())
+            {
                 Some(Answer::Found(all)) => {
                     let chosen = sb::chosen(all, &state.choices);
                     state.sent.insert(
@@ -140,9 +147,9 @@ pub(super) fn page_changed(tab: TabId) {
                 // Not asked again until the failure expires; nothing is skipped.
                 Some(Answer::Failed) => None,
                 None => state
-                    .pending
-                    .insert(video.clone())
-                    .then_some(Step::Lookup(video)),
+                    .lookups
+                    .request(session, &video)
+                    .then_some(Step::Lookup(session, video)),
             },
         };
         (step, notice_gone)
@@ -152,7 +159,7 @@ pub(super) fn page_changed(tab: TabId) {
     }
     match step {
         Some(Step::Send(browser, video, segments)) => send_segments(&browser, &video, &segments),
-        Some(Step::Lookup(video)) => start_lookup(video),
+        Some(Step::Lookup(session, video)) => start_lookup(session, video),
         None => {}
     }
 }
@@ -197,24 +204,47 @@ fn send_segments(browser: &Browser, video: &str, segments: &[Segment]) {
     frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
 }
 
-/// Looks up `video` on a worker thread; the answer comes back to the UI thread.
-fn start_lookup(video: String) {
-    let endpoint = with_shell(|s| s.sponsorblock.endpoint.clone());
-    let id = video.clone();
-    let spawned = std::thread::Builder::new()
-        .name("sponsorblock".into())
-        .spawn(move || {
-            let result = lookup::segments(&endpoint, &id);
-            to_ui(Box::new(move || lookup_done(id, result)));
-        });
-    if let Err(e) = spawned {
-        eprintln!("warning: sponsorblock: cannot start a lookup thread: {e}");
-        with_shell(|s| s.sponsorblock.pending.remove(&video));
+/// Whether a tab of `session` shows `video`.
+fn shown_in(
+    entries: &HashMap<TabId, TabEntry>,
+    endpoint: &Endpoint,
+    session: Session,
+    video: &str,
+) -> bool {
+    entries
+        .values()
+        .any(|e| e.session == session && sb::video_id(&e.url, endpoint).as_deref() == Some(video))
+}
+
+/// Looks up `video` for `session` on a worker thread; the answer comes back to the UI
+/// thread. A thread that cannot start frees its place for the next lookup waiting.
+fn start_lookup(session: Session, video: String) {
+    let mut next = Some((session, video));
+    while let Some((session, video)) = next.take() {
+        let endpoint = with_shell(|s| s.sponsorblock.endpoint.clone());
+        let id = video.clone();
+        let spawned = std::thread::Builder::new()
+            .name("sponsorblock".into())
+            .spawn(move || {
+                let result = lookup::segments(&endpoint, &id);
+                to_ui(Box::new(move || lookup_done(session, id, result)));
+            });
+        if let Err(e) = spawned {
+            eprintln!("warning: sponsorblock: cannot start a lookup thread: {e}");
+            next = with_shell(|s| {
+                let entries = &s.entries;
+                let SponsorBlock {
+                    lookups, endpoint, ..
+                } = &mut s.sponsorblock;
+                lookups.abandon(session, &video, |s, v| shown_in(entries, endpoint, s, v))
+            });
+        }
     }
 }
 
-/// UI thread: keeps the answer and sends it to every tab that shows the video.
-fn lookup_done(video: String, result: Result<Answer, String>) {
+/// UI thread: keeps the answer for `session`, sends it to every tab of that session
+/// that shows the video, and starts the next lookup waiting.
+fn lookup_done(session: Session, video: String, result: Result<Answer, String>) {
     let answer = result.unwrap_or_else(|e| {
         eprintln!(
             "warning: sponsorblock: {e}; no segments are skipped in this video for {} s",
@@ -222,20 +252,29 @@ fn lookup_done(video: String, result: Result<Answer, String>) {
         );
         Answer::Failed
     });
-    let tabs: Vec<TabId> = with_shell(|s| {
-        let state = &mut s.sponsorblock;
-        state.pending.remove(&video);
-        state.cache.put(&video, answer, now_secs());
-        s.entries
+    let (tabs, next): (Vec<TabId>, _) = with_shell(|s| {
+        let entries = &s.entries;
+        let SponsorBlock {
+            lookups, endpoint, ..
+        } = &mut s.sponsorblock;
+        let next = lookups.finish(session, &video, answer, now_secs(), |s, v| {
+            shown_in(entries, endpoint, s, v)
+        });
+        let tabs = entries
             .iter()
             .filter(|(_, e)| {
-                sb::video_id(&e.url, &s.sponsorblock.endpoint).as_deref() == Some(video.as_str())
+                e.session == session
+                    && sb::video_id(&e.url, endpoint).as_deref() == Some(video.as_str())
             })
             .map(|(tab, _)| *tab)
-            .collect()
+            .collect();
+        (tabs, next)
     });
     for tab in tabs {
         page_changed(tab);
+    }
+    if let Some((session, video)) = next {
+        start_lookup(session, video);
     }
 }
 

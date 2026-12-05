@@ -3,8 +3,9 @@
 //!
 //! Everything here is pure: recognising a watch page and its video id, the privacy-
 //! preserving lookup address (a short prefix of the SHA-256 of the video id, never the
-//! id), reading the API's answer as hostile input, the cache of answers and the skip
-//! decision the renderer makes on every time update. The network request is in
+//! id), reading the API's answer as hostile input, the answers and lookups of each
+//! session and the skip decision the renderer makes on every time update. The network
+//! request is in
 //! `lookup`, the page side in `skipper` and the browser's side in `shell::sponsorblock`.
 //!
 //! The data is SponsorBlock's (`https://sponsor.ajay.app`), under CC BY-NC-SA 4.0 unless
@@ -12,7 +13,8 @@
 
 use crate::security::guard::Switch;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 
 /// The public API's origin.
 pub const API_ORIGIN: &str = "https://sponsor.ajay.app";
@@ -553,6 +555,106 @@ impl Cache {
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
+    }
+}
+
+/// Most lookups running at once, each on a thread of its own for up to the lookup's
+/// timeout; more wait in a queue.
+pub const MAX_RUNNING: usize = 2;
+/// Most lookups waiting; one more drops the oldest waiting, since the newest is the
+/// video the user just went to.
+pub const MAX_QUEUED: usize = 8;
+
+/// Answers and lookups, kept apart per session `S` (a request context: the default
+/// one, a container, a private session). A page can time when its skip script is
+/// installed: at once for a cached answer, after the network otherwise. One cache for
+/// every session would let a page in one session learn which videos another session
+/// looked up, linking the two; with a cache per session, timing tells it only about
+/// its own. Lookups are also bounded: [`MAX_RUNNING`] at once, [`MAX_QUEUED`] waiting,
+/// so a page that changes its address through ever new video ids costs at most that.
+#[derive(Debug)]
+pub struct Lookups<S> {
+    caches: HashMap<S, Cache>,
+    running: Vec<(S, String)>,
+    queued: VecDeque<(S, String)>,
+}
+
+impl<S> Default for Lookups<S> {
+    fn default() -> Self {
+        Self {
+            caches: HashMap::new(),
+            running: Vec::new(),
+            queued: VecDeque::new(),
+        }
+    }
+}
+
+impl<S: Copy + Eq + Hash> Lookups<S> {
+    /// The answer for `id` in `session` if it is still fresh at `now` (see [`Cache`]).
+    pub fn answer(&self, session: S, id: &str, now: u64) -> Option<&Answer> {
+        self.caches.get(&session)?.get(id, now)
+    }
+
+    /// Asks for a lookup of `id` in `session`, which has no fresh answer. Returns
+    /// whether the caller starts it now; otherwise it waits (or already runs or waits).
+    pub fn request(&mut self, session: S, id: &str) -> bool {
+        self.caches.entry(session).or_default();
+        let key = (session, id.to_string());
+        if self.running.contains(&key) || self.queued.contains(&key) {
+            return false;
+        }
+        if self.running.len() < MAX_RUNNING {
+            self.running.push(key);
+            return true;
+        }
+        if self.queued.len() >= MAX_QUEUED {
+            self.queued.pop_front();
+        }
+        self.queued.push_back(key);
+        false
+    }
+
+    /// The lookup of `id` in `session` ended with `answer` at `now`: keeps the answer
+    /// unless the session ended meanwhile. Returns the next lookup to start, skipping
+    /// the waiting ones no longer `wanted` (no tab of their session shows the video).
+    pub fn finish(
+        &mut self,
+        session: S,
+        id: &str,
+        answer: Answer,
+        now: u64,
+        wanted: impl Fn(S, &str) -> bool,
+    ) -> Option<(S, String)> {
+        if let Some(cache) = self.caches.get_mut(&session) {
+            cache.put(id, answer, now);
+        }
+        self.abandon(session, id, wanted)
+    }
+
+    /// The lookup of `id` in `session` ended without an answer to keep (it could not
+    /// start). Returns the next lookup to start, as [`Lookups::finish`] does.
+    pub fn abandon(
+        &mut self,
+        session: S,
+        id: &str,
+        wanted: impl Fn(S, &str) -> bool,
+    ) -> Option<(S, String)> {
+        self.running.retain(|(s, i)| !(*s == session && i == id));
+        while self.running.len() < MAX_RUNNING {
+            let (s, i) = self.queued.pop_front()?;
+            if wanted(s, &i) {
+                self.running.push((s, i.clone()));
+                return Some((s, i));
+            }
+        }
+        None
+    }
+
+    /// `session` ended: its answers and waiting lookups go, and the answer of one still
+    /// running is dropped when it comes.
+    pub fn forget(&mut self, session: S) {
+        self.caches.remove(&session);
+        self.queued.retain(|(s, _)| *s != session);
     }
 }
 
@@ -1104,5 +1206,77 @@ mod tests {
         // Expired entries go first.
         cache.put("latelatelat", Answer::Failed, MAX_CACHED as u64 + FOUND_TTL);
         assert_eq!(cache.len(), 1);
+    }
+
+    const DEFAULT: u32 = 0;
+    const PRIVATE: u32 = 1;
+    const ANY: fn(u32, &str) -> bool = |_, _| true;
+
+    #[test]
+    fn an_answer_in_one_session_is_no_answer_in_another() {
+        let mut lookups = Lookups::default();
+        let found = Answer::Found(vec![segment(Category::Sponsor, 1.0, 2.0)]);
+        assert!(lookups.request(DEFAULT, ID));
+        lookups.finish(DEFAULT, ID, found.clone(), 1000, ANY);
+        assert_eq!(lookups.answer(DEFAULT, ID, 1000), Some(&found));
+        // The private session looks the video up itself, as if nobody had.
+        assert_eq!(lookups.answer(PRIVATE, ID, 1000), None);
+        assert!(lookups.request(PRIVATE, ID));
+        // A failure is kept per session too.
+        lookups.finish(PRIVATE, ID, Answer::Failed, 1000, ANY);
+        assert_eq!(lookups.answer(PRIVATE, ID, 1000), Some(&Answer::Failed));
+        assert_eq!(lookups.answer(DEFAULT, ID, 1000), Some(&found));
+    }
+
+    #[test]
+    fn a_running_lookup_in_one_session_does_not_hold_back_another() {
+        let mut lookups = Lookups::default();
+        assert!(lookups.request(DEFAULT, ID));
+        // The same video in the same session waits for the running lookup...
+        assert!(!lookups.request(DEFAULT, ID));
+        // ...but another session starts its own.
+        assert!(lookups.request(PRIVATE, ID));
+    }
+
+    #[test]
+    fn an_ended_session_loses_its_answers_and_a_late_answer_is_dropped() {
+        let mut lookups = Lookups::default();
+        assert!(lookups.request(PRIVATE, ID));
+        lookups.forget(PRIVATE);
+        lookups.finish(PRIVATE, ID, Answer::Found(vec![]), 1000, ANY);
+        assert_eq!(lookups.answer(PRIVATE, ID, 1000), None);
+        assert!(lookups.request(DEFAULT, "jNQXAC9IVRw"));
+        lookups.finish(DEFAULT, "jNQXAC9IVRw", Answer::Found(vec![]), 1000, ANY);
+        lookups.forget(DEFAULT);
+        assert_eq!(lookups.answer(DEFAULT, "jNQXAC9IVRw", 1000), None);
+    }
+
+    /// The ids `0000000000n`, distinct for each `n`.
+    fn id(n: usize) -> String {
+        format!("{n:011}")
+    }
+
+    #[test]
+    fn lookups_are_bounded_and_the_oldest_waiting_is_dropped() {
+        let mut lookups = Lookups::default();
+        let started: Vec<bool> = (0..MAX_RUNNING + MAX_QUEUED + 3)
+            .map(|n| lookups.request(DEFAULT, &id(n)))
+            .collect();
+        // Only the first ones start; the rest wait, at most MAX_QUEUED of them.
+        assert!(started[..MAX_RUNNING].iter().all(|s| *s));
+        assert!(started[MAX_RUNNING..].iter().all(|s| !*s));
+        // The first answer starts the oldest waiting lookup still in the queue: the
+        // three oldest were dropped for the three newest.
+        let next = lookups.finish(DEFAULT, &id(0), Answer::Found(vec![]), 1000, ANY);
+        assert_eq!(next, Some((DEFAULT, id(MAX_RUNNING + 3))));
+        // A dropped lookup is asked again when its page asks again.
+        assert!(!lookups.request(DEFAULT, &id(MAX_RUNNING)));
+        // Waiting lookups no tab wants any longer are skipped.
+        let wanted = |_: u32, i: &str| i == id(MAX_RUNNING + MAX_QUEUED + 2);
+        let next = lookups.finish(DEFAULT, &id(1), Answer::Found(vec![]), 1000, wanted);
+        assert_eq!(next, Some((DEFAULT, id(MAX_RUNNING + MAX_QUEUED + 2))));
+        // A lookup that could not start frees its place.
+        let next = lookups.abandon(DEFAULT, &id(MAX_RUNNING + 3), ANY);
+        assert_eq!(next, Some((DEFAULT, id(MAX_RUNNING))));
     }
 }

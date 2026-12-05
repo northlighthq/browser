@@ -158,6 +158,7 @@ await runSuite([
   sponsorblock.sponsorBlockOffSendsNothing,
   sponsorblock.sponsorBlockSkipsAndUndoes,
   sponsorblock.sponsorBlockFollowsSpaNavigation,
+  sponsorblock.sponsorBlockSessionsApart,
   layout.compactSidebar,
   layout.compactShortcutGlides,
   layout.compactSidebarPeeks,

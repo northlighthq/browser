@@ -68,14 +68,33 @@ covered in this version.
 on a worker thread with `ureq`: https only, no redirects, a 5 s timeout, a 1 MiB answer
 limit, a fresh agent per request (no cookies), and no `Referer` or `Origin`. It always
 asks for the same eight categories whatever the user chose, so requests reveal nothing
-about the choices and one answer serves every choice. `actionType` is left to its
+to the network about the choices and one answer serves every choice (the page is
+another matter, below). `actionType` is left to its
 default, `skip`. The answer is parsed as hostile input (`media::sponsorblock::parse_answer`):
 only the entry whose `videoID` equals the id, only known categories and `skip` actions,
 finite times with `0 <= start < end`, at most 64 segments. Answers (none included) are
-kept in memory for 30 minutes, failures for 60 seconds, at most 512 videos; nothing is
-written to the profile. A failure is a `warning:` line without the video or prefix, and
-only means no skipping. Private tabs and containers look up too: the request carries
-nothing of the session, and the in-memory cache dies with the browser.
+kept in memory for 30 minutes, failures for 60 seconds, at most 512 videos per session;
+nothing is written to the profile. A failure is a `warning:` line without the video or
+prefix, and only means no skipping. Private tabs and containers look up too: the
+request carries nothing of the session.
+
+**One cache per session.** The default session, each container and each private
+session (each CEF request context) keep their own answers and their own running
+lookups (`media::sponsorblock::Lookups`); a lookup's answer goes only to the tabs of
+the session that asked. A private session's answers go when its last tab closes, a
+container's when the container is deleted, and all with the browser. A page can time
+when its skip script is installed (at once for an answer in the cache, after the
+network otherwise) by replacing `addEventListener` beforehand; with one cache for every
+session, a page in one session could thereby learn which videos another session
+looked up and link the two. With a cache per session, timing tells it only about its
+own session.
+
+**Bounded lookups.** At most two lookups run at once, each on a thread of its own for
+up to the 5 s timeout; up to eight more wait, and one more drops the oldest waiting
+(the newest is the video the user just went to). A waiting lookup whose video no tab
+of its session shows any longer is skipped, and a dropped one is asked for again when
+its page commits or loads again. No per-tab limit: the cap holds for all tabs together,
+which a page could otherwise spread its requests over.
 
 **In the page.** The browser sends the tab's main frame the video id and the segments of
 the chosen categories (`MSG_SEGMENTS`). The renderer drops the message unless its frame
@@ -132,12 +151,20 @@ and make its host count as YouTube's (over http too).
   It never learns the address, the account or cookies. A network observer sees a
   connection to sponsor.ajay.app per new video.
 - The request goes outside Chromium's network stack, like the filter lists: Chromium's
-  proxy settings do not apply (ureq reads the usual proxy environment variables), and it
-  shows in `strace`, not in the NetLog. The idle check is unaffected while the feature
-  is off, its default.
+  proxy settings do not apply (ureq reads the usual proxy environment variables:
+  `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`), nor does its secure DNS
+  (DNS over HTTPS): the host name is resolved by the system's resolver. It shows in
+  `strace`, not in the NetLog. The idle check is unaffected while the feature is off,
+  its default.
 - YouTube can make the browser look up ids of its choosing by changing the address with
-  `history.pushState`; that costs it nothing it could not do by navigating, and the
-  cache bounds the requests.
+  `history.pushState`; that costs it nothing it could not do by navigating. The cache
+  does not bound such requests (every new id misses it); the cap on lookups does: at
+  most two requests at a time, whatever the page does.
+- The page learns more than the network does. Once its skip script is installed (only
+  for a video with segments of a chosen category), YouTube's own scripts can tell that
+  the feature is on, and from which segments get skipped, which categories the user
+  chose. The shared cap on lookups also lets a page notice that lookups of other tabs
+  are running (its own wait longer), though not for which videos.
 - In the page's main world the script can be detected only by its effect (seeks after
   `timeupdate`) and only while segments are being skipped.
 - The notice is drawn in the sidebar, which a page in fullscreen hides; skips still
