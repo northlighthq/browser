@@ -203,11 +203,12 @@ pub const REFUSED: &[Refused] = &[
     },
     Refused {
         title: "The browser's own tuning",
-        reason: "Measured choices the tab governor and the Alloy runtime depend on: the background purge timing, discarding in place, no extensions, and FedCM, which crashed the browser",
+        reason: "Measured choices the tab governor and the Alloy runtime depend on: the background purge timing, discarding in place, no extensions, FedCM, which crashed the browser, and no keyboard grab for pages that lock the keyboard (ADR 0052)",
         names: &[
             "MemoryPurgeInBackground",
             "WebContentsDiscard",
             "FedCm",
+            "SystemKeyboardLock",
             "disable-extensions",
             "disable-component-extensions-with-background-pages",
             "no-experiments",
