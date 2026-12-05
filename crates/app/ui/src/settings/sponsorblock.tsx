@@ -107,7 +107,7 @@ function Saved() {
   return (
     <div class="setting">
       <span class="setting-text">
-        <span class="setting-label" id="sponsorblock-saved">
+        <span class="setting-label">
           <Show when={stats().skipped > 0} fallback="Nothing skipped yet">
             {duration(stats().saved)} saved in {stats().skipped} {stats().skipped === 1 ? "segment" : "segments"}
           </Show>
@@ -167,28 +167,28 @@ registerCategory({
       items: [
         {
           kind: "toggle",
-          id: "sponsorblock",
+          id: "enabled",
           label: "Use SponsorBlock on YouTube",
           note: "Looks up the segments of each YouTube video you open by 5 characters of a hash of its id",
           value: () => choices().enabled,
           set: (enabled) => setChoices({ enabled }),
         },
-        { kind: "custom", id: "sponsorblock-saved", label: "Time saved", render: () => <Saved /> },
+        { kind: "custom", id: "saved", label: "Time saved", render: () => <Saved /> },
       ],
     },
     {
       title: "Segments",
       items: [
-        { kind: "custom", id: "sponsorblock-legend", label: "What each choice does", render: () => <Legend /> },
+        { kind: "custom", id: "legend", label: "What each choice does", render: () => <Legend /> },
         ...CATEGORIES.map(([key, label, note, options]) => ({
           kind: "custom" as const,
-          id: `sponsorblock-${key}`,
+          id: key,
           label,
           render: () => <CategoryRow key={key} label={label} note={note} options={options} />,
         })),
         {
           kind: "range",
-          id: "sponsorblock-min-duration",
+          id: "min-duration",
           label: "Shortest segment to skip",
           note: "Shorter segments are only drawn on the progress bar",
           min: 0,
@@ -202,7 +202,7 @@ registerCategory({
     },
     {
       title: "Privacy and data",
-      items: [{ kind: "custom", id: "sponsorblock-about", label: "What is sent", render: () => <About /> }],
+      items: [{ kind: "custom", id: "about", label: "What is sent", render: () => <About /> }],
     },
   ],
 });

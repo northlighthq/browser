@@ -43,6 +43,7 @@
   const has = DOMTokenList.prototype.contains, addClass = DOMTokenList.prototype.add;
   const dropClass = DOMTokenList.prototype.remove, toggleClass = DOMTokenList.prototype.toggle;
   const create = Document.prototype.createElement, text = Document.prototype.createTextNode;
+  const docQuery = Document.prototype.querySelector;
   const append = NP.appendChild, removeChild = NP.removeChild;
   const parentOf = get(NP, "parentNode"), connected = get(NP, "isConnected"), firstOf = get(NP, "firstChild");
   const textOf = desc(NP, "textContent").set;
@@ -61,6 +62,7 @@
   // YouTube's markup, in one place. Each entry is tried in order.
   const SELECTORS = {
     player: "#movie_player, .html5-video-player",
+    video: "#movie_player video, .html5-video-player video",
     bar: ".ytp-progress-bar",
     list: ".ytp-progress-list",
     controls: ".ytp-chrome-bottom",
@@ -193,8 +195,11 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
     };
 
     // ----- Placement in the player -------------------------------------------------
+    // Without segments (the feature turned off, a video without any) nothing of ours is
+    // in the page, and nothing puts it back.
+    const idle = () => data.segments.length === 0;
     const place = () => {
-      if (media === null) return;
+      if (media === null || idle()) return;
       const player = playerOf(media);
       if (player === null) {
         if (!noPlayerSent) { noPlayerSent = true; ask("noplayer"); }
@@ -230,7 +235,27 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
         css(label, "--lift", lift + "px");
       }
       const d = call(durationOf, media);
-      if (d !== drawnFor) { drawnFor = d; drawBar(d); }
+      if (d !== drawnFor) {
+        // Not while the element plays something else (an ad, the next video before its
+        // segments came).
+        drawnFor = d;
+        const r = ask("ours", d);
+        drawBar(r !== null && r.ours === true ? d : 0);
+      }
+    };
+    // The element that plays the marked video, found before it plays (segments are
+    // drawn as soon as they arrive) or when it gets a new medium.
+    const claim = (el) => {
+      const r = ask("ours", call(durationOf, el));
+      if (r === null || r.ours !== true) return;
+      if (media !== el) { media = el; drawnFor = -1; watch(); }
+      place();
+    };
+    const findMedia = () => {
+      if (media !== null && call(connected, media)) { place(); return; }
+      let el = null;
+      try { el = call(docQuery, D, SELECTORS.video); } catch (x) { el = null; }
+      if (el !== null) claim(el);
     };
     // YouTube redraws parts of its player (theatre and fullscreen modes, its own
     // updates): check the placement again shortly after it changes, at most four times
@@ -355,7 +380,7 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
       const el = mediaTarget(e);
       if (el === null || !counts(el)) return;
       if (el !== last) { last = el; moved = 2; }
-      tick(el);
+      if (!idle()) tick(el);
     }, true);
     call(listen, W, "seeking", (e) => {
       const el = mediaTarget(e);
@@ -374,10 +399,14 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
     };
     call(listen, W, "emptied", restart, true);
     call(listen, W, "loadstart", restart, true);
-    call(listen, W, "durationchange", (e) => {
+    const metadata = (e) => {
       const el = mediaTarget(e);
-      if (el !== null && el === media) place();
-    }, true);
+      if (el === null) return;
+      if (el === media) place();
+      else if (media === null || !call(connected, media)) claim(el);
+    };
+    call(listen, W, "durationchange", metadata, true);
+    call(listen, W, "loadedmetadata", metadata, true);
     call(listen, W, "volumechange", (e) => {
       const el = mediaTarget(e);
       if (el === null || el !== last || !weMuted || call(mutedOf.get, el)) return;
@@ -423,7 +452,7 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
         detach(uiHost);
         return;
       }
-      if (media !== null) place();
+      findMedia();
       if (last !== null) moved = 2;
     };
     take(first);

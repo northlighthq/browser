@@ -150,6 +150,14 @@ impl Playback {
         &self.items
     }
 
+    /// Whether a media element of `duration` plays the video the segments were marked
+    /// on, so that the page draws them on its player.
+    pub fn ours(&self, duration: f64) -> bool {
+        duration.is_finite()
+            && duration > 0.0
+            && (0..self.items.len()).any(|i| self.fits(i, duration))
+    }
+
     fn fits(&self, i: usize, duration: f64) -> bool {
         let d = self.items[i].segment.span.video_duration;
         d == 0.0 || (d - duration).abs() <= DURATION_TOLERANCE
@@ -218,7 +226,7 @@ impl Playback {
             _ => None,
         };
         let n = self.items.len();
-        r.ours = (0..n).any(|i| self.fits(i, duration));
+        r.ours = self.ours(duration);
 
         // Automatic skips.
         let entered = (0..n).find(|&i| {

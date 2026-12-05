@@ -32,7 +32,7 @@ use super::sponsorblock::{
 use cef::*;
 use serde::Serialize;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -40,10 +40,12 @@ use std::time::{Duration, Instant};
 /// Most frames with a record; beyond it the records are cleared, which only means
 /// those frames do nothing until the browser sends their segments again.
 const MAX_FRAMES: usize = 64;
-/// Shortest time between two reports of a frame to the browser. A page that replaced
-/// the built-ins before a late install can call the script's listeners with made-up
-/// events; this bounds the messages it can make the renderer send.
-const REPORT_GAP: Duration = Duration::from_millis(200);
+/// Most reports a frame sends the browser within [`REPORT_WINDOW`]; more are dropped. A
+/// page that replaced the built-ins before a late install can call the script's
+/// listeners with made-up events; this bounds the messages it can make the renderer
+/// send, while a user's quick Undo right after a skip still counts.
+const MAX_REPORTS: usize = 8;
+const REPORT_WINDOW: Duration = Duration::from_secs(1);
 
 /// The page script; see its own header.
 const PAGE_SCRIPT: &str = include_str!("player.js");
@@ -64,8 +66,25 @@ struct Record {
     /// The video the segments are for, as the browser checked it.
     video: String,
     playback: Playback,
-    reported: Option<Instant>,
+    /// When the last reports were sent, for [`may_report`].
+    reported: VecDeque<Instant>,
     no_player: bool,
+}
+
+/// Whether a frame that sent reports at `sent` may send one more at `now`; records it
+/// if so.
+fn may_report(sent: &mut VecDeque<Instant>, now: Instant) -> bool {
+    while sent
+        .front()
+        .is_some_and(|at| now.saturating_duration_since(*at) >= REPORT_WINDOW)
+    {
+        sent.pop_front();
+    }
+    if sent.len() >= MAX_REPORTS {
+        return false;
+    }
+    sent.push_back(now);
+    true
 }
 
 thread_local! {
@@ -162,7 +181,7 @@ fn keep(frame: &Frame, context: V8Context, entry: V8Value) {
                 active: false,
                 video: String::new(),
                 playback: Playback::new(Vec::new()),
-                reported: None,
+                reported: VecDeque::new(),
                 no_player: false,
             },
         );
@@ -483,11 +502,14 @@ wrap_v8_handler! {
                         return None;
                     }
                     "unmuted" => p.unmuted_by_user(),
+                    "ours" => Reaction {
+                        ours: p.ours(number_arg(args, 1)?),
+                        ..Reaction::default()
+                    },
                     _ => return None,
                 };
                 let due = r.skipped.is_some() || r.unskipped.is_some();
-                if due && record.reported.is_none_or(|at| at.elapsed() >= REPORT_GAP) {
-                    record.reported = Some(Instant::now());
+                if due && may_report(&mut record.reported, Instant::now()) {
                     if let Some(i) = r.skipped {
                         reports.push((MSG_SKIPPED, Some(i)));
                     }
@@ -531,6 +553,27 @@ mod tests {
             page_data(&items, true),
             r##"{"segments":[{"start":2.0,"end":12.0,"action":"skip","mode":"auto","label":"Sponsor","fullLabel":"Sponsored video","colour":"#00d400"}],"reducedMotion":true}"##
         );
+    }
+
+    #[test]
+    fn reports_are_bounded_per_second_without_dropping_a_quick_undo() {
+        let start = Instant::now();
+        let mut sent = VecDeque::new();
+        // A skip and its Undo a moment later both go.
+        assert!(may_report(&mut sent, start));
+        assert!(may_report(&mut sent, start + Duration::from_millis(50)));
+        for i in 2..MAX_REPORTS {
+            assert!(may_report(
+                &mut sent,
+                start + Duration::from_millis(100 + i as u64)
+            ));
+        }
+        // A page making up events gets no more within the second.
+        assert!(!may_report(&mut sent, start + Duration::from_millis(500)));
+        assert!(!may_report(&mut sent, start + Duration::from_millis(999)));
+        // A second after the first, there is room for one again.
+        assert!(may_report(&mut sent, start + Duration::from_millis(1000)));
+        assert!(!may_report(&mut sent, start + Duration::from_millis(1001)));
     }
 
     #[test]

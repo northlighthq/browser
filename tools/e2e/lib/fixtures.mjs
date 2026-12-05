@@ -563,7 +563,7 @@ export async function startFixtures() {
 // The same server serves the API on 127.0.0.1 and, by the Host header, the watch page
 // and its media on the video host. Every API request is logged with its headers.
 export const sponsorVideoHost = "sponsorblock.localhost";
-/** Video ids of the watch pages, their segments and a decoy sharing no prefix. */
+/** Video ids of the watch pages and their segments; every answer adds a decoy video. */
 export const sponsorVideos = {
   sbVideoAAAA: [
     { segment: [2, 12], UUID: "a-sponsor", category: "sponsor", actionType: "skip", videoDuration: 30 },
@@ -571,6 +571,11 @@ export const sponsorVideos = {
     { segment: [20, 25], UUID: "a-selfpromo", category: "selfpromo", actionType: "skip", videoDuration: 30 },
   ],
   sbVideoBBBB: [{ segment: [3, 15], UUID: "b-sponsor", category: "sponsor", actionType: "skip", videoDuration: 30 }],
+  // A whole video of one category (a label, no times) and its highlight.
+  sbVideoCCCC: [
+    { segment: [0, 0], UUID: "c-full", category: "exclusive_access", actionType: "full", videoDuration: 30 },
+    { segment: [20, 20], UUID: "c-poi", category: "poi_highlight", actionType: "poi", videoDuration: 30 },
+  ],
 };
 export const sponsorLog = [];
 export let sponsorApi = null;
@@ -585,13 +590,33 @@ const sponsorMedia = (() => {
   head.write("data", 36); head.writeUInt32LE(samples, 40);
   return Buffer.concat([head, Buffer.alloc(samples, 128)]);
 })();
+// A watch page shaped like YouTube's player where the page script looks (media/player.js,
+// SELECTORS): `#movie_player` around the video, the progress bar in `.ytp-chrome-bottom`
+// with a progress list inside, and the `ytp-autohide` and `ad-showing` classes the checks
+// set. The bar is 600 px wide at a known place, so segments' positions can be measured.
+const sponsorWatchPage = `<!doctype html><title>sponsorblock watch</title>
+<style>
+  body { margin: 0; background: #0f0f0f; }
+  #movie_player { position: relative; width: 640px; height: 360px; margin: 20px; overflow: hidden; background: #000; }
+  #movie_player video { width: 100%; height: 100%; }
+  .ytp-chrome-bottom { position: absolute; left: 20px; right: 20px; bottom: 0; height: 48px; }
+  .ytp-progress-bar-container { position: absolute; left: 0; right: 0; top: -5px; height: 5px; }
+  .ytp-progress-bar { position: relative; height: 100%; }
+  .ytp-progress-list { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.2); }
+</style>
+<div id="movie_player" class="html5-video-player">
+  <video id="v" class="html5-main-video" src="/media.wav" muted preload="auto"></video>
+  <div class="ytp-chrome-bottom"><div class="ytp-progress-bar-container"><div class="ytp-progress-bar">
+    <div class="ytp-chapters-container"><div class="ytp-progress-list"></div></div>
+  </div></div></div>
+</div>`;
 const sponsorServer = createServer((req, res) => {
   const [path, query = ""] = req.url.split("?");
   const host = (req.headers.host ?? "").split(":")[0];
   if (host === sponsorVideoHost) {
     if (path === "/watch") {
       res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store", "set-cookie": "yt=secret; Path=/" });
-      res.end(`<!doctype html><title>sponsorblock watch</title><video id="v" src="/media.wav" muted preload="auto"></video>`);
+      res.end(sponsorWatchPage);
       return;
     }
     if (path === "/media.wav") {

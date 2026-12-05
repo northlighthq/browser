@@ -397,8 +397,14 @@ pub(super) fn on_tab_message(browser: &Browser, frame: &Frame, message: &Process
         state.save_pending = true;
         Some(first)
     });
-    if counted == Some(true) {
-        schedule(SaveStats::new(), STATS_SAVE_MS);
+    if let Some(first) = counted {
+        // The settings show the totals at once; the file is written once per run of
+        // skips. Not `settings_changed`: no settings event for plugins, which would tell
+        // them when the user watches videos.
+        push_state();
+        if first {
+            schedule(SaveStats::new(), STATS_SAVE_MS);
+        }
     }
     true
 }
@@ -409,9 +415,6 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             with_shell(|s| s.sponsorblock.save_pending = false);
-            // Not `settings_changed`: no settings event for plugins, which would tell
-            // them when the user watches videos.
-            push_state();
             save_settings();
         }
     }
