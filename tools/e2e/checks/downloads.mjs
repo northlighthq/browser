@@ -263,9 +263,12 @@ export const pageKeepsSaveAndBookmarkChords = check("Ctrl+S saves the page and C
   });
   const target = await waitFor("menu page target", async () => (await targets()).find((x) => x.url === url));
   const page = new Session(target.webSocketDebuggerUrl);
+  // A key event without a native key code is never handed back to the browser when
+  // the page leaves it (DevTools marks it skip_if_unhandled), so it would not reach
+  // `on_key_event` the way a real key does.
   const chord = async (key, code) => {
     for (const type of ["rawKeyDown", "keyUp"]) {
-      await page.send("Input.dispatchKeyEvent", { type, key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: 2 });
+      await page.send("Input.dispatchKeyEvent", { type, key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers: 2 });
     }
   };
   const bookmarked = async () => { const st = await uiState(); return st.tabs.find((t) => t.id === tab)?.bookmarked; };
