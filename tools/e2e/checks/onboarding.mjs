@@ -105,7 +105,7 @@ export const keyboard = check("the first-run flow keeps the keyboard and answers
   keys.press("shift+Tab");
   keys.press("Return");
   await waitFor("back at the welcome", async () => (await shownStep()) === "welcome");
-  // Back, which had the keyboard, is now disabled: the welcome's button takes it.
+  // Back, which had the keyboard, is not shown on the welcome: its button takes it.
   await waitFor("the forward button focused", () => ui.eval(`document.activeElement?.id === "onboarding-next"`));
   keys.press("Return");
   await waitFor("the keyring step again", async () => (await shownStep()) === "passwords");

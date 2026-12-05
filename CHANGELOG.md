@@ -7,7 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- A first-run flow on a new profile: a short welcome, then one screen each for
+- A first-run flow on a new profile, on the new tab page's photo blurred: a short
+  welcome with the word written out by hand, then one screen each for
   setting up saved passwords (with its recovery code; "Not now" postpones it), so that
   passwords imported next are saved at once, importing from another browser, the
   theme and layout with the window drawn in the choice at once, which tabs come back

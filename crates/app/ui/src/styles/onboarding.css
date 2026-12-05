@@ -1,6 +1,8 @@
 /* The first-run flow (settings/onboarding.tsx): one step at a time over the whole window,
    the progress and "Skip" above it, Back and Next below. Steps arrive from the side they
-   come from, in the settings' motion (`page-in`): a short slide that settles. */
+   come from, in the settings' motion (`page-in`): a short slide that settles. The whole
+   flow sits on the settings' picture, the new tab page's photo blurred in the file,
+   under a lighter veil than theirs: there is less to read on it. */
 
 body:has(.onboarding) {
   padding: 0;
@@ -9,6 +11,9 @@ body:has(.onboarding) {
 .onboarding {
   display: grid;
   flex: 1;
+  background:
+    linear-gradient(var(--onboarding-veil-top), var(--onboarding-veil-bottom)),
+    url("../assets/settings-backdrop.jpg") center / cover;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 0;
 }
@@ -24,9 +29,12 @@ body:has(.onboarding) {
 .onboarding-skip {
   grid-column: 3;
   justify-self: end;
+  background: transparent;
+  color: var(--text-2);
 }
 
-/* The progress: a dot per step, the current one stretched into a bar of the accent. */
+/* The progress: a dot per step, the current one stretched into a bar in the text's
+   colour, as the buttons are: nothing on the photo takes the accent. */
 .onboarding-progress {
   display: flex;
   grid-column: 2;
@@ -50,23 +58,23 @@ body:has(.onboarding) {
   width: 7px;
   height: 7px;
   border-radius: 4px;
-  background: var(--fill-active);
+  background: var(--text-off);
   transition:
     width 300ms var(--spring),
     background-color 200ms ease;
 }
 
 .onboarding-dot.done::before {
-  background: var(--text-4);
+  background: var(--text-3);
 }
 
 .onboarding-dot.current::before {
   width: 24px;
-  background: var(--ui-accent);
+  background: var(--text);
 }
 
 .onboarding-dot:hover:not(.current)::before {
-  background: var(--text-3);
+  background: var(--text-2);
 }
 
 .onboarding-dot:focus-visible {
@@ -124,38 +132,47 @@ body:has(.onboarding) {
   gap: 12px;
 }
 
-/* The welcome stands alone in the middle of the window, on a soft light of the accent. */
+/* The welcome stands alone in the middle of the window: the word written by hand, a
+   line under it, and its button. */
 .onboarding-step.welcome {
-  position: relative;
-  isolation: isolate;
   margin-block: auto;
   align-items: center;
   text-align: center;
 }
 
-.onboarding-step.welcome::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -140px -60px;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--ui-accent) 14%, transparent), transparent);
-  animation: onboarding-glow 900ms var(--ease-out) both;
-  pointer-events: none;
+.onboarding-step.welcome .onboarding-lead {
+  font-size: calc(15px * var(--ui-scale));
+  color: var(--text-2);
 }
 
-@keyframes onboarding-glow {
+/* The word is uncovered from left to right, as fast as a hand would write it; the lead
+   and the button follow once it is written. */
+.onboarding-written {
+  display: block;
+  width: calc(440px * var(--ui-scale));
+  max-width: 100%;
+  height: auto;
+  margin-bottom: 8px;
+  fill: var(--text);
+  animation: onboarding-write 2000ms cubic-bezier(0.45, 0.05, 0.35, 1) 200ms both;
+}
+
+@keyframes onboarding-write {
   from {
-    opacity: 0;
-    transform: scale(0.85);
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0);
   }
 }
 
-.onboarding-step.welcome h1 {
-  font-size: calc(34px * var(--ui-scale));
+.onboarding-step.welcome > .onboarding-lead {
+  animation-delay: 1900ms;
 }
 
-.onboarding-step.welcome .onboarding-lead {
-  font-size: calc(14px * var(--ui-scale));
+.onboarding-actions.welcome {
+  animation: onboarding-fade 500ms var(--ease-out) 2000ms both;
 }
 
 /* A step's parts come in one after the other from the side it comes from. */
@@ -199,18 +216,18 @@ body:has(.onboarding) {
 }
 
 .onboarding-actions #onboarding-next {
+  grid-column: 3;
   justify-self: end;
   min-width: 96px;
 }
 
-.onboarding-actions #onboarding-back {
-  justify-self: start;
+.onboarding-actions.welcome #onboarding-next {
+  grid-column: 2;
+  justify-self: center;
 }
 
-.onboarding-count {
-  color: var(--text-4);
-  font-size: calc(11.5px * var(--ui-scale));
-  font-variant-numeric: tabular-nums;
+.onboarding-actions #onboarding-back {
+  justify-self: start;
 }
 
 /* The summary of what is blocked: read-only rows, each marked on or off. */
@@ -242,8 +259,9 @@ body:has(.onboarding) {
 @media (prefers-reduced-motion: reduce) {
   .onboarding-bar,
   .onboarding-actions,
+  .onboarding-actions.welcome,
   .onboarding-step > *,
-  .onboarding-step.welcome::before {
+  .onboarding-written {
     animation: none;
   }
 
