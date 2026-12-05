@@ -72,6 +72,23 @@ exists. What it must not do is make theft easier or leave more behind:
   source profile's whole cookie table (removing only the imported ones would leave a
   stealable copy of the rest), which the offer says before the user confirms.
 
+## The AppImage's installer and updater
+
+Source: `docs/adr/0058-appimage-installer-and-updater.md`. The asset is the installed
+tree in `/opt/northlight-browser`, whose `chrome-sandbox` is setuid root, and the files
+the updater writes outside it.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| Malware running as the user | It can start an install, an update, a mode change or an uninstall through `pkexec` (each asks for the administrator's password every time), replace the AppImage a user is about to install for the first time, and edit the browser's profile to hide the notices of the browser's own update check. | A tree other than a release the project signed: the updater reads no path, environment or configuration from the user, fetches the manifest itself and checks every file. A newer polkit authorization than the one asked for (`auth_admin`, never kept). |
+| The release host or the network | It can withhold the manifest (the browser says so after 14 days), serve an older signed one only until it expires (at most 14 days, and never below a serial accepted before) and see the requests. | Any change to a release, or an older release installed over a newer one. |
+| Someone holding the online release key | Any release, until the root key's next delegation revokes it (its serial rises). | Releases after that delegation, or a delegation of its own. |
+
+Not covered here: the first install, which runs the downloaded file's own updater as
+root once the administrator authorizes it, so it is only as trustworthy as the
+download (ADR 0056); and the gap ADR 0056 records, a modified browser started by
+malware running as the user.
+
 ## Not covered
 
 - Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,

@@ -458,6 +458,25 @@ one, so these claims are about what it fetches and believes, not about installin
 | The end-to-end test's update source (another server, key and install kind) is refused on the real profile. | Verified | `guard::tests::refuses_every_dangerous_switch_on_real_profile` (`--test-update-check`) |
 | The browser never downloads or runs a release. | By construction | `updates` fetches only the manifest and its signature; no code path fetches an artifact |
 
+## AppImage installer and root updater (`crates/updater`, `docs/adr/0058-appimage-installer-and-updater.md`)
+
+Unit tests: `cargo test -p updater`, `cargo test -p package releases::`,
+`cargo test -p app --lib updates::install::`. The container test
+(`packaging/test/appimage.sh debian|ubuntu|fedora|arch`) runs the real updater as root
+on an AppImage built from the staged tree, with throwaway keys; it does not run
+`pkexec` or polkit, which the containers lack.
+
+| Claim | Status | Tests |
+|---|---|---|
+| Nothing is installed unless the release root key built into the updater signed the delegation, the delegated key signed the manifest, the file matches the size and SHA-256 the manifest lists, the release is newer than the installed one and the tree's `build-info.json` names the same version; a refusal leaves the installation as it was. | Verified (no key is configured in this build) | `update::tests::*`, `install::tests::*`; container test: "refusals leave the installation unchanged" (same version, tampered, wrong signature, expired, lower serial) |
+| A manifest whose serial, or whose delegation's serial, is below one accepted before is refused. | Verified | `update::tests::a_manifest_older_than_the_last_one_accepted_is_refused`, `update::tests::a_manifest_under_a_release_key_older_than_an_installed_appimages_is_refused`; container test "lower is refused and changes nothing" |
+| The image's files are read only from a squashfs whose entries pass fixed limits and a fixed list of names, with no links, devices or `..`; every file matches `MANIFEST.sha256`; owners are root and modes fixed, only `chrome-sandbox` setuid. | Verified | `squashfs::tests::*`, `appimage::tests::*`; container test "installed files" |
+| A running browser keeps the tree it started from, whose `chrome-sandbox` loses its setuid bit at once; a new tab still opens. | Verified in containers | `update::tests::a_browser_still_running_keeps_the_old_tree_without_its_setuid_helper`; container test "update to a newer signed release while the browser runs" |
+| The updater never changes an installation it did not make (a package manager's). | Verified | `update::tests::an_installation_the_updater_did_not_make_is_never_touched`, `install::tests::uninstalling_refuses_an_installation_the_updater_did_not_make` |
+| Each change asks for the administrator's password every time. | By review only | `install::tests::the_polkit_policy_asks_for_the_administrator_every_time_for_the_fixed_updater` checks the policy's text; polkit itself is not run by any test |
+| A copy from an AppImage never runs without its sandbox: where user namespaces are unavailable it stops before CEF and says why. | Verified (with `--simulate-no-userns`, and in containers without user namespaces); AppArmor's restriction itself is not reproduced | `updates::install::tests::*`; end-to-end "appimage: without user namespaces a copy stops before CEF and says why"; container test "a copy run without installing" |
+| The test builds' release source (`test-source`) is never shipped. | Verified by `packaging/stage.sh`, which refuses an updater containing it | `stage.sh` |
+
 ## Importing from other browsers (`crates/import`, `docs/adr/0046-importing-from-other-browsers.md`)
 
 Settings › Import (Linux). Unit tests: `cargo test -p import`, `cargo test -p app --lib

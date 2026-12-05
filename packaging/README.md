@@ -11,6 +11,8 @@ download or AUR entry yet.
   northlight-browser            the browser (RUNPATH $ORIGIN: finds libcef.so beside it)
   plugin-host, plugin-host-js   plugin host processes, looked up beside the executable
   sealer                        TPM helper, looked up beside the executable
+  updater                       root step of AppImage installs and updates (ADR 0058);
+                                refuses any installation it did not make
   libcef.so, *.pak, icudtl.dat, v8_context_snapshot.bin,
   libvk_swiftshader.so, libvulkan.so.1, vk_swiftshader_icd.json, locales/
                                 the patched libcef and its runtime files
@@ -62,6 +64,7 @@ packaging/stage.sh --libcef <patched libcef dir> --cef-dist ~/.cache/cef/<cef ve
 packaging/deb/build.sh                         # dpkg-deb in ubuntu:24.04
 packaging/rpm/build.sh                         # rpmbuild in fedora:latest
 packaging/aur/update.sh                        # PKGBUILD and .SRCINFO for the staged release
+packaging/appimage/build.sh                    # appimagetool in debian:bookworm-slim
 ```
 
 Everything is written to `target/packaging/`: the cargo build to `build/`, the tree to
@@ -69,8 +72,8 @@ Everything is written to `target/packaging/`: the cargo build to `build/`, the t
 `northlight-browser-<version>-x86_64.tar.zst` (the AUR package's source), the `.deb`
 and the `.rpm`.
 
-- **Release build.** `build.sh` builds `browser`, `plugin-host`, `plugin-host-js` and
-  `sealer` on Debian 12 (glibc 2.36). Executables linked on a newer system ask for that
+- **Release build.** `build.sh` builds `browser`, `plugin-host`, `plugin-host-js`,
+  `sealer` and `updater` on Debian 12 (glibc 2.36). Executables linked on a newer system ask for that
   system's glibc symbol versions (`plugin-host-js` built on Arch in 2026-12 needed
   `GLIBC_2.44`) and do not start elsewhere. `stage.sh` refuses any executable needing a
   glibc newer than 2.36, so the executables run on Debian 12 and later, Ubuntu 24.04
@@ -105,6 +108,17 @@ and the `.rpm`.
   release that does not exist yet. `aur/update.sh` rewrites its version, dependencies
   and checksum for a staged release and regenerates `.SRCINFO`; the committed values
   name the last release it was pointed at.
+- **AppImage.** `appimage/build.sh` puts the tree's `opt/` and `usr/share/` into an
+  AppDir with `AppRun`, the desktop file and the icon, and packs it with appimagetool
+  1.9.1 and the type 2 runtime of 2025-11-08, both pinned by SHA-256 and downloaded
+  into `target/packaging/appimage-tools/`, run only in a container. The image is
+  gzip-compressed, without extended attributes and owned by root: appimagetool's
+  bundled `mksquashfs` writes only zstd, so Debian's replaces it, and the updater's
+  reader accepts only gzip. The result carries no release manifest: `devkit release
+  add` lists it and `devkit release embed <dir> <AppImage> --out <file>` appends the
+  signed manifest, which the installer checks before anything else. Started, the
+  AppImage offers to install itself; where the system allows no sandbox without root
+  it asks to be installed before the browser starts (ADR 0058).
 - **Icons** in `icons/` reproduce the window's placeholder icon (`ui/icon.rs`) as SVG;
   the PNGs were rendered from it with
   `rsvg-convert -w N -h N icons/icon.svg -o icons/icon-N.png`.
@@ -132,3 +146,40 @@ namespaces, and a seccomp profile that forbids user namespaces (`test/no-userns.
 so that Chromium has to use the setuid sandbox rather than its namespace sandbox. A
 container cannot reproduce the AppArmor restriction of unprivileged user namespaces on
 Ubuntu 24.04 and later; the tests say nothing about it.
+
+### AppImage
+
+```sh
+CEF_PATH=~/.cache/cef packaging/build.sh --test-updater
+packaging/stage.sh --libcef <patched libcef dir> --cef-dist ~/.cache/cef/<cef version>
+packaging/test/appimage.sh debian     # or ubuntu, fedora, arch
+```
+
+`--test-updater` also builds the updater with its `test-source` feature, which takes the
+release root key and the manifest's address from `/etc/northlight-browser/test-source`
+(root's, writable by root only) instead of the compiled-in values; `stage.sh` refuses
+to stage that build. `appimage.sh` makes two test releases from the staged tree (0.0.1
+and 0.0.2, the same executables with that updater and `build-info.json` changed),
+packs them with `appimage/build.sh`, and signs them with throwaway keys
+(`cargo run -p updater --example test_releases`) into
+`target/packaging/appimage-test/` (`REBUILD=1` makes them again). In a container with
+the same capabilities and seccomp profile as above, it:
+
+- runs the AppImage as a user without user namespaces: `--portable` stops with the
+  reason, and without it the copy asks to be installed through `pkexec`, which the
+  container lacks, and starts nothing;
+- extracts the AppImage's own updater and runs `updater install silent` as root with
+  the AppImage on standard input (what `pkexec` would run), then checks owners, modes,
+  `MANIFEST.sha256`, the symlink, the polkit policy, the systemd units, the mode and
+  the state, and that the installed browser loads a page with `chrome-sandbox`;
+- serves releases from a local HTTP server and runs the updater against each: the same
+  version again, a tampered AppImage, a wrong signature, an expired manifest and a
+  lower serial are each refused and leave the installation unchanged; `set-mode
+  notify` makes the timer install nothing; in the silent mode the timer installs 0.0.2
+  while the browser runs, which keeps its old tree (without the setuid bit) and still
+  opens a new tab;
+- uninstalls and checks that nothing named after the browser is left in `/opt`,
+  `/usr`, `/etc` or `/var/lib`.
+
+Not covered: polkit and `pkexec` (not in the containers), the systemd timer under a
+running systemd, and the AppArmor restriction of Ubuntu 24.04 and later.
