@@ -918,6 +918,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Importing from Firefox reads its bookmarks and cookies again: databases Firefox
+  keeps in write-ahead-log mode (all of its own) failed with "not a readable
+  database: unable to open database file".
 - A plugin's text field has the interface's look, a list row in a plugin or a site card
   puts its icon beside its text, and a plugin loaded for development no longer has its
   mark in the middle of its modal's title bar.
