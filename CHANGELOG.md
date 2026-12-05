@@ -699,9 +699,6 @@ All notable changes to this project are documented in this file. The format is b
   search box is a frosted field with the search engine's name beside it, and it now
   shows the search engine's suggestions as you type, joined to the box. Recent sites and the note shown
   before any site was visited are gone.
-- Search suggestions from the search engine are on by default; they can be turned off
-  in the search settings. Addresses, paths, things that look like secrets and anything
-  typed in a private tab are still never sent.
 - Up to seven suggestions from the search engine are shown, in the address bar and on
   the new tab page, instead of four.
 - With the address bar at the top, back, forward and reload sit at the start of the

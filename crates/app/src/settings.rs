@@ -170,7 +170,7 @@ impl Default for Settings {
             search: EngineId::default(),
             custom_engines: Vec::new(),
             bookmarks: Vec::new(),
-            remote_suggestions: true,
+            remote_suggestions: false,
             ad_blocking: true,
             filter_lists: FilterList::DEFAULT.to_vec(),
             download_dir: None,
@@ -565,9 +565,9 @@ mod tests {
     }
 
     #[test]
-    fn remote_suggestions_are_on_by_default() {
-        assert!(Settings::default().remote_suggestions);
-        assert!(parse("{}").unwrap().remote_suggestions);
+    fn remote_suggestions_are_off_by_default() {
+        assert!(!Settings::default().remote_suggestions);
+        assert!(!parse("{}").unwrap().remote_suggestions);
     }
 
     #[test]
