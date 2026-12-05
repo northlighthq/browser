@@ -8,7 +8,7 @@
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { send } from "../app/bridge";
 import { ui } from "../app/store";
-import { CheckIcon } from "../components/icons";
+import { CheckIcon, ChipIcon, KeyIcon, TokenIcon } from "../components/icons";
 import { Item } from "./items";
 import { itemByKey, type SettingItem } from "./registry";
 
@@ -40,6 +40,33 @@ function Items(props: { keys: string[] }) {
 const listOn = (list: string) => ui.settings.filters.lists.some((l) => l.list === list && l.enabled);
 const listReady = (list: string) => ui.settings.filters.lists.some((l) => l.list === list && l.updated !== null);
 
+/** The ways a keyring opens (Passwords & keys), so the step says what it sets up. */
+const METHODS: { label: string; note: string; icon: () => JSX.Element }[] = [
+  { label: "A password", note: "Typed when the keyring is locked", icon: () => <KeyIcon /> },
+  { label: "A security key", note: "A FIDO2 key that you touch", icon: () => <TokenIcon /> },
+  { label: "This computer's TPM", note: "Opened with a PIN on this computer", icon: () => <ChipIcon /> },
+];
+
+function Methods() {
+  return (
+    <ul class="settings-card onboarding-methods">
+      <For each={METHODS}>
+        {(m) => (
+          <li class="setting">
+            <span class="onboarding-icon" aria-hidden="true">
+              {m.icon()}
+            </span>
+            <span class="setting-text">
+              <span class="setting-label">{m.label}</span>
+              <span class="setting-note">{m.note}</span>
+            </span>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+}
+
 /**
  * What is blocked or turned off now, read from the browser's state, in the words of the
  * privacy settings (docs/privacy.md, "Defaults"); nothing here changes it.
@@ -49,43 +76,41 @@ const PROTECTIONS: { label: string; note: () => string; on: () => boolean }[] = 
     label: "Ads and trackers",
     note: () =>
       listReady("easy_list") || listReady("easy_privacy")
-        ? "Blocked with the EasyList and EasyPrivacy filter lists."
-        : "Blocked with the EasyList and EasyPrivacy filter lists once they are downloaded, which starts now.",
+        ? "EasyList and EasyPrivacy filter lists"
+        : "EasyList and EasyPrivacy, downloading now",
     on: () => ui.settings.adBlocking && (listOn("easy_list") || listOn("easy_privacy")),
   },
   {
     label: "Known phishing sites",
-    note: () => "Blocked with the Phishing URL Blocklist. Addresses are matched on this computer, never sent anywhere.",
+    note: () => "Matched on this computer, never sent anywhere",
     on: () => ui.settings.adBlocking && listOn("phishing_filter"),
   },
   {
     label: "Third-party cookies",
-    note: () => "Blocked: the cookies of sites embedded in the page you visit are refused.",
+    note: () => "Refused for sites embedded in a page",
     on: () => ui.settings.privacy.block_third_party_cookies,
   },
   {
     label: "Global Privacy Control",
-    note: () => "Sent to every site, asking it not to sell or share your data.",
+    note: () => "Asks every site not to sell or share your data",
     on: () => ui.settings.privacy.gpc,
   },
   {
     label: "Tracking parameters",
     note: () =>
       ui.settings.privacy.strip_campaign
-        ? "Removed from links to other sites, campaign parameters (utm_) included."
-        : "Removed from links to other sites.",
+        ? "Removed from links, utm_ campaign tags included"
+        : "Removed from links to other sites",
     on: () => ui.settings.privacy.strip_tracking,
   },
   {
     label: "Chromium's background requests",
-    note: () => "Component downloads from Google, network time queries and connections made ahead to sites are turned off.",
+    note: () => "No component downloads, time queries or preconnections",
     on: () => !ui.settings.privacy.component_updates,
   },
   {
     label: "Scam protections",
-    note: () =>
-      "Warnings about addresses that imitate sites you use and about a saved password typed on another site; commands " +
-      "that pages copy to run are removed, dialog floods stopped and disguised programs marked.",
+    note: () => "Look-alike addresses, reused passwords, pasted commands",
     on: () => Object.values(ui.settings.scam).every(Boolean),
   },
 ];
@@ -103,7 +128,7 @@ function Summary() {
             </span>
             <span class="setting-text">
               <span class="setting-label">{p.label}</span>
-              <span class="setting-note">{p.on() ? p.note() : "Off."}</span>
+              <span class="setting-note">{p.on() ? p.note() : "Off"}</span>
             </span>
           </li>
         )}
@@ -158,7 +183,14 @@ const STEPS: Step[] = [
     lead:
       "Logins you save are encrypted with a keyring, opened with a password, a security key or this computer's TPM. " +
       "A recovery code is made with it and shown once.",
-    body: () => <Items keys={["passwords/unavailable", "passwords/message", "passwords/create", "passwords/keyring"]} />,
+    body: () => (
+      <>
+        <Items keys={["passwords/unavailable", "passwords/message", "passwords/create", "passwords/keyring"]} />
+        <Show when={!ui.passwords.created}>
+          <Methods />
+        </Show>
+      </>
+    ),
     next: () => (ui.passwords.created ? "Next" : "Not now"),
   },
   {
@@ -181,7 +213,6 @@ const STEPS: Step[] = [
           "appearance/themes",
           "appearance/theme",
           "appearance/accent",
-          "appearance/layout-preview",
           "appearance/address-bar",
           "appearance/sidebar-side",
         ]}
@@ -220,6 +251,7 @@ export function Onboarding() {
   return (
     <div
       class="onboarding"
+      classList={{ welcome: index() === 0 }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-title"

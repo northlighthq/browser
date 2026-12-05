@@ -3,13 +3,16 @@
    Skip, the progress, Back and Next. Steps arrive from the side they come from and
    their rows follow one after the other. The card sits on the settings' picture, the
    new tab page's photo blurred in the file, under a lighter veil than theirs: there is
-   less to read on it. */
+   less to read on it. The welcome shows the same photo less blurred, which gives way
+   to the settings' picture when the steps begin. */
 
 body:has(.onboarding) {
   padding: 0;
 }
 
 .onboarding {
+  position: relative;
+  isolation: isolate;
   display: grid;
   flex: 1;
   margin: 8px;
@@ -24,6 +27,27 @@ body:has(.onboarding) {
   min-height: 0;
 }
 
+.onboarding::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(var(--onboarding-welcome-veil-top), var(--onboarding-welcome-veil-bottom)),
+    url("../assets/onboarding-backdrop.jpg") center / cover;
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity 700ms var(--ease-out),
+    transform 900ms var(--ease-out);
+  pointer-events: none;
+}
+
+.onboarding.welcome::before {
+  opacity: 1;
+  transform: none;
+}
+
 /* The card settles in once, when the window first shows it. */
 @keyframes onboarding-in {
   from {
@@ -32,8 +56,10 @@ body:has(.onboarding) {
   }
 }
 
+/* A text button whose word lines up with the step's left edge. */
 .onboarding-skip {
   justify-self: start;
+  margin-left: -14px;
   background: transparent;
   color: var(--text-2);
 }
@@ -119,7 +145,7 @@ body:has(.onboarding) {
 
 .onboarding-step h1 {
   margin: 0;
-  font-size: calc(26px * var(--ui-scale));
+  font-size: calc(30px * var(--ui-scale));
   font-weight: 650;
   letter-spacing: -0.01em;
   outline: none;
@@ -127,9 +153,9 @@ body:has(.onboarding) {
 
 .onboarding-lead {
   max-width: 60ch;
-  margin: 0 0 8px;
-  color: var(--text-3);
-  font-size: calc(13px * var(--ui-scale));
+  margin: 0 0 10px;
+  color: var(--text-2);
+  font-size: calc(13.5px * var(--ui-scale));
   line-height: 1.45;
 }
 
@@ -137,6 +163,15 @@ body:has(.onboarding) {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* The cards stand off the photo: a step lighter, with a top edge and a soft shadow. */
+.onboarding .settings-card {
+  background: var(--onboarding-card);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    inset 0 1px 0 var(--edge-highlight),
+    0 10px 30px var(--shadow-raise);
 }
 
 /* The welcome stands alone in the middle of the window: the word written by hand, a
@@ -148,19 +183,25 @@ body:has(.onboarding) {
 }
 
 .onboarding-step.welcome .onboarding-lead {
-  font-size: calc(15px * var(--ui-scale));
-  color: var(--text-2);
+  font-size: calc(16px * var(--ui-scale));
+  color: var(--text);
 }
 
 /* The word is uncovered from left to right, as fast as a hand would write it; the lead
    and the button follow once it is written. */
 .onboarding-written {
   display: block;
-  width: calc(440px * var(--ui-scale));
+  width: calc(520px * var(--ui-scale));
   max-width: 100%;
   height: auto;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  overflow: visible;
   fill: var(--text);
+  /* The font's outline is thin and uneven at this size: a stroke of its own colour
+     evens it into a pen's line. */
+  stroke: var(--text);
+  stroke-width: 14px;
+  stroke-linejoin: round;
   animation: onboarding-write 2000ms cubic-bezier(0.45, 0.05, 0.35, 1) 200ms both;
 }
 
@@ -186,7 +227,7 @@ body:has(.onboarding) {
 /* A step's parts come in one after the other from the side it comes from, then its
    rows rise into place one by one. */
 .onboarding-step > * {
-  animation: onboarding-step-in 420ms var(--ease-out) both;
+  animation: onboarding-step-in 480ms var(--ease-out) both;
 }
 
 .onboarding-step > :nth-child(2) {
@@ -204,36 +245,36 @@ body:has(.onboarding) {
 @keyframes onboarding-step-in {
   from {
     opacity: 0;
-    transform: translateX(calc(var(--side, 1) * 28px));
+    transform: translateX(calc(var(--side, 1) * 36px));
   }
 }
 
-.onboarding-body :is(.setting-slot, .onboarding-protections > li) {
+.onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li) {
   animation: onboarding-row-in 380ms var(--ease-out) both;
   animation-delay: 140ms;
 }
 
-.onboarding-body :is(.setting-slot, .onboarding-protections > li):nth-child(2) {
+.onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li):nth-child(2) {
   animation-delay: 175ms;
 }
 
-.onboarding-body :is(.setting-slot, .onboarding-protections > li):nth-child(3) {
+.onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li):nth-child(3) {
   animation-delay: 210ms;
 }
 
-.onboarding-body :is(.setting-slot, .onboarding-protections > li):nth-child(4) {
+.onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li):nth-child(4) {
   animation-delay: 245ms;
 }
 
-.onboarding-body :is(.setting-slot, .onboarding-protections > li):nth-child(5) {
+.onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li):nth-child(5) {
   animation-delay: 280ms;
 }
 
-.onboarding-body :is(.setting-slot, .onboarding-protections > li):nth-child(6) {
+.onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li):nth-child(6) {
   animation-delay: 315ms;
 }
 
-.onboarding-body :is(.setting-slot, .onboarding-protections > li):nth-child(n + 7) {
+.onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li):nth-child(n + 7) {
   animation-delay: 350ms;
 }
 
@@ -250,11 +291,15 @@ body:has(.onboarding) {
   }
 }
 
+/* As wide as the step's column, so its ends line up with the step's on any window. */
 .onboarding-actions {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: 12px 16px 16px;
+  box-sizing: border-box;
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 12px 28px 22px;
 }
 
 .onboarding-way {
@@ -267,15 +312,30 @@ body:has(.onboarding) {
   min-width: 96px;
 }
 
-/* The summary of what is blocked: read-only rows, each marked on or off. */
-.onboarding-protections {
+/* The summary of what is blocked and the keyring's ways to open: read-only rows, each
+   with its mark. */
+.onboarding-protections,
+.onboarding-methods {
   margin: 0;
   list-style: none;
 }
 
-.onboarding-protections .setting {
+:is(.onboarding-protections, .onboarding-methods) .setting {
   flex-wrap: nowrap;
   justify-content: flex-start;
+  min-height: 48px;
+}
+
+.onboarding-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--fill-active);
+  color: var(--text-2);
 }
 
 .onboarding-mark {
@@ -297,11 +357,12 @@ body:has(.onboarding) {
   .onboarding,
   .onboarding-actions.welcome,
   .onboarding-step > *,
-  .onboarding-body :is(.setting-slot, .onboarding-protections > li),
+  .onboarding-body :is(.setting-slot, .onboarding-protections > li, .onboarding-methods > li),
   .onboarding-written {
     animation: none;
   }
 
+  .onboarding::before,
   .onboarding-dot::before {
     transition: none;
   }
