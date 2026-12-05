@@ -156,6 +156,29 @@ async function connect() {
   // The surface menus are drawn on: opened once, when the UI page is ready.
   const surfaceTarget = await waitFor("surface target", async () => (await targets()).find((t) => t.title === "Browser surface"));
   surf = new Session(surfaceTarget.webSocketDebuggerUrl);
+  await dismissKeyboardLockNotice();
+}
+
+/**
+ * The notice a stock libcef shows at every start (`shell::fullscreen`), as the first
+ * start showed it; `null` with the patched libcef or before the first start.
+ */
+export let keyboardLockNotice = null;
+
+/**
+ * With a stock libcef, waits for the window's notice that pages can lock the keyboard
+ * and dismisses it when it stands alone, so that checks waiting for a notice of their
+ * own do not take it for theirs. Joined to a notice of the profile's, it stays for the
+ * check that relaunched the browser to read.
+ */
+async function dismissKeyboardLockNotice() {
+  if (!stderr.includes(STOCK_LIBCEF.keyboardLock)) return;
+  const notice = await waitFor("the keyboard lock notice", async () => {
+    const n = (await uiState()).notice;
+    return n?.includes("lock the keyboard") ? n : null;
+  });
+  keyboardLockNotice ??= notice;
+  if (notice.startsWith("This libcef lets pages lock the keyboard")) await command({ cmd: "dismiss_notice" });
 }
 
 /**

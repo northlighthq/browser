@@ -180,6 +180,7 @@ await runSuite([
   menus.addressBarMenu,
   layout.splitView,
   layout.pageFullscreen,
+  layout.keyboardLockSaid,
   layout.keyboardLockRefused,
   search.historySuggestions,
   settings.lightTheme,

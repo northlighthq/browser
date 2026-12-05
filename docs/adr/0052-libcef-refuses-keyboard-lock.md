@@ -64,6 +64,8 @@ A fourth libcef patch refuses every keyboard lock request.
   `dlsym` with `RTLD_DEFAULT` would find it in any library, a preloaded one included.
   The warning therefore reflects the marker, not the behaviour; the end-to-end check
   is what shows the behaviour.
+- With a stock libcef the browser also says it in a notice in the window at every
+  start.
 - `BROWSER_E2E_REQUIRE_PATCHED=1` turns the end-to-end checks that need a libcef patch
   from skipped into failed, and fails the run when the browser reports a missing patch,
   for release runs (`docs/libcef-builds.md`).

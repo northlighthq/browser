@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, Skipped, ui, surf, uiState, command, STOCK_LIBCEF, needsPatch } from "../lib/harness.mjs";
+import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, Skipped, ui, surf, uiState, command, STOCK_LIBCEF, needsPatch, keyboardLockNotice } from "../lib/harness.mjs";
 import { beforeSafeMode } from "./shutdown.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, drawnMenu, insideWindow, surfaceAway, chooseItem } from "../lib/surface.mjs";
@@ -541,6 +541,19 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
       if ((await uiState()).tabs.some((t) => t.id === id)) await command({ cmd: "close_tab", id });
     }
     await command({ cmd: "activate", id: before, focus: true });
+  }
+});
+
+// The gap a stock libcef leaves is said in the window at every start, not only on
+// standard error (the harness dismisses the notice after each start and keeps the first
+// one it saw); the patched libcef shows none.
+export const keyboardLockSaid = check("a stock libcef says in the window that pages in fullscreen can keep the browser's shortcuts", async () => {
+  if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
+    if (!keyboardLockNotice?.includes("a page in fullscreen can keep the browser's shortcuts and Ctrl+Shift+L")) {
+      throw new Error(`the notice at start: ${keyboardLockNotice}`);
+    }
+  } else if ((await uiState()).notice?.includes("lock the keyboard")) {
+    throw new Error("the patched libcef's window says pages can lock the keyboard");
   }
 });
 

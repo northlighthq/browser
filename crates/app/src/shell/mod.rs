@@ -208,6 +208,17 @@ pub struct Launch {
     pub profile_notices: Vec<String>,
 }
 
+/// Adds `text` to the notice shown at start, after what the check of the profile found
+/// if anything, so that neither replaces the other.
+fn notice_at_start(text: &str) {
+    with_shell(|s| {
+        s.notice = Some(match s.notice.take() {
+            Some(before) => format!("{before} {text}"),
+            None => text.to_string(),
+        });
+    });
+}
+
 /// Creates the main window with one tab. Must run on the UI thread.
 pub fn open(
     start_url: &str,
@@ -242,7 +253,6 @@ pub fn open(
     REDUCED_MOTION.store(prefs.reduced_motion, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
-    report_keyboard_lock();
     passwords::start(
         data_dir,
         prefs.auto_lock_minutes,
@@ -342,6 +352,8 @@ pub fn open(
     });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
+    // After the profile's notices, which this joins instead of replacing.
+    report_keyboard_lock();
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();

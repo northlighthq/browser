@@ -1142,7 +1142,7 @@ All notable changes to this project are documented in this file. The format is b
   keyboard (`navigator.keyboard.lock()` is refused), so the browser's shortcuts and
   Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
   a stock libcef such a page could keep them until it unlocked or was left; the
-  browser now says so on standard error at startup.
+  browser now says so on standard error and in a notice at startup.
 - The check for the browser's libcef patches counts an export only if it comes from
   the libcef the browser runs on, not from another loaded library.
 - An expired manifest of reviewed scriptlet releases no longer authorizes anything but
