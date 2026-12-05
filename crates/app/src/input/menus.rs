@@ -162,6 +162,9 @@ pub const FACT_KEYS: &[&str] = &[
     "tab.grouped",
     "tab.web",
     "tabs.others",
+    // The window holds tabs besides the ones the menu acts on (moving them all to a
+    // new window would only replace this one).
+    "window.more_tabs",
     // The menu was opened on a tab of a selection of several tabs and acts on them
     // all: how many (for labels), exactly two of them, and whether some can make a new
     // group (`spaces::new_group_members`).
@@ -545,6 +548,7 @@ pub enum MenuIcon {
     Expand,
     Bolt,
     Print,
+    Window,
 }
 
 impl From<Icon> for MenuIcon {
@@ -1097,6 +1101,8 @@ const ENTRIES: &[Entry] = &[
     item(C::Tab, 1, A::TabNewGroup, "New private group with these tabs").when("tabs.groupable && tab.private").icon(I::Private),
     item(C::Tab, 1, A::TabUngroup, "Remove from group").when("tab.grouped").icon(I::Group),
     submenu(C::Tab, 1, "Move to workspace", Generator::MoveToWorkspace).when("workspaces.others").icon(I::Workspace),
+    item(C::Tab, 1, A::TabMoveToNewWindow, "Move to new window").when("!tabs.selection && window.more_tabs").icon(I::Window),
+    item(C::Tab, 1, A::TabMoveToNewWindow, "Move {tabs.count} tabs to new window").when("tabs.selection && window.more_tabs").icon(I::Window),
     item(C::Tab, 2, A::TabCloseOthers, "Close other tabs").when("tabs.others").icon(I::Close),
     item(C::Tab, 2, A::TabClose, "Close tab").when("!tabs.selection").icon(I::Close),
     item(C::Tab, 2, A::TabClose, "Close {tabs.count} tabs").when("tabs.selection").icon(I::Close),
@@ -1123,12 +1129,14 @@ const ENTRIES: &[Entry] = &[
     item(C::NewTabRow, 0, A::TabNew, "New tab").icon(I::Plus),
     item(C::NewTabRow, 0, A::TabNewPrivate, "New private tab").icon(I::Private),
     item(C::NewTabRow, 0, A::TabNewPrivateGroup, "New private group").icon(I::Group),
+    item(C::NewTabRow, 0, A::WindowNew, "New window").icon(I::Window),
     submenu(C::NewTabRow, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
     item(C::NewTabRow, 1, A::TabReopen, "Reopen closed tab").enabled("closed_tabs").icon(I::Reload),
     item(C::NewTabRow, 1, A::WorkspaceNew, "New workspace").icon(I::Workspace),
     // Empty sidebar space: new tabs, then the interface.
     item(C::Sidebar, 0, A::TabNew, "New tab").icon(I::Plus),
     item(C::Sidebar, 0, A::TabNewPrivate, "New private tab").icon(I::Private),
+    item(C::Sidebar, 0, A::WindowNew, "New window").icon(I::Window),
     item(C::Sidebar, 0, A::TabReopen, "Reopen closed tab").enabled("closed_tabs").icon(I::Reload),
     item(C::Sidebar, 1, A::SidebarToggleCompact, "Compact sidebar").checked("compact").icon(I::Sidebar),
     submenu(C::Sidebar, 1, "Theme", Generator::Theme).icon(I::Sun),
@@ -1145,6 +1153,7 @@ const ENTRIES: &[Entry] = &[
     item(C::Profile, 0, A::SidebarToggleCompact, "Compact sidebar").icon(I::Sidebar),
     item(C::Profile, 0, A::WidgetsArrange, "Arrange widgets").when("widgets").icon(I::Sidebar),
     item(C::Profile, 1, A::KeyringsLockAll, "Lock everything").icon(I::Lock),
+    item(C::Profile, 1, A::AppQuit, "Quit").icon(I::Close),
     // The address bar: edit entries, like the system's, have no icons.
     item(C::AddressBar, 0, A::EditUndo, "Undo"),
     item(C::AddressBar, 0, A::EditRedo, "Redo"),
@@ -1848,6 +1857,7 @@ mod tests {
             ("tab.web", true),
             ("tabs.others", true),
             ("workspaces.others", true),
+            ("window.more_tabs", true),
         ]);
         let data = MenuData {
             workspaces: vec![WorkspaceChoice {
@@ -1869,6 +1879,7 @@ mod tests {
                 "Keep tab active",
                 "Add to new group",
                 ">Move to workspace",
+                "Move to new window",
                 "-",
                 "Close other tabs",
                 "Close tab"
@@ -1880,6 +1891,7 @@ mod tests {
             .set("tab.keep_active", true);
         f.set("tabs.others", false)
             .set("workspaces.others", false)
+            .set("window.more_tabs", false)
             .set("tab.web", false);
         let menu = build(&[C::Tab], &f, &data);
         assert_eq!(
@@ -1897,6 +1909,7 @@ mod tests {
             ("tab.audible", true),
             ("tab.grouped", true),
             ("tabs.others", true),
+            ("window.more_tabs", true),
         ]);
         f.set("tabs.count", "3");
         let menu = build(&[C::Tab], &f, &MenuData::default());
@@ -1908,6 +1921,7 @@ mod tests {
                 "Keep 3 tabs active",
                 "New group with these tabs",
                 "Remove from group",
+                "Move 3 tabs to new window",
                 "-",
                 "Close other tabs",
                 "Close 3 tabs"
@@ -1933,6 +1947,7 @@ mod tests {
                 "Unmute 2 tabs",
                 "Let 2 tabs sleep",
                 "New private group with these tabs",
+                "Move 2 tabs to new window",
                 "-",
                 "Close 2 tabs"
             ]
@@ -1961,6 +1976,7 @@ mod tests {
                 "New tab",
                 "New private tab",
                 "New private group",
+                "New window",
                 "-",
                 "Reopen closed tab",
                 "New workspace"
@@ -2208,7 +2224,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_menu_offers_settings_a_workspace_theme_compact_sidebar_and_lock_everything() {
+    fn profile_menu_offers_settings_a_workspace_theme_compact_sidebar_lock_everything_and_quit() {
         let menu = build(&[C::Profile], &Facts::default(), &MenuData::default());
         assert_eq!(
             labels(&menu.items),
@@ -2218,7 +2234,8 @@ mod tests {
                 ">Theme",
                 "Compact sidebar",
                 "-",
-                "Lock everything"
+                "Lock everything",
+                "Quit"
             ]
         );
     }

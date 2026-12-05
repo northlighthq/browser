@@ -44,6 +44,8 @@ actions! {
     /// carried out by the plugin.
     PluginItem = "plugin.item",
     TabNew = "tab.new",
+    WindowNew = "window.new",
+    AppQuit = "app.quit",
     TabNewPrivate = "tab.new_private",
     TabNewPrivateGroup = "tab.new_private_group",
     /// Takes a container parameter.
@@ -68,6 +70,7 @@ actions! {
     TabUngroup = "tab.ungroup",
     /// Takes a workspace parameter.
     TabMoveToWorkspace = "tab.move_to_workspace",
+    TabMoveToNewWindow = "tab.move_to_new_window",
     TabCopyAddress = "tab.copy_address",
     TabCloseOthers = "tab.close_others",
     TabClose = "tab.close",
@@ -216,6 +219,8 @@ impl MenuAction {
     pub fn bound_action(self) -> Option<Action> {
         Some(match self {
             MenuAction::TabNew => Action::NewTab,
+            MenuAction::WindowNew => Action::NewWindow,
+            MenuAction::AppQuit => Action::Quit,
             MenuAction::TabNewPrivate => Action::NewPrivateTab,
             MenuAction::TabReopen => Action::ReopenClosedTab,
             MenuAction::NavBack => Action::Back,

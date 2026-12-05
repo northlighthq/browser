@@ -306,9 +306,16 @@ impl std::str::FromStr for Chord {
     }
 }
 
+/// Defaults added after users could save their own bindings. A saved file may already
+/// give one of these chords to another action; the user's binding keeps it and the
+/// newer default's action goes without it, instead of the user's binding being dropped.
+const LATER_DEFAULTS: &[(Action, i32, u32)] = &[(Action::NewWindow, VK_N, CONTROL)];
+
 /// Built-in bindings, unchanged from the browser's original fixed shortcuts.
 const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::NewTab, VK_T, CONTROL),
+    // Added after users could save bindings: see `LATER_DEFAULTS`.
+    (Action::NewWindow, VK_N, CONTROL),
     (Action::CloseTab, VK_W, CONTROL),
     (Action::FocusAddressBar, VK_L, CONTROL),
     (Action::FocusFind, VK_F, CONTROL),
@@ -693,7 +700,10 @@ impl Keymap {
             let mut kept = Vec::new();
             for chord in chords {
                 let taken_by_default = DEFAULTS.iter().find(|&&(a, key, mods)| {
-                    a != action && !overridden.contains(&a) && Chord::new(key, mods) == chord
+                    a != action
+                        && !overridden.contains(&a)
+                        && Chord::new(key, mods) == chord
+                        && !LATER_DEFAULTS.contains(&(a, key, mods))
                 });
                 let taken = taken_by_default.map(|(a, _, _)| *a).or_else(|| {
                     keymap
@@ -713,6 +723,22 @@ impl Keymap {
                 }
             }
             keymap.overrides.insert(action, kept);
+        }
+        for &(action, key, mods) in LATER_DEFAULTS {
+            let chord = Chord::new(key, mods);
+            let holder = keymap
+                .overrides
+                .iter()
+                .find(|(a, c)| **a != action && c.contains(&chord))
+                .map(|(a, _)| *a);
+            if let (Some(holder), false) = (holder, overridden.contains(&action)) {
+                keymap.unbind(action, chord);
+                warnings.push(format!(
+                    "{} has no shortcut {chord}: the saved settings give it to {}",
+                    action_name(action),
+                    action_name(holder)
+                ));
+            }
         }
         (keymap, warnings)
     }
@@ -847,6 +873,8 @@ mod tests {
         let mods = modifiers & (SHIFT | CONTROL | ALT);
         match (mods, key_code) {
             (CONTROL, VK_T) => Some(Command::NewTab),
+            // Added with more than one window.
+            (CONTROL, VK_N) => Some(Command::NewWindow),
             (CONTROL, VK_W) => Some(Command::CloseTab { id: None }),
             (CONTROL, VK_L) => Some(Command::FocusAddressBar),
             (CONTROL, VK_F) => Some(Command::FocusFind),
@@ -897,7 +925,7 @@ mod tests {
             shortcut(VK_N, CONTROL | SHIFT),
             Some(Command::NewPrivateTab)
         );
-        assert_eq!(shortcut(VK_N, CONTROL), None);
+        assert_eq!(shortcut(VK_N, CONTROL), Some(Command::NewWindow));
         assert_eq!(
             shortcut(VK_W, CONTROL),
             Some(Command::CloseTab { id: None })
@@ -1237,14 +1265,53 @@ mod tests {
     fn saved_bindings_load_back() {
         let mut keymap = Keymap::default();
         keymap.bind(Action::Home, chord("Alt+Home"), false).unwrap();
-        keymap.bind(Action::NewTab, chord("Ctrl+N"), false).unwrap();
+        keymap
+            .bind(Action::NewTab, chord("Ctrl+Shift+Y"), false)
+            .unwrap();
         keymap.unbind(Action::Reload, chord("F5"));
         let saved = keymap.saved();
-        assert_eq!(saved["new_tab"], vec!["Ctrl+T", "Ctrl+N"]);
+        assert_eq!(saved["new_tab"], vec!["Ctrl+T", "Ctrl+Shift+Y"]);
         assert_eq!(saved["reload"], vec!["Ctrl+R"]);
         let (restored, warnings) = Keymap::restore(&saved);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(restored, keymap);
+    }
+
+    #[test]
+    fn a_saved_binding_keeps_a_chord_a_later_default_wants() {
+        // Saved before Ctrl+N opened a window: the user's New tab binding wins.
+        let saved: BTreeMap<String, Vec<String>> = [(
+            "new_tab".to_string(),
+            vec!["Ctrl+T".to_string(), "Ctrl+N".to_string()],
+        )]
+        .into_iter()
+        .collect();
+        let (keymap, warnings) = Keymap::restore(&saved);
+        assert_eq!(warnings.len(), 1, "{warnings:#?}");
+        assert!(warnings[0].contains("new_window"), "{warnings:?}");
+        assert_eq!(
+            keymap.lookup(chord("Ctrl+N")),
+            Some(Target::Action(Action::NewTab))
+        );
+        assert!(keymap.chords(Action::NewWindow).is_empty());
+        // Saved again, the file loads back without a warning.
+        let (again, warnings) = Keymap::restore(&keymap.saved());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(again, keymap);
+        // Without such a binding, Ctrl+N opens a window.
+        let (plain, warnings) = Keymap::restore(&BTreeMap::new());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            plain.lookup(chord("Ctrl+N")),
+            Some(Target::Action(Action::NewWindow))
+        );
+    }
+
+    #[test]
+    fn every_later_default_is_a_default() {
+        for entry in LATER_DEFAULTS {
+            assert!(DEFAULTS.contains(entry), "{entry:?}");
+        }
     }
 
     #[test]

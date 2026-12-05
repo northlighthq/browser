@@ -90,6 +90,10 @@ pub(super) fn run(w: WindowId, command: Command) {
             workspace,
             group,
         } => place_stack(w, ids, before, workspace, group),
+        Command::NewWindow => open_window(Start::Url(NEW_TAB_URL.to_string()), None).map(drop),
+        Command::MoveTabsToNewWindow { ids, screen } => tabs_to_new_window(w, ids, screen),
+        Command::StartTabDrag { ids } => start_tab_drag(w, ids),
+        Command::EndTabDrag { screen } => end_tab_drag(w, screen),
         Command::SelectTab { id, mode } => select_tab(w, id, mode),
         Command::ClearSelection => clear_selection(w),
         Command::MoveTab {
@@ -176,6 +180,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::MinimizeWindow => minimize_window(w),
         Command::ToggleMaximizeWindow => toggle_maximize_window(w),
         Command::CloseWindow => close_window(w),
+        Command::Quit => quit(w),
         Command::SetCompact { compact } => set_compact(compact),
         Command::SetReplacements { enabled } => set_replacements(enabled),
         Command::SetAddressBar { position } => set_address_bar(position),

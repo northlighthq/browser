@@ -127,6 +127,8 @@ pub(super) fn perform(
             plugin_widgets::menu_chosen(plugin, instance_key, key)?;
         }
         MenuAction::TabNew => run(w, Command::NewTab),
+        MenuAction::WindowNew => run(w, Command::NewWindow),
+        MenuAction::AppQuit => run(w, Command::Quit),
         MenuAction::TabReopen => run(w, Command::ReopenClosedTab),
         MenuAction::TabNewPrivate => run(w, Command::NewPrivateTab),
         MenuAction::TabNewPrivateGroup => run(w, Command::NewPrivateGroup),
@@ -262,6 +264,18 @@ pub(super) fn perform(
                     },
                 );
             }
+        }
+        MenuAction::TabMoveToNewWindow => {
+            if targets.is_empty() {
+                return Err(need("a tab"));
+            }
+            run(
+                w,
+                Command::MoveTabsToNewWindow {
+                    ids: targets.clone(),
+                    screen: None,
+                },
+            );
         }
         MenuAction::TabCopyAddress => copy_text(
             w,

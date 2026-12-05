@@ -17,6 +17,17 @@ thread_local! {
     static SHELL: RefCell<Shell> = RefCell::new(Shell::default());
 }
 
+/// Tabs a window's sidebar is dragging. Only the browser knows which tabs a drag
+/// carries: another window's page accepts a drop of tabs only while one is registered,
+/// so a drag a web page forges with the browser's media type moves nothing.
+pub(super) struct TabDrag {
+    /// The window the tabs are in.
+    pub(super) from: WindowId,
+    pub(super) ids: Vec<TabId>,
+    /// Tells this drag from a later one, for the tasks that end it.
+    pub(super) serial: u64,
+}
+
 #[derive(Default)]
 pub(super) struct Shell {
     /// The browser's windows, in the order they opened (see `WindowState`).
@@ -28,6 +39,14 @@ pub(super) struct Shell {
     /// The window the user last activated: where what has no window of its own (a
     /// notice, a card no tab asked for) is shown.
     pub(super) focused: WindowId,
+    /// Tabs being dragged out of a window's sidebar, which another window's sidebar may
+    /// take (see `windows::start_tab_drag`).
+    pub(super) tab_drag: Option<TabDrag>,
+    /// Last drag serial handed out.
+    pub(super) last_tab_drag: u64,
+    /// The user asked to quit: closing a window ends the browser even while others are
+    /// open.
+    pub(super) quitting: bool,
     /// Pages' pop-ups waiting for their view delegate (see `take_popup`).
     pub(super) popup_requests: std::collections::VecDeque<PopupRequest>,
     /// Pop-ups waiting for their view, by key, in order (see `show_popup`).
@@ -312,6 +331,9 @@ pub(super) struct WindowState {
     pub(super) ui_observer: Option<Registration>,
     /// The window is closing: its browsers were asked to close.
     pub(super) closing: bool,
+    /// When this window alone began to close, while others stay open (see
+    /// `windows::close_one_window`).
+    pub(super) closing_since: Option<Instant>,
 }
 
 /// The windows the UI page may open.

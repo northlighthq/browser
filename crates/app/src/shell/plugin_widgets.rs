@@ -847,6 +847,30 @@ pub(super) fn close_modal(w: WindowId, token: u32, refocus: bool) {
     drop(closed);
 }
 
+/// Window `w` is gone: a plugin modal it showed is closed, and the plugin told.
+pub(super) fn window_gone(w: WindowId) {
+    let gone = MODAL.with(|m| {
+        let mut modal = m.borrow_mut();
+        if modal.as_ref().is_some_and(|m| m.window == w) {
+            modal.take()
+        } else {
+            None
+        }
+    });
+    #[cfg(target_os = "linux")]
+    if let Some(OpenModal {
+        plugin,
+        modal,
+        open: true,
+        ..
+    }) = gone
+    {
+        plugin_hosts::send(HostCommand::ModalClosed { plugin, modal });
+    }
+    #[cfg(not(target_os = "linux"))]
+    drop(gone);
+}
+
 /// Closes the plugin modal on screen, if any, for the reasons a menu closes (a tab
 /// switch, a navigation, the pages moving under the surface) or because another use
 /// takes the surface; the plugin is told it was dismissed.

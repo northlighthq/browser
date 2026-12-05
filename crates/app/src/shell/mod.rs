@@ -93,12 +93,14 @@ mod split_view;
 mod startup_cover;
 mod top_bar;
 mod window;
+mod windows;
 use corner_masks::*;
 use layout::*;
 use split_view::*;
 use startup_cover::*;
 use top_bar::*;
 use window::*;
+use windows::*;
 
 // The UI page: its bridge, its browser, the state pushed to it, and the renderer's side.
 mod renderer;
@@ -354,7 +356,7 @@ pub fn open(
     drop((plugin_dirs, import_home));
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
-    let mut delegate = MainWindowDelegate::new(w, start_url.to_string());
+    let mut delegate = MainWindowDelegate::new(w, Start::Url(start_url.to_string()), None);
     if window_create_top_level(Some(&mut delegate)).is_none() {
         eprintln!("error: CEF failed to create the main window");
         quit_message_loop();

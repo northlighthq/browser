@@ -19,7 +19,7 @@ import type { UiImport } from "../bindings/UiImport";
 import type { UiSurface } from "../bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | UiPasswordCard | UiRevealed | UiBackupCode | UiPlugins | UiImport | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | { type: "foreign_drag"; ids: number[] | null } | UiPasswordCard | UiRevealed | UiBackupCode | UiPlugins | UiImport | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
 
 interface QueryOptions {
   request: string;

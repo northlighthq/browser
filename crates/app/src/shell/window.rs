@@ -217,7 +217,7 @@ pub(super) fn refresh_look() {
 /// bar spans the page column rather than the whole window: the sidebar keeps its full
 /// height, moving the sidebar to the other side only reorders the window's two
 /// children, and the sidebar view is untouched when the top bar comes or goes.
-fn build_window(w: WindowId, window: &mut Window, start_url: &str) -> Result<(), String> {
+fn build_window(w: WindowId, window: &mut Window, start: &Start) -> Result<(), String> {
     let horizontal = BoxLayoutSettings {
         horizontal: 1,
         cross_axis_alignment: AxisAlignment::STRETCH,
@@ -331,7 +331,10 @@ fn build_window(w: WindowId, window: &mut Window, start_url: &str) -> Result<(),
         // The dock's margins follow the page area's.
         set_stage_layout(w);
     }
-    new_tab(w, start_url, Open::Normal, None)
+    match start {
+        Start::Url(url) => new_tab(w, url, Open::Normal, None),
+        Start::Tabs(ids) => move_tabs_to_window(w, ids, None),
+    }
 }
 
 /// Arranges the window again by the layout in use (see `arrange`) and applies it.
@@ -485,7 +488,10 @@ pub(super) fn set_window_title(w: WindowId, page_title: &str) {
 wrap_window_delegate! {
     pub(super) struct MainWindowDelegate {
         window: WindowId,
-        start_url: String,
+        start: Start,
+        // Where to place the window (DIP: x, y, width, height); `None`: where the
+        // desktop puts it.
+        bounds: Option<(i32, i32, i32, i32)>,
     }
 
     impl ViewDelegate {
@@ -509,9 +515,14 @@ wrap_window_delegate! {
             let Some(window) = window else {
                 return;
             };
-            if let Err(e) = build_window(self.window, window, &self.start_url) {
+            let first = with_shell(|s| s.windows.len() == 1);
+            if let Err(e) = build_window(self.window, window, &self.start) {
                 eprintln!("error: {e}");
-                quit_message_loop();
+                if first {
+                    quit_message_loop();
+                } else {
+                    window.close();
+                }
                 return;
             }
             set_app_icon(window);
@@ -520,9 +531,9 @@ wrap_window_delegate! {
             if let Err(e) = add_corner_masks(self.window, window) {
                 eprintln!("warning: {e}; the page keeps square corners");
             }
-            // The first-run flow takes the settings' place over the window. After the
-            // corner masks, which the settings hide.
-            if !with_shell(|s| s.onboarded) {
+            // The first-run flow takes the settings' place over the first window. After
+            // the corner masks, which the settings hide.
+            if first && !with_shell(|s| s.onboarded) {
                 show_settings(self.window, true);
             }
         }
@@ -530,6 +541,19 @@ wrap_window_delegate! {
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
             let w = self.window;
             remove_startup_cover(w);
+            // Another window stays open: this one closes alone, with its tabs. Windows
+            // already closing do not count, so that two windows closing together still
+            // end the browser through the last one.
+            let others = with_shell(|s| {
+                !s.closing
+                    && !s.quitting
+                    && s.windows
+                        .iter()
+                        .any(|(&other, win)| other != w && !win.closing)
+            });
+            if others {
+                return i32::from(close_one_window(w));
+            }
             // Protected containers' cookies and tabs are sealed first, while their
             // browsers and contexts still exist; the window is closed again then.
             if passwords::seal_before_exit(w) {
@@ -569,6 +593,17 @@ wrap_window_delegate! {
                 }
             }
             0
+        }
+
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            window_destroyed(self.window);
+        }
+
+        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
+            // An empty rectangle: the preferred size, placed by the desktop.
+            self.bounds
+                .map(|(x, y, width, height)| Rect { x, y, width, height })
+                .unwrap_or_default()
         }
 
         fn window_runtime_style(&self) -> RuntimeStyle {

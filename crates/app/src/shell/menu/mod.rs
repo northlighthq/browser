@@ -185,6 +185,10 @@ fn ui_menu_parts(
                 .set("tab.private", private)
                 .set("tab.web", any(|e| is_web(&e.url)))
                 .set("tabs.others", others)
+                .set(
+                    "window.more_tabs",
+                    s.win(w).tabs.ids().iter().any(|t| !targets.contains(t)),
+                )
                 .set("tabs.selection", targets.len() > 1)
                 .set("tabs.count", targets.len().to_string())
                 .set("tabs.pair", targets.len() == 2)

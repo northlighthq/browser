@@ -47,6 +47,13 @@ pub(super) fn close_window(w: WindowId) -> Result<(), String> {
     }
 }
 
+/// Ends the browser: every window closes through window `w`'s full exit, which keeps
+/// the tabs of all of them (see `MainWindowDelegate::can_close`).
+pub(super) fn quit(w: WindowId) -> Result<(), String> {
+    with_shell(|s| s.quitting = true);
+    close_window(w)
+}
+
 /// Shows the sidebar with icons only, or in full.
 pub(super) fn set_compact(compact: bool) -> Result<(), String> {
     with_shell(|s| s.compact = compact);

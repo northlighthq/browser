@@ -441,6 +441,11 @@ thread_local! {
     static PUSHES: RefCell<HashMap<WindowId, Pushes>> = RefCell::default();
 }
 
+/// Window `w` is gone: nothing more is pushed to it.
+pub(super) fn forget_pushes(w: WindowId) {
+    PUSHES.with(|p| p.borrow_mut().remove(&w));
+}
+
 /// Asks for the state to be sent to the UI page. The push runs as a UI-thread task
 /// once the current work is done, so many changes in a row cause one push.
 pub(super) fn push_state() {

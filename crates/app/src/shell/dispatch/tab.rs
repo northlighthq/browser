@@ -253,6 +253,20 @@ pub(super) fn place_stack(
             stack.push(id);
         }
     }
+    // Tabs dropped here from another window's sidebar join this window first.
+    let foreign: Vec<TabId> = with_shell(|s| {
+        stack
+            .iter()
+            .copied()
+            .filter(|id| s.window_of_tab(*id).is_some_and(|o| o != w))
+            .collect()
+    });
+    if !foreign.is_empty()
+        && let Err(e) = take_dragged_tabs(w, &foreign, workspace)
+    {
+        push_state();
+        return Err(format!("cannot move the dragged tabs: {e}"));
+    }
     let plan = with_shell(|s| {
         let mut sessions = Vec::with_capacity(stack.len());
         for id in &stack {
