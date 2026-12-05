@@ -276,10 +276,8 @@ pub(in crate::shell) fn card_action(
             copy_text(w, &command);
             Ok(())
         }
-        (Acting::Vault(_, op, _), CardAction::Cancel) => {
-            if let Some(op) = op {
-                keys::cancel(op);
-            }
+        // Closing the card cancels its operation.
+        (Acting::Vault(..), CardAction::Cancel) => {
             close_card(token);
             Ok(())
         }
@@ -591,14 +589,9 @@ pub(super) fn close_card(token: u32) {
     let closed = with_shell(|s| {
         let card = s.passwords.card.as_ref().filter(|c| c.token == token)?;
         let w = card.window;
-        // A grant still waiting for the system's dialog stops with its card.
-        if let CardKind::Vault(VaultCard {
-            access: Some(access),
-            ..
-        }) = &card.kind
-        {
-            access.cancel.store(true, Ordering::SeqCst);
-        }
+        // Its vault operation, and a grant still waiting for the system's dialog, stop
+        // with it.
+        abandon(card, keys::cancel);
         let sheet = card.anchor == CardAnchor::Sheet;
         s.passwords.card = None;
         Some((w, sheet))
@@ -651,16 +644,6 @@ fn send_closed(w: WindowId, token: u32) {
 pub(super) fn close_card_now() {
     let token = with_shell(|s| s.passwords.card.as_ref().map(|c| c.token));
     if let Some(token) = token {
-        let op = with_shell(|s| match &s.passwords.card {
-            Some(Card {
-                kind: CardKind::Vault(v),
-                ..
-            }) => v.op,
-            _ => None,
-        });
-        if let Some(op) = op {
-            keys::cancel(op);
-        }
         close_card(token);
     }
 }

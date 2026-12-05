@@ -232,10 +232,32 @@ struct SubmitCheck {
     submitted: capture::Submitted,
 }
 
-/// Window `w` is gone: a card it showed goes with it.
+/// Window `w` is gone: a card it showed goes with it, and what the card waited for stops
+/// (see [`abandon`]). Runs while the shell state is borrowed, so it only changes state.
 pub(super) fn window_gone(s: &mut Shell, w: WindowId) {
-    if s.passwords.card.as_ref().is_some_and(|c| c.window == w) {
-        s.passwords.card = None;
+    drop_card_of(&mut s.passwords, w, keys::cancel);
+}
+
+/// Takes away the card window `w` shows, if any, stopping what it waited for with
+/// `cancel` (see [`abandon`]).
+fn drop_card_of(p: &mut Passwords, w: WindowId, cancel: impl FnOnce(u32)) {
+    if let Some(card) = p.card.take_if(|c| c.window == w) {
+        abandon(&card, cancel);
+    }
+}
+
+/// Stops what `card` waits for, as it goes without an answer: its vault operation, through
+/// `cancel` (`keys::cancel`), and a TPM grant waiting for the system's dialog. A PIN
+/// request has no time limit and the vault's thread runs one job at a time, so an
+/// operation left waiting would hold back every lock, fill and seal after it.
+fn abandon(card: &Card, cancel: impl FnOnce(u32)) {
+    if let CardKind::Vault(v) = &card.kind {
+        if let Some(op) = v.op {
+            cancel(op);
+        }
+        if let Some(access) = &v.access {
+            access.cancel.store(true, Ordering::SeqCst);
+        }
     }
 }
 
@@ -485,6 +507,14 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
                 s.notice = Some(capitalized(text.trim_end_matches('.')));
             });
             push_state();
+        }
+        // A device or PIN step that no card shows any more (closed without canceling it)
+        // is canceled: nobody can answer it, and it would hold back the vault's thread.
+        KeyEvent::Status { op, .. } | KeyEvent::Pin { op, .. }
+            if !with_shell(|s| card_follows(&s.passwords, op)) =>
+        {
+            eprintln!("warning: a key vault operation asked for a card that is gone; canceled");
+            keys::cancel(op);
         }
         KeyEvent::Status { op, status } => update_card(op, |card| {
             match status {
@@ -1064,3 +1094,68 @@ pub(super) fn tab_closed(tab: TabId) {
 // ---------------------------------------------------------------------------
 // The clipboard
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A vault card in window `w` whose PIN step waits for operation `op`, with a TPM
+    /// grant whose stop flag is `stop`.
+    fn pin_card(w: WindowId, op: u32, stop: &Arc<AtomicBool>) -> Card {
+        Card {
+            token: 7,
+            window: w,
+            open: true,
+            kind: CardKind::Vault(VaultCard {
+                goal: Goal::Unlock {
+                    keyring: KeyringId::from_hex(&"ab".repeat(16)).unwrap(),
+                    then: Then::Nothing,
+                },
+                passwords: true,
+                site: None,
+                keyring_name: "Passwords".into(),
+                methods: vec![Method::Tpm],
+                method: Some(Method::Tpm),
+                op: Some(op),
+                step: Step::Pin(PinRequest {
+                    kind: PinKind::Tpm,
+                    retries_left: None,
+                    retry: false,
+                }),
+                error: None,
+                code: None,
+                no_pin: false,
+                access: Some(AccessCard {
+                    report: AccessReport::Proceed,
+                    phase: AccessPhase::Report,
+                    cancel: Arc::clone(stop),
+                }),
+                wait_until: None,
+            }),
+            anchor: CardAnchor::Sheet,
+        }
+    }
+
+    #[test]
+    fn a_closed_window_stops_what_its_vault_card_waited_for() {
+        let mut s = Shell::default();
+        let first = s.add_window_state(WindowState::default());
+        let second = s.add_window_state(WindowState::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        s.passwords.card = Some(pin_card(first, 41, &stop));
+        let mut canceled = Vec::new();
+        drop_card_of(&mut s.passwords, second, |op| canceled.push(op));
+        assert!(s.passwords.card.is_some(), "another window's card stays");
+        assert!(!stop.load(Ordering::SeqCst));
+        assert!(canceled.is_empty());
+        assert!(card_follows(&s.passwords, 41));
+        drop_card_of(&mut s.passwords, first, |op| canceled.push(op));
+        assert!(s.passwords.card.is_none());
+        // The grant stops, and so does the PIN request: the vault's thread runs one job
+        // at a time, so a request left waiting would hold back every lock after it.
+        assert!(stop.load(Ordering::SeqCst), "the grant was not stopped");
+        assert_eq!(canceled, vec![41], "the PIN request was not canceled");
+        // A PIN request of that operation that arrives later finds no card to show it.
+        assert!(!card_follows(&s.passwords, 41));
+    }
+}

@@ -504,6 +504,14 @@ pub(super) fn update_card(op: u32, f: impl FnOnce(&mut VaultCard)) {
     }
 }
 
+/// Whether an open vault card follows operation `op`.
+pub(super) fn card_follows(p: &Passwords, op: u32) -> bool {
+    p.card
+        .as_ref()
+        .filter(|c| c.open)
+        .is_some_and(|c| matches!(&c.kind, CardKind::Vault(v) if v.op == Some(op)))
+}
+
 pub(super) fn update_card_token(token: u32, f: impl FnOnce(&mut VaultCard)) {
     let changed = with_shell(|s| {
         let card = s

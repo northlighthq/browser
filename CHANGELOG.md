@@ -1130,6 +1130,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Closing a window while its card waits for a security key's or the TPM's PIN (or for
+  a touch, or for the system's access dialog) stops that step. Before, the key vault
+  kept waiting for it: keyrings no longer locked, logins were neither filled nor saved
+  and protected containers were not sealed until the browser was restarted.
 - Scriptlet code is accepted only if the SHA-256 of every file matches the reviewed
   uBlock Origin release built into the browser (1.77.4); a file that does not match is
   refused with a message in the settings, and the stored files are checked again each
