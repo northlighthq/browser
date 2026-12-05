@@ -17,6 +17,7 @@ import type { UiWarning } from "../bindings/UiWarning";
 import type { WarningAnswer } from "../bindings/WarningAnswer";
 import type { WarningKind } from "../bindings/WarningKind";
 import { send } from "../app/bridge";
+import { ui } from "../app/store";
 import {
   AppWindowIcon,
   BellIcon,
@@ -409,6 +410,15 @@ export function UpdateSheet(props: { update: UiUpdateNotice }) {
         <button class="button" onClick={() => send({ cmd: "open_tab", url: props.update.notes })}>
           Release notes
         </button>
+        <Show when={ui.settings.installation.managed && ui.settings.installation.mode !== "silent"}>
+          <button
+            class="button"
+            disabled={ui.settings.installation.busy !== null}
+            onClick={() => send({ cmd: "installation", action: { do: "update_now" } })}
+          >
+            Update now
+          </button>
+        </Show>
         <button class="button primary" onClick={dismiss}>
           OK
         </button>

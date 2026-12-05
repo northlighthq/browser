@@ -84,6 +84,14 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // an install kind (`updates::Source::test`). That server would choose what the
     // browser tells the user about updates, and learn when it runs.
     "test-update-check",
+    // Test doubles of AppImage installs (`updates::install`): behave as a copy started
+    // from an AppImage, as one whose sandbox is unavailable, or as one installed by the
+    // updater with its files under a directory of the caller's choice. Nothing is
+    // installed or run in those runs, but a real profile must only ever show the
+    // system's own state.
+    "test-appimage",
+    "simulate-no-userns",
+    "test-installation",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:

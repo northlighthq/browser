@@ -52,6 +52,10 @@ struct UiState<'a> {
     update: Option<update_check::UiUpdateNotice>,
     /// No current release manifest could be had for too long (see `update_check`).
     update_stale: Option<update_check::UiUpdateStale>,
+    /// The card offering to install a copy started from an AppImage (`installation`).
+    install_offer: Option<installation::UiInstallOffer>,
+    /// A newer version was installed under the running one: restart to use it.
+    restart_update: Option<installation::UiRestart>,
     light: bool,
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
@@ -142,6 +146,9 @@ struct UiSettings<'a> {
     sponsorblock: crate::media::sponsorblock::Choices,
     /// The update check: the setting, whether it can run, and its last result.
     updates: update_check::UiUpdates,
+    /// The installation: its update mode, the root-owned updater's last check, and
+    /// what Settings can do about it (`installation`).
+    installation: installation::UiInstallation,
     /// The filter lists and their state.
     filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -582,6 +589,7 @@ fn send_state(w: WindowId) {
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
                 updates: s.updates.ui(),
+                installation: s.installation.ui(),
                 filters: &s.filters,
                 download_dir: s
                     .download_dir
@@ -676,8 +684,15 @@ fn send_state(w: WindowId) {
                 }),
             warning: ui_warning(s, active),
             skip_notice: s.sponsorblock.notice_for(active),
-            update: s.updates.notice_ui(),
+            update: s.updates.notice_ui().map(|mut notice| {
+                if let Some(how) = s.installation.how_to_update() {
+                    notice.how = how;
+                }
+                notice
+            }),
             update_stale: s.updates.stale_ui(),
+            install_offer: s.installation.offer_ui(),
+            restart_update: s.installation.restart_ui(),
             prompt: s
                 .prompts
                 .iter()

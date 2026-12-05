@@ -13,6 +13,7 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
+import { InstallSheet, RestartSheet } from "../sheets/install";
 import {
   CrashLoopSheet,
   LockedSavesSheet,
@@ -308,6 +309,13 @@ export function Sidebar() {
         keyed
       >
         {(stale) => <UpdateStaleSheet stale={stale} />}
+      </Show>
+      {/* Installing a copy started from an AppImage, and restarting into a newer version. */}
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !sessionSheets() && !ui.restoreOffer && ui.installOffer} keyed>
+        {(offer) => <InstallSheet offer={offer} />}
+      </Show>
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !sessionSheets() && !ui.installOffer && ui.restartUpdate} keyed>
+        {(restart) => <RestartSheet restart={restart} />}
       </Show>
       {/* Over the others: what it asks for is what the user just did. */}
       {/* While the settings are open, their column shows it instead. */}

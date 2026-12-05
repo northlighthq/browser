@@ -13,6 +13,7 @@ import { send } from "../app/bridge";
 import { LockIcon } from "../components/icons";
 import { ui } from "../app/store";
 import { registerCategory, type SettingItem } from "./registry";
+import { InstallationStatus } from "./installation";
 
 const listState = (list: FilterList) => ui.settings.filters.lists.find((l) => l.list === list);
 
@@ -68,7 +69,10 @@ const INSTALL_KINDS: Record<InstallKind, string> = {
 function updateCheckNote(): string {
   const u = updates();
   if (!u.available) return u.off ?? "Off";
-  return `Once a day, asks ${u.host} for the list of releases: two plain requests that carry nothing about you. It never downloads a release`;
+  const root = ui.settings.installation.managed
+    ? ". The installation's own updater (the system's, not this setting) also asks daily, and in the silent mode downloads and installs new releases"
+    : ". It never downloads a release";
+  return `Once a day, asks ${u.host} for the list of releases: two plain requests that carry nothing about you${root}`;
 }
 
 /** This copy's version, and what the last check found. */
@@ -346,6 +350,7 @@ registerCategory({
           set: (enabled) => send({ cmd: "set_update_check", enabled }),
         },
         { kind: "custom", id: "update-status", label: "Version", render: () => <UpdateStatus /> },
+        { kind: "custom", id: "installation", label: "Installation", render: () => <InstallationStatus /> },
       ],
     },
     {
