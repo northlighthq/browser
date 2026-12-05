@@ -19,6 +19,11 @@ All notable changes to this project are documented in this file. The format is b
 - "uBlock filters – Quick fixes" in the filter lists, off by default.
 - `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
   browser will accept scriptlet updates from once the project configures a key.
+- `devkit release delegate`, `devkit release add` and `devkit release sign` write and
+  sign the manifest of the browser's releases, one per architecture, from the built
+  files (their sizes and SHA-256 are computed): an offline root key delegates to an
+  online release key for up to 400 days, and a delegation to a new key revokes the old
+  one; a manifest is valid for up to 14 days (7 by default).
 - Skipping sponsored segments on YouTube with SponsorBlock, off by default (Settings,
   Privacy, "Sponsored segments on YouTube"). While it is on, a YouTube watch page's
   sponsor segments, as the SponsorBlock community marked them, are skipped, and a

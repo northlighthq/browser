@@ -3,7 +3,8 @@
 //! It writes a project from a template, builds and checks it, makes and rotates
 //! publisher keys, packs a plugin directory into a package and signs it, and keeps
 //! marketplaces: their signed index and the packages they list (`marketplace`), and
-//! signs the browser's manifest of reviewed uBlock Origin versions (`scriptlets`).
+//! signs the browser's manifest of reviewed uBlock Origin versions (`scriptlets`) and
+//! its manifest of releases (`release`).
 //! Every format, signature and check lives in the `package` crate, which the browser
 //! uses to verify what this tool writes; this binary only reads and writes files, runs
 //! the builds (Node, cargo, and `git` to check a uBlock Origin checkout), asks for
@@ -16,6 +17,7 @@
 mod marketplace;
 mod passphrase;
 mod project;
+mod release;
 mod scriptlets;
 mod wasm;
 
@@ -53,13 +55,28 @@ usage:
   devkit marketplace check <dir> [--fingerprint <fingerprint>]
   devkit scriptlets add <dir> <ublock-origin-checkout> --version <version> --commit <commit>
                         --key <key-file> [--days <n>] [--passphrase-file <file>]
+  devkit release delegate <dir> --root <key-file> --to <key-file> [--days <n>]
+                          [--passphrase-file <file>]
+  devkit release add <dir> <release-file>... --version <version> --date <YYYY-MM-DD>
+                     --notes <https-url> --minimum <version> --key <key-file>
+                     [--arch x86_64|aarch64] [--days <n>] [--passphrase-file <file>]
+  devkit release sign <dir> --key <key-file> [--days <n>] [--passphrase-file <file>]
 
 `build` writes <dir>/dist, the directory to check, pack and sign; it replaces an
 earlier build there. A passphrase file holds the passphrase, optionally followed by one line break. Without
 one, the passphrase is asked for on the terminal. A marketplace's index is signed with
 its own key (made with `key new`) and is valid for --days days (default 90, at most
 180) after signing. `scriptlets add` adds a reviewed uBlock Origin commit, checked out
-clean, to the browser's manifest in <dir> and signs it with the project's key.";
+clean, to the browser's manifest in <dir> and signs it with the project's key.
+`release delegate` signs with the offline root key (--root) a delegation letting the
+release key (--to; only its public half is read) sign the release manifest in <dir> for
+--days days (default 365, at most 400); a delegation to a new key revokes the old one.
+`release add` adds a release, made of the built files given (.tar.gz, .tar.xz, .tar.zst,
+.deb, .rpm, .AppImage, .msi; their sizes and SHA-256 are computed), to the browser's
+release manifest in <dir> (one per architecture; --arch for a new one); copies older
+than --minimum are told they must update. `release add` and `release sign` (which signs
+it again with a new serial and expiry) sign with the release key, carrying the
+delegation in <dir>; a manifest is valid for --days days (default 7, at most 14).";
 
 /// How a command failed.
 enum Failure {
@@ -213,6 +230,63 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 args.path("--passphrase-file"),
             )
         }
+        ["release", "add", rest @ ..] => {
+            let args = Args::parse_at_least(
+                rest,
+                &[
+                    "--version",
+                    "--date",
+                    "--notes",
+                    "--minimum",
+                    "--key",
+                    "--arch",
+                    "--days",
+                    "--passphrase-file",
+                ],
+                2,
+            )?;
+            let key = args.required("--key")?;
+            let files: Vec<&Path> = args.positional[1..].iter().map(Path::new).collect();
+            release::add(
+                &release::Signing {
+                    dir: Path::new(&args.positional[0]),
+                    key: &key,
+                    days: release::days(args.value("--days"))?,
+                    arch: release::arch(args.value("--arch"))?,
+                    passphrase_file: args.path("--passphrase-file"),
+                },
+                args.value("--version")
+                    .ok_or_else(|| missing("--version"))?,
+                args.value("--date").ok_or_else(|| missing("--date"))?,
+                args.value("--notes").ok_or_else(|| missing("--notes"))?,
+                args.value("--minimum")
+                    .ok_or_else(|| missing("--minimum"))?,
+                &files,
+            )
+        }
+        ["release", "delegate", rest @ ..] => {
+            let args = Args::parse(rest, &["--root", "--to", "--days", "--passphrase-file"], 1)?;
+            let root = args.required("--root")?;
+            let to = args.required("--to")?;
+            release::delegate(
+                Path::new(&args.positional[0]),
+                &root,
+                &to,
+                release::delegation_days(args.value("--days"))?,
+                args.path("--passphrase-file"),
+            )
+        }
+        ["release", "sign", rest @ ..] => {
+            let args = Args::parse(rest, &["--key", "--days", "--passphrase-file"], 1)?;
+            let key = args.required("--key")?;
+            release::sign(&release::Signing {
+                dir: Path::new(&args.positional[0]),
+                key: &key,
+                days: release::days(args.value("--days"))?,
+                arch: None,
+                passphrase_file: args.path("--passphrase-file"),
+            })
+        }
         [] => Err(Failure::Usage("no command".to_string())),
         [command, ..] => Err(Failure::Usage(format!("unknown command {command:?}"))),
     }
@@ -232,6 +306,34 @@ impl Args {
     /// Splits `words` into exactly `positional` positional arguments and the `options`
     /// allowed, each given at most once as `--name value`.
     fn parse(words: &[&str], options: &[&str], positional: usize) -> Result<Args, Failure> {
+        let args = Args::split(words, options)?;
+        if args.positional.len() != positional {
+            return Err(Failure::Usage(format!(
+                "expected {positional} argument(s) besides the options, got {}",
+                args.positional.len()
+            )));
+        }
+        Ok(args)
+    }
+
+    /// Like [`Args::parse`], with `positional` or more positional arguments.
+    fn parse_at_least(
+        words: &[&str],
+        options: &[&str],
+        positional: usize,
+    ) -> Result<Args, Failure> {
+        let args = Args::split(words, options)?;
+        if args.positional.len() < positional {
+            return Err(Failure::Usage(format!(
+                "expected at least {positional} argument(s) besides the options, got {}",
+                args.positional.len()
+            )));
+        }
+        Ok(args)
+    }
+
+    /// Splits `words` into positional arguments and the `options` allowed.
+    fn split(words: &[&str], options: &[&str]) -> Result<Args, Failure> {
         let mut args = Args {
             positional: Vec::new(),
             options: HashMap::new(),
@@ -255,12 +357,6 @@ impl Args {
             } else {
                 args.positional.push(word.to_string());
             }
-        }
-        if args.positional.len() != positional {
-            return Err(Failure::Usage(format!(
-                "expected {positional} argument(s) besides the options, got {}",
-                args.positional.len()
-            )));
         }
         Ok(args)
     }
