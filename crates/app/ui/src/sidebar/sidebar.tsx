@@ -37,7 +37,6 @@ import { acceptsRows, dropInList, rowsMoving, setSlot, shownTabs, slotFromY, vie
 import { target } from "../app/interact";
 import { topBarShown } from "../layout/topbar";
 import { Footer } from "./footer";
-import { SkipNotice } from "./skipnotice";
 import { PluginSlot, WidgetLibrary } from "../plugins/slot";
 import { setLayoutMode } from "../plugins/state";
 
@@ -320,9 +319,6 @@ export function Sidebar() {
         </button>
       </Show>
       <PluginSlot placement="sidebar.bottom" />
-      <Show when={ui.skipNotice} keyed>
-        {(notice) => <SkipNotice notice={notice} />}
-      </Show>
       <span class="status" classList={{ visible: status() !== "" }} title={status()} aria-live="polite">
         {status()}
       </span>

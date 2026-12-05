@@ -130,11 +130,19 @@ wrap_browser_process_handler! {
             #[cfg(target_os = "linux")]
             {
                 let name = CefString::from("type");
-                let is_renderer = command_line.is_some_and(|c| {
+                let is_renderer = command_line.as_deref().is_some_and(|c| {
                     CefString::from(&c.switch_value(Some(&name))).to_string() == "renderer"
                 });
                 if is_renderer {
                     scope::renderer_launching();
+                    // While SponsorBlock is on, the new renderer installs its page
+                    // script's early part in YouTube documents (`media::skipper`).
+                    if let (Some(line), Some(value)) = (command_line, shell::sponsorblock_renderer_switch()) {
+                        line.append_switch_with_value(
+                            Some(&CefString::from(crate::media::sponsorblock::RENDERER_SWITCH)),
+                            Some(&CefString::from(value.as_str())),
+                        );
+                    }
                 }
             }
             #[cfg(not(target_os = "linux"))]

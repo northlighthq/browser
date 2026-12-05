@@ -46,8 +46,6 @@ struct UiState<'a> {
     prompt: Option<UiPrompt<'a>>,
     /// The oldest scam warning about the active tab's page.
     warning: Option<UiWarning<'a>>,
-    /// The active tab skipped a SponsorBlock segment a moment ago.
-    skip_notice: Option<sponsorblock::UiSkipNotice>,
     /// A newer release exists (see `update_check`).
     update: Option<update_check::UiUpdateNotice>,
     /// No current release manifest could be had for too long (see `update_check`).
@@ -138,8 +136,10 @@ struct UiSettings<'a> {
     privacy: crate::security::privacy::Choices,
     /// Which scam protections are on.
     scam: crate::security::scam::Choices,
-    /// Whether SponsorBlock is on and which segments it skips.
+    /// Whether SponsorBlock is on and what it does with each category.
     sponsorblock: crate::media::sponsorblock::Choices,
+    /// What SponsorBlock skipped so far: two totals.
+    sponsorblock_stats: crate::media::sponsorblock::Stats,
     /// The update check: the setting, whether it can run, and its last result.
     updates: update_check::UiUpdates,
     /// The filter lists and their state.
@@ -581,6 +581,7 @@ fn send_state(w: WindowId) {
                 privacy: s.privacy,
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
+                sponsorblock_stats: s.sponsorblock.stats,
                 updates: s.updates.ui(),
                 filters: &s.filters,
                 download_dir: s
@@ -675,7 +676,6 @@ fn send_state(w: WindowId) {
                     card: c.kind,
                 }),
             warning: ui_warning(s, active),
-            skip_notice: s.sponsorblock.notice_for(active),
             update: s.updates.notice_ui(),
             update_stale: s.updates.stale_ui(),
             prompt: s

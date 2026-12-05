@@ -12,6 +12,7 @@ import type { NewTabPosition } from "./NewTabPosition";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
+import type { SponsorBlockStats } from "./SponsorBlockStats";
 import type { UiUpdates } from "./UiUpdates";
 
 /**
@@ -23,9 +24,13 @@ export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>,
  */
 scam: ScamChoices, 
 /**
- * Whether SponsorBlock is on and which segments it skips.
+ * Whether SponsorBlock is on and what it does with each category.
  */
 sponsorblock: SponsorBlockChoices, 
+/**
+ * What SponsorBlock skipped so far: two totals.
+ */
+sponsorblockStats: SponsorBlockStats, 
 /**
  * The update check: the setting, whether it can run, and its last result.
  */

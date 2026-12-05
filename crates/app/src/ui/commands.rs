@@ -610,14 +610,12 @@ pub enum Command {
     },
     /// Hides the update notice until the next check or start (see `UiState::update`).
     DismissUpdateNotice,
-    /// Replaces the SponsorBlock choices (Settings, Privacy); they apply at once.
+    /// Replaces the SponsorBlock choices (Settings, SponsorBlock); they apply at once.
     SetSponsorBlock {
         sponsorblock: crate::media::sponsorblock::Choices,
     },
-    /// Plays the segment a skip notice is about after all (its Undo).
-    UndoSkip {
-        notice: u32,
-    },
+    /// Sets SponsorBlock's time-saved totals back to zero.
+    ResetSponsorBlockStats,
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
     RunAction {
@@ -1353,8 +1351,8 @@ pub fn announced(command: &Command) -> Announced {
         Command::AnswerWarning { .. } => {
             Silent("scam warnings would reveal which sites the user uses and was warned about")
         }
-        Command::UndoSkip { .. } => {
-            Silent("which videos the user watches and seeks in is not in the event catalog")
+        Command::ResetSponsorBlockStats => {
+            Silent("the time-saved totals say when the user watches videos; not a setting")
         }
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
@@ -2142,7 +2140,7 @@ mod tests {
             },
             Command::SetUpdateCheck { enabled: false },
             Command::DismissUpdateNotice,
-            Command::UndoSkip { notice: 1 },
+            Command::ResetSponsorBlockStats,
             Command::RunAction {
                 action: Action::Reload,
             },

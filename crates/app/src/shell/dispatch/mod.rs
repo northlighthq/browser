@@ -235,7 +235,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::SetSponsorBlock {
             sponsorblock: choices,
         } => sponsorblock::set_sponsorblock(choices),
-        Command::UndoSkip { notice } => sponsorblock::undo_skip(notice),
+        Command::ResetSponsorBlockStats => sponsorblock::reset_sponsorblock_stats(),
         Command::SetUpdateCheck { enabled } => update_check::set_update_check(enabled),
         Command::DismissUpdateNotice => update_check::dismiss_update_notice(),
         Command::AnswerWarning { id, answer } => answer_warning(id, answer),

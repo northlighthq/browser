@@ -22,7 +22,6 @@ import type { UiSettings } from "./UiSettings";
 import type { UiShield } from "./UiShield";
 import type { UiShortcut } from "./UiShortcut";
 import type { UiShortcutNotice } from "./UiShortcutNotice";
-import type { UiSkipNotice } from "./UiSkipNotice";
 import type { UiSuggestion } from "./UiSuggestion";
 import type { UiTab } from "./UiTab";
 import type { UiTheme } from "./UiTheme";
@@ -65,10 +64,6 @@ prompt: UiPrompt | null,
  * The oldest scam warning about the active tab's page.
  */
 warning: UiWarning | null, 
-/**
- * The active tab skipped a SponsorBlock segment a moment ago.
- */
-skipNotice: UiSkipNotice | null, 
 /**
  * A newer release exists (see `update_check`).
  */

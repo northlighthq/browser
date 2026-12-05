@@ -6,6 +6,7 @@ import "./startup";
 import "./search";
 import "./downloads";
 import "./privacy";
+import "./sponsorblock";
 import "./containers";
 import "./memory";
 import "./import";

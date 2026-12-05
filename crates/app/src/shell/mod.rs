@@ -163,6 +163,7 @@ mod privacy;
 mod session_restore;
 mod shortcuts;
 mod sponsorblock;
+pub(crate) use sponsorblock::renderer_switch as sponsorblock_renderer_switch;
 mod suggestions;
 mod update_check;
 use chromium::*;
@@ -317,8 +318,11 @@ pub fn open(
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
         s.scam = prefs.scam;
-        s.sponsorblock =
-            sponsorblock::SponsorBlock::new(prefs.sponsorblock, sponsorblock_endpoint.clone());
+        s.sponsorblock = sponsorblock::SponsorBlock::new(
+            prefs.sponsorblock,
+            prefs.sponsorblock_stats,
+            sponsorblock_endpoint.clone(),
+        );
         // Before anything could save the settings; `update_check::start` sets up the rest.
         s.updates.enabled = prefs.update_check;
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists, prefs.scriptlets);

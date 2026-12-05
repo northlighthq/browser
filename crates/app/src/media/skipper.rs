@@ -1,77 +1,71 @@
-//! The renderer side of SponsorBlock: seeking a tab's video past the segments the
-//! browser sent.
+//! The renderer side of SponsorBlock: the page script in YouTube documents, and the
+//! decisions it asks for while a video plays.
 //!
-//! Nothing runs in a page until the browser sends segments for the video its main
-//! frame shows ([`MSG_SEGMENTS`]), which it does only while the feature is on. Then a
-//! small script is installed in the page's own JavaScript world (CEF's renderer API
-//! has no isolated world; `passwords::logins::inject` explains the same constraint).
-//! It reports the time updates of trusted media events to a native function and seeks
-//! to the time that function returns. What keeps the page from using it:
-//! - The native function and the seek function the script returns are kept in closures
-//!   and in this module, never on any object the page can reach.
-//! - The skip decision is made here, in Rust, against the segments the browser sent and
-//!   the frame's own address: a page that feeds it false times or fake events can at
-//!   most make its own video seek to the end of a segment of the video it shows, and
-//!   the browser checks every skip it is told about before showing a notice.
-//! - The script is installed after the page's scripts may have run, so a page could
-//!   replace the built-ins it uses. That only lets the page break or fake its own
-//!   skipping, which it could do anyway; the script holds no other power.
+//! CEF's renderer API has no isolated world (`passwords::logins::inject` explains the
+//! same constraint), so the script (`player.js`) runs in the page's own world. It is
+//! installed in two steps:
+//! - At document start of a YouTube page, in a renderer that knows the feature is on
+//!   (the browser adds [`RENDERER_SWITCH`] to renderers launched while it is on and
+//!   tells running ones with [`MSG_ARM`]), the script only takes the built-ins it needs,
+//!   before the page's scripts can replace them, and returns its `activate` function
+//!   to this module. Nothing is listened to and nothing is drawn: the page cannot tell.
+//!   Every YouTube page gets it, not only watch pages, because YouTube reaches a watch
+//!   page from its home page without loading a document.
+//! - When the browser sends segments for the video the frame shows ([`MSG_SEGMENTS`]),
+//!   `activate` starts listening to media events and drawing; a document created
+//!   before the feature was on gets the whole script then, late.
+//!
+//! What keeps the page from using it:
+//! - The native function the script calls and the functions it returns live in
+//!   closures and in this module, never on an object the page can reach.
+//! - Every decision is made here (`media::playback`), against the segments the browser
+//!   sent and the frame's own address: a page that feeds the script false times can at
+//!   most make its own video seek or mute within those segments.
+//! - Reports to the browser (skips and undos, for the time-saved count; a missing
+//!   player, for one warning) are rate-limited, and the browser checks each one.
 
-use super::sponsorblock::{self, MSG_SEGMENTS, MSG_SKIPPED, MSG_UNDO, Span};
+use super::playback::{Moment, Moved, Playback, Reaction};
+use super::sponsorblock::{
+    self, Action, Category, MSG_ARM, MSG_NO_PLAYER, MSG_SEGMENTS, MSG_SKIPPED, MSG_UNSKIPPED, Mode,
+    Planned, RENDERER_SWITCH, Segment, Span,
+};
 use cef::*;
+use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Most frames with a record; beyond it the records are cleared, which only means
-/// those frames skip nothing until the browser sends their segments again.
+/// those frames do nothing until the browser sends their segments again.
 const MAX_FRAMES: usize = 64;
-/// Shortest time between two skip reports of a frame. A page that replaced the
-/// built-ins before the script was installed can call its listener with made-up
+/// Shortest time between two reports of a frame to the browser. A page that replaced
+/// the built-ins before a late install can call the script's listeners with made-up
 /// events; this bounds the messages it can make the renderer send.
-const REPORT_GAP: Duration = Duration::from_secs(1);
+const REPORT_GAP: Duration = Duration::from_millis(200);
 
-/// Installs the skip script in a document; returns the function that seeks the media
-/// element it last saw. Built-ins are taken once, when it is installed.
-const INSTALL_SCRIPT: &str = r#"(function (native) {
-  "use strict";
-  const W = window, FP = Function.prototype;
-  const call = FP.call.bind(FP.call);
-  const desc = Object.getOwnPropertyDescriptor;
-  const ME = HTMLMediaElement.prototype;
-  const time = desc(ME, "currentTime"), durationOf = desc(ME, "duration").get;
-  const listen = EventTarget.prototype.addEventListener;
-  const targetOf = desc(Event.prototype, "target").get;
-  const isMedia = (el) => { try { call(durationOf, el); return true; } catch (e) { return false; } };
-  let last = null, moved = true;
-  call(listen, W, "seeking", (e) => {
-    if (e.isTrusted === true && call(targetOf, e) === last) moved = true;
-  }, true);
-  call(listen, W, "timeupdate", (e) => {
-    if (e.isTrusted !== true) return;
-    const el = call(targetOf, e);
-    if (!isMedia(el)) return;
-    if (el !== last) { last = el; moved = true; }
-    const to = native(call(time.get, el), call(durationOf, el), moved);
-    moved = false;
-    if (typeof to === "number") call(time.set, el, to);
-  }, true);
-  return function (to) { if (last !== null) call(time.set, last, to); };
-})"#;
+/// The page script; see its own header.
+const PAGE_SCRIPT: &str = include_str!("player.js");
 
-/// A frame's segments and script.
+/// Whether this renderer installs the early part in new YouTube documents.
+static ARMED: AtomicBool = AtomicBool::new(false);
+/// The test host that counts as YouTube (`--sponsorblock-video-host`), if any.
+static TEST_HOST: Mutex<Option<String>> = Mutex::new(None);
+static FROM_SWITCH: std::sync::Once = std::sync::Once::new();
+
+/// A frame's document: its script and, once the browser sent them, its segments.
 struct Record {
+    /// The document the script was installed in.
+    context: V8Context,
+    /// `activate` until the script was started, then its `control` function.
+    entry: V8Value,
+    active: bool,
     /// The video the segments are for, as the browser checked it.
     video: String,
-    spans: Vec<Span>,
-    /// Segments the user chose to play after all (the notice's Undo).
-    undone: Vec<bool>,
-    /// The time of the last update since the last seek.
-    previous: Option<f64>,
-    /// The document the script was installed in, and its seek function.
-    script: Option<(V8Context, V8Value)>,
-    /// When the last skip was reported to the browser.
+    playback: Playback,
     reported: Option<Instant>,
+    no_player: bool,
 }
 
 thread_local! {
@@ -89,146 +83,284 @@ fn frame_video(frame: &Frame) -> Option<String> {
     sponsorblock::watch_id(&CefString::from(&frame.url()).to_string())
 }
 
-/// Renderer: handles the browser's [`MSG_SEGMENTS`] and [`MSG_UNDO`]. Returns whether
-/// the message was one of them.
-pub fn on_renderer_message(frame: Option<&Frame>, message: &ProcessMessage) -> bool {
-    let name = CefString::from(&message.name()).to_string();
-    if name != MSG_SEGMENTS && name != MSG_UNDO {
-        return false;
-    }
-    let (Some(frame), Some(args)) = (frame, message.argument_list()) else {
-        return true;
-    };
-    // Only for the video the frame shows now; a message for an address the frame has
-    // left (or not reached yet) is dropped, and the browser sends again at load end.
-    let video = CefString::from(&args.string(0)).to_string();
-    if frame.is_main() != 1
-        || !sponsorblock::is_video_id(&video)
-        || frame_video(frame).as_deref() != Some(video.as_str())
-    {
-        return true;
-    }
-    if name == MSG_SEGMENTS {
-        segments_arrived(frame, video, &args);
-    } else {
-        undo(frame, &video, args.int(1));
-    }
-    true
+/// Reads [`RENDERER_SWITCH`] from this renderer's command line, once.
+fn read_switch() {
+    FROM_SWITCH.call_once(|| {
+        let Some(line) = command_line_get_global() else {
+            return;
+        };
+        let name = CefString::from(RENDERER_SWITCH);
+        if line.has_switch(Some(&name)) == 1 {
+            let host = CefString::from(&line.switch_value(Some(&name))).to_string();
+            arm(true, &host);
+        }
+    });
 }
 
-fn segments_arrived(frame: &Frame, video: String, args: &ListValue) {
-    // Skip reports and Undo name segments by their index in this list, so a list with
-    // any malformed entry is refused whole rather than renumbered; the browser checked
-    // every entry with the same rules before sending it.
-    let spans: Vec<Span> = args
-        .list(1)
-        .filter(|list| list.size() <= sponsorblock::MAX_SEGMENTS)
-        .and_then(|list| {
-            (0..list.size())
-                .map(|i| {
-                    let item = list.list(i).filter(|item| item.size() == 3)?;
-                    Span::checked(item.double(0), item.double(1), item.double(2))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+fn arm(on: bool, test_host: &str) {
+    ARMED.store(on, Ordering::Relaxed);
+    if let Ok(mut host) = TEST_HOST.lock() {
+        *host = (on && !test_host.is_empty()).then(|| test_host.to_string());
+    }
+}
+
+/// Whether `url` is a page of YouTube (or of the test host) that gets the early part.
+fn early_page(url: &str) -> bool {
+    let test = TEST_HOST.lock().ok().and_then(|h| h.clone());
+    sponsorblock::youtube_page(url, test.as_deref())
+}
+
+/// Renderer: a tab's main frame created the main world of a new document. Installs the
+/// script's early part when this renderer is armed and the document is a YouTube page.
+pub fn prepare(frame: &Frame, context: &V8Context) {
+    read_switch();
+    if frame.is_main() != 1 || !ARMED.load(Ordering::Relaxed) {
+        return;
+    }
+    if !early_page(&CefString::from(&frame.url()).to_string()) {
+        return;
+    }
+    if let Some(entry) = evaluate(context) {
+        keep(frame, context.clone(), entry);
+    }
+}
+
+/// Evaluates the page script in `context`; returns its `activate` function.
+fn evaluate(context: &V8Context) -> Option<V8Value> {
+    if context.enter() != 1 {
+        return None;
+    }
+    let mut value = None;
+    let mut exception = None;
+    let ok = context.eval(
+        Some(&CefString::from(PAGE_SCRIPT)),
+        None,
+        0,
+        Some(&mut value),
+        Some(&mut exception),
+    );
+    context.exit();
+    let entry = value.filter(|v| ok == 1 && v.is_function() == 1);
+    if entry.is_none() {
+        eprintln!("warning: sponsorblock: cannot install the page script in a page");
+    }
+    entry
+}
+
+fn keep(frame: &Frame, context: V8Context, entry: V8Value) {
     let id = frame_id(frame);
-    let wanted = !spans.is_empty();
     RECORDS.with(|records| {
         let mut records = records.borrow_mut();
         if !records.contains_key(&id) && records.len() >= MAX_FRAMES {
             records.clear();
         }
-        let record = records.entry(id).or_insert_with(|| Record {
-            video: String::new(),
-            spans: Vec::new(),
-            undone: Vec::new(),
-            previous: None,
-            script: None,
-            reported: None,
-        });
-        // Undone segments are remembered by index, for this list of this video only.
-        if record.video != video || record.spans != spans {
-            record.previous = None;
-            record.undone.clear();
-        }
-        record.undone.resize(spans.len(), false);
-        record.video = video;
-        record.spans = spans;
-    });
-    if wanted {
-        ensure_script(frame);
-    }
-}
-
-/// Installs the script in the frame's current document unless it is there already.
-fn ensure_script(frame: &Frame) {
-    let Some(context) = frame.v8_context() else {
-        return;
-    };
-    let id = frame_id(frame);
-    let installed = RECORDS.with(|records| {
-        records
-            .borrow()
-            .get(&id)
-            .and_then(|r| r.script.as_ref())
-            .is_some_and(|(c, _)| c.is_same(Some(&mut context.clone())) == 1)
-    });
-    if installed || context.enter() != 1 {
-        return;
-    }
-    let seek = (|| {
-        let mut handler = SkipHandler::new();
-        let native =
-            v8_value_create_function(Some(&CefString::from("timeupdate")), Some(&mut handler))?;
-        let mut value = None;
-        let mut exception = None;
-        let ok = context.eval(
-            Some(&CefString::from(INSTALL_SCRIPT)),
-            None,
-            0,
-            Some(&mut value),
-            Some(&mut exception),
+        records.insert(
+            id,
+            Record {
+                context,
+                entry,
+                active: false,
+                video: String::new(),
+                playback: Playback::new(Vec::new()),
+                reported: None,
+                no_player: false,
+            },
         );
-        let install = value.filter(|_| ok == 1)?;
-        install.execute_function(None, Some(&[Some(native)]))
-    })();
-    context.exit();
-    let Some(seek) = seek.filter(|f| f.is_function() == 1) else {
-        eprintln!("warning: sponsorblock: cannot install the skip script in a page");
-        return;
-    };
-    RECORDS.with(|records| {
-        if let Some(record) = records.borrow_mut().get_mut(&id) {
-            record.script = Some((context, seek));
-        }
     });
 }
 
-/// Seeks back to the start of segment `index` and keeps it from being skipped again.
-fn undo(frame: &Frame, video: &str, index: i32) {
+/// Renderer: handles the browser's [`MSG_ARM`] and [`MSG_SEGMENTS`]. Returns whether the
+/// message was one of them.
+pub fn on_renderer_message(frame: Option<&Frame>, message: &ProcessMessage) -> bool {
+    let name = CefString::from(&message.name()).to_string();
+    if name == MSG_ARM {
+        read_switch();
+        if let Some(args) = message.argument_list() {
+            arm(
+                args.bool(0) == 1,
+                &CefString::from(&args.string(1)).to_string(),
+            );
+        }
+        return true;
+    }
+    if name != MSG_SEGMENTS {
+        return false;
+    }
+    let (Some(frame), Some(args)) = (frame, message.argument_list()) else {
+        return true;
+    };
+    let video = CefString::from(&args.string(0)).to_string();
+    let items = read_items(&args);
+    // Segments only for the video the frame shows now: a message for an address the
+    // frame has left (or not reached yet) is dropped, and the browser sends again at
+    // load end. Taking segments away is always allowed.
+    let shows = frame_video(frame).as_deref() == Some(video.as_str());
+    if frame.is_main() != 1 || !sponsorblock::is_video_id(&video) || (!items.is_empty() && !shows) {
+        return true;
+    }
+    segments_arrived(frame, video, items, args.bool(2) == 1);
+    true
+}
+
+/// The segments of a [`MSG_SEGMENTS`] message. Reports name segments by their index in
+/// this list, so a list with any malformed entry is refused whole rather than
+/// renumbered; the browser checked every entry with the same rules before sending it.
+fn read_items(args: &ListValue) -> Vec<Planned> {
+    let index = |list: &ListValue, i: usize| usize::try_from(list.int(i)).ok();
+    args.list(1)
+        .filter(|list| list.size() <= sponsorblock::MAX_SEGMENTS)
+        .and_then(|list| {
+            (0..list.size())
+                .map(|i| {
+                    let item = list.list(i).filter(|item| item.size() == 6)?;
+                    let category = *Category::ALL.get(index(&item, 3)?)?;
+                    let action = *Action::ALL.get(index(&item, 4)?)?;
+                    let mode = *Mode::ALL.get(index(&item, 5)?)?;
+                    if !category.allows(action) {
+                        return None;
+                    }
+                    let span =
+                        Span::checked(action, item.double(0), item.double(1), item.double(2))?;
+                    Some(Planned {
+                        segment: Segment {
+                            category,
+                            action,
+                            span,
+                        },
+                        mode,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A segment as the page script draws and names it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageSegment {
+    start: f64,
+    end: f64,
+    action: &'static str,
+    mode: &'static str,
+    label: &'static str,
+    /// What a full-video label says ("Sponsored video").
+    full_label: &'static str,
+    colour: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageData {
+    segments: Vec<PageSegment>,
+    reduced_motion: bool,
+}
+
+/// The data the page script gets: built here from the renderer's own tables, never
+/// from text of the answer.
+fn page_data(items: &[Planned], reduced_motion: bool) -> String {
+    let segments = items
+        .iter()
+        .map(|p| PageSegment {
+            start: p.segment.span.start,
+            end: p.segment.span.end,
+            action: p.segment.action.api_name(),
+            mode: match p.mode {
+                Mode::Auto => "auto",
+                Mode::Manual => "manual",
+                Mode::Bar => "bar",
+            },
+            label: p.segment.category.label(),
+            full_label: p.segment.category.full_label(),
+            colour: p.segment.category.colour(),
+        })
+        .collect();
+    serde_json::to_string(&PageData {
+        segments,
+        reduced_motion,
+    })
+    .unwrap_or_else(|_| r#"{"segments":[],"reducedMotion":false}"#.to_string())
+}
+
+fn segments_arrived(frame: &Frame, video: String, items: Vec<Planned>, reduced_motion: bool) {
     let id = frame_id(frame);
-    let found = RECORDS.with(|records| {
-        let mut records = records.borrow_mut();
-        let record = records.get_mut(&id).filter(|r| r.video == video)?;
-        let index = usize::try_from(index)
-            .ok()
-            .filter(|i| *i < record.spans.len())?;
-        record.undone[index] = true;
-        record.previous = None;
-        Some((record.spans[index].start, record.script.clone()?))
+    let wanted = !items.is_empty();
+    // A document without the early part gets the whole script now, late.
+    let current = frame.v8_context();
+    let has_script = RECORDS.with(|records| {
+        records.borrow().get(&id).is_some_and(|r| {
+            current
+                .as_ref()
+                .is_some_and(|c| r.context.is_same(Some(&mut c.clone())) == 1)
+        })
     });
-    let Some((start, (context, seek))) = found else {
+    if !has_script {
+        if !wanted {
+            return;
+        }
+        let Some(context) = current else { return };
+        let Some(entry) = evaluate(&context) else {
+            return;
+        };
+        keep(frame, context, entry);
+    }
+    let data = page_data(&items, reduced_motion);
+    // Decide what to call outside the borrow: the script can call back into this module.
+    let step = RECORDS.with(|records| {
+        let mut records = records.borrow_mut();
+        let record = records.get_mut(&id)?;
+        let same = record.video == video && record.playback.items() == items.as_slice();
+        if same && record.active {
+            return None;
+        }
+        let undo = record.playback.finish();
+        record.video = video;
+        record.playback = Playback::new(items);
+        let first = !record.active;
+        if first && !wanted {
+            return None;
+        }
+        record.active = true;
+        Some((record.context.clone(), record.entry.clone(), first, undo))
+    });
+    let Some((context, entry, first, undo)) = step else {
         return;
     };
-    if frame
-        .v8_context()
-        .is_none_or(|current| current.is_same(Some(&mut context.clone())) != 1)
-        || context.enter() != 1
-    {
+    if context.enter() != 1 {
         return;
     }
-    let _ = seek.execute_function(None, Some(&[v8_value_create_double(start)]));
+    if first {
+        let native = v8_value_create_function(
+            Some(&CefString::from("sponsorblock")),
+            Some(&mut Native::new()),
+        );
+        let control = entry.execute_function(
+            None,
+            Some(&[
+                native,
+                v8_value_create_string(Some(&CefString::from(data.as_str()))),
+            ]),
+        );
+        context.exit();
+        match control.filter(|c| c.is_function() == 1) {
+            Some(control) => RECORDS.with(|records| {
+                if let Some(record) = records.borrow_mut().get_mut(&id) {
+                    record.entry = control;
+                }
+            }),
+            None => {
+                eprintln!("warning: sponsorblock: the page script did not start in a page");
+                RECORDS.with(|records| records.borrow_mut().remove(&id));
+            }
+        }
+        return;
+    }
+    let string = |s: &str| v8_value_create_string(Some(&CefString::from(s)));
+    if undo != Reaction::default() {
+        let json = serde_json::to_string(&undo).unwrap_or_default();
+        let _ = entry.execute_function(None, Some(&[string("apply"), string(&json)]));
+    }
+    let _ = entry.execute_function(None, Some(&[string("segments"), string(&data)]));
     context.exit();
 }
 
@@ -238,11 +370,9 @@ pub fn forget(frame: &Frame, context: &V8Context) {
     let id = frame_id(frame);
     RECORDS.with(|records| {
         let mut records = records.borrow_mut();
-        let gone = records.get(&id).is_some_and(|r| {
-            r.script
-                .as_ref()
-                .is_some_and(|(c, _)| c.is_same(Some(&mut context.clone())) == 1)
-        });
+        let gone = records
+            .get(&id)
+            .is_some_and(|r| r.context.is_same(Some(&mut context.clone())) == 1);
         if gone {
             records.remove(&id);
         }
@@ -255,8 +385,44 @@ fn number_arg(args: &[Option<V8Value>], index: usize) -> Option<f64> {
         .then(|| value.double_value())
 }
 
+fn bool_arg(args: &[Option<V8Value>], index: usize) -> bool {
+    args.get(index)
+        .and_then(|v| v.as_ref())
+        .is_some_and(|v| v.is_bool() == 1 && v.bool_value() == 1)
+}
+
+fn index_arg(args: &[Option<V8Value>], index: usize) -> Option<usize> {
+    let n = number_arg(args, index)?;
+    (n.fract() == 0.0 && (0.0..sponsorblock::MAX_SEGMENTS as f64).contains(&n))
+        .then_some(n as usize)
+}
+
+/// The media element's state as the script reports it: time, duration and muted
+/// at `first`, `first + 1`, `first + 2`.
+fn moment_arg(args: &[Option<V8Value>], first: usize, moved: Moved, ad: bool) -> Option<Moment> {
+    Some(Moment {
+        t: number_arg(args, first)?,
+        duration: number_arg(args, first + 1)?,
+        muted: bool_arg(args, first + 2),
+        moved,
+        ad,
+    })
+}
+
+fn send(frame: &Frame, name: &str, video: &str, index: Option<usize>) {
+    if let Some(mut message) = process_message_create(Some(&CefString::from(name))) {
+        if let Some(list) = message.argument_list() {
+            list.set_string(0, Some(&CefString::from(video)));
+            if let Some(index) = index {
+                list.set_int(1, i32::try_from(index).unwrap_or(i32::MAX));
+            }
+        }
+        frame.send_process_message(ProcessId::BROWSER, Some(&mut message));
+    }
+}
+
 wrap_v8_handler! {
-    struct SkipHandler {}
+    struct Native {}
 
     impl V8Handler {
         fn execute(
@@ -271,44 +437,116 @@ wrap_v8_handler! {
             let Some(frame) = v8_context_get_current_context().and_then(|c| c.frame()) else {
                 return 1;
             };
-            let (Some(t), Some(duration)) = (number_arg(args, 0), number_arg(args, 1)) else {
+            let Some(kind) = args
+                .first()
+                .and_then(|v| v.as_ref())
+                .filter(|v| v.is_string() == 1)
+                .map(|v| CefString::from(&v.string_value()).to_string())
+            else {
                 return 1;
             };
-            let moved = args
-                .get(2)
-                .and_then(|v| v.as_ref())
-                .is_none_or(|v| v.is_bool() != 1 || v.bool_value() == 1);
-            let Some(shown) = frame_video(&frame) else { return 1 };
+            let shown = frame_video(&frame);
             let id = frame_id(&frame);
-            let skip = RECORDS.with(|records| {
+            let mut reports: Vec<(&'static str, Option<usize>)> = Vec::new();
+            let mut video = String::new();
+            let reaction = RECORDS.with(|records| {
                 let mut records = records.borrow_mut();
-                let record = records.get_mut(&id).filter(|r| r.video == shown)?;
-                let previous = if moved { None } else { record.previous };
-                let decision =
-                    sponsorblock::decide(&record.spans, &record.undone, previous, t, duration);
-                record.previous = Some(decision.map_or(t, |(_, to)| to));
-                let (index, to) = decision?;
-                let report = record.reported.is_none_or(|at| at.elapsed() >= REPORT_GAP);
-                if report {
+                let record = records.get_mut(&id)?;
+                if kind == "noplayer" {
+                    if !record.no_player && !record.video.is_empty() {
+                        record.no_player = true;
+                        reports.push((MSG_NO_PLAYER, None));
+                        video = record.video.clone();
+                    }
+                    return None;
+                }
+                // Only for the video the frame shows now (YouTube changes videos without
+                // loading a document; the browser sends the new segments).
+                if shown.as_deref() != Some(record.video.as_str()) {
+                    return None;
+                }
+                video = record.video.clone();
+                let p = &mut record.playback;
+                let r = match kind.as_str() {
+                    "tick" => {
+                        let moved = match number_arg(args, 4).map(|n| n as i64) {
+                            Some(0) => Moved::No,
+                            Some(1) => Moved::Seek,
+                            _ => Moved::Start,
+                        };
+                        p.tick(moment_arg(args, 1, moved, bool_arg(args, 5))?)
+                    }
+                    "act" => p.act(index_arg(args, 1)?, moment_arg(args, 2, Moved::No, false)?),
+                    "undo" => p.undo(index_arg(args, 1)?, moment_arg(args, 2, Moved::No, false)?),
+                    "dismiss" => {
+                        p.dismiss(index_arg(args, 1)?);
+                        return None;
+                    }
+                    "unmuted" => p.unmuted_by_user(),
+                    _ => return None,
+                };
+                let due = r.skipped.is_some() || r.unskipped.is_some();
+                if due && record.reported.is_none_or(|at| at.elapsed() >= REPORT_GAP) {
                     record.reported = Some(Instant::now());
+                    if let Some(i) = r.skipped {
+                        reports.push((MSG_SKIPPED, Some(i)));
+                    }
+                    if let Some(i) = r.unskipped {
+                        reports.push((MSG_UNSKIPPED, Some(i)));
+                    }
                 }
-                Some((index, to, report))
+                Some(r)
             });
-            let Some((index, to, report)) = skip else { return 1 };
-            if let Some(retval) = retval {
-                *retval = v8_value_create_double(to);
+            for (name, index) in reports {
+                send(&frame, name, &video, index);
             }
-            if !report {
-                return 1;
-            }
-            if let Some(mut message) = process_message_create(Some(&CefString::from(MSG_SKIPPED))) {
-                if let Some(list) = message.argument_list() {
-                    list.set_string(0, Some(&CefString::from(shown.as_str())));
-                    list.set_int(1, i32::try_from(index).unwrap_or(i32::MAX));
-                }
-                frame.send_process_message(ProcessId::BROWSER, Some(&mut message));
+            if let (Some(r), Some(retval)) = (reaction, retval) {
+                let json = serde_json::to_string(&r).unwrap_or_default();
+                *retval = v8_value_create_string(Some(&CefString::from(json.as_str())));
             }
             1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_gets_names_and_colours_from_the_tables_not_the_answer() {
+        let items = [Planned {
+            segment: Segment {
+                category: Category::Sponsor,
+                action: Action::Skip,
+                span: Span {
+                    start: 2.0,
+                    end: 12.0,
+                    video_duration: 30.0,
+                },
+            },
+            mode: Mode::Auto,
+        }];
+        assert_eq!(
+            page_data(&items, true),
+            r##"{"segments":[{"start":2.0,"end":12.0,"action":"skip","mode":"auto","label":"Sponsor","fullLabel":"Sponsored video","colour":"#00d400"}],"reducedMotion":true}"##
+        );
+    }
+
+    #[test]
+    fn the_page_script_is_one_expression_without_html_strings() {
+        // Evaluated for its value (the `activate` function), and YouTube enforces
+        // Trusted Types, which make any `innerHTML` throw.
+        let script = PAGE_SCRIPT.trim_end();
+        assert!(script.ends_with("})()"));
+        for forbidden in [
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "document.write",
+            "eval(",
+        ] {
+            assert!(!script.contains(forbidden), "{forbidden}");
         }
     }
 }
