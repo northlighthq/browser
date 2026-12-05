@@ -21,6 +21,11 @@
 //! `cef_set_blocked_popup_callback`: Chrome's pop-up blocker refuses a window a page
 //! opens without a click before CEF asks the browser, and Alloy style has none of
 //! Chrome's UI for it, so only the patch lets the browser say that one was blocked.
+//!
+//! A third patch (`patches/cef/keyboard-lock.patch`, ADR 0052) makes libcef refuse
+//! every keyboard lock (`navigator.keyboard.lock()`), which a stock libcef grants
+//! without asking; it exports `cef_keyboard_lock_refused` only so that the browser can
+//! tell which libcef it runs on.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod exports {
@@ -53,6 +58,11 @@ mod exports {
         // dependency of the executable) and the name is NUL-terminated.
         let found = unsafe { dlsym(std::ptr::null_mut(), name.as_ptr()) };
         (!found.is_null()).then_some(found)
+    }
+
+    /// Whether the libcef has the keyboard lock patch: its marker export is there.
+    pub fn refuses_keyboard_lock() -> bool {
+        symbol(c"cef_keyboard_lock_refused").is_some()
     }
 
     /// `cef_set_blocked_popup_callback`, when the libcef has the pop-up patch.
@@ -249,6 +259,20 @@ pub fn can_tell_audible() -> bool {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         exports::get().audible.is_some()
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        false
+    }
+}
+
+/// Whether this libcef refuses every keyboard lock a page asks for (the keyboard lock
+/// patch is loaded). Without it a page that was fullscreen and locked the keyboard
+/// receives the browser's shortcuts until it unlocks or is left.
+pub fn refuses_keyboard_lock() -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        exports::refuses_keyboard_lock()
     }
     #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     {

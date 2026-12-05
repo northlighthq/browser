@@ -2,6 +2,11 @@
 //! `sessionstore-backups/recovery.jsonlz4` (written while it runs), whichever is newer;
 //! JSON in the `mozlz4` format. Each window lists its tabs, each tab its history
 //! (`entries`) and which entry is shown (`index`, counted from 1).
+//!
+//! When Firefox starts without restoring the previous session, it keeps that session
+//! in `lastSessionState` (offered by "Restore previous session") and the open windows
+//! hold only what was opened since, often a single new tab: the previous session's
+//! windows are read too, before the open ones.
 
 use super::mozlz4;
 use crate::{Error, Read, Tab, Window, db, web_url};
@@ -42,9 +47,13 @@ pub fn parse(json: &[u8]) -> Result<Read<Window>, Error> {
         .get("windows")
         .and_then(Value::as_array)
         .ok_or_else(|| Error("the session file lists no windows".into()))?;
+    let previous = session
+        .get("lastSessionState")
+        .and_then(|last| last.get("windows"))
+        .and_then(Value::as_array);
     let mut read = Read::default();
     let mut count = 0;
-    for window in windows {
+    for window in previous.into_iter().flatten().chain(windows) {
         let mut out = Window::default();
         for tab in window
             .get("tabs")
@@ -130,6 +139,39 @@ mod tests {
             Some(&1)
         );
         assert_eq!(read.skipped.get("tabs without a page"), Some(&1));
+    }
+
+    #[test]
+    fn a_previous_session_firefox_did_not_restore_is_read_before_the_open_windows() {
+        let json = r#"{"windows":[{"tabs":[{"entries":[{"url":"https://new.test/"}],"index":1}]}],
+            "lastSessionState":{"windows":[
+              {"tabs":[{"entries":[{"url":"https://old1.test/"}],"index":1},
+                       {"entries":[{"url":"https://old2.test/"}],"index":1}]},
+              {"tabs":[{"entries":[{"url":"https://old3.test/"}],"index":1}]}]}}"#;
+        let read = parse(json.as_bytes()).unwrap();
+        let got: Vec<Vec<&str>> = read
+            .items
+            .iter()
+            .map(|w| w.tabs.iter().map(|t| t.url.as_str()).collect())
+            .collect();
+        assert_eq!(
+            got,
+            [
+                vec!["https://old1.test/", "https://old2.test/"],
+                vec!["https://old3.test/"],
+                vec!["https://new.test/"],
+            ]
+        );
+    }
+
+    #[test]
+    fn tabs_of_the_previous_session_count_towards_the_limit() {
+        let tab = r#"{"entries":[{"url":"https://a.test/"}],"index":1}"#;
+        let half = vec![tab; MAX_TABS / 2 + 1].join(",");
+        let json = format!(
+            r#"{{"windows":[{{"tabs":[{half}]}}],"lastSessionState":{{"windows":[{{"tabs":[{half}]}}]}}}}"#
+        );
+        assert!(parse(json.as_bytes()).is_err());
     }
 
     #[test]

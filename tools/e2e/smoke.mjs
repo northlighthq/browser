@@ -169,6 +169,7 @@ await runSuite([
   menus.addressBarMenu,
   layout.splitView,
   layout.pageFullscreen,
+  layout.keyboardLockRefused,
   search.historySuggestions,
   settings.lightTheme,
   settings.themeSwitch,

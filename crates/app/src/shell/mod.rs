@@ -230,6 +230,7 @@ pub fn open(
     REDUCED_MOTION.store(prefs.reduced_motion, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
+    report_keyboard_lock();
     passwords::start(
         data_dir,
         prefs.auto_lock_minutes,

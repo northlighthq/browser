@@ -78,7 +78,10 @@ Chrome's or Google's user interface.
   asks first, then saves the page as a PDF in the download folder and lists it with the
   downloads.
 - Full screen: a page that asks for it (videos, slide decks, the PDF viewer's Present)
-  fills the screen under a short hint naming the site; Esc always leaves.
+  fills the screen under a short hint naming the site; Esc always leaves. With a libcef
+  built with the browser's keyboard lock patch no page can lock the keyboard, so the
+  browser's shortcuts always reach it; with a stock libcef a page that was in full
+  screen can keep them. See `docs/adr/0052-libcef-refuses-keyboard-lock.md`.
 - Themes: four built in, editable in Settings › Appearance with contrast and colour
   rules that refuse unreadable values, and exportable as `theme.json`
   (`docs/themes.md`). Web pages are never themed.

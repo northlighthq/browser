@@ -929,6 +929,9 @@ All notable changes to this project are documented in this file. The format is b
   other one.
 - A plugin's notice no longer has its title under the sheet's handle, and its text lines
   up with the sheet's edges.
+- Importing from Firefox brings the tabs of the previous session when Firefox was
+  started without restoring it (they wait behind "Restore previous session"), not only
+  the tabs opened since.
 - A login checked against the saved passwords after its save offer had gone (its tab
   closed right after signing in) or had been replaced by a newer one no longer opens a
   save card with nothing in it. That empty card was never drawn, but it kept the saved
@@ -1101,6 +1104,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- With a libcef built with the browser's keyboard lock patch, no page can lock the
+  keyboard (`navigator.keyboard.lock()` is refused), so the browser's shortcuts and
+  Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
+  a stock libcef such a page could keep them until it unlocked or was left; the
+  browser now says so on standard error at startup.
 - Choices made in chrome://flags and stored in the profile's `Local State` file no
   longer reach Chromium. Any program that could write that file could turn off site
   isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real
