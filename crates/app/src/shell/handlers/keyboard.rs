@@ -1,5 +1,6 @@
 //! Hotkeys (see `keymap`), matched before pages and the UI page see the key, and the key a
-//! shortcut is being recorded from.
+//! shortcut is being recorded from. The chords of `keymap::PAGE_FIRST` pressed in a tab
+//! go to the page first and run in `on_key_event` only if the page left them.
 
 use super::*;
 
@@ -19,7 +20,7 @@ wrap_keyboard_handler! {
             browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
             _os_event: Option<&mut OsEvent>,
-            _is_keyboard_shortcut: Option<&mut i32>,
+            is_keyboard_shortcut: Option<&mut i32>,
         ) -> i32 {
             let Some(event) = event else {
                 return 0;
@@ -85,14 +86,19 @@ wrap_keyboard_handler! {
                 }
                 return 1;
             }
-            let altgr = keymap::types_with_altgr(event.modifiers, cfg!(windows));
-            let target = with_shell(|s| {
-                s.keymap.lookup(chord).filter(|_| !altgr).map(|t| match t {
-                    Target::Action(action) => Ok(action),
-                    Target::Plugin { owner, command } => Err((owner.to_string(), command.to_string())),
-                })
-            });
-            match target {
+            match bound_target(event) {
+                // The page hears the key first; CEF calls `on_key_event` if it did
+                // not take it. Marked as a shortcut so that CEF holds back the
+                // character the key would type.
+                Some(Ok(action))
+                    if keymap::PAGE_FIRST.contains(&action)
+                        && !browser.as_deref().is_some_and(is_ui_browser) =>
+                {
+                    if let Some(shortcut) = is_keyboard_shortcut {
+                        *shortcut = 1;
+                    }
+                    0
+                }
                 Some(Ok(action)) => {
                     post_action(w, action);
                     1
@@ -114,7 +120,42 @@ wrap_keyboard_handler! {
                 }
             }
         }
+
+        // Called with a key the page did not take (see `on_pre_key_event`).
+        fn on_key_event(
+            &self,
+            browser: Option<&mut Browser>,
+            event: Option<&KeyEvent>,
+            _os_event: Option<&mut OsEvent>,
+        ) -> i32 {
+            let (Some(event), Some(w)) = (event, browser.as_deref().and_then(browser_window)) else {
+                return 0;
+            };
+            if event.type_ != KeyEventType::RAWKEYDOWN || browser.as_deref().is_some_and(is_ui_browser) {
+                return 0;
+            }
+            match bound_target(event) {
+                Some(Ok(action)) if keymap::PAGE_FIRST.contains(&action) => {
+                    post_action(w, action);
+                    1
+                }
+                _ => 0,
+            }
+        }
     }
+}
+
+/// What the keymap binds `event`'s chord to: a built-in action, or the plugin and
+/// command of a plugin's binding. Nothing for a key typed with AltGr.
+fn bound_target(event: &KeyEvent) -> Option<Result<actions::Action, (String, String)>> {
+    let chord = Chord::new(event.windows_key_code, event.modifiers);
+    let altgr = keymap::types_with_altgr(event.modifiers, cfg!(windows));
+    with_shell(|s| {
+        s.keymap.lookup(chord).filter(|_| !altgr).map(|t| match t {
+            Target::Action(action) => Ok(action),
+            Target::Plugin { owner, command } => Err((owner.to_string(), command.to_string())),
+        })
+    })
 }
 
 /// Whether `event` is the escape chord (`keymap::ESCAPE`); if it is, the browser's own

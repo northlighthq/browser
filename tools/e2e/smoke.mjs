@@ -195,6 +195,7 @@ await runSuite([
   files.portalChooses,
   downloads.printSavesPdf,
   downloads.savePageMhtml,
+  downloads.pageKeepsSaveAndBookmarkChords,
   groups.groupLifecycle,
   groups.groupDrag,
   groups.rowsHoldStillForGroup,

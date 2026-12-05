@@ -243,6 +243,7 @@ impl MenuAction {
             MenuAction::SettingsOpen => Action::OpenSettings,
             MenuAction::KeyringsLockAll => Action::LockEverything,
             MenuAction::PagePrint => Action::Print,
+            MenuAction::PageSave => Action::SavePage,
             MenuAction::HistoryShow => Action::ShowHistory,
             MenuAction::DownloadsShow => Action::ShowDownloads,
             MenuAction::FindNext => Action::FindNext,

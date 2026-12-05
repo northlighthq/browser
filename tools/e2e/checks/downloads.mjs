@@ -250,3 +250,47 @@ export const savePageMhtml = check("the page menu saves the page as one MHTML fi
   await command({ cmd: "close_tab", id: tab });
   await waitFor("menu page closed", async () => !(await uiState()).tabs.some((t) => t.id === tab));
 });
+
+export const pageKeepsSaveAndBookmarkChords = check("Ctrl+S saves the page and Ctrl+D bookmarks it unless the page takes the key first", async () => {
+  // Pressed in a tab, these chords reach the page first (keymap::PAGE_FIRST).
+  const url = `${origin}/menu.html`;
+  const name = "Fixture Menu.mhtml";
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("menu page shown", async () => {
+    const st = await uiState();
+    return st.active !== before && st.url === url && st.active;
+  });
+  const target = await waitFor("menu page target", async () => (await targets()).find((x) => x.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  const chord = async (key, code) => {
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", { type, key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: code, modifiers: 2 });
+    }
+  };
+  const bookmarked = async () => { const st = await uiState(); return st.tabs.find((t) => t.id === tab)?.bookmarked; };
+  const copies = () => readdirSync(downloads).filter((f) => f.startsWith("Fixture Menu") && f.endsWith(".mhtml")).length;
+  try {
+    await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+    if (await bookmarked()) throw new Error("the fixture page starts bookmarked");
+    await chord("d", 0x44);
+    await waitFor("bookmarked by Ctrl+D", bookmarked);
+    await chord("d", 0x44);
+    await waitFor("bookmark removed by Ctrl+D", async () => (await bookmarked()) === false);
+    const saved = copies();
+    await chord("s", 0x53);
+    await waitFor("saved by Ctrl+S", async () => copies() === saved + 1);
+    await waitFor(`${name} listed`, async () => (await uiState()).downloads.filter((d) => d.name.startsWith("Fixture Menu")).length >= 2);
+    await page.eval("window.taken = 0; addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 's' || e.key === 'd')) { e.preventDefault(); window.taken++; } })");
+    await chord("s", 0x53);
+    await chord("d", 0x44);
+    await waitFor("the page took both keys", async () => (await page.eval("window.taken")) === 2);
+    await sleep(1500);
+    if (copies() !== saved + 1) throw new Error("Ctrl+S saved the page after the page took the key");
+    if (await bookmarked()) throw new Error("Ctrl+D bookmarked the page after the page took the key");
+  } finally {
+    page.close();
+  }
+  await command({ cmd: "close_tab", id: tab });
+  await waitFor("menu page closed", async () => !(await uiState()).tabs.some((t) => t.id === tab));
+});

@@ -63,6 +63,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   select_last_tab: "Last tab",
   find_next: "Next match",
   find_previous: "Previous match",
+  save_page: "Save page",
+  toggle_bookmark: "Bookmark the page",
   lock_everything: "Lock everything",
   print: "Print (saves a PDF)",
 };
@@ -77,7 +79,7 @@ const GROUPS: { title: string; actions: Action[]; folded?: { label: string; acti
       actions: ["select_tab_1", "select_tab_2", "select_tab_3", "select_tab_4", "select_tab_5", "select_tab_6", "select_tab_7", "select_tab_8", "select_last_tab"],
     },
   },
-  { title: "Navigation", actions: ["back", "forward", "reload", "reload_bypassing_cache", "stop", "home", "focus_address_bar", "focus_find", "find_next", "find_previous", "print", "show_history", "show_downloads"] },
+  { title: "Navigation", actions: ["back", "forward", "reload", "reload_bypassing_cache", "stop", "home", "focus_address_bar", "focus_find", "find_next", "find_previous", "print", "save_page", "toggle_bookmark", "show_history", "show_downloads"] },
   { title: "Zoom", actions: ["zoom_in", "zoom_out", "zoom_reset"] },
   {
     title: "Workspaces",

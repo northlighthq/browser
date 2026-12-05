@@ -97,11 +97,15 @@ pub enum Action {
     FindNext,
     /// Shows the previous match of the find bar's text, opening it if it is closed.
     FindPrevious,
+    /// Saves the shown page in the download folder (see `saved_page`).
+    SavePage,
+    /// Bookmarks the shown page, or removes its bookmark.
+    ToggleBookmark,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 50] = [
+    pub const ALL: [Action; 52] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -152,14 +156,16 @@ impl Action {
         Action::SelectLastTab,
         Action::FindNext,
         Action::FindPrevious,
+        Action::SavePage,
+        Action::ToggleBookmark,
     ];
 
     /// The command that performs this action, when one command does it alone.
     /// `None` for actions that depend on state (`ToggleCompact`), on data only a
     /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
     /// shows a picker beside the new tab row, `ShowHistory` and `ShowDownloads` a
-    /// sheet, `FindNext` and `FindPrevious` the find bar's text); the browser
-    /// performs those itself.
+    /// sheet, `FindNext` and `FindPrevious` the find bar's text) or on the shown tab
+    /// (`SavePage`, `ToggleBookmark`); the browser performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         let tab = |index| Some(Command::ActivateTabAt { index });
@@ -215,7 +221,9 @@ impl Action {
             | Action::ShowHistory
             | Action::ShowDownloads
             | Action::FindNext
-            | Action::FindPrevious => None,
+            | Action::FindPrevious
+            | Action::SavePage
+            | Action::ToggleBookmark => None,
         }
     }
 
@@ -260,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn only_state_gesture_or_ui_dependent_actions_lack_a_command() {
+    fn only_state_gesture_ui_or_tab_dependent_actions_lack_a_command() {
         for action in Action::ALL {
             let expected = !matches!(
                 action,
@@ -271,6 +279,8 @@ mod tests {
                     | Action::ShowDownloads
                     | Action::FindNext
                     | Action::FindPrevious
+                    | Action::SavePage
+                    | Action::ToggleBookmark
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

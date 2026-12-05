@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Ctrl+S saves the page and Ctrl+D bookmarks it, or removes its bookmark. A page that
+  handles either key itself, as web editors do with Ctrl+S, keeps it.
 - "Save page" in a page's context menu saves the page, with its images and styles, as
   one MHTML file in the download folder, where it shows in the downloads sheet.
 - "Copy image" in an image's context menu puts the image on the clipboard, from pages

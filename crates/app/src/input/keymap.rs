@@ -54,6 +54,7 @@ const VK_H: i32 = 0x48;
 const VK_P: i32 = 0x50;
 const VK_R: i32 = 0x52;
 const VK_S: i32 = 0x53;
+const VK_D: i32 = 0x44;
 const VK_T: i32 = 0x54;
 const VK_U: i32 = 0x55;
 const VK_V: i32 = 0x56;
@@ -335,7 +336,15 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FindNext, VK_G, CONTROL),
     (Action::FindPrevious, VK_F3, SHIFT),
     (Action::FindPrevious, VK_G, CONTROL | SHIFT),
+    (Action::SavePage, VK_S, CONTROL),
+    (Action::ToggleBookmark, VK_D, CONTROL),
 ];
+
+/// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
+/// to the page first, and the action runs only if the page did not take the key
+/// (`preventDefault`), as in other browsers. Web editors save with Ctrl+S and some
+/// use Ctrl+D; taking those chords first would break them.
+pub const PAGE_FIRST: &[Action] = &[Action::SavePage, Action::ToggleBookmark];
 
 /// Built-in bindings, unchanged from the browser's original fixed shortcuts.
 const DEFAULTS: &[(Action, i32, u32)] = &[
@@ -403,6 +412,10 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FindNext, VK_G, CONTROL),
     (Action::FindPrevious, VK_F3, SHIFT),
     (Action::FindPrevious, VK_G, CONTROL | SHIFT),
+    // Added after users could save bindings: see `LATER_DEFAULTS`. The page may take
+    // them first (`PAGE_FIRST`).
+    (Action::SavePage, VK_S, CONTROL),
+    (Action::ToggleBookmark, VK_D, CONTROL),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -974,6 +987,23 @@ mod tests {
     /// called it.
     fn shortcut(key: i32, modifiers: u32) -> Option<Command> {
         command_of(&Keymap::default(), key, modifiers)
+    }
+
+    #[test]
+    fn saving_and_bookmarking_use_other_browsers_chords_and_let_the_page_go_first() {
+        let keymap = Keymap::default();
+        for (action, key) in [(Action::SavePage, VK_S), (Action::ToggleBookmark, VK_D)] {
+            assert_eq!(
+                keymap.lookup(Chord::new(key, CONTROL)),
+                Some(Target::Action(action))
+            );
+            assert!(PAGE_FIRST.contains(&action), "{action:?}");
+        }
+        // Chords that must keep working inside web editors' own handling stay
+        // with the browser: closing and opening tabs are not the page's to take.
+        for action in [Action::CloseTab, Action::NewTab, Action::Print] {
+            assert!(!PAGE_FIRST.contains(&action), "{action:?}");
+        }
     }
 
     #[test]

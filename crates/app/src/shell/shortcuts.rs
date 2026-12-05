@@ -62,6 +62,17 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
             perform_in_ui(w, MenuAction::HistoryShow, None, None);
             Ok(())
         }
+        (actions::Action::SavePage, None) => {
+            let browser = active_tab(w)
+                .and_then(|t| with_shell(|s| s.entries.get(&t)?.browser.clone()))
+                .ok_or("no page is shown")?;
+            save_page(&browser).inspect_err(|e| page_not_saved(e))
+        }
+        (actions::Action::ToggleBookmark, None) => {
+            let id = active_tab(w).ok_or("no page is shown")?;
+            run(w, Command::ToggleBookmark { id });
+            Ok(())
+        }
         (actions::Action::ShowDownloads, None) => {
             perform_in_ui(w, MenuAction::DownloadsShow, None, None);
             Ok(())
