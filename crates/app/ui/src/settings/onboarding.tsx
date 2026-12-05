@@ -9,6 +9,7 @@ import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { send } from "../app/bridge";
 import { ui } from "../app/store";
 import { CheckIcon } from "../components/icons";
+import { PasswordSheetSlot } from "../sheets/passwords";
 import { Item } from "./items";
 import { itemByKey, type SettingItem } from "./registry";
 
@@ -270,6 +271,8 @@ export function Onboarding() {
           {step().next?.() ?? "Next"}
         </button>
       </footer>
+      {/* The keyring step's password cards rise here, as they would in the sidebar. */}
+      <PasswordSheetSlot />
     </div>
   );
 }
