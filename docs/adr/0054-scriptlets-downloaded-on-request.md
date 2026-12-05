@@ -163,7 +163,16 @@ scripts where CEF allows it.
       and signs; then publish `scriptlets-manifest.json` and its `.sig` at that URL,
       and sign again before the expiry (default 90 days).
    The pinned release in the browser stays the fallback, and a manifest can only name
-   files that its signer reviewed.
+   files that its signer reviewed. A manifest authorizes releases only while it is
+   current: once it expires (also when the host keeps serving the expired copy, or the
+   stored copy is read at a start) only the pinned release is accepted, a release only
+   the expired manifest listed is unloaded, and the settings say so; its serial and
+   hash still guard against rollback. A clock set before 1970 is reported and accepts
+   no manifest. A newer manifest that no longer lists the loaded release unloads it at
+   once, before its replacement is downloaded. To revoke a release after signing it,
+   a maintainer runs `devkit scriptlets remove <dir> --commit <sha> --key <file>`, which
+   drops it, raises the serial and signs again; a manifest keeps at least one release,
+   and revoking the pinned release needs a browser release.
 
 6a. **Scriptlet index.** The filter-lists worker builds, whenever the lists or the code
    change, one index for all tabs (`shield::scriptlets::index`): an engine compiled by

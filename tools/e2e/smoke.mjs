@@ -62,6 +62,7 @@ import * as sitecards from "./checks/sitecards.mjs";
 import * as sponsorblock from "./checks/sponsorblock.mjs";
 import * as surface from "./checks/surface.mjs";
 import * as tabs from "./checks/tabs.mjs";
+import * as updates from "./checks/updates.mjs";
 import * as windows from "./checks/windows.mjs";
 import * as workspaces from "./checks/workspaces.mjs";
 
@@ -93,6 +94,7 @@ await runSuite([
   windows.dragBetweenWindows,
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
+  navigation.popupKeys,
   navigation.unreachableShowsErrorPage,
   navigation.reloadRetriesErrorPage,
   // Reads renderer processes from /proc.
@@ -160,6 +162,7 @@ await runSuite([
   sponsorblock.sponsorBlockOffSendsNothing,
   sponsorblock.sponsorBlockSkipsAndUndoes,
   sponsorblock.sponsorBlockFollowsSpaNavigation,
+  sponsorblock.sponsorBlockSessionsApart,
   layout.compactSidebar,
   layout.compactShortcutGlides,
   layout.compactSidebarPeeks,
@@ -181,6 +184,7 @@ await runSuite([
   menus.addressBarMenu,
   layout.splitView,
   layout.pageFullscreen,
+  layout.keyboardLockSaid,
   layout.keyboardLockRefused,
   search.historySuggestions,
   settings.lightTheme,
@@ -382,4 +386,12 @@ await runSuite([
   restore.restoredAfterKill,
   restore.crashLoopSafeMode,
   restore.restoredWindows,
+  // Starts the browser again with the update check pointed at the fixture server.
+  updates.restartWithUpdateCheck,
+  updates.upToDateShowsNothing,
+  updates.refusedManifestsShowNothing,
+  updates.newerReleaseShowsNotice,
+  updates.requiredUpdateShowsEveryTime,
+  updates.turnedOffMakesNoRequest,
+  updates.withheldManifestIsReported,
 ]);

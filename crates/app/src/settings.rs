@@ -110,6 +110,10 @@ pub struct Settings {
     /// Whether SponsorBlock segments are looked up and which are skipped (see
     /// `media::sponsorblock`). Off unless the user turns it on.
     pub sponsorblock: crate::media::sponsorblock::Choices,
+    /// Check once a day whether a newer release of the browser exists (see `updates`).
+    /// On by default; it makes no request while the release key and the manifest's
+    /// address are not configured, or in a developer build.
+    pub update_check: bool,
     /// Chromium options the user changed, by catalog id (`system::flags`): on or off.
     /// Checked against the catalog by `flags::restore`, so an id that is not in it is
     /// dropped alone instead of making the whole file unreadable.
@@ -200,6 +204,7 @@ impl Default for Settings {
             privacy: crate::security::privacy::Choices::default(),
             scam: crate::security::scam::Choices::default(),
             sponsorblock: crate::media::sponsorblock::Choices::default(),
+            update_check: true,
             chromium: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
@@ -573,6 +578,14 @@ mod tests {
     fn address_colours_are_on_by_default() {
         assert!(Settings::default().address_colours);
         assert!(parse("{}").unwrap().address_colours);
+    }
+
+    #[test]
+    fn the_update_check_is_on_by_default_and_can_be_turned_off() {
+        assert!(Settings::default().update_check);
+        assert!(parse("{}").unwrap().update_check);
+        assert!(!parse(r#"{"update_check":false}"#).unwrap().update_check);
+        assert!(parse(r#"{"update_check":"no"}"#).is_err());
     }
 
     #[test]
@@ -964,6 +977,7 @@ mod tests {
                 music_offtopic: true,
                 filler: true,
             },
+            update_check: false,
             chromium: [("back-forward-cache".to_string(), true)].into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]

@@ -59,7 +59,28 @@ A fourth libcef patch refuses every keyboard lock request.
   `libcef.lst` exports), which does nothing but mark the build. The browser looks it
   up with `dlsym` (`system/contents.rs`) and without it says once on standard error
   that pages can lock the keyboard; the end-to-end check reads that line to skip on a
-  stock libcef. `ci/libcef/build.sh` refuses a build that lacks the export.
+  stock libcef. `ci/libcef/build.sh` refuses a build that lacks the export. The marker
+  counts only if `dladdr` places it in the same loaded object as `cef_initialize`:
+  `dlsym` with `RTLD_DEFAULT` would find it in any library, a preloaded one included.
+  The warning therefore reflects the marker, not the behaviour; the end-to-end check
+  is what shows the behaviour.
+- With a stock libcef the browser also says it in a notice in the window at every
+  start.
+- The browser disables `SystemKeyboardLock` (`tuning::DISABLED_FEATURES`) whatever its
+  libcef; with the patch no page holds a lock, so it changes nothing there. That
+  feature only gates the platform keyboard grab (see Context), so it does not close the
+  gap inside the browser; with a stock libcef it is meant to keep a locking page from
+  also taking the desktop's own shortcuts. UNVERIFIED: no check observes the platform
+  grab. Chromium 158 names features after their identifiers, so the library holds the
+  name as `kSystemKeyboardLock`, as it holds `MemoryPurgeInBackground` only as
+  `kMemoryPurgeInBackground`, whose parameters the browser sets with a measured effect
+  (`results/purge-before-compress-2026-12-02`).
+- Pop-up windows (`shell/popup_windows.rs`) take the escape chord and the Escape that
+  leaves a page's fullscreen like tabs; a pop-up's page leaves fullscreen inside its
+  window, which never becomes fullscreen itself.
+- `BROWSER_E2E_REQUIRE_PATCHED=1` turns the end-to-end checks that need a libcef patch
+  from skipped into failed, and fails the run when the browser reports a missing patch,
+  for release runs (`docs/libcef-builds.md`).
 - No API header changes; the API hash and the bindings stay as they are.
 
 ## Consequences

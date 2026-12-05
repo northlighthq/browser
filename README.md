@@ -106,6 +106,11 @@ Chrome's or Google's user interface.
   sponsor.ajay.app by the browser process with 5 characters of a hash of its id, never
   the id or cookies. The segment data is CC BY-NC-SA 4.0. See
   `docs/adr/0055-sponsorblock.md`.
+- Update check (Settings › Privacy, "Check for updates"): once the project publishes a
+  signed release manifest, the browser fetches it once a day and says when a newer
+  release exists, and how to update this copy (system package, AppImage); it never
+  downloads or runs a release. Off in this build, which has no release root key
+  configured, and in developer builds. See `docs/adr/0056-distribution-and-updates.md`.
 
 - Permission requests (camera, microphone, screen, notifications, clipboard, multiple
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once

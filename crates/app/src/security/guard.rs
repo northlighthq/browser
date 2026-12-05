@@ -79,6 +79,11 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // user watches and choose where they seek to.
     "sponsorblock-api",
     "sponsorblock-video-host",
+    // Test double: the update check fetches a release manifest from a server of the
+    // caller's choice, over plain http too, trusts a root key of its choice and assumes
+    // an install kind (`updates::Source::test`). That server would choose what the
+    // browser tells the user about updates, and learn when it runs.
+    "test-update-check",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
@@ -532,6 +537,56 @@ pub fn injection_env_vars(lookup: impl Fn(&str) -> Option<String>) -> Vec<&'stat
         .collect()
 }
 
+/// The entries of `LD_LIBRARY_PATH` (`value`) from which a program running as the user
+/// could have had a library loaded into the browser before `main`: an empty entry (the
+/// dynamic loader reads it as the current directory) or a relative one, and an existing
+/// directory that the user could change. A directory counts as safe when it and every
+/// directory above it belong to root and are writable by nobody else, except that a
+/// directory above may be writable by all with the sticky bit (`/tmp`), which keeps
+/// others from renaming what root owns in it. `resolve` canonicalizes a path (`None`
+/// when it does not exist: nothing was loaded from it); `owner_mode` gives a path's
+/// owner and mode bits.
+pub fn writable_library_dirs(
+    value: &str,
+    resolve: impl Fn(&Path) -> Option<PathBuf>,
+    owner_mode: impl Fn(&Path) -> Option<(u32, u32)>,
+) -> Vec<String> {
+    const GROUP_OR_OTHER_WRITE: u32 = 0o022;
+    const STICKY: u32 = 0o1000;
+    let unsafe_dir = |dir: &Path| {
+        let mut path = Some(dir);
+        while let Some(p) = path {
+            match owner_mode(p) {
+                Some((0, mode))
+                    if mode & GROUP_OR_OTHER_WRITE == 0 || (p != dir && mode & STICKY != 0) => {}
+                _ => return true,
+            }
+            path = p.parent();
+        }
+        false
+    };
+    if value.is_empty() {
+        return Vec::new();
+    }
+    value
+        .split(':')
+        .filter(|entry| {
+            let path = Path::new(entry);
+            if entry.is_empty() || !path.is_absolute() {
+                return true;
+            }
+            resolve(path).is_some_and(|dir| unsafe_dir(&dir))
+        })
+        .map(|entry| {
+            if entry.is_empty() {
+                "the current directory".to_string()
+            } else {
+                entry.to_string()
+            }
+        })
+        .collect()
+}
+
 /// Whether `a` is `b` or inside it, resolving symlinks and `..` when both exist.
 ///
 /// When they do not (the real profile before the first start), Windows paths are
@@ -850,6 +905,71 @@ mod tests {
             _ => None,
         });
         assert_eq!(found, vec!["LD_PRELOAD"]);
+    }
+
+    /// A made-up file system: root-owned system directories, a user's home, a sticky
+    /// `/tmp`, and `/tmp/root-lib` that root owns inside it.
+    fn library_fs(path: &Path) -> Option<(u32, u32)> {
+        let entries: &[(&str, u32, u32)] = &[
+            ("/", 0, 0o755),
+            ("/usr", 0, 0o755),
+            ("/usr/lib", 0, 0o755),
+            ("/usr/lib/browser", 0, 0o755),
+            ("/opt", 0, 0o775),
+            ("/opt/lib", 0, 0o755),
+            ("/home", 0, 0o755),
+            ("/home/user", 1000, 0o700),
+            ("/home/user/lib", 1000, 0o755),
+            ("/home/user/rootlib", 0, 0o755),
+            ("/tmp", 0, 0o1777),
+            ("/tmp/root-lib", 0, 0o755),
+            ("/tmp/open", 0, 0o1777),
+        ];
+        entries
+            .iter()
+            .find(|(p, _, _)| Path::new(p) == path)
+            .map(|&(_, uid, mode)| (uid, mode))
+    }
+
+    fn writable(value: &str) -> Vec<String> {
+        let resolve = |p: &Path| library_fs(p).map(|_| p.to_path_buf());
+        writable_library_dirs(value, resolve, library_fs)
+    }
+
+    #[test]
+    fn library_directories_only_root_can_change_are_not_reported() {
+        // An empty value is no search path at all for the dynamic loader.
+        assert!(writable("").is_empty());
+        assert!(writable("/usr/lib/browser").is_empty());
+        assert!(writable("/usr/lib:/usr/lib/browser").is_empty());
+        // Writable by all, but sticky: others cannot rename root's directory in it.
+        assert!(writable("/tmp/root-lib").is_empty());
+        // Nothing can have been loaded from a directory that does not exist.
+        assert!(writable("/usr/lib/missing").is_empty());
+    }
+
+    #[test]
+    fn library_directories_the_user_can_change_are_reported() {
+        // Owned by the user.
+        assert_eq!(writable("/usr/lib:/home/user/lib"), ["/home/user/lib"]);
+        // Root's, but inside the user's own directory, which can rename it.
+        assert_eq!(writable("/home/user/rootlib"), ["/home/user/rootlib"]);
+        // Root's, but its parent is group-writable without the sticky bit.
+        assert_eq!(writable("/opt/lib"), ["/opt/lib"]);
+        // Writable by all, sticky or not, as the directory itself.
+        assert_eq!(writable("/tmp"), ["/tmp"]);
+        assert_eq!(writable("/tmp/open"), ["/tmp/open"]);
+        // Empty entries (a leading, trailing or doubled colon) and relative ones name
+        // the current directory.
+        assert_eq!(
+            writable(":/usr/lib::target/debug:"),
+            [
+                "the current directory",
+                "the current directory",
+                "target/debug",
+                "the current directory"
+            ]
+        );
     }
 
     #[test]

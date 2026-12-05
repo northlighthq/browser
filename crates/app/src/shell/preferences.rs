@@ -110,6 +110,7 @@ pub(super) fn save_settings() {
                 privacy: s.privacy,
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
+                update_check: s.updates.enabled,
                 chromium: s.chromium.clone(),
                 filter_lists: s.filter_lists.clone(),
                 scriptlets: s.scriptlets,
