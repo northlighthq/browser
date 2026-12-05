@@ -14,6 +14,7 @@ import { sleep, profile, waitFor, check, ui, uiState, command } from "../lib/har
 import { rightClick, press, nativeDrag } from "../lib/input.mjs";
 import { shownIn, rectOf, groupOfLastTwo } from "../lib/sidebar.mjs";
 import { openMenu, chooseItem } from "../lib/surface.mjs";
+import { origin } from "../lib/fixtures.mjs";
 
 export const keepOwnTabs = check("workspaces keep their own tabs", async () => {
   const first = (await uiState()).activeWorkspace;
