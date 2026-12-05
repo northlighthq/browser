@@ -206,6 +206,9 @@ pub struct Launch {
     /// What the check of the profile's state found before CEF started, and the import
     /// it applied (`backup`): shown in the window and in Settings, Backups.
     pub profile_notices: Vec<String>,
+    /// On the real profile, why another program may be injecting code into the
+    /// browser (`LD_PRELOAD`, a library directory it can write), for the window.
+    pub injection: Option<String>,
 }
 
 /// Adds `text` to the notice shown at start, after what the check of the profile found
@@ -238,6 +241,7 @@ pub fn open(
         sponsorblock: sponsorblock_endpoint,
         last_run,
         profile_notices,
+        injection,
     } = launch;
     if let Some(host) = &sponsorblock_endpoint.test_host {
         eprintln!(
@@ -352,7 +356,10 @@ pub fn open(
     });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
-    // After the profile's notices, which this joins instead of replacing.
+    // After the profile's notices, which these join instead of replacing.
+    if let Some(injection) = injection {
+        notice_at_start(&format!("{injection}."));
+    }
     report_keyboard_lock();
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();

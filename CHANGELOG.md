@@ -1191,7 +1191,9 @@ All notable changes to this project are documented in this file. The format is b
 - Remote debugging is disabled. Switches that open debugging channels, load extensions,
   weaken site isolation or TLS are refused unless the browser runs on a throwaway profile
   (`--user-data-dir` outside the real profile).
-- A warning is printed when `LD_PRELOAD` or `LD_AUDIT` is set.
+- A warning is printed when `LD_PRELOAD` or `LD_AUDIT` is set. On the real profile it
+  is also shown in the window, and also covers `LD_LIBRARY_PATH` entries that a program
+  running as the user could change.
 - Filter lists come only from a fixed catalog of HTTPS addresses; `settings.json` can
   name lists but not addresses. Element-hiding rules are parsed as CSS when lists are
   compiled and inserted one rule at a time, so a rule from a list cannot add other CSS
