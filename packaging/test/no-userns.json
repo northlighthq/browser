@@ -1,0 +1,24 @@
+{
+  "comment": "Test containers only (packaging/test/run.sh): forbids creating user namespaces, so that Chromium cannot use its namespace sandbox and must use the setuid chrome-sandbox, the path an installed package takes where unprivileged user namespaces are unavailable. clone3 is refused with ENOSYS so that glibc falls back to clone, whose flags seccomp can read. Everything else is allowed: the container holds nothing but the package under test.",
+  "defaultAction": "SCMP_ACT_ALLOW",
+  "architectures": ["SCMP_ARCH_X86_64", "SCMP_ARCH_X86", "SCMP_ARCH_X32"],
+  "syscalls": [
+    {
+      "names": ["clone"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 1,
+      "args": [{ "index": 0, "value": 268435456, "valueTwo": 268435456, "op": "SCMP_CMP_MASKED_EQ" }]
+    },
+    {
+      "names": ["unshare"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 1,
+      "args": [{ "index": 0, "value": 268435456, "valueTwo": 268435456, "op": "SCMP_CMP_MASKED_EQ" }]
+    },
+    {
+      "names": ["clone3"],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 38
+    }
+  ]
+}
