@@ -100,6 +100,15 @@ impl TabList {
     }
 }
 
+/// The tab at `index` (0-based) of `ids`, or the last one for `None`, as Ctrl+1 to
+/// Ctrl+8 and Ctrl+9 pick them; `None` when there is no such tab.
+pub fn at_position(ids: &[TabId], index: Option<usize>) -> Option<TabId> {
+    match index {
+        Some(i) => ids.get(i).copied(),
+        None => ids.last().copied(),
+    }
+}
+
 /// The tab `step` places after (`1`) or before (`-1`) `current` in `ids`, wrapping
 /// around; `None` when `ids` is empty. A `current` not in `ids` steps from its start.
 /// Used to cycle through the tabs of one workspace.
@@ -314,6 +323,16 @@ pub fn after_closing(order: &[TabId], closing: &[TabId], active: Option<TabId>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_position_picks_that_tab_and_none_the_last() {
+        let ids = [4, 7, 9];
+        assert_eq!(at_position(&ids, Some(0)), Some(4));
+        assert_eq!(at_position(&ids, Some(2)), Some(9));
+        assert_eq!(at_position(&ids, Some(3)), None);
+        assert_eq!(at_position(&ids, None), Some(9));
+        assert_eq!(at_position(&[], None), None);
+    }
 
     fn list(ids: &[TabId], active: TabId) -> TabList {
         let mut l = TabList::default();

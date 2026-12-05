@@ -167,6 +167,7 @@ export function Sidebar() {
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
   onPerform("history.show", showHistory);
+  onPerform("downloads.show", showDownloads);
   onPerform("widgets.arrange", () => setLayoutMode(true));
   onPerform("workspace.rename", (target) => {
     showSpaces();

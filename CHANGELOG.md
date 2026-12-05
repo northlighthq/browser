@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- The shortcuts of other browsers: Ctrl+1 to Ctrl+8 show the tab at that place in the
+  sidebar and Ctrl+9 the last one, Ctrl+Page Down and Ctrl+Page Up the next and
+  previous tab, Ctrl+J the downloads, Alt+Home the home page and F6 the address bar.
+  Settings › Shortcuts lists them and lets them be changed; shortcuts a user already
+  set keep their chords.
 - A history sheet, opened from a button beside the home button, the profile menu or
   Ctrl+H: this session's pages by day with the time of the last visit, a search, and
   removing one page or all of them. History is still kept in memory only and ends

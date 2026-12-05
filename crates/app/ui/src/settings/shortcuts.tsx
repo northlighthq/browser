@@ -51,14 +51,31 @@ export const ACTION_LABELS: Record<Action, string> = {
   toggle_dev_tools: "Developer tools on or off",
   new_container_tab: "New tab in a container",
   show_history: "Show history",
+  show_downloads: "Show downloads",
+  select_tab_1: "Tab 1",
+  select_tab_2: "Tab 2",
+  select_tab_3: "Tab 3",
+  select_tab_4: "Tab 4",
+  select_tab_5: "Tab 5",
+  select_tab_6: "Tab 6",
+  select_tab_7: "Tab 7",
+  select_tab_8: "Tab 8",
+  select_last_tab: "Last tab",
   lock_everything: "Lock everything",
   print: "Print (saves a PDF)",
 };
 
 /** Shortcut groups; `folded` actions are alike and shown behind one row. */
 const GROUPS: { title: string; actions: Action[]; folded?: { label: string; actions: Action[] } }[] = [
-  { title: "Tabs", actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
-  { title: "Navigation", actions: ["back", "forward", "reload", "reload_bypassing_cache", "stop", "home", "focus_address_bar", "focus_find", "print", "show_history"] },
+  {
+    title: "Tabs",
+    actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"],
+    folded: {
+      label: "Show tab 1 to 8, or the last tab",
+      actions: ["select_tab_1", "select_tab_2", "select_tab_3", "select_tab_4", "select_tab_5", "select_tab_6", "select_tab_7", "select_tab_8", "select_last_tab"],
+    },
+  },
+  { title: "Navigation", actions: ["back", "forward", "reload", "reload_bypassing_cache", "stop", "home", "focus_address_bar", "focus_find", "print", "show_history", "show_downloads"] },
   { title: "Zoom", actions: ["zoom_in", "zoom_out", "zoom_reset"] },
   {
     title: "Workspaces",

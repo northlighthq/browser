@@ -109,6 +109,16 @@ pub(super) fn step_tab(w: WindowId, step: isize) -> Result<(), String> {
     Ok(())
 }
 
+/// Shows the tab at `index` of the workspace on screen (the last for `None`).
+pub(super) fn activate_tab_at(w: WindowId, index: Option<usize>) -> Result<(), String> {
+    let tab =
+        with_shell(|s| tabs::at_position(&workspace_tabs(s, w, s.win(w).active_workspace), index));
+    if let Some(id) = tab {
+        activate(id, true);
+    }
+    Ok(())
+}
+
 /// Shows tab `id` next to the active tab in split view.
 pub(super) fn split_with(w: WindowId, id: TabId) -> Result<(), String> {
     leave_fullscreen(w);

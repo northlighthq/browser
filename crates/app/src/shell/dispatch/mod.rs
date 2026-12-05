@@ -108,6 +108,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             group,
         } => place_tab(w, id, before, workspace, group),
         Command::NextTab => step_tab(w, 1),
+        Command::ActivateTabAt { index } => activate_tab_at(w, index),
         Command::PreviousTab => step_tab(w, -1),
         Command::NewWorkspace => new_workspace(w),
         Command::ToggleBookmark { id } => toggle_bookmark(id),

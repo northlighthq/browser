@@ -304,6 +304,7 @@ pub(super) fn perform(
         | MenuAction::WorkspaceManage
         | MenuAction::ContainerPicker
         | MenuAction::HistoryShow
+        | MenuAction::DownloadsShow
         | MenuAction::WidgetsArrange
         | MenuAction::WorkspaceDelete
         | MenuAction::SettingToggle

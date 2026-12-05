@@ -216,6 +216,11 @@ pub enum Command {
     SwitchWorkspaceAt {
         index: usize,
     },
+    /// Shows the tab at `index` (0-based) of the workspace on screen in the sidebar's
+    /// order, pinned tabs first; `None` shows the last one. Nothing if there is none.
+    ActivateTabAt {
+        index: Option<usize>,
+    },
     RenameWorkspace {
         id: u32,
         name: String,
@@ -1220,6 +1225,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::NewWorkspace | Command::NewContainerWorkspace { .. } => {
             Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched])
         }
+        Command::ActivateTabAt { .. } => Emits(&[K::TabActivated]),
         Command::SwitchWorkspace { .. } | Command::SwitchWorkspaceAt { .. } => {
             Emits(&[K::WorkspaceSwitched])
         }
@@ -2028,6 +2034,7 @@ mod tests {
             Command::ToggleBookmark { id: 1 },
             Command::SwitchWorkspace { id: 1, focus: true },
             Command::SwitchWorkspaceAt { index: 0 },
+            Command::ActivateTabAt { index: None },
             Command::RenameWorkspace {
                 id: 1,
                 name: "a".into(),
