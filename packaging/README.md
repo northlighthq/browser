@@ -55,7 +55,7 @@ containers, never on the host's system.
 npm --prefix crates/app/ui ci && npm --prefix crates/app/ui run build
 CEF_PATH=~/.cache/cef packaging/build.sh       # release build in rust:1.99.1-slim-bookworm
 packaging/stage.sh --libcef <patched libcef dir> --cef-dist ~/.cache/cef/<cef version>
-packaging/deb/build.sh                         # dpkg-deb in debian:stable
+packaging/deb/build.sh                         # dpkg-deb in ubuntu:24.04
 packaging/rpm/build.sh                         # rpmbuild in fedora:latest
 packaging/aur/update.sh                        # PKGBUILD and .SRCINFO for the staged release
 ```
@@ -70,8 +70,10 @@ and the `.rpm`.
   system's glibc symbol versions (`plugin-host-js` built on Arch in 2026-12 needed
   `GLIBC_2.44`) and do not start elsewhere. `stage.sh` refuses any executable needing a
   glibc newer than 2.36, so the executables run on Debian 12 and later, Ubuntu 24.04
-  and later, current Fedora and Arch. The `.deb` is built in Debian 13 and depends on
-  its package names (the `t64` libraries), which Ubuntu 24.04 shares and Debian 12
+  and later, current Fedora and Arch. The `.deb` is built in Ubuntu 24.04, the oldest
+  system it supports, because `dpkg-shlibdeps` takes minimum versions from the build
+  system (built in Debian 13 it asked for a libxcomposite1 newer than Ubuntu 24.04's).
+  It depends on the `t64` library package names, which Debian 13 shares and Debian 12
   lacks; it does not install on Debian 12.
 - **libcef.** The packages ship the project's patched libcef (`ci/libcef/`), not
   CEF's stock build. `--libcef` is an extracted package from the `libcef-official` or

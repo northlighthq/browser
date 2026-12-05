@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside debian:stable (packaging/deb/build.sh): /packaging is packaging/ of the
+# Runs inside ubuntu:24.04 (packaging/deb/build.sh): /packaging is packaging/ of the
 # repository, /out stage.sh's output.
 set -eu
 . /out/version.env
