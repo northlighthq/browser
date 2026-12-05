@@ -32,8 +32,32 @@ mod exports {
     use std::ffi::{CStr, c_void};
     use std::sync::OnceLock;
 
+    /// glibc's `Dl_info`, filled by `dladdr`.
+    #[repr(C)]
+    struct DlInfo {
+        dli_fname: *const std::ffi::c_char,
+        dli_fbase: *mut c_void,
+        dli_sname: *const std::ffi::c_char,
+        dli_saddr: *mut c_void,
+    }
+
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, symbol: *const std::ffi::c_char) -> *mut c_void;
+        fn dladdr(address: *const c_void, info: *mut DlInfo) -> i32;
+    }
+
+    /// The base address of the loaded object that holds `address`, if any.
+    fn object_of(address: *const c_void) -> Option<usize> {
+        let mut info = DlInfo {
+            dli_fname: std::ptr::null(),
+            dli_fbase: std::ptr::null_mut(),
+            dli_sname: std::ptr::null(),
+            dli_saddr: std::ptr::null_mut(),
+        };
+        // SAFETY: `dladdr` only reads the address (any value is allowed) and writes the
+        // four fields of `info`, which has glibc's `Dl_info` layout.
+        let found = unsafe { dladdr(address, &mut info) };
+        (found != 0 && !info.dli_fbase.is_null()).then_some(info.dli_fbase as usize)
     }
 
     /// The signature of every export: a browser identifier in, a status out.
@@ -53,11 +77,20 @@ mod exports {
     /// `cef_set_blocked_popup_callback`.
     pub type SetBlockedPopup = unsafe extern "C" fn(Option<BlockedPopup>);
 
+    /// The export `name` of the libcef the browser runs on. `dlsym` with
+    /// `RTLD_DEFAULT` finds a name in any loaded object, a preloaded library or another
+    /// dependency included, so the symbol counts only if it lies in the same object as
+    /// `cef_initialize`, which the executable links; one found elsewhere is treated as
+    /// missing.
     fn symbol(name: &CStr) -> Option<*mut c_void> {
         // SAFETY: a null handle is RTLD_DEFAULT (libcef is loaded at start as a
         // dependency of the executable) and the name is NUL-terminated.
         let found = unsafe { dlsym(std::ptr::null_mut(), name.as_ptr()) };
-        (!found.is_null()).then_some(found)
+        if found.is_null() {
+            return None;
+        }
+        let libcef = object_of(cef::sys::cef_initialize as *const c_void)?;
+        (object_of(found) == Some(libcef)).then_some(found)
     }
 
     /// Whether the libcef has the keyboard lock patch: its marker export is there.
@@ -106,6 +139,24 @@ mod exports {
             }
             exports
         })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn an_export_counts_only_from_the_libcef_the_executable_links() {
+            // A name another loaded object exports does not count, though `dlsym` finds
+            // it...
+            // SAFETY: as in `symbol`.
+            let anywhere = unsafe { dlsym(std::ptr::null_mut(), c"getpid".as_ptr()) };
+            assert!(!anywhere.is_null());
+            assert!(symbol(c"getpid").is_none());
+            // ...while libcef's own functions do.
+            assert!(symbol(c"cef_initialize").is_some());
+            assert!(symbol(c"cef_shutdown").is_some());
+        }
     }
 }
 

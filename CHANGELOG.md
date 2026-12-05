@@ -1143,6 +1143,8 @@ All notable changes to this project are documented in this file. The format is b
   Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
   a stock libcef such a page could keep them until it unlocked or was left; the
   browser now says so on standard error at startup.
+- The check for the browser's libcef patches counts an export only if it comes from
+  the libcef the browser runs on, not from another loaded library.
 - An expired manifest of reviewed scriptlet releases no longer authorizes anything but
   the release built into the browser, a release a newer manifest drops is unloaded at
   once, and a clock set before 1970 is reported instead of counting as 1970 (which made

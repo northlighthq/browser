@@ -59,7 +59,11 @@ A fourth libcef patch refuses every keyboard lock request.
   `libcef.lst` exports), which does nothing but mark the build. The browser looks it
   up with `dlsym` (`system/contents.rs`) and without it says once on standard error
   that pages can lock the keyboard; the end-to-end check reads that line to skip on a
-  stock libcef. `ci/libcef/build.sh` refuses a build that lacks the export.
+  stock libcef. `ci/libcef/build.sh` refuses a build that lacks the export. The marker
+  counts only if `dladdr` places it in the same loaded object as `cef_initialize`:
+  `dlsym` with `RTLD_DEFAULT` would find it in any library, a preloaded one included.
+  The warning therefore reflects the marker, not the behaviour; the end-to-end check
+  is what shows the behaviour.
 - No API header changes; the API hash and the bindings stay as they are.
 
 ## Consequences
