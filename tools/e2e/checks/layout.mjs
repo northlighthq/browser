@@ -105,6 +105,10 @@ export const compactSidebarPeeks = check("the compact sidebar peeks wide over th
     const [compact, pageWidth] = [await ui.eval("innerWidth"), await page.eval("innerWidth")];
     await ui.eval("window.widths = []; addEventListener('resize', () => widths.push(innerWidth)); true");
     await page.eval("window.widths = []; addEventListener('resize', () => widths.push(innerWidth)); true");
+    // The pointer comes from the page: a check before may have left it on the sidebar
+    // (a real click there), where it would not enter the sidebar again.
+    await move(compact + 200, 300);
+    await sleep(300);
     // The pointer rests on the compact sidebar: it peeks, drawn wide.
     await move(compact / 2, 300);
     await waitFor("peeking", async () => (await uiState()).sidebarPeek === true);
@@ -282,12 +286,13 @@ export const everyOwnLayout = check("every combination of the layout settings ar
   const size = "[innerWidth, innerHeight]";
   // The regions' sizes, read at the same moment (a tiling compositor may resize the
   // window at any time). The page's margin is 8 at the bottom and on the side away
-  // from the sidebar, none below the top bar; the dock takes room on its side and
-  // makes the gap there itself.
+  // from the sidebar, none below the top bar, and the page has its frame (1 on every
+  // side) inside that room; the dock takes room on its side and makes the gap there
+  // itself.
   const sized = async (want, dock) => {
     const [[bw, bh], [uw, uh], [pw, ph]] = await Promise.all([bar.eval(size), ui.eval(size), page.eval(size)]);
     if (bh !== 40 || uw !== (want.compact ? 52 : 272)) return null;
-    const fullWidth = bw - uw - 8, fullHeight = uh - 8;
+    const fullWidth = bw - uw - 8 - 2, fullHeight = uh - 8 - 2;
     const fits = !dock ? pw === fullWidth && ph === fullHeight
       : want.dockSide === "right" ? pw < fullWidth - 100 && ph === fullHeight : pw === fullWidth && ph < fullHeight - 100;
     return fits ? [pw, ph] : null;
@@ -301,7 +306,7 @@ export const everyOwnLayout = check("every combination of the layout settings ar
     if (!pageSize) return (miss = "sizes", false);
     const box = pageOnScreen();
     if (box === null) return (sampled = false, true);
-    const expected = [want.sidebarSide === "left" ? (want.compact ? 52 : 272) : 8, 40, ...pageSize].join();
+    const expected = [(want.sidebarSide === "left" ? (want.compact ? 52 : 272) : 8) + 1, 40 + 1, ...pageSize].join();
     return box.join() === expected || ((miss = `on screen at ${box.join()}, not ${expected}`), false);
   };
   const combinations = [];
