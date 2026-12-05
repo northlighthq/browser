@@ -109,7 +109,8 @@ pub fn spring(time: f64) -> f64 {
 }
 
 /// Length of a motion that bounces (`bounce`), in ms: long enough for the overshoot and
-/// its return to read as one motion.
+/// its return to read as one motion. The UI page waits as long for the sidebar to
+/// widen before a sheet rises (`SIDEBAR_MOTION_MS` in `ui/src/sheets/sheet.tsx`).
 pub const BOUNCE_MS: u64 = 420;
 
 /// A damped spring at `time` (0 to 1) of the motion: it passes its end by about 7 %

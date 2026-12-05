@@ -679,6 +679,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- From the compact sidebar, the history, downloads and workspaces sheets wait for the
+  sidebar to widen before they rise, and when the last of them goes down the sidebar
+  becomes compact again, unless it was changed meanwhile.
 - The error page sits on the new tab page's photo, blurred, in a card of the theme's
   colours with a symbol for what went wrong; Chromium's error name and code are folded
   under "Details". When an address that cannot be found is one character away from a
