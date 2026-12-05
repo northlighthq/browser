@@ -142,7 +142,9 @@ body {
   /* Over the sharper photo of its welcome, and its cards: raised a step off the photo. */
   --onboarding-welcome-veil-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 20%) 50%, transparent);
   --onboarding-welcome-veil-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 20%) 72%, transparent);
-  --onboarding-card: color-mix(in srgb, var(--surface) 58%, transparent);
+  --onboarding-card: color-mix(in srgb, var(--surface) 46%, transparent);
+  /* What a mask lets through: white shows, nothing hides (the hand-written words). */
+  --mask-ink: #fff;
   /* Verdicts on a wash of their colour. */
   --bad-wash: color-mix(in srgb, var(--bad) 10%, transparent);
   --good-wash: color-mix(in srgb, var(--good) 16%, transparent);
