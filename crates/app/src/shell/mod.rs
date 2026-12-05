@@ -162,6 +162,7 @@ mod preferences;
 mod privacy;
 mod session_restore;
 mod shortcuts;
+mod sponsorblock;
 mod suggestions;
 use chromium::*;
 // Snapshots, export and import of the profile's state.
@@ -196,6 +197,10 @@ pub struct Launch {
     /// The home the importer looks for other browsers' profiles in, in place of the
     /// user's (`guard::import_sources_home`, throwaway profiles only).
     pub import_home: Option<std::path::PathBuf>,
+    /// Where SponsorBlock lookups go and which host counts as YouTube: the public API
+    /// unless the throwaway-only test switches name a fake server
+    /// (`media::sponsorblock::test_endpoint`).
+    pub sponsorblock: crate::media::sponsorblock::Endpoint,
     /// How the last runs ended and which of their sessions wait (`session_restore`).
     pub last_run: LastRun,
     /// What the check of the profile's state found before CEF started, and the import
@@ -219,9 +224,16 @@ pub fn open(
         safe_mode,
         plugin_dirs,
         import_home,
+        sponsorblock: sponsorblock_endpoint,
         last_run,
         profile_notices,
     } = launch;
+    if let Some(host) = &sponsorblock_endpoint.test_host {
+        eprintln!(
+            "warning: --sponsorblock-api: SponsorBlock lookups go to {} and watch pages of {host} count as YouTube's",
+            sponsorblock_endpoint.api
+        );
+    }
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
     }
@@ -285,6 +297,8 @@ pub fn open(
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
         s.scam = prefs.scam;
+        s.sponsorblock =
+            sponsorblock::SponsorBlock::new(prefs.sponsorblock, sponsorblock_endpoint.clone());
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists);
         s.filter_lists = prefs.filter_lists.clone();
         s.custom_download_dir = prefs.download_dir.clone();

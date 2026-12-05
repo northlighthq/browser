@@ -599,6 +599,14 @@ pub enum Command {
     SetScamProtection {
         scam: crate::security::scam::Choices,
     },
+    /// Replaces the SponsorBlock choices (Settings, Privacy); they apply at once.
+    SetSponsorBlock {
+        sponsorblock: crate::media::sponsorblock::Choices,
+    },
+    /// Plays the segment a skip notice is about after all (its Undo).
+    UndoSkip {
+        notice: u32,
+    },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
     RunAction {
@@ -1268,6 +1276,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAdBlocking { .. }
         | Command::SetPrivacy { .. }
         | Command::SetScamProtection { .. }
+        | Command::SetSponsorBlock { .. }
         | Command::SetFilterList { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
@@ -1330,6 +1339,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::AnswerWarning { .. } => {
             Silent("scam warnings would reveal which sites the user uses and was warned about")
+        }
+        Command::UndoSkip { .. } => {
+            Silent("which videos the user watches and seeks in is not in the event catalog")
         }
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
@@ -2111,6 +2123,10 @@ mod tests {
             Command::SetScamProtection {
                 scam: crate::security::scam::Choices::default(),
             },
+            Command::SetSponsorBlock {
+                sponsorblock: crate::media::sponsorblock::Choices::default(),
+            },
+            Command::UndoSkip { notice: 1 },
             Command::RunAction {
                 action: Action::Reload,
             },

@@ -104,6 +104,9 @@ pub struct Settings {
     pub privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub scam: crate::security::scam::Choices,
+    /// Whether SponsorBlock segments are looked up and which are skipped (see
+    /// `media::sponsorblock`). Off unless the user turns it on.
+    pub sponsorblock: crate::media::sponsorblock::Choices,
     /// Chromium options the user changed, by catalog id (`system::flags`): on or off.
     /// Checked against the catalog by `flags::restore`, so an id that is not in it is
     /// dropped alone instead of making the whole file unreadable.
@@ -192,6 +195,7 @@ impl Default for Settings {
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
             privacy: crate::security::privacy::Choices::default(),
             scam: crate::security::scam::Choices::default(),
+            sponsorblock: crate::media::sponsorblock::Choices::default(),
             chromium: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
@@ -941,6 +945,17 @@ mod tests {
                 dialog_floods: false,
                 disguised_downloads: false,
             },
+            sponsorblock: crate::media::sponsorblock::Choices {
+                enabled: true,
+                sponsor: false,
+                selfpromo: true,
+                interaction: true,
+                intro: true,
+                outro: true,
+                preview: true,
+                music_offtopic: true,
+                filler: true,
+            },
             chromium: [("back-forward-cache".to_string(), true)].into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
@@ -956,6 +971,23 @@ mod tests {
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sponsorblock_is_off_with_only_sponsors_chosen_by_default() {
+        let defaults = parse("{}").unwrap().sponsorblock;
+        assert!(!defaults.enabled);
+        assert!(defaults.sponsor);
+        assert!(!defaults.selfpromo && !defaults.interaction && !defaults.intro);
+        assert!(
+            !defaults.outro && !defaults.preview && !defaults.music_offtopic && !defaults.filler
+        );
+        // A file naming only some categories keeps the defaults for the others.
+        let partial = parse(r#"{"sponsorblock":{"enabled":true,"filler":true}}"#)
+            .unwrap()
+            .sponsorblock;
+        assert!(partial.enabled && partial.filler && partial.sponsor && !partial.intro);
+        assert!(parse(r#"{"sponsorblock":{"enabled":true,"mute":true}}"#).is_err());
     }
 
     #[test]

@@ -33,6 +33,12 @@ wrap_load_handler! {
         fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _http_status_code: i32) {
             if let (Some(browser), Some(frame)) = (browser, frame) {
                 viewer_loaded(browser, frame);
+                // Segments sent while the document was being set up can be lost.
+                if frame.is_main() == 1
+                    && let Some(tab) = tab_of(browser)
+                {
+                    sponsorblock::page_changed(tab);
+                }
             }
         }
 

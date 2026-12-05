@@ -9,6 +9,7 @@ mod developer;
 mod importing;
 mod input;
 mod installed;
+mod media;
 mod memory;
 mod navigation;
 mod passwords;
@@ -88,6 +89,18 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         }
     } else {
         None
+    };
+    // Refused on the real profile by the preflight's switch check.
+    let sponsorblock = if is_browser_process {
+        match media::sponsorblock::test_endpoint(&switches) {
+            Ok(endpoint) => endpoint.unwrap_or_default(),
+            Err(message) => {
+                eprintln!("error: {message}");
+                return FAILURE;
+            }
+        }
+    } else {
+        media::sponsorblock::Endpoint::default()
     };
 
     // Made non-dumpable once CEF has started its zygotes (`app`), not here: the zygote
@@ -292,6 +305,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         safe_mode: safe_mode_switch || last_run.crash_loop.is_some(),
         plugin_dirs,
         import_home,
+        sponsorblock,
         last_run,
         profile_notices,
     };

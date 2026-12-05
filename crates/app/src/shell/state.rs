@@ -157,6 +157,8 @@ pub(super) struct Shell {
     pub(super) privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub(super) scam: crate::security::scam::Choices,
+    /// SponsorBlock's choices, answers, what each tab was sent and the skip notice.
+    pub(super) sponsorblock: sponsorblock::SponsorBlock,
     /// The Chromium options the user chose (see `flags`), and the feature choices this
     /// start applied (none in safe mode), which tell what waits for a restart.
     pub(super) chromium: crate::system::flags::Choices,
