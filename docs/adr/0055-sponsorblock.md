@@ -90,11 +90,16 @@ when the element's duration differs from the segment's `videoDuration` by more t
 a segment the user undid; overlapping segments are skipped to the furthest end.
 
 The script is installed late, when the segments arrive, not at document start: with the
-feature off, nothing runs in any page. A page can therefore replace the built-ins the
-script uses before it is installed. That lets the page break or fake its own skipping
-and no more: the native function only seeks that page's own media to the end of a
-segment of the video its frame shows, and the page never gets a reference to it or to
-any browser messaging.
+feature off, nothing runs in any page. Unlike the login script, it is therefore always
+installed after the page's own scripts ran, and a page that replaced
+`addEventListener` or other built-ins beforehand can capture the script's listener
+and call it with events of its choosing. Through it the page can make the renderer
+seek its own media and report a skip (`MSG_SKIPPED`), which makes the browser show a
+"Skipped …" notice in its own interface. The reach is bounded: only segments the
+browser sent for the video the tab's main frame shows, at most one report a second,
+each checked again by the browser, and no other browser messaging. Installing at
+document start on YouTube's hosts would close this, at the cost of a script in every
+YouTube page with the feature off.
 
 **Notice and Undo.** The renderer reports a skip (`MSG_SKIPPED`: video id and segment
 index), at most once a second per frame. The browser accepts it only from the tab's main frame, for the video it sees the
