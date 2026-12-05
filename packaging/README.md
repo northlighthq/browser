@@ -1,0 +1,134 @@
+# Linux packages
+
+Every Linux format is built from one install tree, staged from a release build
+(ADR 0056). Nothing here publishes anything: there is no package repository, release
+download or AUR entry yet.
+
+## The install tree
+
+```
+/opt/northlight-browser/
+  northlight-browser            the browser (RUNPATH $ORIGIN: finds libcef.so beside it)
+  plugin-host, plugin-host-js   plugin host processes, looked up beside the executable
+  sealer                        TPM helper, looked up beside the executable
+  libcef.so, *.pak, icudtl.dat, v8_context_snapshot.bin,
+  libvk_swiftshader.so, libvulkan.so.1, vk_swiftshader_icd.json, locales/
+                                the patched libcef and its runtime files
+  chrome-sandbox                Chromium's setuid sandbox: root:root 4755 in packages
+  LICENSE, LICENSE-MIT, LICENSE-APACHE, LICENSE-CEF.txt, CREDITS.html
+  libcef-manifest.json          the libcef build's manifest (CEF commit, patches)
+  build-info.json               version, commit, build image, libcef.so's SHA-256
+  MANIFEST.sha256               SHA-256 of every other file of the tree
+/usr/bin/northlight-browser -> /opt/northlight-browser/northlight-browser
+/usr/share/applications/northlight-browser.desktop
+/usr/share/icons/hicolor/*/apps/northlight-browser.{png,svg}
+/usr/share/metainfo/<APP_ID>.metainfo.xml
+```
+
+An installed copy can be checked with `cd / && sha256sum -c /opt/northlight-browser/MANIFEST.sha256`.
+
+The names come from `name.env`. `northlight-browser` is a working name, and `APP_ID` is
+a placeholder until the project owns a domain; `stage.sh` refuses to run when `NAME`
+differs from the browser's compiled `APP_DIR_NAME` (profile directory, Wayland app id
+and X11 window class, which the desktop file's name and `StartupWMClass` match).
+
+The installed `$ORIGIN` RUNPATH and the helpers looked up beside the executable are
+safe because packages install the directory owned by root: a user's programs cannot
+put a library or helper there. Only the browser executable has a RUNPATH;
+`chrome-sandbox` has none. Owners and modes come from a fixed list in `stage.sh`, not
+from the source files: directories, executables and libraries 0755, other files 0644,
+everything owned by root, only `chrome-sandbox` setuid (4755). The tree holds no
+symlinks or hard links besides `/usr/bin/northlight-browser`, and no extended
+attributes (ACLs, file capabilities).
+
+What root ownership does and does not protect: it keeps the installed files from
+being changed by the user's programs (the installation at rest) and makes the setuid
+sandbox possible. It does not stop malware running as the user from starting a
+modified copy of the browser of its own against the user's profile. Nor does it fix
+which libcef the installed browser loads: the dynamic loader searches
+`LD_LIBRARY_PATH` before `RUNPATH`, and the browser does not refuse that variable, so
+a program running as the user can start the installed executable with a libcef of its
+own.
+
+## Building
+
+Needs podman; the packages are built with each distribution's own tools inside
+containers, never on the host's system.
+
+```sh
+npm --prefix crates/app/ui ci && npm --prefix crates/app/ui run build
+CEF_PATH=~/.cache/cef packaging/build.sh       # release build in rust:1.99.1-slim-bookworm
+packaging/stage.sh --libcef <patched libcef dir> --cef-dist ~/.cache/cef/<cef version>
+packaging/deb/build.sh                         # dpkg-deb in ubuntu:24.04
+packaging/rpm/build.sh                         # rpmbuild in fedora:latest
+packaging/aur/update.sh                        # PKGBUILD and .SRCINFO for the staged release
+```
+
+Everything is written to `target/packaging/`: the cargo build to `build/`, the tree to
+`out/root/`, and `out/` also receives the tarball
+`northlight-browser-<version>-x86_64.tar.zst` (the AUR package's source), the `.deb`
+and the `.rpm`.
+
+- **Release build.** `build.sh` builds `browser`, `plugin-host`, `plugin-host-js` and
+  `sealer` on Debian 12 (glibc 2.36). Executables linked on a newer system ask for that
+  system's glibc symbol versions (`plugin-host-js` built on Arch in 2026-12 needed
+  `GLIBC_2.44`) and do not start elsewhere. `stage.sh` refuses any executable needing a
+  glibc newer than 2.36, so the executables run on Debian 12 and later, Ubuntu 24.04
+  and later, current Fedora and Arch. The `.deb` is built in Ubuntu 24.04, the oldest
+  system it supports, because `dpkg-shlibdeps` takes minimum versions from the build
+  system (built in Debian 13 it asked for a libxcomposite1 newer than Ubuntu 24.04's).
+  It depends on the `t64` library package names, which Debian 13 shares and Debian 12
+  lacks; it does not install on Debian 12.
+- **libcef.** The packages ship the project's patched libcef (`ci/libcef/`), not
+  CEF's stock build. `--libcef` is an extracted package from the `libcef-official` or
+  `libcef-dev` job (docs/libcef-builds.md); `stage.sh` refuses one whose manifest names
+  another CEF commit or other patches than `patches/cef/`, whose `libcef.so` has
+  another Build ID than its manifest, or that lacks the checks `ci/libcef/build.sh`
+  makes (glibc malloc, and the entry points the patches add, such as
+  `cef_keyboard_lock_refused`), so that a stock libcef is never staged. The tree's
+  `build-info.json` records libcef's SHA-256 and manifest. `--cef-dist` is the stock distribution of the same
+  CEF commit, as the cef crate downloads it, for CEF's license and Chromium's notices
+  (`CREDITS.html`), which the patched package lacks.
+- **Version.** The app crate's version followed by the commit's time and hash, for
+  example `0.0.1+git202612051819.ga92259c50` (Debian `…-1`, RPM `0.0.1^git…`, pacman
+  `0.0.1.git…`). Timestamps in the tree are the commit's time (`SOURCE_DATE_EPOCH`).
+  `stage.sh` refuses a working tree with uncommitted changes unless `ALLOW_DIRTY=1`,
+  which adds `.dirty` to the version.
+- **Dependencies** are derived from the executables' `NEEDED` entries: `dpkg-shlibdeps`
+  for the `.deb`, rpm's dependency generator for the `.rpm`, `pacman -F` in
+  `aur/update.sh` for the PKGBUILD. The libraries in the tree are private: the `.rpm`
+  provides none of them. Libraries loaded with `dlopen` when present (libfido2,
+  PulseAudio, OpenGL) and a font are recommended (optional dependencies on Arch).
+- **No maintainer scripts.** Each distribution's triggers refresh the desktop
+  database, icon cache and AppStream data.
+- **AUR.** `aur/northlight-browser-bin/PKGBUILD` downloads the tarball from a GitHub
+  release that does not exist yet. `aur/update.sh` rewrites its version, dependencies
+  and checksum for a staged release and regenerates `.SRCINFO`; the committed values
+  name the last release it was pointed at.
+- **Icons** in `icons/` reproduce the window's placeholder icon (`ui/icon.rs`) as SVG;
+  the PNGs were rendered from it with
+  `rsvg-convert -w N -h N icons/icon.svg -o icons/icon-N.png`.
+
+## Testing
+
+```sh
+packaging/test/run.sh debian     # or ubuntu, fedora, arch
+```
+
+Each run installs the package in a fresh container (for `arch`: builds the AUR package
+with `makepkg` as a non-root user from the local tarball first), checks ownership,
+the setuid bit, `MANIFEST.sha256` and that every library is found, starts the browser
+through `/usr/bin/northlight-browser` as a user without `LD_LIBRARY_PATH` under Xvfb on
+a throwaway profile, checks that a `file://` URL loads, that `chrome-sandbox` runs and
+that the renderer is in the setuid sandbox's namespaces with Chromium's seccomp filter,
+then uninstalls and checks that nothing of the package is left in `/opt` or `/usr`. It
+also reports, without failing, whether a bare file path loads: desktop launchers pass
+`%u` as a URL, but the browser does not yet turn a path typed in a terminal into a
+`file://` URL.
+
+The test container gets `CAP_SYS_ADMIN`, which the setuid sandbox needs to create
+namespaces, `CAP_SYS_PTRACE`, so that the test can read the browser's processes'
+namespaces, and a seccomp profile that forbids user namespaces (`test/no-userns.json`),
+so that Chromium has to use the setuid sandbox rather than its namespace sandbox. A
+container cannot reproduce the AppArmor restriction of unprivileged user namespaces on
+Ubuntu 24.04 and later; the tests say nothing about it.

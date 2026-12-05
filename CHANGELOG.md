@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Linux packages can be built from a release: a `.deb` (Debian 13, Ubuntu 24.04 and
+  later), an `.rpm` (Fedora), an AUR `-bin` package and a tarball, all installing the
+  browser with the project's patched libcef into `/opt/northlight-browser`, owned by
+  root, with Chromium's setuid sandbox, a menu entry and icons (`packaging/`). None are
+  published yet.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
@@ -666,6 +671,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- On Linux the `browser` executable finds `libcef.so` in its own directory, so a build
+  starts without `LD_LIBRARY_PATH`.
 - The browser is free software under the GNU GPL, version 3 or later; the plugin and
   theme kit (`ipc`, `package`, `devkit`, `theme`, `host`, the JavaScript SDK) is under
   MIT OR Apache-2.0, so plugins and themes can use any license.
