@@ -159,8 +159,10 @@ scripts where CEF allows it.
    the expired manifest listed is unloaded, and the settings say so; its serial and
    hash still guard against rollback. A clock set before 1970 is reported and accepts
    no manifest. A newer manifest that no longer lists the loaded release unloads it at
-   once, before its replacement is downloaded. Revoking the pinned release needs a
-   browser release.
+   once, before its replacement is downloaded. To revoke a release after signing it,
+   a maintainer runs `devkit scriptlets remove <dir> --commit <sha> --key <file>`, which
+   drops it, raises the serial and signs again; a manifest keeps at least one release,
+   and revoking the pinned release needs a browser release.
 
 7. **Not in this change.** `$redirect` resources: a rule with `$redirect` still blocks
    the request. Scriptlets in the isolated world.

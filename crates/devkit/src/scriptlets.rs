@@ -1,14 +1,15 @@
-//! `devkit scriptlets add`: the maintainers' command for the manifest of reviewed
-//! uBlock Origin versions (`package::resources`, ADR 0054).
+//! `devkit scriptlets add` and `devkit scriptlets remove`: the maintainers' commands
+//! for the manifest of reviewed uBlock Origin versions (`package::resources`, ADR 0054).
 //!
 //! The browser downloads uBlock Origin's scriptlet files from uBlock Origin's own
 //! repository, by commit, and accepts only files whose SHA-256 a manifest signed with
 //! the project's key lists. After reviewing a uBlock Origin commit, a maintainer runs
-//! this command on a checkout of exactly that commit: it lists the files the browser
+//! `add` on a checkout of exactly that commit: it lists the files the browser
 //! downloads (every module in `src/js/resources/` and the modules they import),
 //! hashes them, adds the release in front of those already in the manifest, raises the
 //! serial and signs the result. The checkout must be clean and at the commit named, so
-//! the hashes are those of the reviewed code. Nothing here talks to a network: hosting
+//! the hashes are those of the reviewed code. `remove` takes a release out again, for
+//! one found harmful after it was signed. Nothing here talks to a network: hosting
 //! the two files is the maintainer's.
 
 use crate::{Failure, open_key, read_bounded, read_key_file, write_replacing};
@@ -247,6 +248,68 @@ pub(crate) fn add(
         "{}: serial {serial}, uBlock Origin {version} ({} files) first of {}",
         dir.join(MANIFEST_FILE).display(),
         manifest.releases[0].files.len(),
+        manifest.releases.len()
+    );
+    Ok(())
+}
+
+/// `devkit scriptlets remove`: drops the release at `commit` from the manifest in `dir`
+/// and signs the rest again with the key at `key_path`, valid for `days` days, so that
+/// a release found harmful after it was signed is accepted no longer. A browser that
+/// fetches the new manifest unloads the release. The manifest must keep at least one
+/// release; the release compiled into the browser stays accepted whatever the manifest
+/// says, and revoking it needs a new browser release.
+pub(crate) fn remove(
+    dir: &Path,
+    commit: &str,
+    key_path: &Path,
+    days: i64,
+    passphrase_file: Option<&Path>,
+) -> Result<(), Failure> {
+    resources::check_commit(commit).map_err(Failure::Usage)?;
+    let public = keyfile::public_key(&read_key_file(key_path)?)
+        .map_err(|why| format!("{}: {why}", key_path.display()))?;
+    let existing = read_existing(dir, &public)?
+        .ok_or_else(|| format!("{} holds no manifest", dir.join(MANIFEST_FILE).display()))?;
+    if !existing.releases.iter().any(|r| r.commit == commit) {
+        return Err(Failure::Failed(format!(
+            "the manifest lists no release at commit {commit}"
+        )));
+    }
+    let releases: Vec<Release> = existing
+        .releases
+        .into_iter()
+        .filter(|r| r.commit != commit)
+        .collect();
+    if releases.is_empty() {
+        return Err(Failure::Failed(format!(
+            "commit {commit} is the manifest's only release, and a manifest lists at least \
+             one; add a reviewed release first (the one built into the browser, for example), \
+             then remove this one"
+        )));
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .map_err(|_| "the system clock is set before 1970".to_string())?;
+    let manifest = Manifest {
+        key: public,
+        serial: existing.serial + 1,
+        generated: now,
+        expires: now + days * 86_400,
+        releases,
+    };
+    let bytes = manifest.to_json();
+    resources::parse(&bytes).map_err(|why| format!("the new manifest is refused: {why}"))?;
+    let key = open_key(key_path, passphrase_file)?;
+    let signature = resources::sign(&bytes, &key);
+    write_replacing(&dir.join(MANIFEST_FILE), &bytes)?;
+    write_replacing(&dir.join(SIGNATURE_FILE), &signature)?;
+    println!(
+        "{}: serial {}, commit {commit} removed, uBlock Origin {} first of {}",
+        dir.join(MANIFEST_FILE).display(),
+        manifest.serial,
+        manifest.releases[0].version,
         manifest.releases.len()
     );
     Ok(())

@@ -1234,3 +1234,75 @@ fn scriptlets_add_signs_a_manifest_of_a_clean_checkout() {
     );
     assert!(failed(other, 1).contains("signature"));
 }
+
+#[test]
+fn scriptlets_remove_revokes_a_release_and_signs_the_rest_again() {
+    let dir = Scratch::new("scriptlets-remove");
+    let key = new_key(&dir, "project.key");
+    let (checkout, first) = resource_checkout(&dir);
+    let passphrase = dir.path("passphrase");
+    let passphrase = passphrase.to_str().unwrap();
+    let add = |version: &str, commit: &str| {
+        devkit(
+            &dir,
+            &[
+                "scriptlets",
+                "add",
+                "out",
+                checkout.to_str().unwrap(),
+                "--version",
+                version,
+                "--commit",
+                commit,
+                "--key",
+                "project.key",
+                "--passphrase-file",
+                passphrase,
+            ],
+        )
+    };
+    let remove = |commit: &str| {
+        devkit(
+            &dir,
+            &[
+                "scriptlets",
+                "remove",
+                "out",
+                "--commit",
+                commit,
+                "--key",
+                "project.key",
+                "--passphrase-file",
+                passphrase,
+            ],
+        )
+    };
+    ok(add("1.0.0", &first));
+    // The only release cannot go: a manifest lists at least one.
+    assert!(failed(remove(&first), 1).contains("only release"));
+    fs::write(
+        checkout.join("src/js/parser.js"),
+        "export function parse() { evil(); }\n",
+    )
+    .unwrap();
+    git(&checkout, &["commit", "-q", "-am", "two"]);
+    let bad = git(&checkout, &["rev-parse", "HEAD"]);
+    ok(add("1.0.1", &bad));
+    assert_eq!(opened_manifest(&dir, &key).serial, 2);
+
+    // The bad release is revoked: the rest stays, the serial rises, and it verifies.
+    ok(remove(&bad));
+    let manifest = opened_manifest(&dir, &key);
+    assert_eq!(manifest.serial, 3);
+    let commits: Vec<&str> = manifest
+        .releases
+        .iter()
+        .map(|r| r.commit.as_str())
+        .collect();
+    assert_eq!(commits, [first.as_str()]);
+
+    // A commit the manifest does not list is refused, and changes nothing.
+    assert!(failed(remove(&bad), 1).contains("lists no release"));
+    assert!(failed(remove("not-a-commit"), 2).contains("commit"));
+    assert_eq!(opened_manifest(&dir, &key).serial, 3);
+}

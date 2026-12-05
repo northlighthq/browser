@@ -18,7 +18,8 @@ All notable changes to this project are documented in this file. The format is b
   isolated world, and `$redirect` rules' surrogates, are not supported.
 - "uBlock filters – Quick fixes" in the filter lists, off by default.
 - `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
-  browser will accept scriptlet updates from once the project configures a key.
+  browser will accept scriptlet updates from once the project configures a key, and
+  `devkit scriptlets remove` takes a release out of it again and signs the rest.
 - Skipping sponsored segments on YouTube with SponsorBlock, off by default (Settings,
   Privacy, "Sponsored segments on YouTube"). While it is on, a YouTube watch page's
   sponsor segments, as the SponsorBlock community marked them, are skipped, and a
