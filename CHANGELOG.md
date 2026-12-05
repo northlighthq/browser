@@ -879,6 +879,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Importing from Firefox brings the tabs of the previous session when Firefox was
+  started without restoring it (they wait behind "Restore previous session"), not only
+  the tabs opened since.
 - A login checked against the saved passwords after its save offer had gone (its tab
   closed right after signing in) or had been replaced by a newer one no longer opens a
   save card with nothing in it. That empty card was never drawn, but it kept the saved
