@@ -195,6 +195,10 @@ export const sponsorBlockButtonAndKey = check("SponsorBlock offers a Skip button
   const offer = await waitNotice("the offer", (t) => t.includes("Self-promotion") && t.includes("Skip"), session, 6000);
   if (!offer.text.includes("0:20") || !offer.text.includes("0:25")) throw new Error(`the offer reads ${offer.text}`);
   if ((await now()) >= 24) throw new Error("the segment set to Button was skipped by itself");
+  // An Enter the page makes up is not the user's: nothing happens.
+  await session.eval("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
+  await sleep(400);
+  if ((await now()) >= 24.5) throw new Error("an untrusted Enter from the page skipped the segment");
   // Enter on the page (focus on the player, as after a click on the video) skips it.
   const player = await box("#movie_player");
   const at = { x: player.x + 40, y: player.y + 40 };

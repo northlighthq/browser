@@ -71,6 +71,8 @@
   // How long notices stay (ms): the extension's default for a skip, longer for the
   // highlight; an offer stays while its segment plays.
   const SKIPPED_MS = 4000, HIGHLIGHT_MS = 8000;
+  // A whole-video label also shows this long after the segments arrive, controls or not.
+  const LABEL_MS = 6000;
 
   const CSS = `
 :host { all: initial; }
@@ -123,6 +125,7 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
     let last = null, moved = 2; // 0 playing, 1 seek, 2 start (media::playback::Moved)
     let ownSeek = -1, weMuted = false, timer = 0, hideTimer = 0, checkTimer = 0, noPlayerSent = false;
     let shown = null; // { kind, index, el }
+    let labelUntil = 0;
 
     const sheet = new Sheet();
     call(replaceSync, sheet, CSS);
@@ -226,7 +229,7 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
       }
       const hidden = call(has, classes(player), HIDDEN_CLASS);
       call(toggleClass, classes(stack), "low", hidden);
-      call(toggleClass, classes(label), "low", hidden);
+      call(toggleClass, classes(label), "low", hidden && clockNow() >= labelUntil);
       const controls = call(query, player, SELECTORS.controls);
       if (controls !== null && !hidden) {
         const p = call(rect, player), c = call(rect, controls);
@@ -444,6 +447,8 @@ kbd { font: 500 11px/16px "YouTube Noto", Roboto, Arial, sans-serif; color: rgba
       call(toggleClass, classes(stack), "still", data.reducedMotion === true);
       call(toggleClass, classes(label), "still", data.reducedMotion === true);
       fullLabel();
+      labelUntil = clockNow() + LABEL_MS;
+      call(later, W, () => place(), LABEL_MS + 50);
       if (data.segments.length === 0) {
         // Off, or another video: nothing of ours stays in the page.
         drawBar(0);
