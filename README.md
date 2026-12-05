@@ -50,17 +50,23 @@ Chrome's or Google's user interface.
   tab from being frozen, compressed or discarded. A discarded tab's running service
   worker is stopped, so its process exits within seconds; it restarts when the site is
   used again.
-- Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
-  `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Ctrl+Shift+R`/`Shift+F5`/`Ctrl+F5` (reload without
-  the cache), `Alt+Left`, `Alt+Right`.
+- More than one window (`Ctrl+N`), each with its own sidebar, tabs and layout and one
+  workspace of its own; workspaces, groups and containers are shared. Tabs move to
+  another window from their menu or by dragging: out of the window into a new one, or
+  onto another window's sidebar. They keep their pages
+  (`docs/adr/0051-more-than-one-window.md`).
+- Keyboard shortcuts: `Ctrl+T`, `Ctrl+N`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`,
+  `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Ctrl+Shift+R`/`Shift+F5`/`Ctrl+F5`
+  (reload without the cache), `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart
   from other tabs, and discarded when the session's last tab closes. Containers: named
   sessions with their own cookies and storage in the profile, optionally the default of
   a workspace (`docs/adr/0007-session-isolation.md`).
-- Restoring tabs: the open tabs, workspaces, groups and pinned tabs are kept between
-  runs sealed to the saved passwords' keyring, and offered at the next start, which
-  restores them after an unlock (`docs/adr/0048-sealed-session-restore.md`). Repeated
-  failed starts start the browser in safe mode.
+- Restoring tabs: the open windows and their tabs, workspaces, groups and pinned tabs
+  are kept between runs sealed to the saved passwords' keyring, and offered at the next
+  start, which restores them after an unlock
+  (`docs/adr/0048-sealed-session-restore.md`). Repeated failed starts start the browser
+  in safe mode.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.

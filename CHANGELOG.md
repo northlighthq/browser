@@ -7,6 +7,27 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
+  menus, opens a window with its own sidebar, tabs and layout. Each window shows one
+  workspace of its own; workspaces, groups and containers are shared by all windows.
+  Closing a window closes its tabs; closing the last one quits as before. A saved
+  shortcut that already gave Ctrl+N to another action keeps it, and "New window" then
+  has no shortcut until one is set in Settings, Shortcuts.
+- "Quit" in the profile menu closes every window at once and keeps the tabs of all of
+  them for the next start; closing windows one by one keeps only the last one's. It
+  has no shortcut by default (one can be set in Settings, Shortcuts).
+- Tabs move between windows and keep their pages (nothing reloads): "Move to new
+  window" in a tab's menu (or for the selected tabs), dragging tabs out of the window,
+  which opens a new window where they are let go, and dragging them onto another
+  window's sidebar, which shows where they will land as within a window. A window
+  keeps at least one tab of its own when tabs are dragged out. Tabs dropped on another
+  application give it their addresses and also move to a new window. On Wayland,
+  where the window cannot tell where the pointer is on the screen, dragging out is
+  untested.
+- Restored sessions bring back every window, with its place on the screen, the
+  workspace it showed and the tab it showed; sessions saved by earlier versions come
+  back in one window as before.
+
 - A first-run flow on a new profile: a short welcome, then one screen each for
   setting up saved passwords (with its recovery code; "Not now" postpones it), so that
   passwords imported next are saved at once, importing from another browser, the

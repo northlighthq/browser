@@ -48,7 +48,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       staging and applying at the next start (tested)
   src/shell/          the browser window: mod.rs holds the module tree and `open`; the
                       submodules share one namespace (each starts with `use super::*`).
-                      state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
+                      state.rs (thread-local `Shell` with one `WindowState` per
+                      window, `with_shell`), windows.rs (more windows: opening,
+                      moving tabs between them, tab drags across windows, closing
+                      one), dispatch/ (the
                       `Command` routing table in mod.rs, one file of handlers per domain),
                       event_bus.rs; window.rs, layout.rs, split_view.rs, top_bar.rs,
                       corner_masks.rs, startup_cover.rs (the window's cover until the
