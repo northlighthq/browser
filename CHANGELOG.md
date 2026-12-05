@@ -943,6 +943,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A window cannot be made smaller than 468 by 348, and a restored window comes back at
+  least that large and on a display (the primary one when its own is gone), whatever
+  size and position its saved session holds. Before, a saved session could bring a
+  window back 1 by 1 or off every display.
 - Importing from Firefox reads its bookmarks and cookies again: databases Firefox
   keeps in write-ahead-log mode (all of its own) failed with "not a readable
   database: unable to open database file".

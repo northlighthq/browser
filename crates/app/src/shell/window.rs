@@ -19,6 +19,21 @@ pub(super) const WINDOW_SIZE: Size = Size {
     height: 800,
 };
 
+/// The smallest a window may be made, in DIP: room for the page's minimum beside the
+/// narrowest sidebar and under the lowest top bar a layout may have, with the page's
+/// gaps (468 by 348). Small enough for two windows side by side on a 1280 DIP display.
+/// Layouts are only checked to leave the page its minimum from 720 by 540
+/// (`theme::layout::WidthClass::reference_width`, `REFERENCE_HEIGHT`); below that a
+/// wider sidebar or top bar takes room from the page.
+pub(super) const MIN_WINDOW_SIZE: Size = Size {
+    width: *theme::layout::SIDEBAR_WIDTH.start() as i32
+        + theme::layout::PAGE_MIN.0 as i32
+        + theme::layout::PAGE_GAPS as i32,
+    height: *theme::layout::TOP_BAR_HEIGHT.start() as i32
+        + theme::layout::PAGE_MIN.1 as i32
+        + theme::layout::PAGE_GAPS as i32,
+};
+
 /// The light variant of the theme is shown (see `refresh_look`).
 pub(super) static LIGHT_THEME: AtomicBool = AtomicBool::new(false);
 
@@ -535,6 +550,10 @@ wrap_window_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             WINDOW_SIZE
+        }
+
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size {
+            MIN_WINDOW_SIZE
         }
 
         // CEF resets view colours to the theme whenever the theme changes, including

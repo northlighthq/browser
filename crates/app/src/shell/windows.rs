@@ -114,12 +114,36 @@ pub(super) fn fit_into(
     (x, y, width, height)
 }
 
-/// `bounds` kept on the display nearest to their centre: a window restored on a screen
-/// that is gone or smaller comes back where it can be seen.
-pub(super) fn on_display(bounds: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+/// `bounds` kept on the display nearest to their centre, or else the primary display: a
+/// window restored on a screen that is gone or smaller comes back where it can be seen.
+/// `None` when no display is known: the desktop places the window then.
+pub(super) fn on_display(bounds: (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
     let (x, y, width, height) = bounds;
     let centre = (x.saturating_add(width / 2), y.saturating_add(height / 2));
-    fit_into(bounds, work_area_near(centre))
+    let work = work_area_near(centre).or_else(|| {
+        let r = display_get_primary()?.work_area();
+        Some((r.x, r.y, r.width, r.height))
+    });
+    restored_bounds(bounds, work)
+}
+
+/// A restored window's `bounds` (DIP) at least the minimum window size, then fitted into
+/// `work`, the work area of a display (see `fit_into`): a display smaller than the
+/// minimum wins over it. `None` without a usable work area.
+pub(super) fn restored_bounds(
+    (x, y, width, height): (i32, i32, i32, i32),
+    work: Option<(i32, i32, i32, i32)>,
+) -> Option<(i32, i32, i32, i32)> {
+    let work = work.filter(|&(_, _, ww, wh)| ww > 0 && wh > 0)?;
+    Some(fit_into(
+        (
+            x,
+            y,
+            width.max(MIN_WINDOW_SIZE.width),
+            height.max(MIN_WINDOW_SIZE.height),
+        ),
+        Some(work),
+    ))
 }
 
 /// The work area (DIP) of the display nearest to `point` on the screen.
@@ -700,6 +724,29 @@ mod tests {
             torn_off_bounds((700, 400), (1600, 1000), Some((0, 0, 1400, 900))),
             (0, 0, 1400, 900)
         );
+    }
+
+    #[test]
+    fn a_restored_window_is_never_smaller_than_the_minimum_nor_off_its_display() {
+        let work = Some((0, 0, 1400, 900));
+        // A session file may hold a 1 x 1 window far away: it comes back at the minimum
+        // size, on the display.
+        assert_eq!(
+            restored_bounds((1_000_000, -1_000_000, 1, 1), work),
+            Some((1400 - 468, 0, 468, 348))
+        );
+        assert_eq!(
+            restored_bounds((100, 50, 1280, 800), work),
+            Some((100, 50, 1280, 800))
+        );
+        // A display smaller than the minimum wins over it.
+        assert_eq!(
+            restored_bounds((0, 0, 1, 1), Some((10, 20, 400, 300))),
+            Some((10, 20, 400, 300))
+        );
+        // Without a display, the desktop places it.
+        assert_eq!(restored_bounds((5, 5, 800, 600), None), None);
+        assert_eq!(restored_bounds((5, 5, 800, 600), Some((0, 0, 0, 0))), None);
     }
 
     #[test]
