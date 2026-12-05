@@ -518,6 +518,13 @@ label.setting:hover {
   line-height: 1.45;
 }
 
+/* Lines under the snapshots item, aligned with its text. */
+.backups-at-start,
+.backups-snapshot-list {
+  margin: 0;
+  padding: 0 12px 10px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .confirm-row {
     animation: none;
