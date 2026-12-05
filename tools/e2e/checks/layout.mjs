@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, Skipped, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, Skipped, ui, surf, uiState, command, STOCK_LIBCEF, needsPatch, keyboardLockNotice } from "../lib/harness.mjs";
 import { beforeSafeMode } from "./shutdown.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, drawnMenu, insideWindow, surfaceAway, chooseItem } from "../lib/surface.mjs";
@@ -432,7 +432,7 @@ export const splitView = check("split view shows a second tab and can be closed"
 });
 
 // What the browser says on standard error when its libcef lacks the keyboard lock patch.
-const STOCK_KEYBOARD_LOCK = "this libcef lets pages lock the keyboard";
+const STOCK_KEYBOARD_LOCK = STOCK_LIBCEF.keyboardLock;
 
 // A page in fullscreen (ADR 0047) has the whole window: the sidebar, the top bar and
 // the other page of split view are hidden, and the browser draws a hint naming the site
@@ -544,6 +544,19 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
   }
 });
 
+// The gap a stock libcef leaves is said in the window at every start, not only on
+// standard error (the harness dismisses the notice after each start and keeps the first
+// one it saw); the patched libcef shows none.
+export const keyboardLockSaid = check("a stock libcef says in the window that pages in fullscreen can keep the browser's shortcuts", async () => {
+  if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
+    if (!keyboardLockNotice?.includes("a page in fullscreen can keep the browser's shortcuts and Ctrl+Shift+L")) {
+      throw new Error(`the notice at start: ${keyboardLockNotice}`);
+    }
+  } else if ((await uiState()).notice?.includes("lock the keyboard")) {
+    throw new Error("the patched libcef's window says pages can lock the keyboard");
+  }
+});
+
 // Keyboard lock (ADR 0052): the patched libcef refuses `navigator.keyboard.lock()`, so
 // a page that went fullscreen and asked for the lock keeps no key from the browser:
 // Ctrl+Shift+L and Ctrl+T pressed on the real keyboard (DevTools' key events pass a
@@ -574,7 +587,7 @@ export const windowFullscreen = check("F11 makes the window fill the screen with
 
 export const keyboardLockRefused = check("a page that went fullscreen and asked for the keyboard lock keeps neither Ctrl+Shift+L nor Ctrl+T from the browser", async () => {
   if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
-    throw new Skipped("needs the libcef keyboard lock patch (patches/cef/keyboard-lock.patch, docs/adr/0052-libcef-refuses-keyboard-lock.md); a stock libcef lets such a page keep the browser's shortcuts");
+    throw needsPatch("needs the libcef keyboard lock patch (patches/cef/keyboard-lock.patch, docs/adr/0052-libcef-refuses-keyboard-lock.md); a stock libcef lets such a page keep the browser's shortcuts");
   }
   if (!display || !findProgram("xdotool")) throw new Skipped("needs the isolated display and xdotool: only real key presses are held by a keyboard lock");
   const url = `${origin}/one.html?keyboard-lock`;

@@ -50,6 +50,10 @@ struct UiState<'a> {
     skip_notice: Option<sponsorblock::UiSkipNotice>,
     /// This window's "Clear" closed tabs a moment ago; its Undo reopens them.
     clear_notice: Option<UiClearNotice>,
+    /// A newer release exists (see `update_check`).
+    update: Option<update_check::UiUpdateNotice>,
+    /// No current release manifest could be had for too long (see `update_check`).
+    update_stale: Option<update_check::UiUpdateStale>,
     light: bool,
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
@@ -150,6 +154,8 @@ struct UiSettings<'a> {
     scam: crate::security::scam::Choices,
     /// Whether SponsorBlock is on and which segments it skips.
     sponsorblock: crate::media::sponsorblock::Choices,
+    /// The update check: the setting, whether it can run, and its last result.
+    updates: update_check::UiUpdates,
     /// The filter lists and their state.
     filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -589,6 +595,7 @@ fn send_state(w: WindowId) {
                 privacy: s.privacy,
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
+                updates: s.updates.ui(),
                 filters: &s.filters,
                 download_dir: s
                     .download_dir
@@ -692,6 +699,8 @@ fn send_state(w: WindowId) {
                     count: u32::try_from(c.count).unwrap_or(u32::MAX),
                     undoable: !c.tabs.is_empty(),
                 }),
+            update: s.updates.notice_ui(),
+            update_stale: s.updates.stale_ui(),
             prompt: s
                 .prompts
                 .iter()

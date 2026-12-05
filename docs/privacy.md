@@ -35,6 +35,7 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | `cdn.jsdelivr.net`, and `malware-filter.gitlab.io` for the Malicious URL Blocklist | The other threat lists' downloads, off by default | Daily, only once the user turns one on | Settings, Privacy, threat lists | Ours |
 | `raw.githubusercontent.com` | Scriptlets (ADR 0054): uBlock Origin's resource files at one reviewed commit (`/gorhill/uBlock/<commit>/src/js/...`, 35 files), off by default, outside Chromium's network stack | When the user turns scriptlets on, then only when a newer reviewed release is accepted (never while the pinned one is in use) | Settings, Privacy, "Remove video ads and anti-blocker walls with scriptlets"; also the first-run flow's last step | Ours (not in the idle runs: off by default) |
 | `ublockorigin.github.io` | uBlock filters and Quick fixes lists, off by default; turning scriptlets on turns both on | Daily, once on | Settings, Privacy, filter lists | Ours |
+| The project's release host (not chosen yet) | Our own update check (ADR 0056), outside Chromium's network stack: `GET` of the signed release manifest and of its signature (`<url>.sig`), carrying only `Host`: no cookie, user agent, `Accept`, `Accept-Encoding` or `Referer`, no version, no redirect followed; the URL is the same for every copy of a channel and architecture, which is all it tells the host | Only once the maintainers configure the release root key and the manifest's address (none in this build, so no request is made): 10 minutes after start plus up to an hour at random, then every 24 hours plus up to an hour, and at most once a day across restarts; never in a developer build | Settings, Privacy, "Check for updates" (on once configured) | Ours (off in this build) |
 | `sponsor.ajay.app` | Our own SponsorBlock lookup (ADR 0055), off by default, outside Chromium's network stack like the filter lists: `GET /api/skipSegments/<5 hex characters of SHA-256(video id)>?categories=[...]`, no cookie, `Referer` or `Origin` | Only once the user turns it on: when a tab's main frame shows a YouTube watch page whose video was not looked up in the last 30 minutes (60 s after a failure), and for open watch pages when it is turned on | Settings, Privacy, "Sponsored segments on YouTube" | Ours (added after these runs) |
 
 Not observed in these runs, with their control (from Chromium's source at the 158 tag;
@@ -376,6 +377,20 @@ note, then default). Notes are kept to one line, so each switch stays beside its
 - *Download components from Google* — "CRLSet and ~20 others, partly over plain HTTP;
   off means no CRLSet. Applies at restart". Off.
 - *Check spelling* — "Downloads a dictionary for each language from Google". Off.
+- *Check for updates* — "Once a day, asks <host> for the list of releases: two plain
+  requests that carry nothing about you. It never downloads a release". On. In this
+  build the note says instead that no release key is configured and no check is made,
+  and a developer build (run from Cargo's `target/`) never checks. While it is on, the
+  browser fetches the project's release manifest and its signature (see the table in
+  section 1), keeps the last one accepted in `<profile>/updates/` with the time of the
+  last check, the serials of the last manifest accepted and the release last shown, and
+  shows a notice when a newer release exists; every kind of install, a package
+  manager's included, is only told, never updated. When no manifest could be accepted
+  for 14 days it says so once. Turned off, no request is made from then on and the
+  notices go. These files are in the profile, which any program running as you can
+  change: such a program can hide the notices.
+- A line without a switch: "This copy: <version>, <how it was installed>", with the
+  newest release the last check found, or why the last check failed.
 - A line without a switch: "Safe Browsing is not available — Google refuses its updates
   in this browser. The filter lists block some malicious sites".
 

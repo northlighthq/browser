@@ -220,11 +220,11 @@ fn nothing_is_fetched_while_the_feature_is_off() {
     );
     assert!(!feature.due(SystemTime::now(), true));
     assert!(!feature.refresh(&fetch, SystemTime::now(), true));
-    assert!(!feature.load_stored());
+    assert!(!feature.load_stored(SystemTime::now()));
     assert!(asked.borrow().is_empty());
     assert_eq!(feature.status(true), ScriptletStatus::default());
     // Turned on, it downloads once, then not again until the wanted release changes.
-    assert!(!feature.set_enabled(true));
+    assert!(!feature.set_enabled(true, SystemTime::now()));
     assert!(feature.due(SystemTime::now(), false));
     assert!(feature.refresh(&fetch, SystemTime::now(), false));
     assert_eq!(asked.borrow().len(), 2);
@@ -233,7 +233,7 @@ fn nothing_is_fetched_while_the_feature_is_off() {
     assert_eq!(status.version.as_deref(), Some("9.a"));
     assert_eq!(status.error, None);
     // Turned off, the code is forgotten and the stored files removed.
-    assert!(feature.set_enabled(false));
+    assert!(feature.set_enabled(false, SystemTime::now()));
     assert!(feature.loaded().is_none());
     assert!(!dir.join(FILES_DIR).exists());
     let _ = std::fs::remove_dir_all(&dir);
@@ -522,7 +522,7 @@ mod manifest {
         assert_eq!(asked.borrow()[..2], [URL.to_string(), format!("{URL}.sig")]);
         // A later start reads the stored manifest and files without the network.
         let mut again = Scriptlets::with_source(dir.clone(), true, src.clone());
-        assert!(again.load_stored());
+        assert!(again.load_stored(now));
         assert_eq!(again.loaded().unwrap().commit, newer.commit);
 
         // An older manifest (rollback) is refused; the newer release stays.
@@ -550,8 +550,123 @@ mod manifest {
         // release is accepted then, so the newer files are refused too.
         std::fs::write(dir.join(MANIFEST_FILE), b"{}").unwrap();
         let mut tampered = Scriptlets::with_source(dir.clone(), true, src);
-        tampered.load_stored();
+        tampered.load_stored(now);
         assert!(tampered.loaded().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Files of release `r` as `fetcher` serves them.
+    fn served_files(src: &Source, r: &Release, files: &[(&str, &str)]) -> Vec<(String, String)> {
+        files
+            .iter()
+            .map(|(p, t)| (format!("{}/{}/{p}", src.base, r.commit), t.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn an_expired_manifest_authorizes_nothing_beyond_the_pinned_release() {
+        let dir = temp_dir("manifest-expired");
+        let key = SigningKey::from_seed(&[6; 32]);
+        let pinned = release('a', &files());
+        let newer_mark = MARK_MODULE.replace("value + '!'", "value + '?'");
+        let newer_files = [(BASE_PATH, BASE_MODULE), (MARK_PATH, newer_mark.as_str())];
+        let newer = release('b', &newer_files);
+        let mut src = source(pinned.clone());
+        src.manifest = Some((key.public_key(), URL.to_string()));
+        let m = manifest(&key, 2, vec![newer.clone(), pinned.clone()]);
+        let served = RefCell::new(signed(&m, &key));
+        // Only the newer release's files can be downloaded.
+        let files = RefCell::new(served_files(&src, &newer, &newer_files));
+        let asked = RefCell::new(Vec::new());
+        let fetch = fetcher(&served, &files, &asked);
+        let mut feature = Scriptlets::with_source(dir.clone(), true, src.clone());
+        let fetched_at = UNIX_EPOCH + Duration::from_secs(1_800_000_100);
+        assert!(feature.refresh(&fetch, fetched_at, false));
+        assert_eq!(feature.loaded().unwrap().commit, newer.commit);
+        let expired_at = UNIX_EPOCH + Duration::from_secs(m.expires as u64);
+
+        // A start after the expiry refuses the stored files of the newer release.
+        let mut later = Scriptlets::with_source(dir.clone(), true, src.clone());
+        later.load_stored(expired_at);
+        assert!(later.loaded().is_none());
+        let error = later.status(false).error.unwrap();
+        assert!(error.contains("expired"), "{error}");
+        assert!(error.contains("uBlock Origin 9.a"), "{error}");
+
+        // The running browser, whose host serves only the expired manifest (a freeze):
+        // the newer release is unloaded and only the pinned one is wanted.
+        assert!(feature.due(expired_at, false));
+        assert!(feature.refresh(&fetch, expired_at, false));
+        assert!(feature.loaded().is_none());
+        let pinned_url = format!("{}/{}/{BASE_PATH}", src.base, pinned.commit);
+        assert!(asked.borrow().contains(&pinned_url));
+        assert!(feature.status(false).error.unwrap().contains("expired"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_release_a_newer_manifest_drops_is_unloaded_even_if_its_replacement_fails() {
+        let dir = temp_dir("manifest-dropped");
+        let key = SigningKey::from_seed(&[7; 32]);
+        let pinned = release('a', &files());
+        let dropped_mark = MARK_MODULE.replace("value + '!'", "value + '?'");
+        let dropped_files = [(BASE_PATH, BASE_MODULE), (MARK_PATH, dropped_mark.as_str())];
+        let dropped = release('b', &dropped_files);
+        let replacement_mark = MARK_MODULE.replace("value + '!'", "value + '#'");
+        let replacement = release(
+            'c',
+            &[
+                (BASE_PATH, BASE_MODULE),
+                (MARK_PATH, replacement_mark.as_str()),
+            ],
+        );
+        let mut src = source(pinned.clone());
+        src.manifest = Some((key.public_key(), URL.to_string()));
+        let first = manifest(&key, 1, vec![dropped.clone(), pinned.clone()]);
+        let served = RefCell::new(signed(&first, &key));
+        let files = RefCell::new(served_files(&src, &dropped, &dropped_files));
+        let asked = RefCell::new(Vec::new());
+        let fetch = fetcher(&served, &files, &asked);
+        let mut feature = Scriptlets::with_source(dir.clone(), true, src);
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_100);
+        assert!(feature.refresh(&fetch, now, false));
+        assert_eq!(feature.loaded().unwrap().commit, dropped.commit);
+
+        // A newer manifest no longer lists it; its replacement cannot be downloaded.
+        let second = manifest(&key, 2, vec![replacement.clone(), pinned.clone()]);
+        *served.borrow_mut() = signed(&second, &key);
+        assert!(feature.refresh(&fetch, now, true));
+        assert!(feature.loaded().is_none());
+        let error = feature.status(false).error.unwrap();
+        assert!(error.contains(&replacement.commit), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clock_before_1970_is_an_error_not_time_zero() {
+        let dir = temp_dir("manifest-clock");
+        let key = SigningKey::from_seed(&[8; 32]);
+        let pinned = release('a', &files());
+        let newer_mark = MARK_MODULE.replace("value + '!'", "value + '?'");
+        let newer_files = [(BASE_PATH, BASE_MODULE), (MARK_PATH, newer_mark.as_str())];
+        let newer = release('b', &newer_files);
+        let mut src = source(pinned.clone());
+        src.manifest = Some((key.public_key(), URL.to_string()));
+        let m = manifest(&key, 1, vec![newer.clone(), pinned.clone()]);
+        let served = RefCell::new(signed(&m, &key));
+        let mut both = served_files(&src, &pinned, &files());
+        both.extend(served_files(&src, &newer, &newer_files));
+        let files = RefCell::new(both);
+        let asked = RefCell::new(Vec::new());
+        let fetch = fetcher(&served, &files, &asked);
+        let mut feature = Scriptlets::with_source(dir.clone(), true, src);
+        let before_1970 = UNIX_EPOCH - Duration::from_secs(1);
+        assert!(feature.refresh(&fetch, before_1970, false));
+        // The manifest is not accepted on a clock that cannot tell its expiry: only the
+        // pinned release is.
+        assert_eq!(feature.loaded().unwrap().commit, pinned.commit);
+        let error = feature.status(false).error.unwrap();
+        assert!(error.contains("before 1970"), "{error}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

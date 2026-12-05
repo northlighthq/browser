@@ -403,6 +403,48 @@ fn the_tpm_pin_comes_from_the_ui_and_a_cancel_stops_the_request() {
 }
 
 #[test]
+fn a_pin_request_canceled_from_another_thread_frees_the_thread_for_the_lock_behind_it() {
+    let mut h = Harness::new("pin-cancel");
+    let id = create_with_password(&mut h, "pw");
+    h.answers.send((5, secret("2468"))).unwrap();
+    h.run(Job::AddMethod {
+        op: 5,
+        keyring: id,
+        method: Method::Tpm,
+        secret: None,
+    })
+    .unwrap();
+    // A PIN request has no time limit: it ends with an answer or a cancel, which the UI
+    // thread sends when the card asking for the PIN goes (its window closed). The vault's
+    // thread runs one job at a time, so the lock behind it runs only then.
+    const OP: u32 = 0x5eed_0001;
+    let canceler = std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(200));
+        cancel(OP);
+    });
+    assert_eq!(
+        h.run(Job::Verify {
+            op: OP,
+            keyring: id,
+            method: Method::Tpm,
+            secret: None,
+        }),
+        Err(Failure::Canceled)
+    );
+    canceler.join().unwrap();
+    assert!(
+        h.take()
+            .iter()
+            .any(|e| matches!(e, Event::Pin { op: OP, .. }))
+    );
+    h.run(Job::Lock { keyring: None }).unwrap();
+    assert!(
+        !h.keys.unlocked.contains_key(&id),
+        "the keyring stayed unlocked"
+    );
+}
+
+#[test]
 fn the_last_portable_method_stays_and_hardware_methods_can_go() {
     let mut h = Harness::new("remove");
     let id = create_with_password(&mut h, "pw");

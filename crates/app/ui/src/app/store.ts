@@ -28,6 +28,8 @@ export const [ui, setUi] = createStore<UiState>({
   warning: null,
   skipNotice: null,
   clearNotice: null,
+  update: null,
+  updateStale: null,
   light: false,
   theme: { id: "builtin.default", properties: [], density: "regular", glass: true },
   suggestions: [],
@@ -64,6 +66,18 @@ export const [ui, setUi] = createStore<UiState>({
       preview: false,
       music_offtopic: false,
       filler: false,
+    },
+    // Until the browser's first state: no check runs in a build without a release key.
+    updates: {
+      available: false,
+      enabled: true,
+      off: null,
+      host: null,
+      version: "",
+      kind: null,
+      newest: null,
+      checked: null,
+      error: null,
     },
     filters: {
       lists: [],

@@ -16,8 +16,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 import { cardOrigin, origin, server, flakyDown } from "../lib/fixtures.mjs";
-import { allTargets, targets, waitFor, Session, Skipped, check, uiState, command, activeTitle, ui, stderr, sleep, profile } from "../lib/harness.mjs";
+import { allTargets, targets, waitFor, Session, Skipped, check, uiState, command, activeTitle, ui, surf, stderr, sleep, profile } from "../lib/harness.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
+import { press } from "../lib/input.mjs";
 
 export const addressBarNavigates = check("address bar input navigates and enables back", async () => {
   await command({ cmd: "navigate", input: `127.0.0.1:${server.address().port}/two.html` });
@@ -143,6 +144,58 @@ export const popupWindows = check("window.open with a size opens a pop-up window
     await waitFor("the tab before back", async () => (await uiState()).active === before && !(await uiState()).prompt);
   }
   s.close();
+});
+
+/** Presses `key` in the page of `session` as the browser sees a key press (`rawKeyDown`). */
+const rawKey = async (session, key, code, keyCode, modifiers = 0) => {
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await session.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers });
+  }
+};
+
+// A pop-up window's keys (`shell::popup_windows`): Escape takes fullscreen back from its
+// page, inside the pop-up, whose window stays its size; the escape chord brings the
+// browser's window forward under its own lock card. The page sees neither key, and
+// Escape is the page's again once it left fullscreen. Relies on the opener tab of
+// `popupWindows`; opens a pop-up and closes it.
+export const popupKeys = check("a pop-up window's page keeps neither the Escape that leaves its fullscreen nor the escape chord from the browser", async () => {
+  const opener = (await targets()).find((t) => t.url.startsWith(`${origin}/two.html`));
+  const s = new Session(opener.webSocketDebuggerUrl);
+  const url = `${origin}/one.html?popup-keys`;
+  await s.eval(`window.keysPop = window.open(${JSON.stringify(url)}, "keys", "width=480,height=560"); true`, true);
+  const popup = await waitFor("the pop-up's page", async () => (await targets()).find((t) => t.url === url));
+  const p = new Session(popup.webSocketDebuggerUrl);
+  const seen = () => p.eval("JSON.stringify(window.keysSeen)");
+  try {
+    await p.eval(`window.keysSeen = []; addEventListener("keydown", (e) => keysSeen.push((e.ctrlKey ? "Ctrl+" : "") + e.key), true); true`);
+    const size = await p.eval("JSON.stringify([outerWidth, outerHeight])");
+    // Chromium grants fullscreen only to a focused page, and Xvfb has no window manager
+    // to focus the new window as a user's click would.
+    await p.send("Page.bringToFront");
+    await waitFor("the pop-up's page focused", () => p.eval("document.hasFocus()"));
+    const entered = await p.eval(`document.documentElement.requestFullscreen().then(() => true, (e) => String(e))`, true);
+    if (entered !== true) throw new Error(`fullscreen refused: ${entered}`);
+    await waitFor("the pop-up's page in fullscreen", () => p.eval("!!document.fullscreenElement"));
+    if ((await p.eval("JSON.stringify([outerWidth, outerHeight])")) !== size) throw new Error("the pop-up's window changed its size for its page's fullscreen");
+
+    await rawKey(p, "Escape", "Escape", 27);
+    await waitFor("fullscreen left", async () => !(await p.eval("!!document.fullscreenElement")));
+    if ((await seen()) !== "[]") throw new Error(`the page saw ${await seen()}`);
+    await rawKey(p, "Escape", "Escape", 27);
+    await waitFor("Escape reaches the page outside fullscreen", async () => (await seen()) === '["Escape"]');
+
+    // Ctrl (2) and Shift (8) with L.
+    await rawKey(p, "L", "KeyL", 76, 2 | 8);
+    await waitFor("the lock card for the escape chord", async () => (await uiState()).card?.card === "lock");
+    if ((await seen()) !== '["Escape"]') throw new Error(`the page saw ${await seen()}`);
+    await press(surf, "Escape");
+    await waitFor("lock card closed", async () => (await uiState()).card === null);
+  } finally {
+    p.close();
+    await s.eval("window.keysPop.close(); true");
+    s.close();
+    await waitFor("the pop-up closed", async () => !(await targets()).some((t) => t.url === url));
+  }
 });
 
 export const unreachableShowsErrorPage = check("unreachable address shows the error page and keeps the URL", async () => {

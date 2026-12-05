@@ -356,6 +356,43 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     out
 }
 
+/// Seconds since the epoch at `now`. A clock set before 1970 is an error, never time
+/// 0: at 0 every manifest would look unexpired.
+fn epoch_secs(now: SystemTime) -> Result<i64, String> {
+    now.duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .map_err(|_| {
+            "the system clock is set before 1970, so no scriptlet manifest can be checked \
+             for expiry; set the clock"
+                .to_string()
+        })
+}
+
+/// The manifest that may still authorize releases at `now`: `Ok(None)` without one,
+/// and an error saying why when it has expired or the clock cannot tell. An expired
+/// manifest still guards against rollback (its serial and hash stay the last
+/// accepted), but authorizes nothing beyond the pinned release.
+pub fn current_manifest<'a>(
+    manifest: Option<&'a (Manifest, Accepted)>,
+    pinned: &Release,
+    now: SystemTime,
+) -> Result<Option<&'a Manifest>, String> {
+    let Some((manifest, accepted)) = manifest else {
+        return Ok(None);
+    };
+    let only_pinned = |why: String| {
+        format!(
+            "{why}; until a current scriptlet manifest is fetched, only the reviewed version \
+             built into the browser (uBlock Origin {}) is accepted",
+            pinned.version
+        )
+    };
+    let secs = epoch_secs(now).map_err(only_pinned)?;
+    package::resources::check_fresh(manifest, &accepted.sha256, None, secs)
+        .map_err(|e| only_pinned(format!("the scriptlet manifest is out of date: {e}")))?;
+    Ok(Some(manifest))
+}
+
 /// The releases whose files are accepted: the pinned one, then those of the manifest.
 pub fn accepted_releases<'a>(
     source: &'a Source,
@@ -635,6 +672,9 @@ pub struct Scriptlets {
     loaded: Option<Loaded>,
     error: Option<String>,
     manifest_error: Option<String>,
+    /// Why the last accepted manifest authorizes nothing now (expired, or the clock
+    /// before 1970), if that is the case.
+    stale: Option<String>,
 }
 
 impl Scriptlets {
@@ -649,6 +689,7 @@ impl Scriptlets {
             loaded: None,
             error: None,
             manifest_error: None,
+            stale: None,
         }
     }
 
@@ -673,9 +714,47 @@ impl Scriptlets {
         self.error = Some(why);
     }
 
-    /// Loads the stored manifest and files, without the network. Returns whether the
-    /// loaded resources changed.
-    pub fn load_stored(&mut self) -> bool {
+    /// The manifest that authorizes releases at `now`, if any (see
+    /// [`current_manifest`]); records why the last accepted one does not.
+    fn authorizing(&mut self, pinned: &Release, now: SystemTime) -> Option<Manifest> {
+        match current_manifest(self.manifest.as_ref(), pinned, now) {
+            Ok(manifest) => {
+                self.stale = None;
+                manifest.cloned()
+            }
+            Err(why) => {
+                if self.stale.as_ref() != Some(&why) {
+                    eprintln!("warning: {why}");
+                }
+                self.stale = Some(why);
+                None
+            }
+        }
+    }
+
+    /// Unloads the loaded release when no manifest current at `now` lists it any
+    /// longer: a newer manifest dropped it, or the one that listed it expired. The
+    /// pinned release is never unloaded this way. Returns whether it was unloaded.
+    fn unload_unlisted(&mut self, source: &Source, now: SystemTime) -> bool {
+        let manifest = self.authorizing(&source.pinned, now);
+        let accepted = accepted_releases(source, manifest.as_ref());
+        let unlisted = self
+            .loaded
+            .as_ref()
+            .is_some_and(|l| !accepted.iter().any(|r| r.commit == l.commit));
+        if unlisted && let Some(loaded) = self.loaded.take() {
+            eprintln!(
+                "warning: uBlock Origin {}'s scriptlet code is no longer accepted and is unloaded",
+                loaded.version
+            );
+        }
+        unlisted
+    }
+
+    /// Loads the stored manifest and files, without the network; a manifest that has
+    /// expired at `now` authorizes nothing beyond the pinned release. Returns whether
+    /// the loaded resources changed.
+    pub fn load_stored(&mut self, now: SystemTime) -> bool {
         let before = self.loaded.as_ref().map(|l| l.commit.clone());
         if !self.enabled {
             self.loaded = None;
@@ -698,8 +777,8 @@ impl Scriptlets {
                 }
             }
         }
-        let manifest = self.manifest.as_ref().map(|(m, _)| m);
-        match read_stored(&self.dir, &accepted_releases(&source, manifest)) {
+        let manifest = self.authorizing(&source.pinned, now);
+        match read_stored(&self.dir, &accepted_releases(&source, manifest.as_ref())) {
             Ok(loaded) => {
                 self.loaded = loaded;
                 self.error = None;
@@ -726,7 +805,10 @@ impl Scriptlets {
                 || self.manifest_checked.is_none_or(|t| {
                     now.duration_since(t).unwrap_or(MANIFEST_MAX_AGE) >= MANIFEST_MAX_AGE
                 }));
-        let wanted = wanted_release(source, self.manifest.as_ref().map(|(m, _)| m));
+        let manifest = current_manifest(self.manifest.as_ref(), &source.pinned, now)
+            .ok()
+            .flatten();
+        let wanted = wanted_release(source, manifest);
         let missing = self
             .loaded
             .as_ref()
@@ -736,8 +818,9 @@ impl Scriptlets {
     }
 
     /// Fetches the manifest when due, then downloads the wanted release if the loaded
-    /// one is not it. Only runs while the feature is on. Returns whether the loaded
-    /// resources changed.
+    /// one is not it. A loaded release that no current manifest lists any longer is
+    /// unloaded first, even if its replacement then fails to download. Only runs while
+    /// the feature is on. Returns whether the loaded resources changed.
     pub fn refresh(
         &mut self,
         fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
@@ -750,6 +833,7 @@ impl Scriptlets {
         let Ok(source) = self.source.clone() else {
             return false;
         };
+        let mut changed = self.unload_unlisted(&source, now);
         if let Some((key, url)) = &source.manifest {
             let manifest_due = force
                 || self.manifest_checked.is_none_or(|t| {
@@ -757,15 +841,15 @@ impl Scriptlets {
                 });
             if manifest_due {
                 self.manifest_checked = Some(now);
-                let secs = now
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0);
                 let last = self.manifest.as_ref().map(|(_, a)| *a);
-                match update_manifest(&self.dir, key, url, last.as_ref(), secs, fetch) {
+                let updated = epoch_secs(now).and_then(|secs| {
+                    update_manifest(&self.dir, key, url, last.as_ref(), secs, fetch)
+                });
+                match updated {
                     Ok(accepted) => {
                         self.manifest = Some(accepted);
                         self.manifest_error = None;
+                        changed |= self.unload_unlisted(&source, now);
                     }
                     Err(e) => {
                         eprintln!("warning: {e}");
@@ -774,14 +858,14 @@ impl Scriptlets {
                 }
             }
         }
-        let manifest = self.manifest.as_ref().map(|(m, _)| m);
-        let wanted = wanted_release(&source, manifest).clone();
+        let manifest = self.authorizing(&source.pinned, now);
+        let wanted = wanted_release(&source, manifest.as_ref()).clone();
         if self
             .loaded
             .as_ref()
             .is_some_and(|l| l.commit == wanted.commit)
         {
-            return false;
+            return changed;
         }
         match download(&self.dir, &source, &wanted, fetch) {
             Ok(loaded) => {
@@ -798,20 +882,21 @@ impl Scriptlets {
             Err(e) => {
                 eprintln!("warning: {e}");
                 self.error = Some(e);
-                false
+                changed
             }
         }
     }
 
-    /// Turns the feature on or off. Off forgets the loaded code and removes the stored
-    /// files. Returns whether the loaded resources changed.
-    pub fn set_enabled(&mut self, enabled: bool) -> bool {
+    /// Turns the feature on or off at `now`. Off forgets the loaded code and removes
+    /// the stored files. Returns whether the loaded resources changed.
+    pub fn set_enabled(&mut self, enabled: bool, now: SystemTime) -> bool {
         self.enabled = enabled;
         if enabled {
-            return self.load_stored();
+            return self.load_stored(now);
         }
         self.error = None;
         self.manifest_error = None;
+        self.stale = None;
         if let Err(e) = remove_stored(&self.dir) {
             eprintln!("warning: {e}");
         }
@@ -831,7 +916,10 @@ impl Scriptlets {
             commit: loaded.map(|l| l.commit.clone()),
             downloading: downloading && self.enabled,
             error: if self.enabled {
-                self.error.clone().or_else(|| self.manifest_error.clone())
+                self.stale
+                    .clone()
+                    .or_else(|| self.error.clone())
+                    .or_else(|| self.manifest_error.clone())
             } else {
                 None
             },

@@ -504,6 +504,14 @@ pub(super) fn update_card(op: u32, f: impl FnOnce(&mut VaultCard)) {
     }
 }
 
+/// Whether an open vault card follows operation `op`.
+pub(super) fn card_follows(p: &Passwords, op: u32) -> bool {
+    p.card
+        .as_ref()
+        .filter(|c| c.open)
+        .is_some_and(|c| matches!(&c.kind, CardKind::Vault(v) if v.op == Some(op)))
+}
+
 pub(super) fn update_card_token(token: u32, f: impl FnOnce(&mut VaultCard)) {
     let changed = with_shell(|s| {
         let card = s
@@ -683,7 +691,12 @@ pub(super) fn finish_vault_card(w: WindowId) {
         Then::Reveal(id) | Then::Copy(id) => {
             let copy = matches!(then, Then::Copy(_));
             if let Ok(store) = login_store(id) {
-                let op = next_op(if copy { After::Copy } else { After::Reveal(id) });
+                // The answer goes to this card's window, whichever window has the focus then.
+                let op = next_op(if copy {
+                    After::Copy(w)
+                } else {
+                    After::Reveal(id, w)
+                });
                 submit(Job::Logins {
                     op,
                     store,

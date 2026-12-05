@@ -177,8 +177,10 @@ enum After {
     Hints(Field),
     /// Fill the focused field with the password that arrives.
     Fill(Field),
-    Reveal(LoginId),
-    Copy,
+    /// Show the password that arrives in the settings of the window that asked.
+    Reveal(LoginId, WindowId),
+    /// Copy the password that arrives from the window that asked.
+    Copy(WindowId),
     List,
     /// Only refresh the list and say if it failed.
     Quiet,
@@ -232,11 +234,32 @@ struct SubmitCheck {
     submitted: capture::Submitted,
 }
 
-/// What a card on the surface shows.
-/// Window `w` is gone: a card it showed goes with it.
+/// Window `w` is gone: a card it showed goes with it, and what the card waited for stops
+/// (see [`abandon`]). Runs while the shell state is borrowed, so it only changes state.
 pub(super) fn window_gone(s: &mut Shell, w: WindowId) {
-    if s.passwords.card.as_ref().is_some_and(|c| c.window == w) {
-        s.passwords.card = None;
+    drop_card_of(&mut s.passwords, w, keys::cancel);
+}
+
+/// Takes away the card window `w` shows, if any, stopping what it waited for with
+/// `cancel` (see [`abandon`]).
+fn drop_card_of(p: &mut Passwords, w: WindowId, cancel: impl FnOnce(u32)) {
+    if let Some(card) = p.card.take_if(|c| c.window == w) {
+        abandon(&card, cancel);
+    }
+}
+
+/// Stops what `card` waits for, as it goes without an answer: its vault operation, through
+/// `cancel` (`keys::cancel`), and a TPM grant waiting for the system's dialog. A PIN
+/// request has no time limit and the vault's thread runs one job at a time, so an
+/// operation left waiting would hold back every lock, fill and seal after it.
+fn abandon(card: &Card, cancel: impl FnOnce(u32)) {
+    if let CardKind::Vault(v) = &card.kind {
+        if let Some(op) = v.op {
+            cancel(op);
+        }
+        if let Some(access) = &v.access {
+            access.cancel.store(true, Ordering::SeqCst);
+        }
     }
 }
 
@@ -249,6 +272,7 @@ pub(super) fn card_window(s: &mut Shell) -> WindowId {
     }
 }
 
+/// What a card on the surface shows.
 struct Card {
     token: u32,
     // The window whose surface shows the card.
@@ -486,6 +510,14 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
             });
             push_state();
         }
+        // A device or PIN step that no card shows any more (closed without canceling it)
+        // is canceled: nobody can answer it, and it would hold back the vault's thread.
+        KeyEvent::Status { op, .. } | KeyEvent::Pin { op, .. }
+            if !with_shell(|s| card_follows(&s.passwords, op)) =>
+        {
+            eprintln!("warning: a key vault operation asked for a card that is gone; canceled");
+            keys::cancel(op);
+        }
         KeyEvent::Status { op, status } => update_card(op, |card| {
             match status {
                 Status::ConnectKey => card.step = Step::Connect,
@@ -511,10 +543,14 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
             done(w, op, after, result);
         }
         KeyEvent::Usernames { op, logins } => {
-            if matches!(
-                with_shell(|s| s.passwords.afters.get(&op).map(|_| ())),
-                Some(())
-            ) {
+            // The dropdown hangs from its field, in the window of the field's tab.
+            let field_window = with_shell(|s| {
+                let field = s.passwords.field.as_ref()?;
+                s.window_of_tab(field.tab)
+            });
+            if let Some(w) = field_window
+                && with_shell(|s| s.passwords.afters.contains_key(&op))
+            {
                 show_dropdown_rows(w, logins);
             }
         }
@@ -530,7 +566,7 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
         ),
         KeyEvent::Check { op, outcome } => {
             if with_shell(|s| matches!(s.passwords.afters.get(&op), Some(After::Offer))) {
-                offer_checked(w, op, outcome);
+                offer_checked(op, outcome);
             }
         }
         KeyEvent::Password {
@@ -543,8 +579,20 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
             with_shell(|s| s.passwords.afters.insert(op, After::Quiet));
             match after {
                 Some(After::Fill(field)) => fill(&field, &username, &password, false),
-                Some(After::Reveal(id)) => send_to_ui(
-                    w,
+                // The window that asked closed meanwhile: the password is dropped
+                // (zeroed), never sent to another window.
+                Some(After::Reveal(_, asked) | After::Copy(asked))
+                    if !with_shell(|s| s.windows.contains_key(&asked)) =>
+                {
+                    drop(password);
+                    with_shell(|s| {
+                        s.passwords.message =
+                            Some("The password was not shown or copied: its window closed.".into());
+                    });
+                    push_state();
+                }
+                Some(After::Reveal(id, asked)) => send_to_ui(
+                    asked,
                     &UiRevealed {
                         kind: "password_revealed",
                         id: &id.to_string(),
@@ -552,7 +600,7 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
                         hide_after_ms: REVEAL_MS,
                     },
                 ),
-                Some(After::Copy) => copy_password(w, password),
+                Some(After::Copy(asked)) => copy_password(asked, password),
                 _ => {}
             }
         }
@@ -583,7 +631,9 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
         }
         KeyEvent::Hints { op, hints } => {
             let after = with_shell(|s| s.passwords.afters.remove(&op));
-            if let Some(After::Hints(field)) = after {
+            if let Some(After::Hints(field)) = after
+                && let Some(w) = with_shell(|s| s.window_of_tab(field.tab))
+            {
                 show_hint_rows(w, field, hints);
             }
         }
@@ -627,10 +677,8 @@ fn reuse_answered(op: u32, matched: Matched) {
                 session,
                 submitted,
             } = *check;
-            if !reuse_found(tab, &url, true, matched)
-                && let Some(w) = with_shell(|s| s.window_of_tab(tab))
-            {
-                offer(w, tab, store, session, submitted);
+            if !reuse_found(tab, &url, true, matched) {
+                offer(tab, store, session, submitted);
             }
         }
         _ => {}
@@ -678,7 +726,7 @@ fn done(w: WindowId, op: u32, after: Option<After>, result: Result<(), Failure>)
                 submitted,
                 ..
             } = *check;
-            offer(w, tab, store, session, submitted);
+            offer(tab, store, session, submitted);
         }
         Some(After::PluginFile { then, plain }) => then(result.map(|()| plain)),
         // Without an answer first (`logins_imported`), the import failed.
@@ -734,7 +782,10 @@ fn done(w: WindowId, op: u32, after: Option<After>, result: Result<(), Failure>)
                 dropdown_failed(format!("the login could not be filled: {e}"));
             }
         }
-        Some(After::Dropdown) | Some(After::Offer) | Some(After::Reveal(_)) | Some(After::Copy) => {
+        Some(After::Dropdown)
+        | Some(After::Offer)
+        | Some(After::Reveal(..))
+        | Some(After::Copy(_)) => {
             if let Err(e) = result {
                 with_shell(|s| s.passwords.message = Some(e.to_string()));
                 eprintln!("warning: saved passwords: {e}");
@@ -979,7 +1030,6 @@ pub(in crate::shell) fn check_reuse(
 /// (while the keyring is locked, with their tags), then offered for saving unless that
 /// warned.
 pub(super) fn submitted_login(
-    w: WindowId,
     tab: TabId,
     url: String,
     store: Option<StoreRef>,
@@ -1018,12 +1068,12 @@ pub(super) fn submitted_login(
                         submitted,
                         ..
                     } = *check;
-                    offer(w, tab, store, session, submitted);
+                    offer(tab, store, session, submitted);
                 }
             }
             return;
         }
-        return offer(w, tab, store, session, submitted);
+        return offer(tab, store, session, submitted);
     };
     let typed = Secret::new(submitted.password.as_str().to_string());
     let op = next_op(After::ReusedSubmit(Box::new(SubmitCheck {
@@ -1064,3 +1114,95 @@ pub(super) fn tab_closed(tab: TabId) {
 // ---------------------------------------------------------------------------
 // The clipboard
 // ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A vault card in window `w` whose PIN step waits for operation `op`, with a TPM
+    /// grant whose stop flag is `stop`.
+    fn pin_card(w: WindowId, op: u32, stop: &Arc<AtomicBool>) -> Card {
+        Card {
+            token: 7,
+            window: w,
+            open: true,
+            kind: CardKind::Vault(VaultCard {
+                goal: Goal::Unlock {
+                    keyring: KeyringId::from_hex(&"ab".repeat(16)).unwrap(),
+                    then: Then::Nothing,
+                },
+                passwords: true,
+                site: None,
+                keyring_name: "Passwords".into(),
+                methods: vec![Method::Tpm],
+                method: Some(Method::Tpm),
+                op: Some(op),
+                step: Step::Pin(PinRequest {
+                    kind: PinKind::Tpm,
+                    retries_left: None,
+                    retry: false,
+                }),
+                error: None,
+                code: None,
+                no_pin: false,
+                access: Some(AccessCard {
+                    report: AccessReport::Proceed,
+                    phase: AccessPhase::Report,
+                    cancel: Arc::clone(stop),
+                }),
+                wait_until: None,
+            }),
+            anchor: CardAnchor::Sheet,
+        }
+    }
+
+    #[test]
+    fn a_closed_window_stops_what_its_vault_card_waited_for() {
+        let mut s = Shell::default();
+        let first = s.add_window_state(WindowState::default());
+        let second = s.add_window_state(WindowState::default());
+        let stop = Arc::new(AtomicBool::new(false));
+        s.passwords.card = Some(pin_card(first, 41, &stop));
+        let mut canceled = Vec::new();
+        drop_card_of(&mut s.passwords, second, |op| canceled.push(op));
+        assert!(s.passwords.card.is_some(), "another window's card stays");
+        assert!(!stop.load(Ordering::SeqCst));
+        assert!(canceled.is_empty());
+        assert!(card_follows(&s.passwords, 41));
+        drop_card_of(&mut s.passwords, first, |op| canceled.push(op));
+        assert!(s.passwords.card.is_none());
+        // The grant stops, and so does the PIN request: the vault's thread runs one job
+        // at a time, so a request left waiting would hold back every lock after it.
+        assert!(stop.load(Ordering::SeqCst), "the grant was not stopped");
+        assert_eq!(canceled, vec![41], "the PIN request was not canceled");
+        // A PIN request of that operation that arrives later finds no card to show it.
+        assert!(!card_follows(&s.passwords, 41));
+    }
+
+    #[test]
+    fn a_card_takes_actions_only_from_its_own_window() {
+        let (token, first, second) = with_shell(|s| {
+            *s = Shell::default();
+            let first = s.add_window_state(WindowState::default());
+            let second = s.add_window_state(WindowState::default());
+            let token = 9;
+            s.passwords.card = Some(Card {
+                token,
+                window: first,
+                open: true,
+                kind: CardKind::Save,
+                anchor: CardAnchor::Sheet,
+            });
+            (token, first, second)
+        });
+        // Tokens are shared by every window: another window's page that sends this
+        // one acts on nothing.
+        assert!(card_action(second, token, CardAction::NotNow).is_err());
+        assert!(
+            with_shell(|s| s.passwords.card.is_some()),
+            "the card was closed from another window"
+        );
+        assert!(card_action(first, token, CardAction::NotNow).is_ok());
+        assert!(with_shell(|s| s.passwords.card.is_none()));
+    }
+}

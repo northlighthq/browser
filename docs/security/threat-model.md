@@ -80,6 +80,16 @@ exists. What it must not do is make theft easier or leave more behind:
   that was reviewed; the manual review before a release is pinned or signed is the
   defence.
 - A session compromised before a password was saved (it sees it typed).
+- A modified browser started by malware resident as the user. Root-owned installed files
+  (ADR 0056) keep the installation intact, but such malware can start its own copy, or
+  the installed binary with code injected through `LD_PRELOAD`, `LD_LIBRARY_PATH`, a
+  `.desktop` file or a `PATH` entry of its own, against the user's profile, and read
+  what a keyring yields once the user unlocks it there. The browser warns when
+  `LD_PRELOAD` or `LD_AUDIT` is set and, on the real profile, when `LD_LIBRARY_PATH`
+  names a directory the user could change (or the current directory), on standard
+  error and, on the real profile, in the window; a refusal would only be a tripwire,
+  since that code has run before `main`, and malware that avoids these variables
+  (its own copy, a `.desktop` file) is not seen at all.
 - Copies of keyring files taken before a method was removed (ADR 0008), and rollback of
   keyring or store files to older authentic versions (undetected). An exported backup
   (ADR 0049) is such a copy: its keyrings open with the methods they had when it was

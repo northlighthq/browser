@@ -528,6 +528,8 @@ export async function startFixtures() {
   scriptletSource = `${origin}/scriptlets|${scriptletPath}=${createHash("sha256").update(scriptletModule).digest("hex")}`;
   await new Promise((r) => sponsorServer.listen(0, "127.0.0.1", r));
   sponsorApi = `http://127.0.0.1:${sponsorServer.address().port}`;
+  await new Promise((r) => updateServer.listen(0, "127.0.0.1", r));
+  updateFixture.url = `http://127.0.0.1:${updateServer.address().port}/updates/releases.json`;
   certDir = mkdtempSync(join(tmpdir(), "browser-e2e-cert-"));
   try {
     execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
@@ -656,11 +658,40 @@ const sponsorServer = createServer((req, res) => {
   res.end(JSON.stringify([decoy, ...videos.map(([videoID, segments]) => ({ videoID, segments }))]));
 });
 
+// The release manifest of the update check (checks/updates.mjs), at `updateFixture.url`
+// and its signature at the same URL with `.sig` added; only launches given
+// --test-update-check (throwaway profiles only) ask for it. `served` is the manifest and
+// signature to answer with (404 while null), as a pair: the signature request gets the
+// one that went with the last manifest request, so a pair is never mixed. Every request
+// is logged with its headers and the name of what was served.
+export const updateFixture = { url: null, served: null, log: [] };
+let updatePendingSignature = null;
+const updateServer = createServer((req, res) => {
+  const served = updateFixture.served;
+  if (req.url === "/updates/releases.json" && served) {
+    updateFixture.log.push({ path: req.url, name: served.name, headers: req.headers });
+    updatePendingSignature = served;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(served.manifest);
+    return;
+  }
+  if (req.url === "/updates/releases.json.sig" && updatePendingSignature) {
+    updateFixture.log.push({ path: req.url, name: updatePendingSignature.name, headers: req.headers });
+    res.writeHead(200, { "content-type": "application/octet-stream" });
+    res.end(updatePendingSignature.signature);
+    return;
+  }
+  updateFixture.log.push({ path: req.url, name: null, headers: req.headers });
+  res.writeHead(404);
+  res.end();
+});
+
 /** Stops the fixture servers and removes the certificate. */
 export function stopFixtures() {
   server.close();
   secureServer?.close();
   sponsorServer.close();
+  updateServer.close();
   if (certDir) rmSync(certDir, { recursive: true, force: true });
 }
 
