@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/updater", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/updater", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -115,6 +115,9 @@ zbus = { version = "6.6.0", default-features = false, features = ["default-rt"] 
 # Text-format WebAssembly for the plugin host's tests only (Bytecode Alliance's
 # wasm-tools; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
 wat = "1.263.0"
+# zlib streams of the AppImage's squashfs image, read by the root-owned updater only;
+# already in Cargo.lock through flate2 (MIT OR Zlib OR Apache-2.0).
+miniz_oxide = "0.9.1"
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and
