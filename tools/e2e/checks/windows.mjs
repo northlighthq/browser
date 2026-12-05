@@ -6,11 +6,12 @@
 // the tabs it moves and closes every window it opened, so the checks after these see the
 // first window as it was (its tabs, active tab and workspace, its size) and no other
 // window. The drag checks use real input (xdotool) on the isolated display: DevTools
-// drags never leave the page. Restoring windows is in restore.mjs.
+// drags never leave the page. Restoring windows is in restore.mjs. "no observer is added
+// twice" runs later, before the first check that opens a private tab.
 
 import { execFileSync } from "node:child_process";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, waitFor, check, ui, uiState, command, targets, allTargets, Session, child, display, findProgram } from "../lib/harness.mjs";
+import { sleep, waitFor, check, ui, uiState, command, targets, allTargets, Session, child, display, findProgram, stderr } from "../lib/harness.mjs";
 import { settleUiFocus } from "../lib/sidebar.mjs";
 
 export const uiTargets = async () => (await targets()).filter((t) => t.title === "Browser UI");
@@ -275,4 +276,20 @@ export const dragBetweenWindows = check("a tab dragged onto another window's sid
   await sameTabs(start);
   await command({ cmd: "activate", id: start.active, focus: true });
   await waitFor("previous tab active", async () => (await uiState()).active === start.active);
+});
+
+// How Chromium's `base::ObserverList` reports an observer added twice. A stock libcef
+// logs it and goes on; a non-official build (the patched libcef) aborts instead.
+const DUPLICATE_OBSERVER = "Observers can only be added once!";
+
+/**
+ * A stock libcef adds its theme observer twice when a window holds a private tab beside
+ * ordinary ones (`patches/cef/theme-observer-once.patch`, ADR 0037), so this runs before
+ * the first check that opens a private tab. Until then (startup, the UI views moved into
+ * their overlays, new windows, tabs moved between them, windows closed) the line must
+ * not appear with either libcef.
+ */
+export const noDuplicateObserver = check("no observer is added twice while windows open, take tabs and close, before any private tab", async () => {
+  const lines = stderr.split("\n").filter((l) => l.includes(DUPLICATE_OBSERVER));
+  if (lines.length) throw new Error(`${lines.length} duplicate observer(s) reported, the first: ${lines[0]}`);
 });

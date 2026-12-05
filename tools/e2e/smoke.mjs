@@ -113,6 +113,8 @@ await runSuite([
   shield.shieldCard,
   sitecards.lockCardHttp,
   sitecards.clearSiteData,
+  // Before the first private tab, which makes a stock libcef add an observer twice.
+  windows.noDuplicateObserver,
   sitecards.privateLockCard,
   shield.shieldCardSwitch,
   sitecards.cardsHangFromIcons,
