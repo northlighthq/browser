@@ -100,12 +100,12 @@ Chrome's or Google's user interface.
   the reviewed one. They run before the page's scripts when its renderer already showed
   the site, and late on the first page of a site reached from another site or in a new
   tab. See `docs/adr/0054-scriptlets-downloaded-on-request.md`.
-- SponsorBlock, off by default (Settings › Privacy): on YouTube watch pages, sponsor
-  segments that the SponsorBlock community marked are skipped, with an Undo in the
-  sidebar; other kinds of segments can be chosen. Each video is looked up at
-  sponsor.ajay.app by the browser process with 5 characters of a hash of its id, never
-  the id or cookies. The segment data is CC BY-NC-SA 4.0. See
-  `docs/adr/0055-sponsorblock.md`.
+- SponsorBlock, off by default (Settings › SponsorBlock): on YouTube watch pages, the
+  segments the SponsorBlock community marked are drawn on the player's progress bar and
+  skipped, muted, offered with a Skip button or only shown, per category, with notices
+  and Undo in the player. Each video is looked up at sponsor.ajay.app by the browser
+  process with 5 characters of a hash of its id, never the id or cookies. The segment
+  data is CC BY-NC-SA 4.0. See `docs/adr/0055-sponsorblock.md`.
 - Update check (Settings › Privacy, "Check for updates"): once the project publishes a
   signed release manifest, the browser fetches it once a day and says when a newer
   release exists, and how to update this copy (system package, AppImage); it never

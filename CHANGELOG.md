@@ -39,16 +39,20 @@ All notable changes to this project are documented in this file. The format is b
   files (their sizes and SHA-256 are computed): an offline root key delegates to an
   online release key for up to 400 days, and a delegation to a new key revokes the old
   one; a manifest is valid for up to 14 days (7 by default).
-- Skipping sponsored segments on YouTube with SponsorBlock, off by default (Settings,
-  Privacy, "Sponsored segments on YouTube"). While it is on, a YouTube watch page's
-  sponsor segments, as the SponsorBlock community marked them, are skipped, and a
-  notice in the sidebar offers Undo for a few seconds; other kinds of segments
-  (self-promotion, intros, endcards and more) can be chosen one by one. Each new video
-  is looked up at sponsor.ajay.app with only 5 characters of a hash of its id, without
-  cookies or the page's address. Answers are kept in memory for each session apart
-  (private tabs and each container their own, gone when the session ends), and at most
-  two lookups run at once. The segment data is SponsorBlock's, under CC BY-NC-SA
-  4.0. Shorts and players embedded in other sites are not covered.
+- SponsorBlock on YouTube, off by default (Settings, SponsorBlock). While it is on, the
+  segments the SponsorBlock community marked are drawn on the player's progress bar in
+  one colour per category, and each category can be skipped, offered with a Skip button
+  in the player while it plays, only drawn, or ignored. Sponsors are skipped by default,
+  with a notice in the player that offers Undo; self-promotion and interaction reminders
+  get a Skip button; Enter presses the notice's button. Segments marked as mute are muted
+  and the sound comes back after them; the highlight is offered (or jumped to) when a
+  video starts, and a video that is sponsored as a whole gets a label. A minimum
+  duration and a local time-saved count (two numbers) are in the settings. Each new
+  video is looked up at sponsor.ajay.app with only 5 characters of a hash of its id,
+  without cookies or the page's address. Answers are kept in memory for each session
+  apart (private tabs and each container their own, gone when the session ends), and at
+  most two lookups run at once. The segment data is SponsorBlock's, under CC BY-NC-SA
+  4.0. Shorts, live streams and players embedded in other sites are not covered.
 - More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
   menus, opens a window with its own sidebar, tabs and layout. Each window shows one
   workspace of its own; workspaces, groups and containers are shared by all windows.
