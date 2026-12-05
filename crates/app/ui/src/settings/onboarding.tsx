@@ -301,7 +301,15 @@ const STEPS: Step[] = [
         <div class="onboarding-gallery">
           <Items keys={["appearance/themes"]} bare />
         </div>
-        <Items keys={["appearance/theme", "appearance/accent", "appearance/address-bar", "appearance/sidebar-side"]} />
+        <Items
+          keys={[
+            "appearance/theme",
+            "appearance/accent",
+            "appearance/address-bar",
+            "appearance/sidebar-side",
+            "appearance/new-tab-position",
+          ]}
+        />
       </>
     ),
   },
