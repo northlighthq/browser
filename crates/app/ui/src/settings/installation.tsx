@@ -40,7 +40,14 @@ export function ModeChoice(props: { name: string; mode: UpdateMode; disabled?: b
               value={m.mode}
               checked={props.mode === m.mode}
               disabled={props.disabled}
-              onChange={() => props.onChange(m.mode)}
+              onChange={(e) => {
+                props.onChange(m.mode);
+                // The buttons show the mode in effect: Settings changes it only once the
+                // administrator's password was given, and a refusal leaves it as it was.
+                for (const r of e.currentTarget.closest(".update-modes")?.querySelectorAll("input") ?? []) {
+                  r.checked = r.value === props.mode;
+                }
+              }}
             />
             <span class="setting-text">
               <span class="setting-label">{m.label}</span>
