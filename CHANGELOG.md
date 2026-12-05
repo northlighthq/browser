@@ -971,6 +971,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- In split view the gap between the pages no longer shows a white strip: the divider
+  takes the window's colour and follows theme changes, and it no longer hides the inner
+  edges of both pages' frames.
 - Clicking a `mailto:`, `tel:` or other link to another program no longer replaces
   the page with an error page, losing what was typed into it. The tab asks whether to
   open the link in the desktop's program for it. A page cannot open one without a
