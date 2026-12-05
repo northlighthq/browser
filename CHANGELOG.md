@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
+  finds open tabs in every workspace by title or address; Enter or a click shows the
+  tab, switching to its workspace.
+- F11 makes the window fill the screen, or gives it back its size; the sidebar stays.
+  Pressed while a page has the window, it gives the window back, like Escape.
 - Ctrl+S saves the page and Ctrl+D bookmarks it, or removes its bookmark. A page that
   handles either key itself, as web editors do with Ctrl+S, keeps it.
 - "Save page" in a page's context menu saves the page, with its images and styles, as
@@ -975,6 +980,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The page shown after a tab's process ended had no card behind its text; it and the
+  page shown for a stopped address now look like the error page, with the blurred
+  photo, a glass card and a symbol, in the light and dark themes.
 - In split view the gap between the pages no longer shows a white strip: the divider
   takes the window's colour and follows theme changes, and it no longer hides the inner
   edges of both pages' frames.

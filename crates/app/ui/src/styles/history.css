@@ -1,4 +1,5 @@
-/* The history sheet (sheets/history.tsx). */
+/* The history sheet (sheets/history.tsx), whose search field and rows the tab search
+   sheet (sheets/tabsearch.tsx) uses too. */
 
 .history-search {
   display: flex;
@@ -141,4 +142,9 @@
   color: var(--text-4);
   font-size: calc(11px * var(--ui-scale));
   text-align: center;
+}
+
+/* The row Enter would show in the tab search sheet. */
+.tab-search .visit.selected {
+  background: var(--fill-hover);
 }

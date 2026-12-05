@@ -304,6 +304,7 @@ pub(super) fn perform(
         | MenuAction::WorkspaceManage
         | MenuAction::ContainerPicker
         | MenuAction::HistoryShow
+        | MenuAction::TabsSearch
         | MenuAction::DownloadsShow
         | MenuAction::FindNext
         | MenuAction::FindPrevious

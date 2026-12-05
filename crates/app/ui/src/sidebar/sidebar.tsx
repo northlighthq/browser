@@ -14,6 +14,7 @@ import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
 import { HistorySheet } from "../sheets/history";
+import { TabSearchSheet } from "../sheets/tabsearch";
 import {
   CrashLoopSheet,
   LockedSavesSheet,
@@ -134,10 +135,13 @@ export function Sidebar() {
   let spacesButton: HTMLButtonElement | undefined;
   const history = createSheet();
   let historyPanel: HTMLElement | undefined;
+  const tabSearch = createSheet();
+  let tabSearchPanel: HTMLElement | undefined;
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
     history.hide();
+    tabSearch.hide();
   };
   // A sheet needs the wide sidebar. From the compact one, the sidebar widens first and
   // the sheet rises once it has its width; when the last sheet has gone down, the
@@ -164,11 +168,11 @@ export function Sidebar() {
   };
   createEffect(
     on(
-      () => downloads.open() || spaces.open() || history.open(),
+      () => downloads.open() || spaces.open() || history.open() || tabSearch.open(),
       (anyOpen) => {
         if (anyOpen || !widenedForSheet) return;
         setTimeout(() => {
-          if (!widenedForSheet || downloads.open() || spaces.open() || history.open() || pendingSheet) return;
+          if (!widenedForSheet || downloads.open() || spaces.open() || history.open() || tabSearch.open() || pendingSheet) return;
           widenedForSheet = false;
           setCompact(true);
         }, SHEET_CLOSE_MS);
@@ -180,19 +184,29 @@ export function Sidebar() {
     showWide(() => {
       downloads.hide();
       history.hide();
+      tabSearch.hide();
       spaces.show();
     });
   const showDownloads = () =>
     showWide(() => {
       spaces.hide();
       history.hide();
+      tabSearch.hide();
       downloads.show();
     });
   const showHistory = () =>
     showWide(() => {
       spaces.hide();
       downloads.hide();
+      tabSearch.hide();
       history.show();
+    });
+  const showTabSearch = () =>
+    showWide(() => {
+      spaces.hide();
+      downloads.hide();
+      history.hide();
+      tabSearch.show();
     });
   // A download the browser warns about opens the sheet, once for each download.
   const warned = new Set<number>();
@@ -204,6 +218,7 @@ export function Sidebar() {
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
   onPerform("history.show", showHistory);
+  onPerform("tabs.search", showTabSearch);
   onPerform("downloads.show", showDownloads);
   // F3 and Ctrl+G step through the matches, or open the find bar when it is closed.
   const stepFind = (forward: boolean) => (findOpen() ? setFindStep({ forward }) : requestFind());
@@ -226,6 +241,7 @@ export function Sidebar() {
     const target = e.target as Element;
     if (!(downloads.held() || panel?.contains(target) || downloadsButton?.contains(target))) downloads.hide();
     if (!(history.held() || historyPanel?.contains(target) || target.closest(".menu"))) history.hide();
+    if (!(tabSearch.held() || tabSearchPanel?.contains(target) || target.closest(".menu"))) tabSearch.hide();
     // A choice in a menu can open the workspaces sheet: the click that made it does
     // not count as a click outside.
     if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
@@ -241,6 +257,7 @@ export function Sidebar() {
     if (!downloads.held()) downloads.hide();
     if (!spaces.held()) spaces.hide();
     if (!history.held()) history.hide();
+    if (!tabSearch.held()) tabSearch.hide();
   };
   window.addEventListener("blur", onBlur);
   onCleanup(() => {
@@ -302,6 +319,7 @@ export function Sidebar() {
       </div>
       <DownloadsSheet sheet={downloads} ref={(el) => (panel = el)} />
       <HistorySheet sheet={history} ref={(el) => (historyPanel = el)} />
+      <TabSearchSheet sheet={tabSearch} ref={(el) => (tabSearchPanel = el)} />
       <WorkspacesSheet sheet={spaces} ref={(el) => (spacesPanel = el)} />
       <Show when={ui.prompt} keyed>
         {(prompt) => <PromptSheet prompt={prompt} />}

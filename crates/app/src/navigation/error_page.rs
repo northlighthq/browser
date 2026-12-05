@@ -98,6 +98,10 @@ enum Symbol {
     Slow,
     /// Anything else.
     Broken,
+    /// The page's process ended (`crashed`).
+    Crashed,
+    /// The browser stopped the address (`stopped`).
+    Stopped,
 }
 
 /// Whether the error says the address leads nowhere (no such host), the only failure
@@ -131,6 +135,14 @@ fn symbol_svg(symbol: Symbol) -> &'static str {
         }
         Symbol::Broken => {
             "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3.8 2.8 19.5h18.4L12 3.8zM12 10v4M12 17h.01\"/></svg>"
+        }
+        Symbol::Crashed => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6.5 3.5h7l4 4v13h-11z\
+             M13.5 3.5v4h4M9 11.5l1.5 1.5L9 14.5M15 11.5l-1.5 1.5 1.5 1.5M9.5 18c1.4-1 3.6-1 5 0\"/></svg>"
+        }
+        Symbol::Stopped => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 4.5 6v5.5c0 4.5 3.2 8.2 7.5 9.5\
+             4.3-1.3 7.5-5 7.5-9.5V6L12 3zM9.5 9.5l5 5M14.5 9.5l-5 5\"/></svg>"
         }
     }
 }
@@ -171,7 +183,6 @@ pub fn render(
     let site = escape(site_of(failed_url));
     let (heading, advice) = explain(error_code);
     let heading = heading.replace("{site}", &site);
-    let style = page_style(look);
     let icon = symbol_svg(symbol(error_code));
     let suggestion = match meant {
         Some((typed, meant)) if retryable(failed_url) => format!(
@@ -186,6 +197,29 @@ pub fn render(
     } else {
         String::new()
     };
+    card_page(
+        "Page not available",
+        look,
+        ".meant{margin-top:16px;color:var(--text)}\
+         .meant a{color:inherit;font-weight:600;text-underline-offset:3px}\
+         details{margin-top:22px;color:var(--text-4);font-size:12px}\
+         summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}\
+         summary:hover{color:var(--text-3)}\
+         .detail{margin-top:8px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}",
+        &format!(
+            "<span class=\"symbol\">{icon}</span><h1>{heading}</h1>\
+             <p>{advice}</p>{suggestion}{retry}<details><summary>Details</summary>\
+             <p class=\"detail\">{url}<br>{text} ({error_code})</p></details>"
+        ),
+    )
+}
+
+/// The frame of the browser's own pages in place of an address: the new tab page's
+/// photo, blurred, behind a glass card holding `body`. `title` is the page's title and
+/// must be escaped; `css` styles what `body` adds. No script runs and nothing loads but
+/// the photo.
+fn card_page(title: &str, look: &Look, css: &str, body: &str) -> String {
+    let style = page_style(look);
     // The photo stays dark under a dark look and is lifted under a light one, so the
     // card's text keeps its contrast with the glass over it.
     let photo_filter = match look.variant {
@@ -195,7 +229,7 @@ pub fn render(
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {PHOTO_URL}\">\
-         <title>Page not available</title><style>{style}\
+         <title>{title}</title><style>{style}\
          body::before{{content:\"\";position:fixed;inset:-64px;z-index:-1;\
          background:var(--ground) url(\"{PHOTO_URL}\") center/cover;filter:{photo_filter}}}\
          main{{width:min(460px,calc(100% - 48px));box-sizing:border-box;padding:36px 36px 28px;\
@@ -207,18 +241,10 @@ pub fn render(
          stroke-linecap:round;stroke-linejoin:round}}\
          h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere}}\
          p{{margin:0;color:var(--text-2)}}\
-         .meant{{margin-top:16px;color:var(--text)}}\
-         .meant a{{color:inherit;font-weight:600;text-underline-offset:3px}}\
          .retry{{display:inline-block;margin-top:24px;padding:8px 18px;border-radius:10px;\
          background:var(--fill);color:var(--text);text-decoration:none;transition:background-color .15s}}\
          .retry:hover{{background:var(--fill-hover)}}\
-         details{{margin-top:22px;color:var(--text-4);font-size:12px}}\
-         summary{{cursor:pointer;list-style:none}}summary::-webkit-details-marker{{display:none}}\
-         summary:hover{{color:var(--text-3)}}\
-         .detail{{margin-top:8px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
-         </style></head><body><main><span class=\"symbol\">{icon}</span><h1>{heading}</h1>\
-         <p>{advice}</p>{suggestion}{retry}<details><summary>Details</summary>\
-         <p class=\"detail\">{url}<br>{text} ({error_code})</p></details></main></body></html>"
+         {css}</style></head><body><main>{body}</main></body></html>"
     )
 }
 
@@ -227,28 +253,22 @@ pub fn render(
 /// would keep the dead page's last frame on screen, which looks alive and takes no input.
 pub fn crashed(url: &str, look: &Look) -> String {
     let escaped = escape(url);
-    let style = page_style(look);
     let reload = if retryable(url) {
         format!("<a class=\"retry\" href=\"{escaped}\">Reload</a>")
     } else {
         String::new()
     };
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
-         <title>Page crashed</title><style>{style}\
-         main{{max-width:440px;padding:32px;border-radius:16px;background:var(--card);\
-         box-shadow:inset 0 0 0 1px var(--line)}}\
-         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
-         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
-         p{{margin:0;color:var(--text-2)}}\
-         .retry{{display:inline-block;margin-top:20px;padding:8px 14px;border-radius:8px;\
-         background:var(--fill);color:var(--text);text-decoration:none}}\
-         .retry:hover{{background:var(--fill-hover)}}\
-         </style></head><body><main><h1>This page stopped working</h1>\
-         <code>{escaped}</code><p>The process that showed it ended: it crashed, or the \
-         system stopped it, for example to free memory. What was typed into the page is \
-         lost.</p>{reload}</main></body></html>"
+    let icon = symbol_svg(Symbol::Crashed);
+    card_page(
+        "Page crashed",
+        look,
+        ".address{margin-top:18px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}",
+        &format!(
+            "<span class=\"symbol\">{icon}</span><h1>This page stopped working</h1>\
+             <p>The process that showed it ended: it crashed, or the system stopped it, \
+             for example to free memory. What was typed into the page is lost.</p>\
+             {reload}<p class=\"address\">{escaped}</p>"
+        ),
     )
 }
 
@@ -277,17 +297,16 @@ pub fn stopped(blocked_url: &str, heading: &str, text: &str, look: &Look) -> Str
     let url = escape(blocked_url);
     let heading = escape(heading);
     let text = escape(text);
-    let style = page_style(look);
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
-         <title>{heading}</title><style>{style}\
-         main{{width:min(520px,100%);box-sizing:border-box;padding:32px}}\
-         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}}\
-         p{{margin:0 0 8px;color:var(--text-2)}}\
-         code{{display:block;margin-top:32px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
-         </style></head><body><main><h1>{heading}</h1>\
-         <p>{text}</p><p>The sidebar offers to go back or to continue.</p><code>{url}</code></main></body></html>"
+    let icon = symbol_svg(Symbol::Stopped);
+    card_page(
+        &heading,
+        look,
+        "p+p{margin-top:8px}\
+         code{display:block;margin-top:24px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}",
+        &format!(
+            "<span class=\"symbol\">{icon}</span><h1>{heading}</h1>\
+             <p>{text}</p><p>The sidebar offers to go back or to continue.</p><code>{url}</code>"
+        ),
     )
 }
 
@@ -779,6 +798,45 @@ mod tests {
         assert!(html.contains("<p>a &amp; b</p>"));
         assert!(!html.contains("<a ") && !html.contains("href"));
         assert!(html.contains("default-src 'none'") && !html.contains("script-src"));
+    }
+
+    /// The custom properties `html` uses (`var(--x)`) that it never declares
+    /// (`--x:`): each falls back to nothing, so a card loses its background or edge.
+    fn undeclared_properties(html: &str) -> Vec<String> {
+        let mut missing: Vec<String> = html
+            .split("var(--")
+            .skip(1)
+            .filter_map(|rest| rest.split([')', ',']).next())
+            .filter(|name| !html.contains(&format!("--{name}:")))
+            .map(str::to_string)
+            .collect();
+        missing.dedup();
+        missing
+    }
+
+    #[test]
+    fn the_browsers_pages_declare_every_property_they_use() {
+        for look in [dark(), variant(true)] {
+            let pages = [
+                ("error", render("https://x.test", "e", -105, &look, None)),
+                ("crash", crashed("https://x.test", &look)),
+                ("stopped", stopped("https://x.test", "h", "t", &look)),
+                (
+                    "new tab",
+                    new_tab(
+                        template("https://duckduckgo.com/?q=%s"),
+                        "DuckDuckGo",
+                        &[],
+                        &[],
+                        NewTabStats::default(),
+                        &look,
+                    ),
+                ),
+            ];
+            for (name, html) in pages {
+                assert_eq!(undeclared_properties(&html), Vec::<String>::new(), "{name}");
+            }
+        }
     }
 
     #[test]

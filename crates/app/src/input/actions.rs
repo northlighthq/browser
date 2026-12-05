@@ -101,11 +101,16 @@ pub enum Action {
     SavePage,
     /// Bookmarks the shown page, or removes its bookmark.
     ToggleBookmark,
+    /// Makes the window fill the screen, or gives it back its size; the browser's
+    /// interface stays. A page that has the window gives it back instead.
+    ToggleFullscreen,
+    /// Shows the tab search sheet: every tab of the window, in every workspace.
+    SearchTabs,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 52] = [
+    pub const ALL: [Action; 54] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -158,14 +163,17 @@ impl Action {
         Action::FindPrevious,
         Action::SavePage,
         Action::ToggleBookmark,
+        Action::ToggleFullscreen,
+        Action::SearchTabs,
     ];
 
     /// The command that performs this action, when one command does it alone.
     /// `None` for actions that depend on state (`ToggleCompact`), on data only a
-    /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
-    /// shows a picker beside the new tab row, `ShowHistory` and `ShowDownloads` a
-    /// sheet, `FindNext` and `FindPrevious` the find bar's text) or on the shown tab
-    /// (`SavePage`, `ToggleBookmark`); the browser performs those itself.
+    /// gesture can supply (`OpenTabFromClipboard`), on the UI page (`NewContainerTab`
+    /// shows a picker beside the new tab row; `ShowHistory`, `ShowDownloads` and
+    /// `SearchTabs` a sheet; `FindNext` and `FindPrevious` the find bar's text), on the
+    /// shown tab (`SavePage`, `ToggleBookmark`) or on the window (`ToggleFullscreen`);
+    /// the browser performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         let tab = |index| Some(Command::ActivateTabAt { index });
@@ -220,10 +228,12 @@ impl Action {
             | Action::NewContainerTab
             | Action::ShowHistory
             | Action::ShowDownloads
+            | Action::SearchTabs
             | Action::FindNext
             | Action::FindPrevious
             | Action::SavePage
-            | Action::ToggleBookmark => None,
+            | Action::ToggleBookmark
+            | Action::ToggleFullscreen => None,
         }
     }
 
@@ -277,10 +287,12 @@ mod tests {
                     | Action::NewContainerTab
                     | Action::ShowHistory
                     | Action::ShowDownloads
+                    | Action::SearchTabs
                     | Action::FindNext
                     | Action::FindPrevious
                     | Action::SavePage
                     | Action::ToggleBookmark
+                    | Action::ToggleFullscreen
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }
