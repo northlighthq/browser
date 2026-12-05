@@ -17,15 +17,28 @@ What the protections require of an installation:
   program run from a user-owned file there gets no sandbox unless an AppArmor profile,
   installed by root, allows it. The project never runs without the sandbox
   (`--no-sandbox` is refused), so on such systems the browser must be installed by root.
-- The threat model (`docs/security/threat-model.md`) is malware running as the user.
-  Files the user can write, such as an executable in `~/Downloads`, can be replaced by
-  such malware to read what the vault decrypts; files owned by root cannot.
+- The threat model (`docs/security/threat-model.md`) includes malware running as the
+  user. Root-owned files keep an installation intact at rest and make the setuid
+  sandbox possible. They do not stop such malware from starting a modified copy, or the
+  real binary with code injected through `LD_PRELOAD`, a `.desktop` file or a `PATH`
+  entry of its own, against the user's profile. Today the browser only warns about
+  `LD_PRELOAD` and `LD_AUDIT` (`lib.rs`) and does not check `LD_LIBRARY_PATH`; a
+  refusal would be a tripwire, since preloaded code runs before `main`. Installation
+  does not close this gap.
 - `libcef.so` must be found at start without `LD_LIBRARY_PATH` and must precede libc in
   the `NEEDED` list (CLAUDE.md, "Link order"). The helpers `plugin-host`,
   `plugin-host-js` and `sealer` are looked up next to the executable.
 - The browser ships the project's patched libcef (`patches/cef/`, built by
   `ci/libcef/`), not CEF's stock build, and every CEF security release has to reach
-  users quickly.
+  users quickly. `ci/libcef/build.sh` checks the patches' exported markers; its
+  `manifest.json` is unsigned and the artifact is kept on the build node. A full
+  end-to-end run on a stock libcef passes with the patch checks skipped, not failed.
+- A key that is lost cannot sign a statement naming its successor
+  (`crates/package/src/rotation.rs`), and a key that leaks can sign one naming the
+  attacker's key. Plugin rotation statements are bound to plugin ids under their own
+  domain.
+- The privacy claims (`docs/security/claims.md`) promise no request the user did not
+  cause besides filter-list downloads, enforced by `tools/privacy/idle-check.mjs`.
 
 What users expect: one click on the download in a browser. A `.deb` or `.rpm` opens a
 graphical installer on most desktops; an AppImage runs without any installer. Many
@@ -49,39 +62,78 @@ Every Linux format is built from one install tree produced by one staging step f
 release build. In order of work:
 
 1. **Install tree** (`packaging/stage.sh`): `/opt/northlight-browser/` holding the
-   executable, `plugin-host`, `plugin-host-js`, `sealer`, the patched libcef runtime
-   (`libcef.so`, `.pak` files, `icudtl.dat`, `v8_context_snapshot.bin`, SwiftShader,
-   `locales/`), `chrome-sandbox` (installed root:root, mode 4755), the license files
-   and a manifest of every file's SHA-256. A release build sets the executable's
-   `RUNPATH` to `$ORIGIN`, so `libcef.so` is found without a launcher script. Outside the
-   tree: a `/usr/bin/northlight-browser` symlink, a `.desktop` file, icons and AppStream
-   metainfo. The name lives in one place (`packaging/name.env`): `northlight-browser` is
-   a working name, and the application ID needs a domain the project owns.
-2. **`.deb` and `.rpm`**, with the files owned by root and `chrome-sandbox` setuid; a
-   signed APT and RPM repository later.
+   executable, `plugin-host`, `plugin-host-js`, `sealer`, the patched libcef runtime,
+   `chrome-sandbox`, the license files and a manifest of every file's SHA-256.
+   - Staging refuses a libcef without the patches' markers, and records its SHA-256.
+   - Owners and modes come from a fixed list, never from the source: root:root,
+     0755 for executables and directories, 0644 for data, 4755 for `chrome-sandbox`
+     only. No symlinks, hard links, extended attributes or capabilities are carried
+     over.
+   - The `browser` executable's `RUNPATH` is `$ORIGIN`, safe because the directory is
+     root-owned; `chrome-sandbox` has no `RUNPATH`.
+   - Outside the tree: a `/usr/bin/northlight-browser` symlink, a `.desktop` file,
+     icons and AppStream metainfo. The name lives in one place (`packaging/name.env`):
+     `northlight-browser` is a working name, and the application ID needs a domain the
+     project owns.
+2. **`.deb` and `.rpm`**, with the files as above. A repository comes later, and only
+   as the user's explicit choice: APT through a deb822 source with `Signed-By=` naming
+   the project's key in `/usr/share/keyrings`, HTTPS, `Valid-Until` in the Release file
+   and a pin that lets this origin supply only the browser's packages; DNF with
+   `gpgcheck=1`, `repo_gpgcheck=1` and `includepkgs=` (RPM's imported keys are trusted
+   for every repository; the documentation says so).
 3. **AUR**: a `-bin` package from the release tarball, then one built from source.
 4. **AppImage**, one file for two uses:
-   - **Installer** (the download offered on the website): on first start it offers to
-     install. Installing asks for the administrator password once (polkit), copies the
-     image's install tree into a root-owned staging directory, checks every file
-     against the manifest there, never in the user-mounted image, and then moves the
-     tree into `/opt`. It adds the menu entry and, where APT or DNF exist, the
-     project's repository, so updates arrive through the system's updater.
+   - **Installer** (the download offered on the website). A first install trusts the
+     download, as installing a `.deb` does: the project publishes its signature and
+     fingerprint so users can check it independently. Root opens the AppImage file
+     itself (a FUSE mount is not readable by root), copies it into a staging
+     directory made with `mkdtemp`, mode 0700, on the filesystem of `/opt`, verifies
+     there a release manifest signed by the release key and the files against it,
+     applies the fixed owners and modes, refuses `..`, absolute paths, links and
+     device files, and renames the tree into place. It takes no paths or environment
+     from processes running as the user. It adds the menu entry, and the repository
+     only when the user chooses it.
+   - Every later install or update runs a root-owned updater already in
+     `/opt/northlight-browser`, named by a fixed path in its polkit policy, which asks
+     with `auth_admin` (never `auth_admin_keep`) and has the release root key compiled
+     in. A process of the user can then start an update but cannot choose what is
+     installed.
    - **Portable**: run without installing where the system allows a sandbox without
      root. Where it does not (Ubuntu 24.04 and later), the browser says why it has to
-     be installed instead of failing with Chromium's sandbox error.
-5. **Updates**: a manifest of releases, signed with the project's Ed25519 release key
-   (the `package` crate's signing, as for plugins and the scriptlet manifest), names
-   each release's version, files and SHA-256 values. The browser checks it once a day
-   and tells the user; installation verifies the signature and hashes in root-owned
-   code (the package manager, or the AppImage installer's polkit step), never in code
-   the user can write. The release key, the repository GPG key and the hosting are the
-   maintainers' decisions; until they exist the code and tests use throwaway keys and
-   the update check is off.
-6. **Windows** once the build has run sandboxed on Windows: an MSI installed per
+     be installed instead of failing with Chromium's sandbox error. The portable copy
+     uses a profile of its own, never the installed copy's, so a replaced portable
+     file cannot unlock the installed copy's vault.
+5. **Updates.**
+   - Keys: an offline release root key (or one per maintainer, both required) is
+     compiled into the browser and the updater. It signs only delegations to an online
+     release key, each with an expiry, and revocations. A lost root key means users
+     reinstall through their package manager or a new download. The release keys are
+     separate from the plugin, marketplace and scriptlet keys, and never kept on the
+     build node.
+   - The release manifest has its own signature domain, a serial that never decreases,
+     an expiry of days (re-signed on a schedule), a channel and an architecture, and
+     per release the version, date, a minimum version that must update, and each
+     artifact's name, size and SHA-256.
+   - The browser checks it once a day with a plain GET that carries no version,
+     identifier or cookies, tells the user, and says so when no fresh manifest could
+     be obtained for several days (freeze). The check is a request the user did not
+     cause: the privacy claim and the idle check name it, and the user can turn it
+     off. Its state lives in the user's profile, so malware running as the user can
+     hide notices; the documentation says so.
+   - Installation verifies the delegation, signature, freshness and hashes in
+     root-owned code (the package manager, or the updater above), keeps the last
+     accepted serial in a root-owned place (`/var/lib/northlight-browser`) and refuses
+     a version older than the installed one.
+   - The release key, the repository key and the hosting are the maintainers'
+     decisions; until they exist the code and tests use throwaway keys and the update
+     check is off.
+6. **Release builds** pass the end-to-end tests against the exact libcef they ship,
+   with a skipped libcef-patch check counted as a failure, and the artifact's hash is
+   carried from the build node to the signer.
+7. **Windows** once the build has run sandboxed on Windows: an MSI installed per
    machine under `Program Files`, signed (SignPath Foundation, otherwise Certum's open
    source certificate), and a portable zip that states it protects less.
-7. **Later**: Flatpak once the governor is shown to work inside it; macOS.
+8. **Later**: Flatpak once the governor is shown to work inside it; macOS.
 
 Packages are built and tested in containers (Debian, Ubuntu, Fedora, Arch), never on a
 developer's own system: install, start on a throwaway profile, confirm the setuid
@@ -93,15 +145,15 @@ sandbox is the one in use, uninstall.
 - Installed copies keep the full sandbox and root-owned files on every distribution;
   the portable AppImage is the one way to run the browser from a user-owned file, and
   it says so.
-- The project takes on release builds, a release signing key, a repository and a
-  release manifest. A lost or leaked release key means every installation must be told
-  of a new one through a release signed with the old one; the key's rotation follows
-  the `package` crate's rotation chains.
-- Release builds (`panic = "abort"`, thin LTO, stripped) have to pass the end-to-end
-  tests, not only debug builds.
-- The polkit step of the AppImage installer runs as root and reads a file the user
-  downloaded: it is security-sensitive and needs review by both maintainers, as do the
-  `RUNPATH` change and the updater.
+- The gap above remains: malware running as the user can launch a modified browser
+  against the profile. The threat model records it.
+- The project takes on release builds, an offline root key and an online release key,
+  a repository key, a repository and a release manifest re-signed every few days.
+- The first install from the website is only as trustworthy as the download and its
+  published signature.
+- The update check adds a request the user did not cause, which users can turn off.
+- The AppImage's root step, the updater, the `RUNPATH` change and the repository setup
+  are security-sensitive and need review by both maintainers.
 - Revisit when Flathub becomes the main channel of the users we want to reach, when
   the Windows build runs, or if the product is renamed (paths, package names and the
   application ID change with it).
