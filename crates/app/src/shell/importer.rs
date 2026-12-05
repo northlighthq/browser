@@ -316,11 +316,14 @@ fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
             }
             Some((_, false)) => {
                 // The keyring is unlocked first; the import starts once it is.
-                return unlock_passwords_then(Box::new(move || {
-                    if let Err(e) = run(ImportAction::Start { primary_password }) {
-                        eprintln!("error: {e}");
-                    }
-                }));
+                return unlock_passwords_then(
+                    with_shell(|s| s.focused_window()).unwrap_or_default(),
+                    Box::new(move || {
+                        if let Err(e) = run(ImportAction::Start { primary_password }) {
+                            eprintln!("error: {e}");
+                        }
+                    }),
+                );
             }
             Some((_, true)) => {}
         }
@@ -582,7 +585,11 @@ fn open_tabs(profile: &Profile, read: &Read<import::Window>) -> String {
         );
     }
     let name = format!("From {}", profile.browser.name);
-    let opened = with_shell(|s| add_unloaded_tabs(s, &name, &tabs));
+    // The tabs go to the window the user last activated.
+    let opened = with_shell(|s| {
+        let w = s.focused_window().unwrap_or_default();
+        add_unloaded_tabs(s, w, &name, &tabs)
+    });
     let (workspace, ids) = match opened {
         Ok(opened) => opened,
         Err(e) => return format!("Open tabs: not imported. {}", sentence(&e)),
@@ -618,6 +625,7 @@ fn open_tabs(profile: &Profile, read: &Read<import::Window>) -> String {
 /// none loads until the user opens it.
 fn add_unloaded_tabs(
     s: &mut Shell,
+    w: WindowId,
     name: &str,
     tabs: &[TabToOpen],
 ) -> Result<(WorkspaceId, Vec<TabId>), String> {
@@ -644,8 +652,8 @@ fn add_unloaded_tabs(
         entry.workspace = workspace;
         entry.group = group;
         s.entries.insert(id, entry);
-        s.tabs.add(id);
-        s.tabs.move_before(id, None);
+        s.win_mut(w).tabs.add(id);
+        s.win_mut(w).tabs.move_before(id, None);
         ids.push(id);
     }
     Ok((workspace, ids))
@@ -959,9 +967,6 @@ fn ui_profile(p: &Profile) -> UiImportProfile {
 
 /// Sends the category's state to the UI page.
 pub(super) fn push() {
-    if with_shell(|s| s.subscriber.is_none()) {
-        return;
-    }
     let has_passwords_keyring = passwords_keyring().is_some();
     let message = with_importer(|i| UiImport {
         kind: "import",
@@ -1000,5 +1005,5 @@ pub(super) fn push() {
         error: i.error.clone(),
         has_passwords_keyring,
     });
-    send_to_ui(&message);
+    broadcast(&message);
 }

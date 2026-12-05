@@ -130,6 +130,7 @@ pub(super) enum UiPinKind {
 
 /// Asks for container keyring `keyring` to be unlocked, then runs `then`.
 pub(in crate::shell) fn unlock_then(
+    w: WindowId,
     keyring: &session::KeyringRef,
     then: Box<dyn FnOnce()>,
 ) -> Result<(), String> {
@@ -138,10 +139,13 @@ pub(in crate::shell) fn unlock_then(
     if !with_shell(|s| view_of(s, id).is_some()) {
         return Err("the container's keyring is not in the profile; it cannot be opened".into());
     }
-    open_vault(Goal::Unlock {
-        keyring: id,
-        then: Then::Run(then),
-    })
+    open_vault(
+        w,
+        Goal::Unlock {
+            keyring: id,
+            then: Then::Run(then),
+        },
+    )
 }
 
 /// How a vault card comes on screen.
@@ -155,12 +159,12 @@ pub(super) enum Opening {
 }
 
 /// Opens a vault card for `goal`, at the top of the page area.
-pub(super) fn open_vault(goal: Goal) -> Result<(), String> {
-    open_vault_at(goal, Opening::New(CardAnchor::None))
+pub(super) fn open_vault(w: WindowId, goal: Goal) -> Result<(), String> {
+    open_vault_at(w, goal, Opening::New(CardAnchor::None))
 }
 
 /// Opens a vault card for `goal`, as `opening` says.
-pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> {
+pub(super) fn open_vault_at(w: WindowId, goal: Goal, opening: Opening) -> Result<(), String> {
     let (passwords, keyring_name, methods, step) = with_shell(|s| -> Result<_, String> {
         let name = |id: KeyringId| keyring_name(s, id);
         let is_passwords = |id: KeyringId| s.passwords.passwords == Some(id);
@@ -283,7 +287,12 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
     };
     let turn = match opening {
         Opening::Turn(token)
-            if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.token == token)) =>
+            if with_shell(|s| {
+                s.win(w)
+                    .surface_use
+                    .as_ref()
+                    .is_some_and(|u| u.token == token)
+            }) =>
         {
             Some(token)
         }
@@ -291,7 +300,7 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
     };
     let token = match turn {
         Some(token) => {
-            if !turn_card(token, CardKind::Vault(card), true) {
+            if !turn_card(w, token, CardKind::Vault(card), true) {
                 return Err("the card to ask in is no longer open".into());
             }
             token
@@ -303,20 +312,21 @@ pub(super) fn open_vault_at(goal: Goal, opening: Opening) -> Result<(), String> 
             };
             // Replaces whatever the surface shows.
             close_card_now();
-            dismiss_menu();
-            if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
-                end_surface();
+            dismiss_menu(w);
+            if with_shell(|s| s.win(w).surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+                end_surface(w);
             }
             let token = new_card_token();
             with_shell(|s| {
                 s.passwords.card = Some(Card {
                     token,
+                    window: w,
                     open: true,
                     kind: CardKind::Vault(card),
                     anchor,
                 })
             });
-            if !begin_card_surface(token, false) {
+            if !begin_card_surface(w, token, false) {
                 with_shell(|s| s.passwords.card = None);
                 return Err("the surface for cards is not available".into());
             }
@@ -533,6 +543,7 @@ pub(super) fn update_card_token(token: u32, f: impl FnOnce(&mut VaultCard)) {
 }
 
 pub(super) fn card_done(op: u32, result: Result<(), Failure>) {
+    let w = with_shell(card_window);
     match result {
         Ok(()) => {
             let show_code = with_shell(|s| {
@@ -551,7 +562,7 @@ pub(super) fn card_done(op: u32, result: Result<(), Failure>) {
             });
             match show_code {
                 Some(true) => send_card(),
-                Some(false) => finish_vault_card(),
+                Some(false) => finish_vault_card(w),
                 None => {}
             }
         }
@@ -608,7 +619,7 @@ pub(in crate::shell) fn capitalized(text: &str) -> String {
 ///
 /// Opened from a save card or the login dropdown, it goes on in place: into the
 /// confirmation of the save, or back into the dropdown with the user names.
-pub(super) fn finish_vault_card() {
+pub(super) fn finish_vault_card(w: WindowId) {
     // Back into the dropdown of the field it was opened from, once the names arrive.
     let rows_for = with_shell(|s| {
         let field = s.passwords.field.clone()?;
@@ -635,7 +646,7 @@ pub(super) fn finish_vault_card() {
     });
     if let Some(field) = rows_for {
         send_card();
-        lookup_field(field);
+        lookup_field(w, field);
         refresh_list();
         push_state();
         return;
@@ -659,6 +670,7 @@ pub(super) fn finish_vault_card() {
                 if keep {
                     s.passwords.card = Some(Card {
                         token,
+                        window: card.window,
                         open: card.open,
                         kind: CardKind::Save,
                         anchor: card.anchor,
@@ -669,6 +681,7 @@ pub(super) fn finish_vault_card() {
             other => {
                 s.passwords.card = Some(Card {
                     token,
+                    window: card.window,
                     open: card.open,
                     kind: other,
                     anchor: card.anchor,
@@ -681,7 +694,7 @@ pub(super) fn finish_vault_card() {
         return;
     };
     if !kept {
-        close_surface_card(token);
+        close_surface_card(w, token);
     }
     let then = match goal {
         Goal::Unlock { then, .. } | Goal::Verify { then, .. } | Goal::Create { then, .. } => then,
@@ -689,16 +702,16 @@ pub(super) fn finish_vault_card() {
     };
     match then {
         Then::Nothing => {}
-        Then::SaveOffer => save_offer(token),
-        Then::NeverOffer => never_offer(token),
+        Then::SaveOffer => save_offer(w, token),
+        Then::NeverOffer => never_offer(w, token),
         Then::Field => {
             if let Some(field) = with_shell(|s| s.passwords.field.clone()) {
-                lookup_field(field);
+                lookup_field(w, field);
             }
         }
         Then::FillLogin(id) => {
             if let Some(field) = with_shell(|s| s.passwords.field.clone()) {
-                focus_page(&field);
+                focus_page(w, &field);
                 if let Some(store) = field.store {
                     let op = next_op(After::Fill(field.clone()));
                     submit(Job::Logins {

@@ -11,9 +11,13 @@ use super::*;
 const MAX_COOKIES_READ: usize = 10_000;
 
 /// Asks for the cookies and the storage use of the lock card `token`'s site.
-pub(super) fn gather_site_data(token: u32) {
+pub(super) fn gather_site_data(w: WindowId, token: u32) {
     let found = with_shell(|s| {
-        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        let card = s
+            .win(w)
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open)?;
         Some((card.browser.clone(), card.address.clone()))
     });
     let Some((browser, address)) = found else {
@@ -23,7 +27,7 @@ pub(super) fn gather_site_data(token: u32) {
         return;
     };
     if let Err(e) = visit_cookies(&browser, token, &address.host, false, None) {
-        set_cookies(token, Pending::Failed(e));
+        set_cookies(w, token, Pending::Failed(e));
     }
     let message = browser.host().map_or(0, |h| {
         let mut params = dictionary_value_create();
@@ -41,12 +45,13 @@ pub(super) fn gather_site_data(token: u32) {
     });
     if message == 0 {
         set_storage(
+            w,
             token,
             Pending::Failed("DevTools refused the request".to_string()),
         );
     } else {
         with_shell(|s| {
-            if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            if let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == token) {
                 card.storage_request = Some(message);
             }
         });
@@ -71,7 +76,9 @@ fn visit_cookies(
         .and_then(|h| h.request_context())
         .and_then(|c| c.cookie_manager(None))
         .ok_or("the tab has no cookie manager")?;
+    let window = browser_window(browser).ok_or("the tab is in no window")?;
     let visit = Arc::new(CookieVisit {
+        window,
         token,
         host: host.to_string(),
         delete,
@@ -92,6 +99,8 @@ fn visit_cookies(
 /// (or not at all for an empty jar) and releases it when the visit is over; the last
 /// reference going away reports the result.
 struct CookieVisit {
+    // The window whose card asked.
+    window: WindowId,
     token: u32,
     host: String,
     delete: bool,
@@ -119,6 +128,7 @@ impl Drop for CookieVisit {
         let found = std::mem::take(self.found.get_mut().unwrap_or_else(|e| e.into_inner()));
         let total = *self.total.get_mut();
         let mut task = CookiesVisitedTask::new(
+            self.window,
             self.token,
             self.delete,
             self.only.is_some(),
@@ -177,6 +187,7 @@ wrap_cookie_visitor! {
 
 wrap_task! {
     struct CookiesVisitedTask {
+        window: WindowId,
         token: u32,
         delete: bool,
         one: bool,
@@ -185,32 +196,34 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let Some(Visited { found, total }) = self.result.lock().ok().and_then(|mut r| r.take()) else {
                 return;
             };
             if self.delete && self.one {
                 // One cookie deleted: the card reads the jar again.
-                gather_site_data(self.token);
+                gather_site_data(w, self.token);
             } else if self.delete {
-                cookies_cleared(self.token);
+                cookies_cleared(w, self.token);
             } else {
                 let mut found = found;
                 let mut list = cookies::list(&mut found);
                 list.total = u32::try_from(total).unwrap_or(u32::MAX);
                 with_shell(|s| {
-                    if let Some(card) = s.card.as_mut().filter(|c| c.token == self.token) {
+                    if let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == self.token) {
                         card.listed_cookies = found;
                     }
                 });
-                set_cookies(self.token, Pending::Ready(list));
+                set_cookies(w, self.token, Pending::Ready(list));
             }
         }
     }
 }
 
-fn set_cookies(token: u32, cookies: Pending<CookieList>) {
+fn set_cookies(w: WindowId, token: u32, cookies: Pending<CookieList>) {
     with_shell(|s| {
         if let Some(lock) = s
+            .win_mut(w)
             .card
             .as_mut()
             .filter(|c| c.token == token)
@@ -219,12 +232,13 @@ fn set_cookies(token: u32, cookies: Pending<CookieList>) {
             lock.cookies = cookies;
         }
     });
-    card_data_changed(token);
+    card_data_changed(w, token);
 }
 
-pub(super) fn set_storage(token: u32, storage: Pending<StorageUse>) {
+pub(super) fn set_storage(w: WindowId, token: u32, storage: Pending<StorageUse>) {
     with_shell(|s| {
         if let Some(lock) = s
+            .win_mut(w)
             .card
             .as_mut()
             .filter(|c| c.token == token)
@@ -233,15 +247,16 @@ pub(super) fn set_storage(token: u32, storage: Pending<StorageUse>) {
             lock.storage = storage;
         }
     });
-    card_data_changed(token);
+    card_data_changed(w, token);
 }
 
 /// Clears the cookies and storage of the site in lock card `token`: the site the card
 /// was opened for, in the tab's own session, and only while the tab still shows it.
 /// The UI page names only the card, never a site.
-pub(in crate::shell) fn clear_site_data(token: u32) -> Result<(), String> {
+pub(in crate::shell) fn clear_site_data(w: WindowId, token: u32) -> Result<(), String> {
     let found = with_shell(|s| {
         let card = s
+            .win(w)
             .card
             .as_ref()
             .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
@@ -283,7 +298,7 @@ pub(in crate::shell) fn clear_site_data(token: u32) -> Result<(), String> {
         )
     });
     with_shell(|s| {
-        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+        if let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == token) {
             card.clearing_cookies = true;
             if message == 0 {
                 card.clear_failed = Some("DevTools refused the request".to_string());
@@ -296,9 +311,14 @@ pub(in crate::shell) fn clear_site_data(token: u32) -> Result<(), String> {
 }
 
 /// Deletes cookie `index` of the list lock card `token` shows, from the tab's jar.
-pub(in crate::shell) fn delete_card_cookie(token: u32, index: u32) -> Result<(), String> {
+pub(in crate::shell) fn delete_card_cookie(
+    w: WindowId,
+    token: u32,
+    index: u32,
+) -> Result<(), String> {
     let found = with_shell(|s| {
         let card = s
+            .win(w)
             .card
             .as_ref()
             .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
@@ -314,11 +334,13 @@ pub(in crate::shell) fn delete_card_cookie(token: u32, index: u32) -> Result<(),
 /// Clears one storage type of the site of lock card `token`; the card reads the
 /// site's storage again when DevTools answers.
 pub(in crate::shell) fn clear_card_storage(
+    w: WindowId,
     token: u32,
     storage: sitecard::StorageType,
 ) -> Result<(), String> {
     let found = with_shell(|s| {
         let card = s
+            .win(w)
             .card
             .as_ref()
             .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
@@ -357,7 +379,7 @@ pub(in crate::shell) fn clear_card_storage(
         return Err("cannot clear the site's storage: DevTools refused the request".to_string());
     }
     with_shell(|s| {
-        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+        if let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == token) {
             card.part_clear_request = Some(message);
         }
     });
@@ -366,38 +388,46 @@ pub(in crate::shell) fn clear_card_storage(
 
 /// Copies certificate `index` of lock card `token`'s chain to the clipboard as PEM.
 /// Certificates are public; nothing else is copied.
-pub(in crate::shell) fn copy_card_certificate(token: u32, index: u32) -> Result<(), String> {
+pub(in crate::shell) fn copy_card_certificate(
+    w: WindowId,
+    token: u32,
+    index: u32,
+) -> Result<(), String> {
     let pem = with_shell(|s| {
-        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        let card = s
+            .win(w)
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open)?;
         card.pems
             .get(index as usize)
             .filter(|p| !p.is_empty())
             .cloned()
     })
     .ok_or_else(|| format!("lock card {token} has no certificate {index}"))?;
-    copy_text(&pem);
+    copy_text(w, &pem);
     Ok(())
 }
 
 /// The site's cookies are deleted; the card reads the site again once its storage is
 /// cleared too.
-fn cookies_cleared(token: u32) {
+fn cookies_cleared(w: WindowId, token: u32) {
     let done = with_shell(|s| {
-        let card = s.card.as_mut().filter(|c| c.token == token)?;
+        let card = s.win_mut(w).card.as_mut().filter(|c| c.token == token)?;
         card.clearing_cookies = false;
         Some(card.clear_request.is_none())
     });
     if done == Some(true) {
-        site_data_cleared(token);
+        site_data_cleared(w, token);
     }
 }
 
 /// The site's data is cleared (or its storage failed to clear): the card says so and
 /// reads the site again (its lists stay as they were until the new ones arrive, so the
 /// card does not jump).
-pub(super) fn site_data_cleared(token: u32) {
+pub(super) fn site_data_cleared(w: WindowId, token: u32) {
     with_shell(|s| {
-        let Some(card) = s.card.as_mut().filter(|c| c.token == token) else {
+        let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == token) else {
             return;
         };
         let failed = card.clear_failed.take();
@@ -407,6 +437,6 @@ pub(super) fn site_data_cleared(token: u32) {
                 failed.map(|e| format!("The site's storage could not be cleared: {e}"));
         }
     });
-    card_data_changed(token);
-    gather_site_data(token);
+    card_data_changed(w, token);
+    gather_site_data(w, token);
 }

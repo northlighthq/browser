@@ -123,6 +123,7 @@ pub(super) fn ui_area(
 /// Opens the shield or lock card of the active tab from the icon at `anchor`, below the
 /// address field at `field` (both in the UI page's document, or the top bar's).
 pub(super) fn open_site_card(
+    w: WindowId,
     kind: CardKind,
     anchor: (i32, i32, i32, i32),
     field: (i32, i32, i32, i32),
@@ -131,22 +132,23 @@ pub(super) fn open_site_card(
     // Only the browser marks a card as the escape chord's: the next card the UI page
     // asks for after the chord, taken before anything can refuse it, so a refused open
     // never leaves the mark for a later card.
-    let escape = with_shell(|s| std::mem::take(&mut s.escape_pending)) && kind == CardKind::Lock;
+    let escape =
+        with_shell(|s| std::mem::take(&mut s.win_mut(w).escape_pending)) && kind == CardKind::Lock;
     let anchor = ui_area(anchor).map_err(|e| format!("cannot open a site card: {e}"))?;
     let field = ui_area(field).map_err(|e| format!("cannot open a site card: {e}"))?;
     // A menu, the suggestions or another card make way.
-    dismiss_menu();
-    if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
-        end_surface();
+    dismiss_menu(w);
+    if with_shell(|s| s.win(w).surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+        end_surface(w);
     }
     let found = with_shell(|s| {
         let view = if top_bar {
-            View::from(s.top_bar.as_ref()?)
+            View::from(s.win(w).top_bar.as_ref()?)
         } else {
-            View::from(s.ui_view.as_ref()?)
+            View::from(s.win(w).ui_view.as_ref()?)
         };
-        let origin = area_in_window(s, &view);
-        let tab = s.tabs.active()?;
+        let origin = area_in_window(s, w, &view);
+        let tab = s.win(w).tabs.active()?;
         let entry = s.entries.get(&tab)?;
         let in_window = |a: surface::Area| surface::Area {
             x: origin.x + a.x,
@@ -156,7 +158,7 @@ pub(super) fn open_site_card(
         Some((
             in_window(anchor),
             in_window(field),
-            window_size(s)?,
+            window_size(s, w)?,
             tab,
             entry.browser.clone()?,
             entry.url.clone(),
@@ -179,14 +181,14 @@ pub(super) fn open_site_card(
         width: window.0,
         height: window.1,
     };
-    if !begin_surface(token, false, false, reach) {
+    if !begin_surface(w, token, false, false, reach) {
         return Err("cannot open a site card: the surface is not available".to_string());
     }
     let observer = browser
         .host()
-        .and_then(|h| h.add_dev_tools_message_observer(Some(&mut CardObserver::new())));
+        .and_then(|h| h.add_dev_tools_message_observer(Some(&mut CardObserver::new(w))));
     with_shell(|s| {
-        s.card = Some(OpenCard {
+        s.win_mut(w).card = Some(OpenCard {
             token,
             kind,
             open: true,
@@ -217,17 +219,17 @@ pub(super) fn open_site_card(
     push_state();
     match kind {
         CardKind::Shield => {
-            refresh_shield_card();
+            refresh_shield_card(w);
         }
         CardKind::Lock => {
-            let lock = lock_card_now(&browser, session, token);
+            let lock = lock_card_now(w, &browser, session, token);
             with_shell(|s| {
-                if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+                if let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == token) {
                     card.lock = Some(lock);
                 }
             });
-            gather_site_data(token);
-            schedule(CardDeadlineTask::new(token), CARD_DATA_DEADLINE_MS);
+            gather_site_data(w, token);
+            schedule(CardDeadlineTask::new(w, token), CARD_DATA_DEADLINE_MS);
         }
     }
     Ok(())
@@ -238,14 +240,14 @@ pub(super) fn open_site_card(
 /// to turn plugins' replacements of the interface off. The settings, which cover the
 /// address bar, close; the UI page widens a compact sidebar first, as for Ctrl+L, since
 /// the address bar needs the room.
-pub(super) fn escape() {
-    escape_page();
-    if with_shell(|s| s.settings_open) {
-        show_settings(false);
+pub(super) fn escape(w: WindowId) {
+    escape_page(w);
+    if with_shell(|s| s.win(w).settings_open) {
+        show_settings(w, false);
     }
     let subscriber = with_shell(|s| {
-        s.escape_pending = s.subscriber.is_some();
-        s.subscriber.clone()
+        s.win_mut(w).escape_pending = s.win(w).subscriber.is_some();
+        s.win(w).subscriber.clone()
     });
     match subscriber {
         Some(subscriber) => send(&subscriber, r#"{"type":"escape"}"#),
@@ -258,15 +260,16 @@ pub(super) fn escape() {
 /// Closes the tab of the escape chord's lock card at once, without running its page's
 /// `beforeunload` handler: the card offers it for a page that keeps the user from
 /// leaving. Refused for any other card.
-pub(super) fn close_card_tab_unprompted() -> Result<(), String> {
+pub(super) fn close_card_tab_unprompted(w: WindowId) -> Result<(), String> {
     let tab = with_shell(|s| {
-        s.card
+        s.win(w)
+            .card
             .as_ref()
             .filter(|c| c.open && c.kind == CardKind::Lock && c.escape)
             .map(|c| c.tab)
     })
     .ok_or("cannot close the lock card's tab: no lock card of the escape chord is open")?;
-    dismiss_card();
+    dismiss_card(w);
     close_tab_unprompted(tab);
     Ok(())
 }
@@ -285,42 +288,52 @@ const CARD_MAX_HEIGHT: i32 = 560;
 
 /// Sends the card once everything it waits for has arrived (or its deadline passed),
 /// so that it opens at its full size, and again whenever it changes after that.
-pub(super) fn card_data_changed(token: u32) {
+pub(super) fn card_data_changed(w: WindowId, token: u32) {
     let ready = with_shell(|s| {
-        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
+        let card = s
+            .win(w)
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open)?;
         let waiting = card.lock.as_ref().is_some_and(|l| {
             matches!(l.cookies, Pending::Loading) || matches!(l.storage, Pending::Loading)
         });
         Some(card.shown || !waiting)
     });
     if ready == Some(true) {
-        send_card(token);
+        send_card(w, token);
     }
 }
 
 wrap_task! {
     struct CardDeadlineTask {
+        window: WindowId,
         token: u32,
     }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let late = with_shell(|s| {
-                s.card.as_ref().is_some_and(|c| c.token == self.token && c.open && !c.shown)
+                s.win(w).card.as_ref().is_some_and(|c| c.token == self.token && c.open && !c.shown)
             });
             if late {
-                send_card(self.token);
+                send_card(w, self.token);
             }
         }
     }
 }
 
 /// Sends site card `token` to the UI page.
-pub(super) fn send_card(token: u32) {
+pub(super) fn send_card(w: WindowId, token: u32) {
     let message = with_shell(|s| {
-        let card = s.card.as_mut().filter(|c| c.token == token && c.open)?;
+        let card = s
+            .win_mut(w)
+            .card
+            .as_mut()
+            .filter(|c| c.token == token && c.open)?;
         card.shown = true;
-        let card = s.card.as_ref()?;
+        let card = s.win(w).card.as_ref()?;
         let site = if card.address.host.is_empty() {
             card.address.scheme.as_str()
         } else {
@@ -345,7 +358,7 @@ pub(super) fn send_card(token: u32) {
         }))
     });
     match message {
-        Some(Ok(json)) => match with_shell(|s| s.subscriber.clone()) {
+        Some(Ok(json)) => match with_shell(|s| s.win(w).subscriber.clone()) {
             Some(subscriber) => send(&subscriber, &json),
             None => eprintln!("error: the UI page is not listening"),
         },
@@ -355,12 +368,13 @@ pub(super) fn send_card(token: u32) {
 }
 
 /// Fills the open shield card from what was blocked in its tab, and sends it.
-pub(super) fn refresh_shield_card() {
+pub(super) fn refresh_shield_card(w: WindowId) {
     let token = with_shell(|s| {
         let filters = s.filters.clone();
         let enabled = s.ad_blocking;
         let strip_tracking = s.privacy.strip_tracking;
         let card = s
+            .win_mut(w)
             .card
             .as_mut()
             .filter(|c| c.open && c.kind == CardKind::Shield)?;
@@ -388,19 +402,27 @@ pub(super) fn refresh_shield_card() {
         Some(card.token)
     });
     if let Some(token) = token {
-        send_card(token);
+        send_card(w, token);
     }
 }
 
 /// Places site card `token` from the size the UI page measured.
-pub(super) fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Result<(), String> {
+pub(super) fn layout_site_card(
+    w: WindowId,
+    token: u32,
+    (width, height): (i32, i32),
+) -> Result<(), String> {
     const MAX: i32 = 100_000;
     if !(0..MAX).contains(&width) || !(0..MAX).contains(&height) {
         return Err("card size out of range".to_string());
     }
     let (field, icon, window) = with_shell(|s| {
-        let card = s.card.as_ref().filter(|c| c.token == token && c.open)?;
-        Some((card.field, card.anchor, window_size(s)?))
+        let card = s
+            .win(w)
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open)?;
+        Some((card.field, card.anchor, window_size(s, w)?))
     })
     .ok_or_else(|| format!("site card {token} is not open"))?;
     // The card's own icon, recorded with it when it opened: never another card's.
@@ -415,7 +437,7 @@ pub(super) fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Resul
         from_right: placed.from_right,
         from_bottom: placed.from_bottom,
     };
-    place_surface(token, cover, vec![panel]);
+    place_surface(w, token, cover, vec![panel]);
     Ok(())
 }
 
@@ -423,9 +445,13 @@ pub(super) fn layout_site_card(token: u32, (width, height): (i32, i32)) -> Resul
 /// the surface (or the browser does after `SURFACE_RELEASE_MS`). With `refocus` the
 /// keyboard focus goes back to where the card was opened. Everything the card held is
 /// dropped.
-pub(super) fn close_site_card(token: u32, refocus: bool) {
+pub(super) fn close_site_card(w: WindowId, token: u32, refocus: bool) {
     let opener = with_shell(|s| {
-        let card = s.card.as_mut().filter(|c| c.token == token && c.open)?;
+        let card = s
+            .win_mut(w)
+            .card
+            .as_mut()
+            .filter(|c| c.token == token && c.open)?;
         card.open = false;
         card.observer = None;
         card.shield = None;
@@ -438,19 +464,19 @@ pub(super) fn close_site_card(token: u32, refocus: bool) {
         return;
     };
     if refocus {
-        focus_opener(opener);
+        focus_opener(w, opener);
     } else {
-        surface_closing(token);
+        surface_closing(w, token);
     }
-    schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+    schedule(ReleaseSurfaceTask::new(w, token), SURFACE_RELEASE_MS);
     push_state();
 }
 
 /// Closes the open site card, if any: what it describes changed.
-pub(super) fn dismiss_card() {
-    let token = with_shell(|s| s.card.as_ref().filter(|c| c.open).map(|c| c.token));
+pub(super) fn dismiss_card(w: WindowId) {
+    let token = with_shell(|s| s.win(w).card.as_ref().filter(|c| c.open).map(|c| c.token));
     if let Some(token) = token {
-        close_site_card(token, false);
+        close_site_card(w, token, false);
     }
 }
 
@@ -458,6 +484,7 @@ pub(super) fn dismiss_card() {
 /// it. The switches are the per-site exceptions; both reload the page, which closes the
 /// card.
 pub(super) fn card_action(
+    w: WindowId,
     token: u32,
     section: &str,
     key: &str,
@@ -465,6 +492,7 @@ pub(super) fn card_action(
 ) -> Result<(), String> {
     let found = with_shell(|s| {
         let card = s
+            .win(w)
             .card
             .as_ref()
             .filter(|c| c.token == token && c.open && c.kind == CardKind::Shield)?;
@@ -488,7 +516,7 @@ pub(super) fn card_action(
         (sitecard::SECTION_SITE, sitecard::KEY_PARAMETERS) => {
             // Applies to the next link followed; the page shown stays as it is.
             set_keep_parameters(&host, !on);
-            refresh_shield_card();
+            refresh_shield_card(w);
             return Ok(());
         }
         _ => return Err(format!("no action for {section}/{key}")),
@@ -500,7 +528,9 @@ pub(super) fn card_action(
 }
 
 wrap_dev_tools_message_observer! {
-    struct CardObserver {}
+    struct CardObserver {
+        window: WindowId,
+    }
 
     impl DevToolsMessageObserver {
         fn on_dev_tools_method_result(
@@ -510,17 +540,18 @@ wrap_dev_tools_message_observer! {
             success: i32,
             result: Option<&[u8]>,
         ) {
-            card_answer(message_id, success == 1, result.unwrap_or_default());
+            let w = self.window;
+            card_answer(w, message_id, success == 1, result.unwrap_or_default());
         }
     }
 }
 
 /// Takes in a DevTools answer for the open site card; others are ignored. Never logs
 /// the answer: it describes the site's data.
-fn card_answer(message: i32, success: bool, result: &[u8]) {
+fn card_answer(w: WindowId, message: i32, success: bool, result: &[u8]) {
     let mut gather = None;
     let which = with_shell(|s| {
-        let card = s.card.as_mut().filter(|c| c.open)?;
+        let card = s.win_mut(w).card.as_mut().filter(|c| c.open)?;
         if card.storage_request == Some(message) {
             card.storage_request = None;
             Some((card.token, true))
@@ -540,7 +571,7 @@ fn card_answer(message: i32, success: bool, result: &[u8]) {
         }
     });
     if let Some(token) = gather {
-        gather_site_data(token);
+        gather_site_data(w, token);
         return;
     }
     let Some((token, storage)) = which else {
@@ -552,7 +583,7 @@ fn card_answer(message: i32, success: bool, result: &[u8]) {
             Some(v) => sitecard::storage_use(&v),
             None => Err("DevTools could not read the storage use".to_string()),
         };
-        set_storage(token, usage.map_or_else(Pending::Failed, Pending::Ready));
+        set_storage(w, token, usage.map_or_else(Pending::Failed, Pending::Ready));
         return;
     }
     if !success {
@@ -563,18 +594,19 @@ fn card_answer(message: i32, success: bool, result: &[u8]) {
             .to_string();
         eprintln!("error: cannot clear a site's storage: {reason}");
         with_shell(|s| {
-            if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+            if let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == token) {
                 card.clear_failed = Some(reason);
             }
         });
     }
     let cookies_done = with_shell(|s| {
-        s.card
+        s.win(w)
+            .card
             .as_ref()
             .filter(|c| c.token == token)
             .is_some_and(|c| !c.clearing_cookies)
     });
     if cookies_done {
-        site_data_cleared(token);
+        site_data_cleared(w, token);
     }
 }

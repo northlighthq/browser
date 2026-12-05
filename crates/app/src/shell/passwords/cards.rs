@@ -120,7 +120,11 @@ enum Acting {
     Saved,
 }
 
-pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<(), String> {
+pub(in crate::shell) fn card_action(
+    w: WindowId,
+    token: u32,
+    action: CardAction,
+) -> Result<(), String> {
     let acting = with_shell(|s| {
         s.passwords
             .card
@@ -179,7 +183,7 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             Ok(())
         }
         (Acting::Vault(Step::Code, _, _), CardAction::Continue) => {
-            finish_vault_card();
+            finish_vault_card(w);
             Ok(())
         }
         (Acting::Vault(Step::Code, _, _), CardAction::CopyCode) => {
@@ -194,7 +198,7 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
                 _ => None,
             })
             .ok_or("this card shows no recovery code")?;
-            copy_recovery_code(&code);
+            copy_recovery_code(w, &code);
             Ok(())
         }
         // A new keyring's password step offers the other ways to unlock.
@@ -248,7 +252,7 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             .ok_or("this card shows no command")?;
             // It replaces a copied secret on the clipboard, which then needs no clearing.
             with_shell(|s| s.passwords.clipboard = None);
-            copy_text(&command);
+            copy_text(w, &command);
             Ok(())
         }
         (Acting::Vault(_, op, _), CardAction::Cancel) => {
@@ -262,11 +266,11 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             if let Some(username) = username {
                 set_offer_username(username)?;
             }
-            save_offer(token);
+            save_offer(w, token);
             Ok(())
         }
         (Acting::Save, CardAction::Never) => {
-            never_offer(token);
+            never_offer(w, token);
             Ok(())
         }
         (Acting::Save, CardAction::NotNow | CardAction::Cancel) => {
@@ -278,7 +282,7 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
             close_card(token);
             Ok(())
         }
-        (Acting::Dropdown, CardAction::Fill { row }) => choose_row(token, row as usize),
+        (Acting::Dropdown, CardAction::Fill { row }) => choose_row(w, token, row as usize),
         (Acting::Dropdown, CardAction::Cancel) => {
             close_card(token);
             Ok(())
@@ -287,8 +291,8 @@ pub(in crate::shell) fn card_action(token: u32, action: CardAction) -> Result<()
     }
 }
 
-pub(super) fn begin_card_surface(token: u32, dropdown: bool) -> bool {
-    let window = with_shell(|s| window_size(s));
+pub(super) fn begin_card_surface(w: WindowId, token: u32, dropdown: bool) -> bool {
+    let window = with_shell(|s| window_size(s, w));
     let Some(window) = window else { return false };
     let reach = surface::Area {
         x: 0,
@@ -297,15 +301,15 @@ pub(super) fn begin_card_surface(token: u32, dropdown: bool) -> bool {
         height: window.1,
     };
     // A dropdown leaves the keyboard focus in the page's field.
-    begin_surface(token, false, dropdown, reach)
+    begin_surface(w, token, false, dropdown, reach)
 }
 
 /// The surface's use `token` went on the window, or was placed again there: a dropdown
 /// arms from now on when it is new there or its rows moved (a page cannot move them
 /// under a click aimed elsewhere). A dropdown that only changed its size below its top
 /// edge stays armed; the UI page is told when its rows arm again.
-pub(in crate::shell) fn surface_shown(s: &mut Shell, token: u32) {
-    let at = placed_at(s, token);
+pub(in crate::shell) fn surface_shown(s: &mut Shell, w: WindowId, token: u32) {
+    let at = placed_at(s, w, token);
     if let Some(Card {
         kind: CardKind::Dropdown(d),
         ..
@@ -323,8 +327,8 @@ pub(in crate::shell) fn surface_shown(s: &mut Shell, token: u32) {
 }
 
 /// Where card `token` is on the window (DIP), once the surface is placed for it.
-pub(super) fn placed_at(s: &Shell, token: u32) -> Option<(i32, i32)> {
-    let usage = s.surface_use.as_ref().filter(|u| u.token == token)?;
+pub(super) fn placed_at(s: &Shell, w: WindowId, token: u32) -> Option<(i32, i32)> {
+    let usage = s.win(w).surface_use.as_ref().filter(|u| u.token == token)?;
     let cover = usage.cover?;
     let panel = usage.panels.first()?;
     Some((cover.x + panel.x, cover.y + panel.y))
@@ -357,8 +361,10 @@ pub(super) fn new_card_token() -> u32 {
 }
 
 pub(super) fn send_card() {
+    let mut w = WindowId::default();
     let message = with_shell(|s| {
         let card = s.passwords.card.as_ref().filter(|c| c.open)?;
+        w = card.window;
         let body = match &card.kind {
             CardKind::Vault(v) => {
                 let (title, subject) = vault_words(
@@ -475,7 +481,7 @@ pub(super) fn send_card() {
         }))
     });
     match message {
-        Some(Ok(json)) => match with_shell(|s| s.subscriber.clone()) {
+        Some(Ok(json)) => match with_shell(|s| s.win(w).subscriber.clone()) {
             Some(subscriber) => send(&subscriber, &json),
             None => eprintln!("error: the UI page is not listening"),
         },
@@ -489,6 +495,7 @@ pub(super) fn send_card() {
 /// its document (or the top bar's) as `field`. A card without an anchor goes at the top
 /// of the page area, centred.
 pub(in crate::shell) fn layout_card(
+    w: WindowId,
     token: u32,
     (width, height): (i32, i32),
     field: Option<(i32, i32, i32, i32)>,
@@ -500,14 +507,14 @@ pub(in crate::shell) fn layout_card(
     }
     let field = field.map(ui_area).transpose()?;
     let placed = with_shell(|s| {
-        let window = window_size(s)?;
+        let window = window_size(s, w)?;
         let in_window = field.and_then(|f| {
             let view = if top_bar {
-                View::from(s.top_bar.as_ref()?)
+                View::from(s.win(w).top_bar.as_ref()?)
             } else {
-                View::from(s.ui_view.as_ref()?)
+                View::from(s.win(w).ui_view.as_ref()?)
             };
-            let origin = area_in_window(s, &view);
+            let origin = area_in_window(s, w, &view);
             Some(surface::Area {
                 x: origin.x + f.x,
                 y: origin.y + f.y,
@@ -515,11 +522,16 @@ pub(in crate::shell) fn layout_card(
             })
         });
         let pages = s
+            .win(w)
             .tabs
             .active()
             .and_then(|id| s.entries.get(&id))
-            .and_then(|e| e.view.as_ref().map(|v| area_in_window(s, &View::from(v))))
-            .filter(|a| a.width > 0 && a.height > 0 && !s.settings_open)
+            .and_then(|e| {
+                e.view
+                    .as_ref()
+                    .map(|v| area_in_window(s, w, &View::from(v)))
+            })
+            .filter(|a| a.width > 0 && a.height > 0 && !s.win(w).settings_open)
             .unwrap_or(surface::Area {
                 x: 0,
                 y: 0,
@@ -572,7 +584,7 @@ pub(in crate::shell) fn layout_card(
         from_right: placed.from_right,
         from_bottom: placed.from_bottom,
     };
-    place_surface(token, cover, vec![panel]);
+    place_surface(w, token, cover, vec![panel]);
     Ok(())
 }
 
@@ -580,7 +592,7 @@ pub(in crate::shell) fn layout_card(
 /// With `keyboard` the card takes the keyboard (a card with fields or buttons); without,
 /// the keyboard goes back to the page (a dropdown, a confirmation). Returns false when
 /// card `token` is not open any more.
-pub(super) fn turn_card(token: u32, kind: CardKind, keyboard: bool) -> bool {
+pub(super) fn turn_card(w: WindowId, token: u32, kind: CardKind, keyboard: bool) -> bool {
     let turned = with_shell(|s| {
         let card = s
             .passwords
@@ -593,7 +605,7 @@ pub(super) fn turn_card(token: u32, kind: CardKind, keyboard: bool) -> bool {
     if turned.is_none() {
         return false;
     }
-    set_surface_keeps_focus(token, !keyboard);
+    set_surface_keeps_focus(w, token, !keyboard);
     send_card();
     true
 }
@@ -602,6 +614,7 @@ pub(super) fn turn_card(token: u32, kind: CardKind, keyboard: bool) -> bool {
 pub(super) fn close_card(token: u32) {
     let closed = with_shell(|s| {
         let card = s.passwords.card.as_ref().filter(|c| c.token == token)?;
+        let w = card.window;
         // A grant still waiting for the system's dialog stops with its card.
         if let CardKind::Vault(VaultCard {
             access: Some(access),
@@ -611,24 +624,24 @@ pub(super) fn close_card(token: u32) {
             access.cancel.store(true, Ordering::SeqCst);
         }
         s.passwords.card = None;
-        Some(())
+        Some(w)
     });
-    if closed.is_some() {
-        close_surface_card(token);
+    if let Some(w) = closed {
+        close_surface_card(w, token);
     }
 }
 
-pub(super) fn close_surface_card(token: u32) {
-    surface_closing(token);
+pub(super) fn close_surface_card(w: WindowId, token: u32) {
+    surface_closing(w, token);
     let json = serde_json::to_string(&UiPasswordCard {
         kind: "password_card",
         token,
         body: None,
     });
-    if let (Ok(json), Some(subscriber)) = (json, with_shell(|s| s.subscriber.clone())) {
+    if let (Ok(json), Some(subscriber)) = (json, with_shell(|s| s.win(w).subscriber.clone())) {
         send(&subscriber, &json);
     }
-    schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+    schedule(ReleaseSurfaceTask::new(w, token), SURFACE_RELEASE_MS);
 }
 
 /// Closes whatever password card is open, without asking: something else takes the
@@ -652,7 +665,7 @@ pub(super) fn close_card_now() {
 
 /// Card `token` shows the save the user asked for: under way, then done (and it closes
 /// after a moment) or failed (and it says why until it is closed).
-pub(super) fn show_saved(token: u32, saved: Saved) {
+pub(super) fn show_saved(w: WindowId, token: u32, saved: Saved) {
     let site = with_shell(|s| match &s.passwords.card {
         Some(Card {
             token: t,
@@ -676,7 +689,7 @@ pub(super) fn show_saved(token: u32, saved: Saved) {
         return;
     };
     // A failure has a button to close it; a confirmation leaves the keyboard alone.
-    turn_card(token, CardKind::Saved(site, saved), failed);
+    turn_card(w, token, CardKind::Saved(site, saved), failed);
     if let Some(ms) = done {
         schedule(SavedCloseTask::new(token), ms);
     }
@@ -705,14 +718,14 @@ const CARD_REFRESH_MS: i64 = 400;
 
 /// What the cards cover changed (another tab, a navigation, a scroll, a new layout):
 /// the dropdown closes; a vault or save card stays and takes new snapshots.
-pub(in crate::shell) fn page_changed() {
+pub(in crate::shell) fn page_changed(w: WindowId) {
     close_dropdown();
-    refresh_card();
+    refresh_card(w);
 }
 
 /// The open card takes new snapshots of what it covers after a moment: what is under it
 /// changed (the settings it was opened from show a new state).
-pub(super) fn refresh_card() {
+pub(super) fn refresh_card(w: WindowId) {
     let token = with_shell(|s| {
         s.passwords
             .card
@@ -721,26 +734,28 @@ pub(super) fn refresh_card() {
             .map(|c| c.token)
     });
     if let Some(token) = token {
-        schedule(RefreshCardTask::new(token), CARD_REFRESH_MS);
+        schedule(RefreshCardTask::new(w, token), CARD_REFRESH_MS);
     }
 }
 
 wrap_task! {
     struct RefreshCardTask {
+        window: WindowId,
         token: u32,
     }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let current = with_shell(|s| {
-                let usage = s.surface_use.as_ref().filter(|u| u.token == self.token)?;
+                let usage = s.win(w).surface_use.as_ref().filter(|u| u.token == self.token)?;
                 Some((usage.cover?, usage.panels.clone()))
             });
             // The same use: it keeps its way with the keyboard.
             if let Some((cover, panels)) = current
-                && begin_card_surface(self.token, false)
+                && begin_card_surface(w, self.token, false)
             {
-                place_surface(self.token, cover, panels);
+                place_surface(w, self.token, cover, panels);
             }
         }
     }

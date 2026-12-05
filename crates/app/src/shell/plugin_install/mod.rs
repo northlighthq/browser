@@ -389,7 +389,7 @@ fn deactivate(id: &str, reason: UnloadReason) {
 // ---------------------------------------------------------------------------
 
 /// Runs a command of the Plugins category.
-pub(super) fn run(action: PluginAction) -> Result<(), String> {
+pub(super) fn run(w: WindowId, action: PluginAction) -> Result<(), String> {
     if matches!(action, PluginAction::Refresh) {
         // Sends the state again. Not the user's command, so the last refusal stays shown
         // (a plugin's category asks for this whenever it is drawn again).
@@ -397,7 +397,7 @@ pub(super) fn run(action: PluginAction) -> Result<(), String> {
         return Ok(());
     }
     let result = match action {
-        PluginAction::Open { path } => open(path),
+        PluginAction::Open { path } => open(w, path),
         PluginAction::Answer { token, install } => answer(token, install),
         PluginAction::Hold { token, step } => hold_step(token, step),
         PluginAction::Grant {
@@ -424,7 +424,7 @@ pub(super) fn run(action: PluginAction) -> Result<(), String> {
 
 /// Opens a package file: `path` on throwaway profiles (automated tests), otherwise the
 /// system's file chooser.
-fn open(path: Option<String>) -> Result<(), String> {
+fn open(w: WindowId, path: Option<String>) -> Result<(), String> {
     match path {
         Some(path) => {
             if !with_shell(|s| s.throwaway) {
@@ -436,12 +436,12 @@ fn open(path: Option<String>) -> Result<(), String> {
             open_path(PathBuf::from(path));
             Ok(())
         }
-        None => open_chooser(),
+        None => open_chooser(w),
     }
 }
 
-fn open_chooser() -> Result<(), String> {
-    let host = with_shell(|s| s.ui_browser.clone())
+fn open_chooser(w: WindowId) -> Result<(), String> {
+    let host = with_shell(|s| s.win(w).ui_browser.clone())
         .and_then(|b| b.host())
         .ok_or("the browser's interface has no host to show a file chooser")?;
     let mut filters = CefStringList::new();
@@ -670,7 +670,9 @@ fn with_unlocked(then: Box<dyn FnOnce()>) {
     match passwords_keyring() {
         None | Some((_, true)) => then(),
         Some((_, false)) => {
-            if let Err(e) = unlock_passwords_then(then) {
+            if let Err(e) =
+                unlock_passwords_then(with_shell(|s| s.focused_window()).unwrap_or_default(), then)
+            {
                 notice(format!("The Passwords keyring cannot be unlocked: {e}"));
                 push();
             }

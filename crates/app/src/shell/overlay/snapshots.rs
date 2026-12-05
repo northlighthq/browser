@@ -73,29 +73,32 @@ pub(super) struct UiPiece<'a> {
 
 /// The views a surface can cover, with their browsers, in the order they are painted:
 /// the UI, the top bar, the pages (rounded) and the split view divider over them.
-pub(super) fn covered_views(s: &Shell) -> Vec<(surface::Area, Browser, bool)> {
+pub(super) fn covered_views(s: &Shell, w: WindowId) -> Vec<(surface::Area, Browser, bool)> {
     let mut views = Vec::new();
     let mut add = |view: Option<View>, browser: Option<Browser>, rounded: bool| {
         if let (Some(view), Some(browser)) = (view, browser)
             && view.is_drawn() == 1
         {
-            let area = area_in_window(s, &view);
+            let area = area_in_window(s, w, &view);
             if area.width > 0 && area.height > 0 {
                 views.push((area, browser, rounded));
             }
         }
     };
     add(
-        s.ui_view.as_ref().map(View::from),
-        s.ui_browser.clone(),
+        s.win(w).ui_view.as_ref().map(View::from),
+        s.win(w).ui_browser.clone(),
         false,
     );
     add(
-        s.top_bar.as_ref().map(View::from),
-        s.top_bar_browser.clone(),
+        s.win(w).top_bar.as_ref().map(View::from),
+        s.win(w).top_bar_browser.clone(),
         false,
     );
-    for id in [s.tabs.active(), s.split].into_iter().flatten() {
+    for id in [s.win(w).tabs.active(), s.win(w).split]
+        .into_iter()
+        .flatten()
+    {
         if let Some(entry) = s.entries.get(&id) {
             add(
                 entry.view.as_ref().map(View::from),
@@ -105,22 +108,22 @@ pub(super) fn covered_views(s: &Shell) -> Vec<(surface::Area, Browser, bool)> {
         }
     }
     add(
-        s.divider.as_ref().map(|(v, _)| View::from(v)),
-        s.divider_browser.clone(),
+        s.win(w).divider.as_ref().map(|(v, _)| View::from(v)),
+        s.win(w).divider_browser.clone(),
         false,
     );
     // The dock, over the pages: its splitter, header and the active tab's DevTools.
     add(
-        s.dock.splitter.as_ref().map(View::from),
-        s.dock.splitter_browser.clone(),
+        s.win(w).dock.splitter.as_ref().map(View::from),
+        s.win(w).dock.splitter_browser.clone(),
         false,
     );
     add(
-        s.dock.header.as_ref().map(View::from),
-        s.dock.header_browser.clone(),
+        s.win(w).dock.header.as_ref().map(View::from),
+        s.win(w).dock.header_browser.clone(),
         false,
     );
-    if let Some(entry) = s.tabs.active().and_then(|id| s.entries.get(&id)) {
+    if let Some(entry) = s.win(w).tabs.active().and_then(|id| s.entries.get(&id)) {
         add(
             entry.devtools.as_ref().map(View::from),
             entry.devtools_browser.clone(),
@@ -133,10 +136,13 @@ pub(super) fn covered_views(s: &Shell) -> Vec<(surface::Area, Browser, bool)> {
 /// Asks `browser` for a snapshot of its whole view. A clip would be cheaper to encode,
 /// but Chromium applies one by resizing the page's view and emulating the clip's
 /// viewport, which the page can notice and which redraws it on screen.
-pub(in crate::shell) fn capture(browser: &Browser) -> Result<(i32, Registration), String> {
+pub(in crate::shell) fn capture(
+    w: WindowId,
+    browser: &Browser,
+) -> Result<(i32, Registration), String> {
     let host = browser.host().ok_or("the page has no host")?;
     let registration = host
-        .add_dev_tools_message_observer(Some(&mut CaptureObserver::new()))
+        .add_dev_tools_message_observer(Some(&mut CaptureObserver::new(w)))
         .ok_or("cannot observe DevTools results")?;
     let mut params = dictionary_value_create().ok_or("cannot create DevTools parameters")?;
     // JPEG: a page with a photo took 147 ms as PNG, even at its fastest compression
@@ -161,7 +167,9 @@ pub(in crate::shell) fn capture(browser: &Browser) -> Result<(i32, Registration)
 }
 
 wrap_dev_tools_message_observer! {
-    struct CaptureObserver {}
+    struct CaptureObserver {
+        window: WindowId,
+    }
 
     impl DevToolsMessageObserver {
         fn on_dev_tools_method_result(
@@ -171,26 +179,28 @@ wrap_dev_tools_message_observer! {
             success: i32,
             result: Option<&[u8]>,
         ) {
+            let w = self.window;
             let Some(browser) = browser else { return };
             let result = result.unwrap_or_default();
-            if !probed(browser.identifier(), message_id, success == 1, result) {
-                captured(browser.identifier(), message_id, success == 1, result);
+            if !probed(w, browser.identifier(), message_id, success == 1, result) {
+                captured(w, browser.identifier(), message_id, success == 1, result);
             }
         }
     }
 }
 
 /// Starts watching the scroll position of the pages under menu `token`.
-pub(super) fn watch_scroll(token: u32) {
+pub(super) fn watch_scroll(w: WindowId, token: u32) {
     let browsers = with_shell(|s| {
         if !s
+            .win(w)
             .surface_use
             .as_ref()
             .is_some_and(|u| u.token == token && !u.dropdown)
         {
             return Vec::new();
         }
-        [s.tabs.active(), s.split]
+        [s.win(w).tabs.active(), s.win(w).split]
             .into_iter()
             .flatten()
             .filter_map(|id| s.entries.get(&id)?.browser.clone())
@@ -200,7 +210,7 @@ pub(super) fn watch_scroll(token: u32) {
     for browser in browsers {
         let registration = browser
             .host()
-            .and_then(|h| h.add_dev_tools_message_observer(Some(&mut CaptureObserver::new())));
+            .and_then(|h| h.add_dev_tools_message_observer(Some(&mut CaptureObserver::new(w))));
         match registration {
             Some(registration) => probes.push(ScrollProbe {
                 browser,
@@ -217,30 +227,37 @@ pub(super) fn watch_scroll(token: u32) {
         return;
     }
     with_shell(|s| {
-        if let Some(usage) = s.surface_use.as_mut().filter(|u| u.token == token) {
+        if let Some(usage) = s
+            .win_mut(w)
+            .surface_use
+            .as_mut()
+            .filter(|u| u.token == token)
+        {
             usage.probes = probes;
         }
     });
-    schedule(ScrollProbeTask::new(token), 0);
+    schedule(ScrollProbeTask::new(w, token), 0);
 }
 
 wrap_task! {
     struct ScrollProbeTask {
+        window: WindowId,
         token: u32,
     }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let open = with_shell(|s| {
-                (s.menu.as_ref().is_some_and(|m| m.token == self.token && m.open)
-                    || s.card.as_ref().is_some_and(|c| c.token == self.token && c.open))
-                    && s.surface_use.as_ref().is_some_and(|u| u.token == self.token)
+                (s.win(w).menu.as_ref().is_some_and(|m| m.token == self.token && m.open)
+                    || s.win(w).card.as_ref().is_some_and(|c| c.token == self.token && c.open))
+                    && s.win(w).surface_use.as_ref().is_some_and(|u| u.token == self.token)
             });
             if !open {
                 return;
             }
             let idle: Vec<Browser> = with_shell(|s| {
-                let usage = s.surface_use.as_ref()?;
+                let usage = s.win(w).surface_use.as_ref()?;
                 Some(usage.probes.iter().filter(|p| p.pending.is_none()).map(|p| p.browser.clone()).collect())
             })
             .unwrap_or_default();
@@ -251,22 +268,23 @@ wrap_task! {
                 if message != 0 {
                     let id = browser.identifier();
                     with_shell(|s| {
-                        let probe = s.surface_use.as_mut()?.probes.iter_mut().find(|p| p.browser.identifier() == id)?;
+                        let probe = s.win_mut(w).surface_use.as_mut()?.probes.iter_mut().find(|p| p.browser.identifier() == id)?;
                         probe.pending = Some(message);
                         Some(())
                     });
                 }
             }
-            schedule(ScrollProbeTask::new(self.token), SCROLL_PROBE_MS);
+            schedule(ScrollProbeTask::new(w, self.token), SCROLL_PROBE_MS);
         }
     }
 }
 
 /// Takes in a scroll probe's answer; `false` if `message` is not one. A page that moved
 /// since the menu opened closes the menu.
-fn probed(browser_id: i32, message: i32, success: bool, result: &[u8]) -> bool {
+fn probed(w: WindowId, browser_id: i32, message: i32, success: bool, result: &[u8]) -> bool {
     let moved = with_shell(|s| {
         let probe = s
+            .win_mut(w)
             .surface_use
             .as_mut()?
             .probes
@@ -296,15 +314,15 @@ fn probed(browser_id: i32, message: i32, success: bool, result: &[u8]) -> bool {
         )
     });
     if moved == Some(true) {
-        dismiss_menu();
+        dismiss_menu(w);
     }
     moved.is_some()
 }
 
 /// Takes in the result of a capture. Never logs the image: it shows a page.
-fn captured(browser_id: i32, message: i32, success: bool, result: &[u8]) {
+fn captured(w: WindowId, browser_id: i32, message: i32, success: bool, result: &[u8]) {
     let done = with_shell(|s| {
-        let usage = s.surface_use.as_mut()?;
+        let usage = s.win_mut(w).surface_use.as_mut()?;
         let at = usage
             .captures
             .iter()
@@ -356,7 +374,7 @@ fn captured(browser_id: i32, message: i32, success: bool, result: &[u8]) {
         Some(usage.captures.is_empty())
     });
     if done == Some(true) {
-        send_surface();
+        send_surface(w);
     }
 }
 
@@ -367,35 +385,39 @@ fn captured(browser_id: i32, message: i32, success: bool, result: &[u8]) {
 // (behind the pages, in the same colour) makes the window draw at once.
 wrap_task! {
     pub(super) struct PokeTask {
+        window: WindowId,
         token: u32,
     }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let pending = with_shell(|s| {
-                let usage = s.surface_use.as_ref().filter(|u| u.token == self.token)?;
+                let usage = s.win(w).surface_use.as_ref().filter(|u| u.token == self.token)?;
                 let late = usage.started.elapsed() > Duration::from_millis(SNAPSHOT_DEADLINE_MS as u64);
-                (!usage.captures.is_empty() && !late).then(|| s.content.clone()).flatten()
+                (!usage.captures.is_empty() && !late).then(|| s.win(w).content.clone()).flatten()
             });
             let Some(content) = pending else { return };
             let view = View::from(&content);
             let color = view.background_color();
             view.set_background_color(color ^ 1);
             view.set_background_color(color);
-            schedule(PokeTask::new(self.token), SNAPSHOT_POKE_MS);
+            schedule(PokeTask::new(w, self.token), SNAPSHOT_POKE_MS);
         }
     }
 }
 
 wrap_task! {
     pub(super) struct SnapshotDeadlineTask {
+        window: WindowId,
         token: u32,
     }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let late = with_shell(|s| {
-                let usage = s.surface_use.as_mut().filter(|u| u.token == self.token)?;
+                let usage = s.win_mut(w).surface_use.as_mut().filter(|u| u.token == self.token)?;
                 if usage.captures.is_empty() {
                     return None;
                 }
@@ -411,7 +433,7 @@ wrap_task! {
                 eprintln!(
                     "warning: snapshots under the menu took longer than {SNAPSHOT_DEADLINE_MS} ms; its edge is drawn plain there"
                 );
-                send_surface();
+                send_surface(w);
             }
         }
     }

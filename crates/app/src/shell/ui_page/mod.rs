@@ -31,10 +31,17 @@ pub(super) fn data_url(html: &str) -> String {
     format!("data:text/html;charset=utf-8;base64,{encoded}")
 }
 
-pub(super) fn focus_address_bar() {
+pub(super) fn focus_address_bar(w: WindowId) {
     let (view, subscriber) = with_shell(|s| {
-        let top_bar = s.top_bar.clone().filter(|_| omnibox_in_top_bar(s));
-        (top_bar.or_else(|| s.ui_view.clone()), s.subscriber.clone())
+        let top_bar = s
+            .win(w)
+            .top_bar
+            .clone()
+            .filter(|_| omnibox_in_top_bar(s, w));
+        (
+            top_bar.or_else(|| s.win(w).ui_view.clone()),
+            s.win(w).subscriber.clone(),
+        )
     });
     if let Some(view) = view {
         View::from(&view).request_focus();
@@ -60,10 +67,20 @@ pub(super) fn deliver(subscriber: &Arc<Mutex<dyn BrowserSideCallback>>, json: &s
 }
 
 pub(super) fn is_ui_browser(browser: &Browser) -> bool {
+    ui_window_of(browser).is_some()
+}
+
+/// The window whose UI page is `browser`.
+pub(super) fn ui_window_of(browser: &Browser) -> Option<WindowId> {
     with_shell(|s| {
-        s.ui_browser
-            .as_ref()
-            .is_some_and(|b| b.identifier() == browser.identifier())
+        s.windows
+            .iter()
+            .find(|(_, win)| {
+                win.ui_browser
+                    .as_ref()
+                    .is_some_and(|b| b.identifier() == browser.identifier())
+            })
+            .map(|(&w, _)| w)
     })
 }
 
@@ -82,18 +99,22 @@ impl BrowserSideHandler for UiQueryHandler {
         // Only the main frame of the UI browser may drive the browser; the split view
         // divider may only move the split.
         let main_frame = frame.as_ref().is_some_and(|f| f.is_main() == 1);
-        let divider = main_frame
-            && browser.as_ref().is_some_and(|b| {
-                with_shell(|s| {
-                    s.divider_browser
-                        .as_ref()
-                        .is_some_and(|d| d.is_same(Some(&mut b.clone())) == 1)
-                })
-            });
-        if divider {
+        let divider = browser.as_ref().filter(|_| main_frame).and_then(|b| {
+            with_shell(|s| {
+                s.windows
+                    .iter()
+                    .find(|(_, win)| {
+                        win.divider_browser
+                            .as_ref()
+                            .is_some_and(|d| d.is_same(Some(&mut b.clone())) == 1)
+                    })
+                    .map(|(&w, _)| w)
+            })
+        });
+        if let Some(w) = divider {
             return match commands::parse(request) {
                 Ok(command @ Command::DragSplit { .. }) => {
-                    post(command);
+                    post(w, command);
                     if let Ok(cb) = callback.lock() {
                         cb.success_str("ok");
                     }
@@ -107,24 +128,27 @@ impl BrowserSideHandler for UiQueryHandler {
                 }
             };
         }
-        let trusted = browser.as_ref().is_some_and(is_ui_browser) && main_frame;
+        let trusted = browser
+            .as_ref()
+            .filter(|_| main_frame)
+            .and_then(ui_window_of);
         let fail = |code: i32, message: &str| match callback.lock() {
             Ok(cb) => cb.failure(code, message),
             Err(_) => eprintln!("error: UI query callback lock is poisoned"),
         };
-        if !trusted {
+        let Some(w) = trusted else {
             fail(403, "not allowed");
             return true;
-        }
+        };
         match commands::parse(request) {
             Ok(Command::Subscribe) if persistent => {
-                with_shell(|s| s.subscriber = Some(callback.clone()));
-                restart_pushes();
+                with_shell(|s| s.win_mut(w).subscriber = Some(callback.clone()));
+                restart_pushes(w);
                 push_state();
-                send_status();
+                send_status(w);
                 // The UI page is ready: open the top bar if the settings put it there.
-                ensure_top_bar();
-                ensure_surface();
+                ensure_top_bar(w);
+                ensure_surface(w);
                 plugin_widgets::send_all_trees();
                 #[cfg(target_os = "linux")]
                 plugin_install::push();
@@ -135,7 +159,7 @@ impl BrowserSideHandler for UiQueryHandler {
             Ok(command) => match refusal(&command) {
                 Some(reason) => fail(400, &reason),
                 None => {
-                    post(command);
+                    post(w, command);
                     match callback.lock() {
                         Ok(cb) => cb.success_str("ok"),
                         Err(_) => eprintln!("error: UI query callback lock is poisoned"),
@@ -150,8 +174,10 @@ impl BrowserSideHandler for UiQueryHandler {
         true
     }
 
-    fn on_query_canceled(&self, _browser: Option<Browser>, _frame: Option<Frame>, _query_id: i64) {
-        with_shell(|s| s.subscriber = None);
+    fn on_query_canceled(&self, browser: Option<Browser>, _frame: Option<Frame>, _query_id: i64) {
+        if let Some(w) = browser.as_ref().and_then(ui_window_of) {
+            with_window(w, |win| win.subscriber = None);
+        }
     }
 }
 
@@ -211,8 +237,8 @@ struct UiCopy<'a> {
 }
 
 /// Sends a message to the UI page.
-pub(super) fn send_to_ui(message: &impl Serialize) {
-    let (subscriber, json) = match with_shell(|s| s.subscriber.clone()) {
+pub(super) fn send_to_ui(w: WindowId, message: &impl Serialize) {
+    let (subscriber, json) = match with_shell(|s| s.win(w).subscriber.clone()) {
         Some(subscriber) => match serde_json::to_string(message) {
             Ok(json) => (subscriber, json),
             Err(e) => return eprintln!("error: cannot serialize a UI message: {e}"),
@@ -222,6 +248,27 @@ pub(super) fn send_to_ui(message: &impl Serialize) {
     send(&subscriber, &json);
 }
 
-pub(super) fn copy_text(text: &str) {
-    send_to_ui(&UiCopy { kind: "copy", text });
+/// Sends a message to the UI page of every window, for what every window shows the
+/// same (the plugins, the importer); nothing when no page listens yet.
+pub(super) fn broadcast(message: &impl Serialize) {
+    let subscribers: Vec<_> = with_shell(|s| {
+        s.windows
+            .values()
+            .filter_map(|win| win.subscriber.clone())
+            .collect()
+    });
+    if subscribers.is_empty() {
+        return;
+    }
+    let json = match serde_json::to_string(message) {
+        Ok(json) => json,
+        Err(e) => return eprintln!("error: cannot serialize a UI message: {e}"),
+    };
+    for subscriber in subscribers {
+        send(&subscriber, &json);
+    }
+}
+
+pub(super) fn copy_text(w: WindowId, text: &str) {
+    send_to_ui(w, &UiCopy { kind: "copy", text });
 }

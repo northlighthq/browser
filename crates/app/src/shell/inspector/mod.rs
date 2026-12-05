@@ -19,8 +19,8 @@ pub(super) use theme::*;
 
 /// Whether developer tools may be used: only on a throwaway profile. On the real
 /// profile, anything able to drive DevTools would reach its cookies and storage.
-pub(super) fn devtools_allowed() -> Result<(), String> {
-    let (throwaway, dock) = with_shell(|s| (s.throwaway, s.dock.panel.is_some()));
+pub(super) fn devtools_allowed(w: WindowId) -> Result<(), String> {
+    let (throwaway, dock) = with_shell(|s| (s.throwaway, s.win(w).dock.panel.is_some()));
     let (notice, reason) = match (throwaway, dock) {
         (true, true) => return Ok(()),
         (true, false) => (
@@ -41,11 +41,11 @@ pub(super) fn devtools_allowed() -> Result<(), String> {
 /// they are open already, they show that element, and the dock comes back if it was
 /// sliding out. Otherwise their connection to the page starts first (`Bridge`), and
 /// their view follows once it listens (`devtools_listening`).
-pub(super) fn open_devtools(tab: TabId, point: Option<Point>) -> Result<(), String> {
-    devtools_allowed()?;
+pub(super) fn open_devtools(w: WindowId, tab: TabId, point: Option<Point>) -> Result<(), String> {
+    devtools_allowed(w)?;
     let state = with_shell(|s| {
         // These DevTools stay if they were about to close.
-        if let Some(motion) = &mut s.dock.motion
+        if let Some(motion) = &mut s.win_mut(w).dock.motion
             && motion.close == Some(tab)
         {
             motion.close = None;
@@ -69,48 +69,49 @@ pub(super) fn open_devtools(tab: TabId, point: Option<Point>) -> Result<(), Stri
         // Shown: the element is revealed and the dock comes back.
         (true, true) => {
             reveal_inspected(tab);
-            sync_dock(true);
+            sync_dock(w, true);
             Ok(())
         }
         // Starting: the element is revealed once they are connected.
         (true, false) => Ok(()),
         (false, _) => {
-            ensure_dock_parts();
+            ensure_dock_parts(w);
             start_bridge(tab, point, 1)
         }
     }
 }
 
 /// Opens the active tab's DevTools, or closes them when they are on screen.
-pub(super) fn toggle_devtools() -> Result<(), String> {
-    devtools_allowed()?;
-    leave_fullscreen();
+pub(super) fn toggle_devtools(w: WindowId) -> Result<(), String> {
+    devtools_allowed(w)?;
+    leave_fullscreen(w);
     let (tab, shown) = with_shell(|s| {
-        let tab = s.tabs.active();
+        let tab = s.win(w).tabs.active();
         let has = tab.is_some_and(|t| s.entries.get(&t).is_some_and(|e| e.devtools.is_some()));
-        (tab, has && s.dock.open)
+        (tab, has && s.win(w).dock.open)
     });
     let tab = tab.ok_or("there is no tab to inspect")?;
     if shown {
-        slide_devtools_out();
+        slide_devtools_out(w);
         Ok(())
     } else {
-        open_devtools(tab, None)
+        open_devtools(w, tab, None)
     }
 }
 
 /// Slides the dock out and closes the active tab's DevTools once it is out.
-pub(super) fn slide_devtools_out() {
+pub(super) fn slide_devtools_out(w: WindowId) {
     let tab = with_shell(|s| {
         let tab = s
+            .win(w)
             .tabs
             .active()
             .filter(|t| s.entries.get(t).is_some_and(|e| e.devtools.is_some()))?;
-        s.dock.open = false;
+        s.win_mut(w).dock.open = false;
         Some(tab)
     });
     if let Some(tab) = tab {
-        move_dock(0.0, Some(tab));
+        move_dock(w, 0.0, Some(tab));
     }
 }
 
@@ -133,7 +134,7 @@ pub(super) fn close_devtools(tab: TabId) {
 
 /// Takes DevTools whose browser closes out of the dock and their tab's entry.
 /// Removing the view is what destroys the browser in CEF Views.
-fn detach_devtools(browser_id: i32) {
+fn detach_devtools(w: WindowId, browser_id: i32) {
     let is_it = |b: &Option<Browser>| b.as_ref().is_some_and(|b| b.identifier() == browser_id);
     // Applying their appearance ends with them.
     let style = with_shell(|s| {
@@ -142,8 +143,8 @@ fn detach_devtools(browser_id: i32) {
     });
     drop(style);
     let found = with_shell(|s| {
-        if let Some(at) = s.dock.closing.iter().position(|(b, _)| is_it(b)) {
-            return Some((s.dock.closing.remove(at).1, None));
+        if let Some(at) = s.win(w).dock.closing.iter().position(|(b, _)| is_it(b)) {
+            return Some((s.win_mut(w).dock.closing.remove(at).1, None));
         }
         let entry = s
             .entries
@@ -161,7 +162,7 @@ fn detach_devtools(browser_id: i32) {
         }
     }
     if !with_shell(|s| s.closing) {
-        sync_dock(false);
+        sync_dock(w, false);
         push_state();
     }
 }
@@ -170,10 +171,12 @@ fn detach_devtools(browser_id: i32) {
 /// private tab's DevTools keep nothing on disk either), and watches the page's
 /// DevTools session for the bridge.
 pub(super) fn create_devtools(tab: TabId, url: &str, session: Session) -> Result<(), String> {
-    let (column, layout, page) = with_shell(|s| {
+    let (w, column, layout, page) = with_shell(|s| {
+        let w = s.window_of_tab(tab).unwrap_or_default();
         (
-            s.dock.column.clone(),
-            s.dock.column_layout.clone(),
+            w,
+            s.win(w).dock.column.clone(),
+            s.win(w).dock.column_layout.clone(),
             s.entries.get(&tab).and_then(|e| e.browser.clone()),
         )
     });
@@ -220,7 +223,7 @@ pub(super) fn create_devtools(tab: TabId, url: &str, session: Session) -> Result
     as_view.set_visible(0);
     column.add_child_view(Some(&mut as_view));
     layout.set_flex_for_view(Some(&mut as_view), 1);
-    sync_dock(true);
+    sync_dock(w, true);
     push_state();
     Ok(())
 }
@@ -344,8 +347,10 @@ wrap_life_span_handler! {
         fn do_close(&self, browser: Option<&mut Browser>) -> i32 {
             // Their view leaves the dock, never closing the window (see the divider's
             // `do_close`), in a task of its own.
-            if let Some(browser) = browser {
-                let mut task = DetachDevToolsTask::new(browser.identifier());
+            if let Some(browser) = browser
+                && let Some(w) = browser_window(browser)
+            {
+                let mut task = DetachDevToolsTask::new(w, browser.identifier());
                 if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                     eprintln!("error: cannot schedule closing DevTools");
                 }
@@ -388,7 +393,7 @@ wrap_keyboard_handler! {
     impl KeyboardHandler {
         fn on_pre_key_event(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             event: Option<&KeyEvent>,
             _os_event: Option<&mut OsEvent>,
             _is_keyboard_shortcut: Option<&mut i32>,
@@ -396,7 +401,10 @@ wrap_keyboard_handler! {
             let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN) else {
                 return 0;
             };
-            if escape_chord(event) {
+            let Some(w) = browser.as_deref().and_then(browser_window) else {
+                return 0;
+            };
+            if escape_chord(w, event) {
                 return 1;
             }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
@@ -404,7 +412,7 @@ wrap_keyboard_handler! {
                 matches!(s.keymap.lookup(chord), Some(Target::Action(actions::Action::ToggleDevTools)))
             });
             if toggle {
-                post_action(actions::Action::ToggleDevTools);
+                post_action(w, actions::Action::ToggleDevTools);
             }
             i32::from(toggle)
         }
@@ -413,12 +421,14 @@ wrap_keyboard_handler! {
 
 wrap_task! {
     struct DetachDevToolsTask {
+        window: WindowId,
         browser_id: i32,
     }
 
     impl Task {
         fn execute(&self) {
-            detach_devtools(self.browser_id);
+            let w = self.window;
+            detach_devtools(w, self.browser_id);
         }
     }
 }

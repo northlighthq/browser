@@ -11,8 +11,8 @@ pub(super) fn dismiss_notice() -> Result<(), String> {
 }
 
 /// Minimizes the window.
-pub(super) fn minimize_window() -> Result<(), String> {
-    match with_shell(|s| s.window.clone()) {
+pub(super) fn minimize_window(w: WindowId) -> Result<(), String> {
+    match with_shell(|s| s.win(w).window.clone()) {
         Some(window) => {
             window.minimize();
             Ok(())
@@ -22,8 +22,8 @@ pub(super) fn minimize_window() -> Result<(), String> {
 }
 
 /// Maximizes the window, or restores a maximized one.
-pub(super) fn toggle_maximize_window() -> Result<(), String> {
-    match with_shell(|s| s.window.clone()) {
+pub(super) fn toggle_maximize_window(w: WindowId) -> Result<(), String> {
+    match with_shell(|s| s.win(w).window.clone()) {
         Some(window) if window.is_maximized() == 1 => {
             window.restore();
             Ok(())
@@ -37,8 +37,8 @@ pub(super) fn toggle_maximize_window() -> Result<(), String> {
 }
 
 /// Closes the window, which closes the browser.
-pub(super) fn close_window() -> Result<(), String> {
-    match with_shell(|s| s.window.clone()) {
+pub(super) fn close_window(w: WindowId) -> Result<(), String> {
+    match with_shell(|s| s.win(w).window.clone()) {
         Some(window) => {
             window.close();
             Ok(())
@@ -51,7 +51,7 @@ pub(super) fn close_window() -> Result<(), String> {
 pub(super) fn set_compact(compact: bool) -> Result<(), String> {
     with_shell(|s| s.compact = compact);
     // The layout in use reads `compact` (the sidebar's width, at least).
-    apply_layout();
+    apply_layout_everywhere();
     push_state();
     save_settings();
     emit(EventKind::WindowCompactChanged, || {
@@ -61,40 +61,42 @@ pub(super) fn set_compact(compact: bool) -> Result<(), String> {
 }
 
 /// Steps the sidebar to its next size: wide, compact, hidden, and wide again.
-pub(in crate::shell) fn cycle_sidebar() {
-    let (compact, hidden) = with_shell(|s| (s.compact, s.sidebar_hidden));
+pub(in crate::shell) fn cycle_sidebar(w: WindowId) {
+    let (compact, hidden) = with_shell(|s| (s.compact, s.win(w).sidebar_hidden));
     match (compact, hidden) {
         (false, false) => {
             let _ = set_compact(true);
         }
-        (true, false) => set_sidebar_hidden(true),
+        (true, false) => set_sidebar_hidden(w, true),
         (_, true) => {
-            set_sidebar_hidden(false);
+            set_sidebar_hidden(w, false);
             let _ = set_compact(false);
         }
     }
 }
 
 /// Hides or shows the sidebar, keeping its size for when it is shown again.
-pub(in crate::shell) fn set_sidebar_hidden(hidden: bool) {
-    if with_shell(|s| std::mem::replace(&mut s.sidebar_hidden, hidden)) == hidden {
+pub(in crate::shell) fn set_sidebar_hidden(w: WindowId, hidden: bool) {
+    if with_shell(|s| std::mem::replace(&mut s.win_mut(w).sidebar_hidden, hidden)) == hidden {
         return;
     }
-    apply_layout();
+    apply_layout(w);
 }
 
 /// Moves the address bar to the sidebar or the top bar.
 pub(super) fn set_address_bar(position: AddressBar) -> Result<(), String> {
     with_shell(|s| s.address_bar = position);
-    ensure_top_bar();
-    apply_layout();
+    for w in with_shell(|s| s.window_ids()) {
+        ensure_top_bar(w);
+    }
+    apply_layout_everywhere();
     settings_changed(Setting::AddressBar)
 }
 
 /// Moves the sidebar to the left or right of the pages.
 pub(super) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
     with_shell(|s| s.sidebar_side = side);
-    apply_layout();
+    apply_layout_everywhere();
     settings_changed(Setting::SidebarSide)
 }
 
@@ -208,7 +210,7 @@ pub(super) fn choose_theme(id: &str) -> Result<(), String> {
     }
     with_shell(|s| s.theme = id.to_string());
     apply_look();
-    rearrange();
+    rearrange_everywhere();
     settings_changed(Setting::Appearance)
 }
 

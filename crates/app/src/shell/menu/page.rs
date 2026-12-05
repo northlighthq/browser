@@ -22,6 +22,7 @@ pub(in crate::shell) struct PageMenu {
 
 /// Opens the menu for a page from CEF's context menu parameters.
 pub(in crate::shell) fn open_page_menu(
+    w: WindowId,
     browser: &Browser,
     frame: Option<&Frame>,
     params: &ContextMenuParams,
@@ -59,7 +60,7 @@ pub(in crate::shell) fn open_page_menu(
             s.throwaway,
             tab.and_then(|(id, e)| Some((*id, e.view.clone()?))),
             tab.map(|(&id, e)| {
-                let active = s.tabs.active() == Some(id);
+                let active = s.win(w).tabs.active() == Some(id);
                 (e.loading, e.can_go_back, e.can_go_forward, active)
             }),
         )
@@ -151,6 +152,7 @@ pub(in crate::shell) fn open_page_menu(
         point: Point { x, y },
     };
     show_menu(
+        w,
         MenuSubject::Page(Box::new(page)),
         built,
         contexts[0],

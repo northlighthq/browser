@@ -4,7 +4,7 @@
 use super::*;
 
 /// Opens or searches what was typed in the address bar, in the active tab.
-pub(super) fn navigate(input: String) -> Result<(), String> {
+pub(super) fn navigate(w: WindowId, input: String) -> Result<(), String> {
     with_shell(|s| {
         let engine = default_engine(s);
         let template = Template::parse(engine.search_url)
@@ -20,7 +20,7 @@ pub(super) fn navigate(input: String) -> Result<(), String> {
     .inspect_err(|_| push_state())
     .map(|resolved| {
         if let Some(url) = resolved {
-            load_in_active_tab(&url);
+            load_in_active_tab(w, &url);
         }
     })
 }
@@ -48,8 +48,9 @@ pub(in crate::shell) fn reload_page(browser: &Browser) {
 }
 
 /// Moves the keyboard focus to the UI page's find bar.
-pub(super) fn focus_find() -> Result<(), String> {
-    let (view, subscriber) = with_shell(|s| (s.ui_view.clone(), s.subscriber.clone()));
+pub(super) fn focus_find(w: WindowId) -> Result<(), String> {
+    let (view, subscriber) =
+        with_shell(|s| (s.win(w).ui_view.clone(), s.win(w).subscriber.clone()));
     if let Some(view) = view {
         View::from(&view).request_focus();
     }
@@ -60,11 +61,11 @@ pub(super) fn focus_find() -> Result<(), String> {
 }
 
 /// Searches the active tab for `text`; empty text ends the search.
-pub(super) fn find(text: String, forward: bool, next: bool) -> Result<(), String> {
+pub(super) fn find(w: WindowId, text: String, forward: bool, next: bool) -> Result<(), String> {
     if text.is_empty() {
-        return stop_find();
+        return stop_find(w);
     }
-    with_active_browser(|b| {
+    with_active_browser(w, |b| {
         if let Some(host) = b.host() {
             let text = CefString::from(text.as_str());
             // CEF's `findNext` makes a match active: a request without it only counts
@@ -78,9 +79,9 @@ pub(super) fn find(text: String, forward: bool, next: bool) -> Result<(), String
         }
     });
     let started = with_shell(|s| {
-        let active = s.tabs.active()?;
-        (s.searching != Some(active)).then(|| {
-            s.searching = Some(active);
+        let active = s.win(w).tabs.active()?;
+        (s.win(w).searching != Some(active)).then(|| {
+            s.win_mut(w).searching = Some(active);
             active
         })
     });
@@ -91,23 +92,23 @@ pub(super) fn find(text: String, forward: bool, next: bool) -> Result<(), String
 }
 
 /// Ends the search in the active tab.
-pub(super) fn stop_find() -> Result<(), String> {
-    with_active_browser(|b| {
+pub(super) fn stop_find(w: WindowId) -> Result<(), String> {
+    with_active_browser(w, |b| {
         if let Some(host) = b.host() {
             host.stop_finding(1);
         }
     });
-    with_shell(|s| s.find = None);
+    with_shell(|s| s.win_mut(w).find = None);
     push_state();
-    end_search();
+    end_search(w);
     Ok(())
 }
 
 /// Zooms the active tab one step in (`Some(true)`) or out (`Some(false)`), or back to
 /// 100 % (`None`).
-pub(super) fn zoom_active_tab(step: Option<bool>) -> Result<(), String> {
+pub(super) fn zoom_active_tab(w: WindowId, step: Option<bool>) -> Result<(), String> {
     let target = with_shell(|s| {
-        let entry = s.entries.get_mut(&s.tabs.active()?)?;
+        let entry = s.entries.get_mut(&s.win(w).tabs.active()?)?;
         let level = match step {
             Some(zoom_in) => zoom::step(entry.zoom, zoom_in)?,
             None => 0.0,
@@ -134,9 +135,10 @@ pub(super) fn zoom_active_tab(step: Option<bool>) -> Result<(), String> {
 }
 
 /// Suggests open tabs and history for address-bar `input`, then asks the search engine.
-pub(super) fn update_suggestions(input: String) -> Result<(), String> {
+pub(super) fn update_suggestions(w: WindowId, input: String) -> Result<(), String> {
     with_shell(|s| {
         let open: Vec<(TabId, &str, &str)> = s
+            .win(w)
             .tabs
             .ids()
             .iter()
@@ -163,13 +165,13 @@ pub(super) fn update_suggestions(input: String) -> Result<(), String> {
             })
             .collect();
     });
-    ask_for_suggestions(&input);
+    ask_for_suggestions(w, &input);
     push_state();
     Ok(())
 }
 
 /// Opens the default search engine's start page in the active tab.
-pub(super) fn go_home() -> Result<(), String> {
+pub(super) fn go_home(w: WindowId) -> Result<(), String> {
     with_shell(|s| match s.search {
         EngineId::Builtin(engine) => Ok(engine.home_url().to_string()),
         EngineId::Custom(_) => {
@@ -184,14 +186,18 @@ pub(super) fn go_home() -> Result<(), String> {
                 })
         }
     })
-    .map(|home| load_in_active_tab(&home))
+    .map(|home| load_in_active_tab(w, &home))
 }
 
 /// Loads `url` in the active tab and gives the page the keyboard focus.
-fn load_in_active_tab(url: &str) {
+fn load_in_active_tab(w: WindowId, url: &str) {
     // A tab whose session is still opening loads the address once it can.
     let waiting = with_shell(|s| {
-        let entry = s.tabs.active().and_then(|id| s.entries.get_mut(&id))?;
+        let entry = s
+            .win(w)
+            .tabs
+            .active()
+            .and_then(|id| s.entries.get_mut(&id))?;
         let awaiting = entry.awaiting.as_mut()?;
         *awaiting = url.to_string();
         entry.url = url.to_string();
@@ -201,10 +207,10 @@ fn load_in_active_tab(url: &str) {
         push_state();
         return;
     }
-    with_active_browser(|b| {
+    with_active_browser(w, |b| {
         if let Some(frame) = b.main_frame() {
             frame.load_url(Some(&CefString::from(url)));
         }
     });
-    focus_active_tab();
+    focus_active_tab(w);
 }

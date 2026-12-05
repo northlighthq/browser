@@ -192,7 +192,9 @@ fn start_job(
 ) -> Result<(), (Kind, String)> {
     let found = with_shell(|s| {
         let context = s.contexts.get(&Session::Container { id }).cloned();
-        (context, s.content.clone())
+        // Hidden, so any window's page area holds it: the one last activated.
+        let w = s.focused_window().unwrap_or_default();
+        (context, s.win(w).content.clone())
     });
     let (Some(context), Some(content)) = found else {
         return Err((kind, "the container's context or the window is gone".into()));
@@ -275,11 +277,7 @@ fn close_browser(hidden: Hidden) {
             });
             host.close_browser(1);
         }
-        None => {
-            if let Some(content) = with_shell(|s| s.content.clone()) {
-                content.remove_child_view(Some(&mut View::from(&view)));
-            }
-        }
+        None => remove_hidden_view(&view),
     }
 }
 
@@ -1470,9 +1468,8 @@ wrap_task! {
 /// Removes the view of a closing hidden browser from the window. A browser that closes
 /// while its job runs (the window is closing) takes its view from the job.
 fn detach_hidden(id: ContainerId, generation: u32) {
-    let found = with_shell(|s| {
-        let view = s
-            .passwords
+    let view = with_shell(|s| {
+        s.passwords
             .closed_hidden
             .iter()
             .position(|(c, g, _)| *c == id && *g == generation)
@@ -1482,11 +1479,19 @@ fn detach_hidden(id: ContainerId, generation: u32) {
                 (job.generation == generation)
                     .then(|| job.view.take())
                     .flatten()
-            });
-        (view, s.content.clone())
+            })
     });
-    if let (Some(view), Some(content)) = found {
-        content.remove_child_view(Some(&mut View::from(&view)));
+    if let Some(view) = view {
+        remove_hidden_view(&view);
+    }
+}
+
+/// Takes a hidden browser's view out of the page area it was added to, in whichever
+/// window that is.
+fn remove_hidden_view(view: &BrowserView) {
+    let mut view = View::from(view);
+    if let Some(panel) = view.parent_view().and_then(|p| p.as_panel()) {
+        panel.remove_child_view(Some(&mut view));
     }
 }
 

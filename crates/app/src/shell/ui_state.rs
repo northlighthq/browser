@@ -362,12 +362,12 @@ struct UiStatus<'a> {
 
 /// Sends the link target under the pointer (`Shell::status`) to the UI page, if it
 /// listens.
-pub(super) fn send_status() {
+pub(super) fn send_status(w: WindowId) {
     let message = with_shell(|s| {
-        let subscriber = s.subscriber.clone()?;
+        let subscriber = s.win(w).subscriber.clone()?;
         let json = serde_json::to_string(&UiStatus {
             kind: "status",
-            text: &s.status,
+            text: &s.win(w).status,
         });
         Some((subscriber, json))
     });
@@ -437,15 +437,23 @@ impl Pushes {
 }
 
 thread_local! {
-    // UI thread only, like the shell state.
-    static PUSHES: RefCell<Pushes> = RefCell::default();
+    // UI thread only, like the shell state. One per window, for its UI page.
+    static PUSHES: RefCell<HashMap<WindowId, Pushes>> = RefCell::default();
 }
 
 /// Asks for the state to be sent to the UI page. The push runs as a UI-thread task
 /// once the current work is done, so many changes in a row cause one push.
 pub(super) fn push_state() {
     session_restore::changed();
-    if PUSHES.with(|p| p.borrow_mut().request()) {
+    let windows = with_shell(|s| s.window_ids());
+    let first = PUSHES.with(|p| {
+        let mut pushes = p.borrow_mut();
+        pushes.retain(|w, _| windows.contains(w));
+        windows.iter().fold(false, |first, w| {
+            pushes.entry(*w).or_default().request() | first
+        })
+    });
+    if first {
         let mut task = PushStateTask::new();
         if post_task(ThreadId::UI, Some(&mut task)) != 1 {
             eprintln!("error: cannot post the UI state to the UI thread");
@@ -456,8 +464,8 @@ pub(super) fn push_state() {
 
 /// The UI page subscribed (again): it gets the whole state at the next push, even if
 /// it equals the last one sent.
-pub(super) fn restart_pushes() {
-    PUSHES.with(|p| p.borrow_mut().restart());
+pub(super) fn restart_pushes(w: WindowId) {
+    PUSHES.with(|p| p.borrow_mut().entry(w).or_default().restart());
 }
 
 wrap_task! {
@@ -470,14 +478,21 @@ wrap_task! {
     }
 }
 
-/// Sends the state if a push is pending and it changed since the last one sent.
+/// Sends each window's state if a push is pending and it changed since the last one
+/// sent.
 pub(super) fn send_pending_state() {
-    if !PUSHES.with(|p| p.borrow_mut().take()) {
-        return;
+    for w in with_shell(|s| s.window_ids()) {
+        if PUSHES.with(|p| p.borrow_mut().get_mut(&w).is_some_and(Pushes::take)) {
+            send_state(w);
+        }
     }
+}
+
+/// Sends window `w`'s state if it changed since the last one sent.
+fn send_state(w: WindowId) {
     let message = with_shell(|s| {
-        let subscriber = s.subscriber.clone()?;
-        let active = s.tabs.active();
+        let subscriber = s.win(w).subscriber.clone()?;
+        let active = s.win(w).tabs.active();
         let current = active.and_then(|id| s.entries.get(&id));
         let variant = variant();
         let appearance = s
@@ -489,6 +504,7 @@ pub(super) fn send_pending_state() {
             plugins,
             plugin_notices,
             tabs: s
+                .win(w)
                 .tabs
                 .ids()
                 .iter()
@@ -518,11 +534,11 @@ pub(super) fn send_pending_state() {
             can_go_back: current.is_some_and(|e| e.can_go_back),
             can_go_forward: current.is_some_and(|e| e.can_go_forward),
             downloads: &s.downloads,
-            find: s.find,
+            find: s.win(w).find,
             // Bounded by the largest zoom step (500 %).
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
             compact: s.compact,
-            arrangement: s.arrangement.as_ref(),
+            arrangement: s.win(w).arrangement.as_ref(),
             safe_mode: s.safe_mode,
             replacements: s.consent.enabled(),
             light: LIGHT_THEME.load(Ordering::Relaxed),
@@ -555,21 +571,21 @@ pub(super) fn send_pending_state() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
-                dock_side: s.dock.setting,
+                dock_side: s.win(w).dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,
                 corners: appearance.corners,
                 glass: appearance.glass,
             },
-            settings_open: s.settings_open,
-            onboarding: s.settings_open && !s.onboarded,
-            themes: s.settings_open.then(|| ui_themes(s, variant)),
-            chromium: s.settings_open.then(|| ui_chromium(s)),
-            backups: s.settings_open.then(|| backups::ui_backups(s)),
-            dock_open: s.dock.open,
-            active_workspace: s.active_workspace,
-            split: s.split,
-            selection: selected(s),
+            settings_open: s.win(w).settings_open,
+            onboarding: s.win(w).settings_open && !s.onboarded,
+            themes: s.win(w).settings_open.then(|| ui_themes(s, variant)),
+            chromium: s.win(w).settings_open.then(|| ui_chromium(s)),
+            backups: s.win(w).settings_open.then(|| backups::ui_backups(s)),
+            dock_open: s.win(w).dock.open,
+            active_workspace: s.win(w).active_workspace,
+            split: s.win(w).split,
+            selection: selected(s, w),
             window_buttons: FRAMELESS,
             containers: s.containers.list(),
             notice: s.notice.as_deref(),
@@ -607,7 +623,7 @@ pub(super) fn send_pending_state() {
                     allowed: site.is_some_and(|s| shield::is_site_allowed(&s)),
                 }
             },
-            menu: s.menu.as_ref().filter(|m| m.open).map(|m| UiMenu {
+            menu: s.win(w).menu.as_ref().filter(|m| m.open).map(|m| UiMenu {
                 token: m.token,
                 items: &m.built.items,
                 x: m.x,
@@ -625,10 +641,15 @@ pub(super) fn send_pending_state() {
             session_restore: session_restore::ui_session_restore(s),
             locked_saves: passwords::ui_locked_saves(s),
             plugin_widgets: plugin_widgets::ui_plugin_widgets(),
-            card: s.card.as_ref().filter(|c| c.open).map(|c| UiCardRef {
-                token: c.token,
-                card: c.kind,
-            }),
+            card: s
+                .win(w)
+                .card
+                .as_ref()
+                .filter(|c| c.open)
+                .map(|c| UiCardRef {
+                    token: c.token,
+                    card: c.kind,
+                }),
             warning: ui_warning(s, active),
             prompt: s
                 .prompts
@@ -648,7 +669,12 @@ pub(super) fn send_pending_state() {
             .iter()
             .filter_map(|(id, e)| Some((*id, hash_of(e.favicon.as_deref()?))))
             .collect();
-        let changed = PUSHES.with(|p| p.borrow_mut().favicon_changes(current));
+        let changed = PUSHES.with(|p| {
+            p.borrow_mut()
+                .entry(w)
+                .or_default()
+                .favicon_changes(current)
+        });
         let favicons = (!changed.is_empty()).then(|| {
             let favicons = changed
                 .into_iter()
@@ -676,7 +702,12 @@ pub(super) fn send_pending_state() {
     if let Some(favicons) = favicons {
         deliver(&subscriber, &favicons);
     }
-    if PUSHES.with(|p| p.borrow_mut().state_changed(hash_of(&json))) {
+    if PUSHES.with(|p| {
+        p.borrow_mut()
+            .entry(w)
+            .or_default()
+            .state_changed(hash_of(&json))
+    }) {
         deliver(&subscriber, &json);
     }
 }

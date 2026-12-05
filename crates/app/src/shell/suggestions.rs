@@ -69,8 +69,9 @@ pub(super) fn default_engine(s: &Shell) -> search::Engine<'_> {
 /// Whether the active tab belongs to a private session, where nothing typed is ever
 /// sent for remote suggestions. Checked before every remote suggestion request (see
 /// `ask_for_suggestions`); with no active tab, input is treated as private.
-fn active_tab_is_private(s: &Shell) -> bool {
-    s.tabs
+fn active_tab_is_private(s: &Shell, w: WindowId) -> bool {
+    s.win(w)
+        .tabs
         .active()
         .and_then(|id| s.entries.get(&id))
         .is_none_or(|e| e.session.private_id().is_some())
@@ -79,14 +80,14 @@ fn active_tab_is_private(s: &Shell) -> bool {
 /// Supersedes any remote suggestion request and, when remote suggestions are on and
 /// `input` may be sent (`suggest::request`), schedules a request for it after the
 /// debounce delay.
-pub(super) fn ask_for_suggestions(input: &str) {
+pub(super) fn ask_for_suggestions(w: WindowId, input: &str) {
     let (superseded, scheduled) = with_shell(|s| {
         s.suggest_generation += 1;
         let superseded = s.suggest_pending.take().and_then(|p| p.request);
         if !s.remote_suggestions {
             return (superseded, None);
         }
-        let private = active_tab_is_private(s);
+        let private = active_tab_is_private(s, w);
         let Some(ask) = suggest::request(input, private, default_engine(s), &s.custom_engines)
         else {
             return (superseded, None);

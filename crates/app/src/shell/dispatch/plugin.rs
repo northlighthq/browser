@@ -73,7 +73,12 @@ fn visible_group(s: &Shell, id: GroupId) -> bool {
 }
 
 /// Carries out `request` for `plugin`, which holds `grants`.
-pub(in crate::shell) fn carry(plugin: &str, grants: &Grants, request: PluginRequest) -> CallResult {
+pub(in crate::shell) fn carry(
+    w: WindowId,
+    plugin: &str,
+    grants: &Grants,
+    request: PluginRequest,
+) -> CallResult {
     match request {
         PluginRequest::Notify { text, actions } => {
             let actions = actions
@@ -83,12 +88,12 @@ pub(in crate::shell) fn carry(plugin: &str, grants: &Grants, request: PluginRequ
             CallResult::Ok(Response::Done {})
         }
         PluginRequest::ClipboardWrite { text, .. } => {
-            copy_text(text.as_str());
+            copy_text(w, text.as_str());
             CallResult::Ok(Response::Done {})
         }
         PluginRequest::SettingsOpen { .. } => {
-            show_settings(true);
-            super::super::plugin_hosts::show_category(plugin);
+            show_settings(w, true);
+            super::super::plugin_hosts::show_category(w, plugin);
             CallResult::Ok(Response::Done {})
         }
         PluginRequest::TabsList { workspace, after } => tabs_list(grants, workspace, after),
@@ -100,14 +105,14 @@ pub(in crate::shell) fn carry(plugin: &str, grants: &Grants, request: PluginRequ
             url,
             workspace,
             background,
-        } => tab_open(url.as_str(), workspace, background),
+        } => tab_open(w, url.as_str(), workspace, background),
         PluginRequest::TabClose { tab } if visible_tab(tab) => {
-            close_tab(Some(tab));
+            close_tab(w, Some(tab));
             CallResult::Ok(Response::Done {})
         }
         PluginRequest::TabActivate { tab } if visible_tab(tab) => {
             let workspace = with_shell(|s| s.entries.get(&tab).map(|e| e.workspace));
-            if workspace != Some(with_shell(|s| s.active_workspace)) {
+            if workspace != Some(with_shell(|s| s.win(w).active_workspace)) {
                 return refused(
                     ErrorCode::Invalid,
                     "the tab is in another workspace than the one on screen",
@@ -127,16 +132,18 @@ pub(in crate::shell) fn carry(plugin: &str, grants: &Grants, request: PluginRequ
             {
                 return refused(ErrorCode::NotFound, "no such tab or group");
             }
-            done(place_tab(tab, before, Some(workspace), group))
+            done(place_tab(w, tab, before, Some(workspace), group))
         }
-        PluginRequest::TabPin { tab, pinned } if visible_tab(tab) => done(set_pinned(tab, pinned)),
+        PluginRequest::TabPin { tab, pinned } if visible_tab(tab) => {
+            done(set_pinned(w, tab, pinned))
+        }
         PluginRequest::TabMute { tab, muted } if visible_tab(tab) => done(set_muted(tab, muted)),
         PluginRequest::TabClose { .. }
         | PluginRequest::TabActivate { .. }
         | PluginRequest::TabMove { .. }
         | PluginRequest::TabPin { .. }
         | PluginRequest::TabMute { .. } => no_tab(),
-        PluginRequest::WorkspacesList {} => workspaces_list(),
+        PluginRequest::WorkspacesList {} => workspaces_list(w),
         PluginRequest::GroupsList {} => groups_list(),
         PluginRequest::WorkspaceCreate { name } => workspace_create(name.as_str()),
         PluginRequest::WorkspaceRename { workspace, name } => {
@@ -150,7 +157,7 @@ pub(in crate::shell) fn carry(plugin: &str, grants: &Grants, request: PluginRequ
             (Some(icon), Some(color)) => done(style_workspace(workspace, icon, color)),
             _ => refused(ErrorCode::Invalid, "not an icon or colour of the browser"),
         },
-        PluginRequest::GroupCreate { tab } if visible_tab(tab) => match group_tab(tab) {
+        PluginRequest::GroupCreate { tab } if visible_tab(tab) => match group_tab(w, tab) {
             Ok(()) => match with_shell(|s| s.entries.get(&tab).and_then(|e| e.group)) {
                 Some(group) => CallResult::Ok(Response::Created { id: group }),
                 None => failed(format!("tab {tab} has no group after grouping it")),
@@ -191,7 +198,10 @@ fn info_of(s: &Shell, grants: &Grants, id: TabId) -> Option<TabInfo> {
         tab: id,
         workspace: entry.workspace,
         group: entry.group,
-        active: s.tabs.active() == Some(id),
+        // Active in its own window.
+        active: s
+            .window_of_tab(id)
+            .is_some_and(|w| s.win(w).tabs.active() == Some(id)),
         pinned: entry.pinned,
         muted: entry.muted,
         audible: entry.audible,
@@ -206,14 +216,16 @@ fn tab_info(grants: &Grants, id: TabId) -> Option<TabInfo> {
 
 fn tabs_list(grants: &Grants, workspace: Option<WorkspaceId>, after: Option<TabId>) -> CallResult {
     let (tabs, more) = with_shell(|s| {
+        // Every window's tabs, window by window.
+        let all = s.all_tabs();
         let start = match after {
-            Some(after) => match s.tabs.ids().iter().position(|t| *t == after) {
+            Some(after) => match all.iter().position(|t| *t == after) {
                 Some(i) => i + 1,
                 None => return Err(()),
             },
             None => 0,
         };
-        let mut listed = s.tabs.ids()[start..]
+        let mut listed = all[start..]
             .iter()
             .filter_map(|id| info_of(s, grants, *id))
             .filter(|t| workspace.is_none_or(|w| t.workspace == w));
@@ -231,7 +243,12 @@ fn tabs_list(grants: &Grants, workspace: Option<WorkspaceId>, after: Option<TabI
     }
 }
 
-fn tab_open(url: &str, workspace: Option<WorkspaceId>, background: bool) -> CallResult {
+fn tab_open(
+    w: WindowId,
+    url: &str,
+    workspace: Option<WorkspaceId>,
+    background: bool,
+) -> CallResult {
     match ipc::url::parse_web_url(url) {
         Ok(parsed) if parsed.scheme == "https" || parsed.scheme == "http" => {}
         _ => {
@@ -242,14 +259,14 @@ fn tab_open(url: &str, workspace: Option<WorkspaceId>, background: bool) -> Call
         }
     }
     let (active_workspace, before, previous) =
-        with_shell(|s| (s.active_workspace, s.next_id, s.tabs.active()));
+        with_shell(|s| (s.win(w).active_workspace, s.next_id, s.win(w).tabs.active()));
     if workspace.is_some_and(|w| w != active_workspace) {
         return refused(
             ErrorCode::Unavailable,
             "opening a tab in another workspace than the one on screen is not available yet",
         );
     }
-    if let Err(e) = new_tab(url, Open::Normal, None) {
+    if let Err(e) = new_tab(w, url, Open::Normal, None) {
         return failed(e);
     }
     let opened = with_shell(|s| s.next_id);
@@ -263,17 +280,17 @@ fn tab_open(url: &str, workspace: Option<WorkspaceId>, background: bool) -> Call
     CallResult::Ok(Response::Opened { tab: opened })
 }
 
-fn workspaces_list() -> CallResult {
+fn workspaces_list(w: WindowId) -> CallResult {
     let workspaces: Vec<WorkspaceInfo> = with_shell(|s| {
         s.spaces
             .workspaces()
             .iter()
-            .map(|w| WorkspaceInfo {
-                workspace: w.id,
-                name: ipc::text::Text::truncated(&w.name),
-                icon: ipc::text::Text::truncated(&wire_name(w.icon)),
-                color: ipc::text::Text::truncated(&wire_name(w.color)),
-                active: w.id == s.active_workspace,
+            .map(|space| WorkspaceInfo {
+                workspace: space.id,
+                name: ipc::text::Text::truncated(&space.name),
+                icon: ipc::text::Text::truncated(&wire_name(space.icon)),
+                color: ipc::text::Text::truncated(&wire_name(space.color)),
+                active: space.id == s.win(w).active_workspace,
             })
             .collect()
     });

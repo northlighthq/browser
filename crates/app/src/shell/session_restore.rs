@@ -268,10 +268,8 @@ fn capture(s: &Shell) -> (SavedSession, LeftOut) {
             private: g.private.is_some(),
         })
         .collect();
-    let active = s.tabs.active();
     let tabs: Vec<TabFacts> = s
-        .tabs
-        .ids()
+        .all_tabs()
         .iter()
         .filter_map(|id| {
             let e = s.entries.get(id)?;
@@ -289,7 +287,7 @@ fn capture(s: &Shell) -> (SavedSession, LeftOut) {
                 title: e.title.clone(),
                 pinned: e.pinned,
                 group: e.group,
-                active: active == Some(*id),
+                active: s.windows.values().any(|win| win.tabs.active() == Some(*id)),
             })
         })
         .collect();
@@ -349,7 +347,7 @@ pub(super) fn set_mode(mode: RestoreMode) -> Result<(), String> {
 /// Answers the offer: restoring opens the waiting sessions, after an unlock when the
 /// Passwords keyring is locked; discarding removes them; later keeps them for the next
 /// start.
-pub(super) fn answer(answer: SessionAnswer) -> Result<(), String> {
+pub(super) fn answer(w: WindowId, answer: SessionAnswer) -> Result<(), String> {
     let (waiting, answering) = with_shell(|s| {
         let st = &s.session_restore;
         (st.last_run.waiting, st.answering)
@@ -380,11 +378,14 @@ pub(super) fn answer(answer: SessionAnswer) -> Result<(), String> {
     let asked = if unlocked {
         open_waiting(keyring)
     } else {
-        passwords::unlock_passwords_then(Box::new(move || {
-            if let Err(e) = open_waiting(keyring) {
-                set_answering(false, Some(e));
-            }
-        }))
+        passwords::unlock_passwords_then(
+            w,
+            Box::new(move || {
+                if let Err(e) = open_waiting(keyring) {
+                    set_answering(false, Some(e));
+                }
+            }),
+        )
     };
     if let Err(e) = &asked {
         set_answering(false, Some(e.clone()));
@@ -415,6 +416,14 @@ fn sessions_opened(result: Result<passwords::Opened, crate::passwords::keys::Fai
     };
     let paths: Vec<std::path::PathBuf> = opened.iter().map(|(p, _)| p.clone()).collect();
     let session = saved_session::merge(opened.into_iter().map(|(_, s)| s).collect());
+    // Into the window the user last activated.
+    let Some(w) = with_shell(|s| s.focused_window()) else {
+        set_answering(
+            false,
+            Some("there is no window to bring the tabs back into".into()),
+        );
+        return;
+    };
     let plan = with_shell(|s| {
         let workspaces: Vec<WorkspaceFacts> = s
             .spaces
@@ -426,12 +435,12 @@ fn sessions_opened(result: Result<passwords::Opened, crate::passwords::keys::Fai
             })
             .collect();
         let containers = &s.containers;
-        saved_session::plan(&session, &workspaces, s.active_workspace, |id| {
+        saved_session::plan(&session, &workspaces, s.win(w).active_workspace, |id| {
             containers.get(id).is_some_and(|c| c.keyring.is_none())
         })
     });
     let dropped = plan.dropped;
-    let restored = insert(plan);
+    let restored = insert(w, plan);
     for (path, why) in &failed {
         eprintln!(
             "warning: the saved session {} could not be opened: {why}",
@@ -465,9 +474,9 @@ fn sessions_opened(result: Result<passwords::Opened, crate::passwords::keys::Fai
 
 /// Adds the planned tabs to the window, asleep, after the open ones; shows the one that
 /// was shown. Returns how many were added.
-fn insert(plan: Plan) -> usize {
+fn insert(w: WindowId, plan: Plan) -> usize {
     let lone_blank = with_shell(|s| {
-        let ids = s.tabs.ids();
+        let ids = s.win(w).tabs.ids();
         match ids {
             [only] => s
                 .entries
@@ -504,18 +513,19 @@ fn insert(plan: Plan) -> usize {
                 .and_then(|g| groups.get(g).copied().flatten())
                 .filter(|_| !tab.pinned);
             s.entries.insert(id, entry);
-            s.tabs.add(id);
+            s.win_mut(w).tabs.add(id);
             if tab.pinned {
                 // Pinned tabs lead the list: after the pinned ones already there.
                 let first_unpinned = s
+                    .win(w)
                     .tabs
                     .ids()
                     .iter()
                     .copied()
                     .find(|&t| t != id && s.entries.get(&t).is_some_and(|e| !e.pinned));
-                s.tabs.move_before(id, first_unpinned);
+                s.win_mut(w).tabs.move_before(id, first_unpinned);
             } else {
-                s.tabs.move_before(id, None);
+                s.win_mut(w).tabs.move_before(id, None);
             }
             added.push((id, tab.workspace, tab.url.clone()));
         }

@@ -7,20 +7,28 @@ use super::*;
 /// session and group. Refused when the opener is not a known tab: guessing a session
 /// could carry a private page's cookies into the default one. Runs on the UI thread.
 pub(in crate::shell) fn open_from(opener: Option<&Browser>, url: String) {
-    let place = opener
-        .and_then(tab_of)
-        .and_then(|tab| with_shell(|s| s.entries.get(&tab).map(|e| (e.session, e.group))));
-    let Some((session, group)) = place else {
+    let place = opener.and_then(tab_of).and_then(|tab| {
+        with_shell(|s| {
+            let e = s.entries.get(&tab)?;
+            Some((s.window_of_tab(tab)?, e.session, e.group))
+        })
+    });
+    let Some((w, session, group)) = place else {
         eprintln!("error: refused to open a page from an unknown tab");
         return;
     };
-    open_in_session(url, session, group);
+    open_in_session(w, url, session, group);
 }
 
 /// Opens `url` in a new tab of `session` and `group`, from a task: CEF is asking about
 /// a pop-up while this runs. Runs on the UI thread.
-pub(in crate::shell) fn open_in_session(url: String, session: Session, group: Option<GroupId>) {
-    let mut task = OpenTabTask::new(url, session, group);
+pub(in crate::shell) fn open_in_session(
+    w: WindowId,
+    url: String,
+    session: Session,
+    group: Option<GroupId>,
+) {
+    let mut task = OpenTabTask::new(w, url, session, group);
     if post_task(ThreadId::UI, Some(&mut task)) != 1 {
         eprintln!("error: cannot post opening a tab to the UI thread");
     }
@@ -28,6 +36,7 @@ pub(in crate::shell) fn open_in_session(url: String, session: Session, group: Op
 
 wrap_task! {
     struct OpenTabTask {
+        window: WindowId,
         url: String,
         session: Session,
         group: Option<GroupId>,
@@ -35,9 +44,10 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             // The opener's group may have gone meanwhile; the session stays the same.
             let group = self.group.filter(|&g| with_shell(|s| s.spaces.group(g).is_some()));
-            if let Err(e) = new_tab(&self.url, Open::FromOpener(self.session), group) {
+            if let Err(e) = new_tab(w, &self.url, Open::FromOpener(self.session), group) {
                 eprintln!("error: {e}");
             }
         }

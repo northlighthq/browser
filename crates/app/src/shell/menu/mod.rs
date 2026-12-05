@@ -13,8 +13,8 @@ pub(super) use page::*;
 pub(super) use perform::*;
 
 /// Gives the keyboard focus back to where a menu was opened.
-pub(super) fn focus_opener(opener: Opener) {
-    let view = with_shell(|s| opener_view(s, opener));
+pub(super) fn focus_opener(w: WindowId, opener: Opener) {
+    let view = with_shell(|s| opener_view(s, w, opener));
     if let Some(view) = view {
         view.request_focus();
     }
@@ -22,16 +22,16 @@ pub(super) fn focus_opener(opener: Opener) {
 
 /// Closes the open menu, if any, without a choice: what it was opened over changed
 /// (another tab, a navigation, a new window size, the settings).
-pub(super) fn dismiss_menu() {
-    let token = with_shell(|s| s.menu.as_ref().filter(|m| m.open).map(|m| m.token));
+pub(super) fn dismiss_menu(w: WindowId) {
+    let token = with_shell(|s| s.win(w).menu.as_ref().filter(|m| m.open).map(|m| m.token));
     if let Some(token) = token {
-        close_menu(token, false);
+        close_menu(w, token, false);
     }
     // A site card or a plugin modal covers the same views from the same snapshots, so
     // it closes for the same reasons.
-    dismiss_card();
-    plugin_widgets::dismiss_modal();
-    passwords::page_changed();
+    dismiss_card(w);
+    plugin_widgets::dismiss_modal(w);
+    passwords::page_changed(w);
 }
 
 /// The menu on screen, or the last one shown: choices are matched against it by
@@ -118,6 +118,7 @@ pub(super) fn container_choices(s: &Shell) -> Vec<ContainerChoice> {
 /// browser's state.
 fn ui_menu_parts(
     s: &Shell,
+    w: WindowId,
     target: &MenuTarget,
 ) -> Result<(Vec<Context>, Facts, MenuData), String> {
     let mut facts = Facts::default();
@@ -130,6 +131,7 @@ fn ui_menu_parts(
     facts.set("containers", !data.containers.is_empty());
     facts.set("widgets", plugin_widgets::offers_widgets());
     let page_url = s
+        .win(w)
         .tabs
         .active()
         .and_then(|id| s.entries.get(&id))
@@ -151,11 +153,11 @@ fn ui_menu_parts(
             // whether all of them are pinned (muted, kept active), whether any is
             // audible (grouped, a web page), and whether the group they would make
             // is private.
-            let targets = targets_of(s, *id);
+            let targets = targets_of(s, w, *id);
             let entries: Vec<&TabEntry> = targets.iter().filter_map(|t| s.entries.get(t)).collect();
             let all = |f: fn(&TabEntry) -> bool| entries.iter().all(|e| f(e));
             let any = |f: fn(&TabEntry) -> bool| entries.iter().any(|e| f(e));
-            let others = workspace_tabs(s, entry.workspace)
+            let others = workspace_tabs(s, w, entry.workspace)
                 .iter()
                 .any(|t| !targets.contains(t) && s.entries.get(t).is_some_and(|e| !e.pinned));
             let group = spaces::new_group_members(
@@ -173,7 +175,7 @@ fn ui_menu_parts(
             facts
                 .set(
                     "tab.active",
-                    s.tabs.active().is_some_and(|a| targets.contains(&a)),
+                    s.win(w).tabs.active().is_some_and(|a| targets.contains(&a)),
                 )
                 .set("tab.pinned", all(|e| e.pinned))
                 .set("tab.muted", all(|e| e.muted))
@@ -211,15 +213,15 @@ fn ui_menu_parts(
             data.color = Some(group.color);
         }
         MenuTarget::Workspace { id } => {
-            let w = s
+            let space = s
                 .spaces
                 .workspaces()
                 .iter()
-                .find(|w| w.id == *id)
+                .find(|space| space.id == *id)
                 .ok_or_else(|| format!("no workspace {id}"))?;
-            facts.set("workspace.active", *id == s.active_workspace);
-            data.color = Some(w.color);
-            data.icon = Some(w.icon);
+            facts.set("workspace.active", *id == s.win(w).active_workspace);
+            data.color = Some(space.color);
+            data.icon = Some(space.icon);
         }
         MenuTarget::Download { id } => {
             let d = s
@@ -237,6 +239,7 @@ fn ui_menu_parts(
 /// Opens the menu for something in the interface, at `x`, `y` in the UI page's
 /// document, or the top bar's.
 pub(super) fn open_ui_menu(
+    w: WindowId,
     target: MenuTarget,
     x: i32,
     y: i32,
@@ -245,18 +248,19 @@ pub(super) fn open_ui_menu(
     target.validate()?;
     let keep_focus = matches!(target, MenuTarget::Field { .. });
     let (built, contexts, view) = with_shell(|s| {
-        let (contexts, facts, data) = ui_menu_parts(s, &target)?;
+        let (contexts, facts, data) = ui_menu_parts(s, w, &target)?;
         let built = menus::build(&contexts, &facts, &data);
         let view = if top_bar {
-            View::from(&s.top_bar.clone().ok_or("there is no top bar")?)
+            View::from(&s.win(w).top_bar.clone().ok_or("there is no top bar")?)
         } else {
-            View::from(&s.ui_view.clone().ok_or("the window is not ready")?)
+            View::from(&s.win(w).ui_view.clone().ok_or("the window is not ready")?)
         };
         Ok::<_, String>((built, contexts, view))
     })
     .map_err(|e| format!("cannot open a menu: {e}"))?;
     let opener = if top_bar { Opener::TopBar } else { Opener::Ui };
     show_menu(
+        w,
         MenuSubject::Ui { target, top_bar },
         built,
         contexts[0],
@@ -282,18 +286,24 @@ pub(super) struct Anchor {
 
 /// Records a menu as the open one and shows it: drawn by the UI page on the surface,
 /// or as a native menu when there is no surface (with a warning).
-pub(super) fn show_menu(target: MenuSubject, built: Built, context: Context, anchor: Anchor) {
+pub(super) fn show_menu(
+    w: WindowId,
+    target: MenuSubject,
+    built: Built,
+    context: Context,
+    anchor: Anchor,
+) {
     if built.items.is_empty() {
         return;
     }
     // Any suggestions or site card on the surface make way for the menu.
-    if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
-        end_surface();
+    if with_shell(|s| s.win(w).surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+        end_surface(w);
     }
-    dismiss_card();
+    dismiss_card(w);
     let (token, opener_area) = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
-        (s.next_menu, area_in_window(s, &anchor.view))
+        (s.next_menu, area_in_window(s, w, &anchor.view))
     });
     let at = Point {
         x: opener_area.x + anchor.x,
@@ -314,12 +324,12 @@ pub(super) fn show_menu(target: MenuSubject, built: Built, context: Context, anc
         width: 2 * reach_x,
         height: i32::MAX / 2,
     };
-    let on_surface = begin_surface(token, false, anchor.keep_focus, reach);
+    let on_surface = begin_surface(w, token, false, anchor.keep_focus, reach);
     if !on_surface {
         eprintln!("warning: the menu surface is not available; showing a native menu");
     }
     let window = with_shell(|s| {
-        s.menu = Some(OpenMenu {
+        s.win_mut(w).menu = Some(OpenMenu {
             token,
             target,
             built,
@@ -331,7 +341,7 @@ pub(super) fn show_menu(target: MenuSubject, built: Built, context: Context, anc
             context: context.name(),
             keep_focus: anchor.keep_focus,
         });
-        s.window.clone()
+        s.win(w).window.clone()
     });
     push_state();
     if on_surface {
@@ -345,10 +355,11 @@ pub(super) fn show_menu(target: MenuSubject, built: Built, context: Context, anc
     let Some(window) = window else {
         return eprintln!("error: cannot show a menu: the window is not ready");
     };
-    let Some(mut model) = menu_model_create(Some(&mut NativeMenuDelegate::new(token))) else {
+    let Some(mut model) = menu_model_create(Some(&mut NativeMenuDelegate::new(w, token))) else {
         return eprintln!("error: cannot create a native menu");
     };
-    let items = with_shell(|s| s.menu.as_ref().map(|m| m.built.items.clone())).unwrap_or_default();
+    let items =
+        with_shell(|s| s.win(w).menu.as_ref().map(|m| m.built.items.clone())).unwrap_or_default();
     fill_native_menu(&model, &items, &mut 0);
     window.show_menu(Some(&mut model), Some(&screen), MenuAnchorPosition::TOPLEFT);
 }
@@ -420,18 +431,21 @@ fn fill_native_menu(model: &MenuModel, items: &[MenuItem], submenus: &mut usize)
 
 wrap_menu_model_delegate! {
     struct NativeMenuDelegate {
+        window: WindowId,
         token: u32,
     }
 
     impl MenuModelDelegate {
         fn execute_command(&self, _model: Option<&mut MenuModel>, command_id: i32, _flags: EventFlags) {
+            let w = self.window;
             if let Some(item) = menus::item_of_native(command_id) {
-                post(Command::ChooseMenuItem { menu: self.token, item });
+                post(w, Command::ChooseMenuItem { menu: self.token, item });
             }
         }
 
         fn menu_closed(&self, _model: Option<&mut MenuModel>) {
-            post(Command::CloseMenu { menu: self.token, refocus: false });
+            let w = self.window;
+            post(w, Command::CloseMenu { menu: self.token, refocus: false });
         }
     }
 }
@@ -441,14 +455,17 @@ wrap_menu_model_delegate! {
 /// the surface plays its closing animation; the UI page then releases the surface (or
 /// the browser does after `SURFACE_RELEASE_MS`). With `refocus`, the keyboard focus
 /// goes back to where the menu was opened.
-pub(super) fn close_menu(token: u32, refocus: bool) {
-    let changed = with_shell(|s| match s.menu.as_mut() {
-        Some(m) if m.token == token && m.open => {
-            m.open = false;
-            let window = m.native.then(|| s.window.clone()).flatten();
-            Some((window, m.native, m.opener, m.keep_focus))
+pub(super) fn close_menu(w: WindowId, token: u32, refocus: bool) {
+    let changed = with_shell(|s| {
+        let win = s.win_mut(w);
+        match win.menu.as_mut() {
+            Some(m) if m.token == token && m.open => {
+                m.open = false;
+                let window = m.native.then(|| win.window.clone()).flatten();
+                Some((window, m.native, m.opener, m.keep_focus))
+            }
+            _ => None,
         }
-        _ => None,
     });
     let Some((window, native, opener, keep_focus)) = changed else {
         return;
@@ -458,20 +475,21 @@ pub(super) fn close_menu(token: u32, refocus: bool) {
     }
     if !native {
         if refocus && !keep_focus {
-            focus_opener(opener);
+            focus_opener(w, opener);
         } else {
-            surface_closing(token);
+            surface_closing(w, token);
         }
-        schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+        schedule(ReleaseSurfaceTask::new(w, token), SURFACE_RELEASE_MS);
     }
     push_state();
 }
 
 /// Runs the chosen item of a menu, wherever it was shown. This is the one place every
 /// menu choice passes through.
-pub(super) fn choose_menu_item(token: u32, item: u32) -> Result<(), String> {
+pub(super) fn choose_menu_item(w: WindowId, token: u32, item: u32) -> Result<(), String> {
     let chosen = with_shell(|s| {
-        let menu = s.menu.as_mut().filter(|m| m.token == token)?;
+        let win = s.win_mut(w);
+        let menu = win.menu.as_mut().filter(|m| m.token == token)?;
         if !menus::is_enabled(&menu.built.items, item) {
             return None;
         }
@@ -479,7 +497,7 @@ pub(super) fn choose_menu_item(token: u32, item: u32) -> Result<(), String> {
         // A native menu still open means the choice came from elsewhere (the UI page
         // or a test); it must not stay on screen.
         let cancel = (menu.native && menu.open)
-            .then(|| s.window.clone())
+            .then(|| win.window.clone())
             .flatten();
         let surface = (!menu.native && menu.open).then_some(menu.opener);
         menu.open = false;
@@ -494,17 +512,17 @@ pub(super) fn choose_menu_item(token: u32, item: u32) -> Result<(), String> {
     }
     // The focus goes back first: edits (cut, paste) act on the opener's focused frame.
     if let Some(opener) = surface {
-        focus_opener(opener);
-        schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+        focus_opener(w, opener);
+        schedule(ReleaseSurfaceTask::new(w, token), SURFACE_RELEASE_MS);
     }
     push_state();
     // Event bus: once it exists, emit the activation (`contribution.menu_invoked`,
     // docs/plugins.md section 9) here, with the action id and the menu's context.
-    perform(action, &param, &target).map_err(|e| format!("cannot run {}: {e}", action.id()))?;
+    perform(w, action, &param, &target).map_err(|e| format!("cannot run {}: {e}", action.id()))?;
     if let (true, Some((x, y)), MenuSubject::Ui { target, top_bar }) =
         (reopens_menu(action), at, target)
     {
-        reopen_ui_menu(target, top_bar, x, y)?;
+        reopen_ui_menu(w, target, top_bar, x, y)?;
     }
     Ok(())
 }
@@ -518,15 +536,21 @@ fn reopens_menu(action: MenuAction) -> bool {
 
 /// Opens the menu for `target` again at `x`, `y` in window coordinates (DIP), where
 /// the previous one opened.
-fn reopen_ui_menu(target: MenuTarget, top_bar: bool, x: i32, y: i32) -> Result<(), String> {
+fn reopen_ui_menu(
+    w: WindowId,
+    target: MenuTarget,
+    top_bar: bool,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
     let origin = with_shell(|s| {
         let view = if top_bar {
-            View::from(&s.top_bar.clone()?)
+            View::from(&s.win(w).top_bar.clone()?)
         } else {
-            View::from(&s.ui_view.clone()?)
+            View::from(&s.win(w).ui_view.clone()?)
         };
-        Some(area_in_window(s, &view))
+        Some(area_in_window(s, w, &view))
     })
     .ok_or("cannot open the menu again: its view is gone")?;
-    open_ui_menu(target, x - origin.x, y - origin.y, top_bar)
+    open_ui_menu(w, target, x - origin.x, y - origin.y, top_bar)
 }

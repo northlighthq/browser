@@ -5,10 +5,13 @@ use super::*;
 
 /// Shows, resizes or hides the address-bar suggestions over the page, below the top
 /// bar's address field (`area` in the top bar's document).
-pub(in crate::shell) fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Result<(), String> {
+pub(in crate::shell) fn place_dropdown(
+    w: WindowId,
+    area: Option<(i32, i32, i32, i32)>,
+) -> Result<(), String> {
     let Some((x, y, width, height)) = area else {
-        if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
-            end_surface();
+        if with_shell(|s| s.win(w).surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+            end_surface(w);
         }
         return Ok(());
     };
@@ -17,11 +20,12 @@ pub(in crate::shell) fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Re
         return Err("dropdown area out of range".to_string());
     }
     let found = with_shell(|s| {
-        let bar = area_in_window(s, &View::from(s.top_bar.as_ref()?));
+        let bar = area_in_window(s, w, &View::from(s.win(w).top_bar.as_ref()?));
         Some((
             bar,
-            window_size(s)?,
-            s.surface_use
+            window_size(s, w)?,
+            s.win(w)
+                .surface_use
                 .as_ref()
                 .filter(|u| u.dropdown)
                 .map(|u| u.token),
@@ -41,7 +45,8 @@ pub(in crate::shell) fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Re
         Some(token) => token,
         None => {
             if with_shell(|s| {
-                s.menu.as_ref().is_some_and(|m| m.open) || s.card.as_ref().is_some_and(|c| c.open)
+                s.win(w).menu.as_ref().is_some_and(|m| m.open)
+                    || s.win(w).card.as_ref().is_some_and(|c| c.open)
             }) {
                 // A menu or card is on the surface; the suggestions wait for it to close.
                 return Ok(());
@@ -59,7 +64,7 @@ pub(in crate::shell) fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Re
                 width: cover.width,
                 height: window.1 - cover.y,
             };
-            if !begin_surface(token, true, true, reach) {
+            if !begin_surface(w, token, true, true, reach) {
                 return Err("the menu surface is not available".to_string());
             }
             token
@@ -74,20 +79,20 @@ pub(in crate::shell) fn place_dropdown(area: Option<(i32, i32, i32, i32)>) -> Re
         from_right: false,
         from_bottom: false,
     };
-    place_surface(token, cover, vec![panel]);
+    place_surface(w, token, cover, vec![panel]);
     Ok(())
 }
 
 /// Takes new snapshots under the suggestions, when what they cover may have changed (a
 /// page loaded, another tab, a new window size).
-pub(in crate::shell) fn refresh_dropdown() {
+pub(in crate::shell) fn refresh_dropdown(w: WindowId) {
     let current = with_shell(|s| {
-        let usage = s.surface_use.as_ref().filter(|u| u.dropdown)?;
+        let usage = s.win(w).surface_use.as_ref().filter(|u| u.dropdown)?;
         Some((
             usage.token,
             usage.cover?,
             usage.panels.clone(),
-            window_size(s)?,
+            window_size(s, w)?,
         ))
     });
     let Some((token, cover, panels, window)) = current else {
@@ -98,7 +103,7 @@ pub(in crate::shell) fn refresh_dropdown() {
         ..cover
     };
     // The suggestions stay on screen while the new snapshots come.
-    if begin_surface(token, true, true, reach) {
-        place_surface(token, cover, panels);
+    if begin_surface(w, token, true, true, reach) {
+        place_surface(w, token, cover, panels);
     }
 }

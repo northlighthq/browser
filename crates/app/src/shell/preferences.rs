@@ -18,14 +18,14 @@ pub(super) fn settings_changed(setting: Setting) -> Result<(), String> {
 /// hidden. While the first-run flow is pending the UI page shows it in their place,
 /// and whatever closes them (the flow's own buttons, the escape chord, a menu) ends it
 /// for good: it is recorded as done, finished and skipped alike.
-pub(super) fn show_settings(open: bool) {
-    dismiss_menu();
+pub(super) fn show_settings(w: WindowId, open: bool) {
+    dismiss_menu(w);
     if open {
-        leave_fullscreen();
+        leave_fullscreen(w);
     }
     let (view, column, window, masks, divider, changed, onboarded_now) = with_shell(|s| {
-        let changed = s.settings_open != open;
-        s.settings_open = open;
+        let changed = s.win(w).settings_open != open;
+        s.win_mut(w).settings_open = open;
         // Only closing settings that were open ends the flow, never a close before
         // the window first showed it.
         let onboarded_now = changed && !open && !s.onboarded;
@@ -36,11 +36,11 @@ pub(super) fn show_settings(open: bool) {
             s.theme_exported = None;
         }
         (
-            s.ui_view.clone(),
-            s.column.clone(),
-            s.window.clone(),
-            s.corner_masks.clone(),
-            s.divider.as_ref().map(|(_, o)| o.clone()),
+            s.win(w).ui_view.clone(),
+            s.win(w).column.clone(),
+            s.win(w).window.clone(),
+            s.win(w).corner_masks.clone(),
+            s.win(w).divider.as_ref().map(|(_, o)| o.clone()),
             changed,
             onboarded_now,
         )
@@ -49,7 +49,7 @@ pub(super) fn show_settings(open: bool) {
         save_settings();
     }
     if !open {
-        backups::settings_closed();
+        backups::settings_closed(w);
     }
     if let Some(column) = column {
         View::from(&column).set_visible(i32::from(!open));
@@ -63,22 +63,22 @@ pub(super) fn show_settings(open: bool) {
     if let Some(view) = &view {
         let view = View::from(view);
         // A hidden sidebar shows while the settings take the window (`lay_out_window`).
-        let hidden = with_shell(|s| s.sidebar_hidden);
+        let hidden = with_shell(|s| s.win(w).sidebar_hidden);
         view.set_visible(i32::from(open || !hidden));
         view.invalidate_layout();
     }
     if let Some(window) = window {
         window.layout();
     }
-    sync_dock(false);
+    sync_dock(w, false);
     if !open {
-        layout_pages();
+        layout_pages(w);
     }
     // The keyboard focus follows what is shown: a page that had it is hidden with the
     // page column, which would leave it on no view until a click.
     match (changed, open, view) {
         (true, true, Some(view)) => View::from(&view).request_focus(),
-        (true, false, _) => focus_active_tab(),
+        (true, false, _) => focus_active_tab(w),
         _ => {}
     }
     push_state();
@@ -96,6 +96,8 @@ static SETTINGS_WRITER: Mutex<Option<settings::Writer>> = Mutex::new(None);
 /// the disk, and saves reach the file in the order they were made.
 pub(super) fn save_settings() {
     let (file, prefs) = with_shell(|s| {
+        // The dock's side and size as the window the user last activated has them.
+        let dock = &s.win(s.focused_window().unwrap_or_default()).dock;
         (
             s.settings_file.clone(),
             Settings {
@@ -122,9 +124,9 @@ pub(super) fn save_settings() {
                 new_tab_position: s.new_tab_position,
                 theme: s.theme.clone(),
                 theme_overrides: s.theme_overrides.clone(),
-                dock_side: s.dock.setting,
-                dock_width: s.dock.share_right,
-                dock_height: s.dock.share_bottom,
+                dock_side: dock.setting,
+                dock_width: dock.share_right,
+                dock_height: dock.share_bottom,
                 rejected: Vec::new(),
                 shortcuts: s.keymap.saved(),
                 gestures: s.gestures.saved(),

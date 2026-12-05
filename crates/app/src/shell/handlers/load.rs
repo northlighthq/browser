@@ -3,14 +3,15 @@
 use super::*;
 
 wrap_load_handler! {
-    pub(super) struct TabLoadHandler;
+    pub(super) struct TabLoadHandler {}
 
     impl LoadHandler {
         fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            let w = browser.as_deref().and_then(tab_window);
             if frame.is_some_and(|f| f.is_main() == 1) {
                 // A menu over the page belonged to the previous document.
                 if browser.as_deref().and_then(tab_of).is_some_and(is_shown_tab) {
-                    dismiss_menu();
+                    dismiss_menu(w.unwrap_or_default());
                 }
                 // A new document: typed input, audio and locks belonged to the previous one.
                 let mut viewer = None;
@@ -42,6 +43,7 @@ wrap_load_handler! {
             can_go_back: i32,
             can_go_forward: i32,
         ) {
+            let Some(w) = browser.as_deref().and_then(tab_window) else { return };
             let tab = browser.as_deref().and_then(tab_of);
             let page = browser.as_deref().cloned();
             update_tab(browser, |e| {
@@ -56,7 +58,7 @@ wrap_load_handler! {
             }
             if is_loading == 0 && tab.is_some_and(is_shown_tab) {
                 // The suggestions' snapshots show the page as it was.
-                refresh_dropdown();
+                refresh_dropdown(w);
             }
             match (tab, is_loading == 1) {
                 (Some(tab), true) => emit(EventKind::TabLoading, || Event::TabLoading { tab }),
