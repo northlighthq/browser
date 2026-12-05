@@ -36,7 +36,23 @@ pub(super) struct UiShortcutNotice {
 
 /// Runs a bindable action. The clipboard action needs the text a gesture supplies
 /// (`Command::Gesture`) and is refused here.
+/// F11: the window fills the screen or gets its size back. A page that has the window
+/// gives it back instead, as with Escape: making the window fullscreen again on top
+/// would leave it fullscreen with the page's layout undone.
+fn toggle_fullscreen(w: WindowId) -> Result<(), String> {
+    if with_shell(|s| fullscreen_tab(s, w)).is_some() {
+        leave_fullscreen(w);
+        return Ok(());
+    }
+    let window = with_shell(|s| s.win(w).window.clone()).ok_or("the window is gone")?;
+    window.set_fullscreen(i32::from(window.is_fullscreen() == 0));
+    Ok(())
+}
+
 pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), String> {
+    if action == actions::Action::ToggleFullscreen {
+        return toggle_fullscreen(w);
+    }
     // Zoom keeps the page's fullscreen; any other hotkey wants the browser back.
     if !matches!(
         action,

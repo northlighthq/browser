@@ -57,8 +57,9 @@ Chrome's or Google's user interface.
   (`docs/adr/0051-more-than-one-window.md`).
 - Keyboard shortcuts: `Ctrl+T`, `Ctrl+N`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Ctrl+Shift+R`/`Shift+F5`/`Ctrl+F5`
-  (reload without the cache), `Alt+Left`, `Alt+Right`, `Ctrl+S` (save the page) and
-  `Ctrl+D` (bookmark it), which a page may take for itself first, as web editors do.
+  (reload without the cache), `Alt+Left`, `Alt+Right`, `F11` (full screen), `Ctrl+S`
+  (save the page) and `Ctrl+D` (bookmark it), which a page may take for itself first,
+  as web editors do.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart
   from other tabs, and discarded when the session's last tab closes. Containers: named
   sessions with their own cookies and storage in the profile, optionally the default of

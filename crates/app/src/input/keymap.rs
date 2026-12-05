@@ -77,6 +77,7 @@ const VK_F4: i32 = 0x73;
 const VK_F3: i32 = 0x72;
 const VK_F5: i32 = 0x74;
 const VK_F6: i32 = 0x75;
+const VK_F11: i32 = 0x7A;
 const VK_F12: i32 = 0x7B;
 const VK_F24: i32 = 0x87;
 const VK_NUMLOCK: i32 = 0x90;
@@ -338,6 +339,7 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FindPrevious, VK_G, CONTROL | SHIFT),
     (Action::SavePage, VK_S, CONTROL),
     (Action::ToggleBookmark, VK_D, CONTROL),
+    (Action::ToggleFullscreen, VK_F11, 0),
 ];
 
 /// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
@@ -416,6 +418,7 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     // them first (`PAGE_FIRST`).
     (Action::SavePage, VK_S, CONTROL),
     (Action::ToggleBookmark, VK_D, CONTROL),
+    (Action::ToggleFullscreen, VK_F11, 0),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -999,6 +1002,10 @@ mod tests {
             );
             assert!(PAGE_FIRST.contains(&action), "{action:?}");
         }
+        assert_eq!(
+            keymap.lookup(Chord::new(VK_F11, 0)),
+            Some(Target::Action(Action::ToggleFullscreen))
+        );
         // Chords that must keep working inside web editors' own handling stay
         // with the browser: closing and opening tabs are not the page's to take.
         for action in [Action::CloseTab, Action::NewTab, Action::Print] {

@@ -65,6 +65,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   find_previous: "Previous match",
   save_page: "Save page",
   toggle_bookmark: "Bookmark the page",
+  toggle_fullscreen: "Full screen",
   lock_everything: "Lock everything",
   print: "Print (saves a PDF)",
 };
@@ -99,7 +100,7 @@ const GROUPS: { title: string; actions: Action[]; folded?: { label: string; acti
       ],
     },
   },
-  { title: "Interface", actions: ["new_window", "quit", "toggle_compact", "open_settings", "toggle_dev_tools", "lock_everything"] },
+  { title: "Interface", actions: ["new_window", "quit", "toggle_compact", "toggle_fullscreen", "open_settings", "toggle_dev_tools", "lock_everything"] },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [
