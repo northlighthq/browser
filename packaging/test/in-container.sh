@@ -35,15 +35,18 @@ case "$DISTRO" in
     cp /packaging/aur/northlight-browser-bin/PKGBUILD "/out/$TARBALL" /home/builder/pkg/
     sed -i "s|^source=.*|source=(\"$TARBALL\")|" /home/builder/pkg/PKGBUILD
     chown -R builder /home/builder/pkg
+    # What `makepkg -s` would install through sudo: the dependencies .SRCINFO lists.
+    pacman -S --needed --noconfirm -q --asdeps \
+      $(sed -n 's/^\tdepends = //p' /packaging/aur/northlight-browser-bin/.SRCINFO) >/dev/null
     if ! runuser -u builder -- sh -c 'cd /home/builder/pkg && makepkg --nocolor' >/tmp/makepkg.log 2>&1; then
       tail -n 30 /tmp/makepkg.log
       echo "error: makepkg failed" >&2
       exit 1
     fi
     tail -n 3 /tmp/makepkg.log
-    pacman -U --noconfirm -q /home/builder/pkg/"$NAME"-bin-*.pkg.tar.zst >/dev/null
+    pacman -U --noconfirm /home/builder/pkg/"$NAME"-bin-*.pkg.tar.zst >/dev/null
     owned() { pacman -Qlq "$NAME-bin"; }
-    remove() { pacman -Rns --noconfirm -q "$NAME-bin" >/dev/null; }
+    remove() { pacman -Rns --noconfirm "$NAME-bin" >/dev/null; }
     ;;
   *) echo "error: unknown DISTRO '$DISTRO'" >&2; exit 2 ;;
 esac
