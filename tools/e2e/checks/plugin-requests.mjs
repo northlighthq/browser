@@ -96,10 +96,13 @@ export const answeredByGrant = check("a plugin's requests are answered by its gr
 });
 
 export const notifyAttributed = check("a granted plugin's notice is shown with the plugin's name", async () => {
-  await ok({ cmd: "plugin_grant", plugin: ID, capability: "notify", granted: true });
+  // Any delivery after the grant (an event of the tab the check before opened) makes the
+  // fixture send a notice, which takes the one-per-10-s window; the new tab's own notice
+  // is then refused 429. The first notice the grant let through is the one to check.
   const mark = stderr.length;
+  await ok({ cmd: "plugin_grant", plugin: ID, capability: "notify", granted: true });
   await openTab("/echo?plugin-notify");
-  const notify = await replyTo("notify", mark);
+  const notify = await replyTo("notify", mark, (r) => r.result.ok || r.result.err?.code !== 403);
   if (!notify.result.ok) throw new Error(`notify with the grant: ${JSON.stringify(notify)}`);
   const notice = await waitFor("the notice in the state", async () => (await uiState()).pluginNotices.find((n) => n.plugin === ID));
   if (notice.name !== "Request fixture" || notice.text !== "Hello from the request fixture") {

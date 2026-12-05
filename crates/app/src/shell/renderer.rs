@@ -24,6 +24,18 @@ fn renderer_is_ui(browser: &Browser) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether `context` is the page's own JavaScript world of `frame`. CEF reports the
+/// contexts of isolated worlds too, such as one created through DevTools
+/// (`Page.createIsolatedWorld`, which the tab governor's lock probe and the sealing of a
+/// protected container's site data use), and Blink creates such a world again for every
+/// later document of the frame. The page's scripts never run there, and the login
+/// script and the clipboard guard belong once in each document.
+fn is_main_world(frame: &Frame, context: &V8Context) -> bool {
+    frame
+        .v8_context()
+        .is_some_and(|main| main.is_same(Some(&mut context.clone())) == 1)
+}
+
 wrap_render_process_handler! {
     pub struct AppRenderProcessHandler;
 
@@ -59,13 +71,13 @@ wrap_render_process_handler! {
                 renderer_router().on_context_created(browser.cloned(), frame.cloned(), context.cloned());
             } else if let Some(frame) = frame
                 && !browser.as_deref().is_some_and(renderer_is_ui)
+                && let Some(context) = context.as_deref()
+                && is_main_world(frame, context)
             {
                 // Web content: the login script and the clipboard guard first, before
                 // any page script, then ask for the cosmetic rules of the new document.
-                if let Some(context) = context.as_deref() {
-                    crate::passwords::logins::inject::install(frame, context);
-                    crate::security::clickfix::inject::install(context);
-                }
+                crate::passwords::logins::inject::install(frame, context);
+                crate::security::clickfix::inject::install(context);
                 inject::request_rules(frame);
             }
         }

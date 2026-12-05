@@ -536,7 +536,7 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
         ),
         KeyEvent::Check { op, outcome } => {
             if with_shell(|s| matches!(s.passwords.afters.get(&op), Some(After::Offer))) {
-                offer_checked(w, outcome);
+                offer_checked(w, op, outcome);
             }
         }
         KeyEvent::Password {
