@@ -17,7 +17,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { origin, cardOrigin, loginUrl, loginPassword, vaultPassword, loginUser, lockedPassword, lockedUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataBigMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child } from "../lib/harness.mjs";
+import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child, noticeText } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 import { uiTargets, newWindowUi, stateOf, commandIn, closeWindow } from "./windows.mjs";
@@ -466,7 +466,7 @@ export const fillFailureShown = check("a chosen login that cannot be filled says
     await sleep(400);
     await clickInPasswordCard(".login-row", other);
     await passwordCardGone();
-    const notice = await waitFor("notice", async () => (await uiState()).notice);
+    const notice = await waitFor("notice", noticeText);
     if (!notice.includes("could not be filled")) throw new Error(`notice: ${notice}`);
     const values = await again.eval(`[user.value, pass.value]`);
     if (values.join("") !== "") throw new Error(`filled: ${values}`);
@@ -542,7 +542,7 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
 export const clickWarning = async (label) => {
   await atRest(ui);
   const at = await ui.call((label) => {
-    const b = [...document.querySelectorAll(".sheet.warning button")].find((b) => b.textContent.trim() === label);
+    const b = [...document.querySelectorAll(".notice.warning button")].find((b) => b.textContent.trim() === label);
     if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   }, label);
   if (!at) throw new Error(`no "${label}" in the warning sheet`);
@@ -550,7 +550,7 @@ export const clickWarning = async (label) => {
 };
 
 /** The scam warning drawn in the sidebar, once shown. */
-const drawnWarning = () => ui.eval(`document.querySelector(".sheet.warning")?.innerText ?? null`);
+const drawnWarning = () => ui.eval(`document.querySelector(".notice.warning")?.innerText ?? null`);
 
 export const passwordOnAnotherSiteLocked = check("a saved password typed or sent on another site while the saved passwords are locked is warned about as one it may be, and nothing offers to save it", async () => {
   // The same pages as the check after this one, with the keyring locked: the browser
@@ -834,10 +834,10 @@ export const savedWhileLocked = check("a login saved while locked is sealed unti
 
   await unlockPasswords(keyring.id);
   // A notice that does not block anything, with the way to the review.
-  const notice = await waitFor("notice", () => ui.eval(`document.querySelector(".sheet.locked-saves")?.innerText ?? null`));
+  const notice = await waitFor("notice", () => ui.eval(`document.querySelector(".notice.locked-saves")?.innerText ?? null`));
   if (!notice.includes("1 login saved while locked was added.")) throw new Error(`notice: ${notice}`);
   if (readdirSync(queue).some((f) => f.endsWith(".item"))) throw new Error(`still queued: ${readdirSync(queue)}`);
-  await leftClick(ui, await centerOf(ui, ".sheet.locked-saves .button.primary"));
+  await leftClick(ui, await centerOf(ui, ".notice.locked-saves .button.primary"));
   await waitFor("notice gone", async () => (await uiState()).lockedSaves === null);
   await waitFor("settings on Passwords & keys", () => ui.eval(`document.querySelector(".settings-category.active")?.textContent.includes("Passwords & keys") ?? false`));
   const row = await waitFor("listed for review", () => ui.eval(`(() => {
@@ -1349,7 +1349,7 @@ export const everythingSealsSiteData = check("a protected container at level \"e
     const s = await uiState();
     return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === siteBox.keyring && !k.unlocked);
   }, 15000);
-  const notice = (await uiState()).notice;
+  const notice = await noticeText();
   if (notice?.includes("site data")) throw new Error(`the lock says: ${notice}`);
   // The internal documents never left the browser, and nothing connected ahead.
   if (internalRequests.length) throw new Error(`the server was asked for ${internalRequests.join(", ")}`);
@@ -1394,7 +1394,7 @@ export const tooMuchSiteDataKeepsThePrevious = check("a container whose sites st
     const s = await uiState();
     return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === siteBox.keyring && !k.unlocked);
   }, 15000);
-  const notice = (await uiState()).notice ?? "";
+  const notice = (await noticeText()) ?? "";
   if (!notice.includes("not its site data") || !notice.includes("64 MiB")) throw new Error(`the lock says: "${notice}"`);
   // Its cookies and tabs were sealed again; its site data is exactly what it was.
   if (sealed("state").equals(stateBefore)) throw new Error("the cookies and tabs were not sealed again");
@@ -1433,7 +1433,7 @@ export const cookiesContainerMovesToEverything = check("a protected container at
     const s = await uiState();
     return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === sealedBox.keyring && !k.unlocked);
   }, 15000);
-  const notice = (await uiState()).notice;
+  const notice = await noticeText();
   if (notice?.includes("site data")) throw new Error(`the lock says: ${notice}`);
   if (!existsSync(file)) throw new Error("no site data was sealed at the lock after the change");
 });

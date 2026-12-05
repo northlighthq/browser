@@ -109,8 +109,8 @@ export const notifyAttributed = check("a granted plugin's notice is shown with t
     throw new Error(`notice: ${JSON.stringify(notice)}`);
   }
   const shown = await waitFor("the notice shown", () => ui.eval(`(() => {
-    const n = document.querySelector('.plugin-notice-sheet[data-plugin="${ID}"]');
-    return n && { site: n.querySelector(".prompt-title")?.textContent, message: n.querySelector(".prompt-message")?.textContent };
+    const n = document.querySelector('.notice.plugin-notice[data-plugin="${ID}"]');
+    return n && { site: n.querySelector(".notice-title")?.textContent, message: n.querySelector(".notice-text")?.textContent };
   })()`));
   if (shown.site !== "Request fixture" || shown.message !== "Hello from the request fixture") {
     throw new Error(`shown: ${JSON.stringify(shown)}`);

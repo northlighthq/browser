@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin, privateToken } from "../lib/fixtures.mjs";
-import { Session, Skipped, check, command, sleep, targets, uiState, waitFor } from "../lib/harness.mjs";
+import { Session, Skipped, check, command, sleep, targets, uiState, waitFor, noticeText } from "../lib/harness.mjs";
 import { nativeKeyboard } from "../lib/keyboard.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
 
@@ -58,7 +58,7 @@ export const noPortalNotice = check("a file chooser without a portal is cancelle
   try {
     const event = await choose(s, "one");
     if (event !== "one:cancel") throw new Error(`the page got ${event}`);
-    const notice = await waitFor("notice", async () => (await uiState()).notice);
+    const notice = await waitFor("notice", noticeText);
     if (!notice.includes("xdg-desktop-portal")) throw new Error(`the notice says: ${notice}`);
     // The file system pickers end as a cancel does, not in a hang.
     const picker = await s.eval(`showOpenFilePicker().then(() => "picked", (e) => e.name)`, true);
@@ -144,7 +144,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
       answerWith(answers, { response: 0, uris: [refused] });
       event = await choose(s, "other");
       if (event !== "other:cancel") throw new Error(`for ${refused} the page got ${event}`);
-      const notice = await waitFor("notice", async () => (await uiState()).notice);
+      const notice = await waitFor("notice", noticeText);
       if (!notice.startsWith("The file chooser failed")) throw new Error(`for ${refused} the notice says ${notice}`);
       await command({ cmd: "dismiss_notice" });
     }

@@ -167,18 +167,24 @@ export let keyboardLockNotice = null;
 
 /**
  * With a stock libcef, waits for the window's notice that pages can lock the keyboard
- * and dismisses it when it stands alone, so that checks waiting for a notice of their
- * own do not take it for theirs. Joined to a notice of the profile's, it stays for the
- * check that relaunched the browser to read.
+ * and dismisses it, so that checks waiting for a notice of their own do not take it for
+ * theirs.
  */
 async function dismissKeyboardLockNotice() {
   if (!stderr.includes(STOCK_LIBCEF.keyboardLock)) return;
-  const notice = await waitFor("the keyboard lock notice", async () => {
-    const n = (await uiState()).notice;
-    return n?.includes("lock the keyboard") ? n : null;
-  });
-  keyboardLockNotice ??= notice;
-  if (notice.startsWith("This libcef lets pages lock the keyboard")) await command({ cmd: "dismiss_notice" });
+  const notice = await waitFor("the keyboard lock notice", async () =>
+    (await uiState()).notices.find((n) => n.text.includes("lock the keyboard")) ?? null,
+  );
+  keyboardLockNotice ??= notice.text;
+  await command({ cmd: "dismiss_notice", id: notice.id });
+}
+
+/**
+ * The text of the browser's message the window shows first (`UiState::notices`, most
+ * serious first, then oldest), or `null` when there is none.
+ */
+export async function noticeText() {
+  return (await uiState()).notices[0]?.text ?? null;
 }
 
 /**

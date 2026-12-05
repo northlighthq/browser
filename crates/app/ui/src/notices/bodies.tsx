@@ -101,6 +101,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   dev_tools: { title: "Developer tools", icon: () => <CodeIcon /> },
   backups: { title: "Backups", icon: () => <RestoreIcon size={16} /> },
   session: { title: "Restored tabs", icon: () => <ReloadIcon /> },
+  protection: { title: "Browser protection", icon: () => <ShieldIcon /> },
 };
 
 /** The buttons of a page's dialog or request: the answer that refuses first, when there is one. */

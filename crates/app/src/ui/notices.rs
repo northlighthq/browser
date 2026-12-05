@@ -64,6 +64,9 @@ pub(crate) enum Topic {
     Backups,
     /// Tabs restored from earlier runs.
     Session,
+    /// Something outside the browser leaves it less protected: code injected through
+    /// the environment, a libcef that lets pages lock the keyboard.
+    Protection,
 }
 
 impl Topic {
@@ -77,7 +80,8 @@ impl Topic {
             | Topic::Passwords
             | Topic::DevTools
             | Topic::Backups
-            | Topic::Session => Placement::Tray,
+            | Topic::Session
+            | Topic::Protection => Placement::Tray,
         }
     }
 }
@@ -309,7 +313,7 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
 mod tests {
     use super::*;
 
-    const EVERY_TOPIC: [Topic; 8] = [
+    const EVERY_TOPIC: [Topic; 9] = [
         Topic::Address,
         Topic::Files,
         Topic::Downloads,
@@ -318,6 +322,7 @@ mod tests {
         Topic::DevTools,
         Topic::Backups,
         Topic::Session,
+        Topic::Protection,
     ];
 
     fn kinds(slots: &[Slot], placement: Placement) -> Vec<(Kind, Option<u32>)> {
@@ -559,10 +564,11 @@ mod tests {
             plugin_notices: vec![1],
             skip_notice: true,
         };
+        let queued = w.notices.len();
         let slots = arrange(&w);
         assert_eq!(kinds(&slots, Placement::Toast), [(Kind::SkipNotice, None)]);
         // Every waiting notice has exactly one slot.
-        assert_eq!(slots.len(), 2 + EVERY_TOPIC.len() + 6 + 1 + 1);
+        assert_eq!(slots.len(), 2 + queued + 6 + 1 + 1);
     }
 
     #[test]

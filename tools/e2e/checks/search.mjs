@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin, server, secure, certProblem, suggestLog } from "../lib/fixtures.mjs";
-import { sleep, profile, stderr, waitFor, check, ui, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { sleep, profile, stderr, waitFor, check, ui, uiState, command, activeTitle, noticeText } from "../lib/harness.mjs";
 
 export const historySuggestions = check("address-bar suggestions come from this session's pages", async () => {
   await command({ cmd: "suggest", input: "fixture find" });
@@ -47,12 +47,12 @@ export const credentialsNotOpened = check("credentials typed in the address bar 
   for (const input of ["user:hunter2@127.0.0.1", `http://user:hunter2@127.0.0.1:${server.address().port}/one.html`]) {
     const answer = await command({ cmd: "navigate", input });
     if (!String(answer).startsWith("ok")) throw new Error(`navigate answered ${answer}`);
-    const notice = await waitFor("notice", async () => (await uiState()).notice);
+    const notice = await waitFor("notice", noticeText);
     if (!notice.includes("user name or password") || notice.includes("hunter2")) throw new Error(`notice: ${notice}`);
     await sleep(300);
     if ((await uiState()).url !== before) throw new Error(`went to ${(await uiState()).url}`);
     await command({ cmd: "dismiss_notice" });
-    await waitFor("notice dismissed", async () => (await uiState()).notice === null);
+    await waitFor("notice dismissed", async () => (await noticeText()) === null);
   }
   if (stderr.includes("hunter2")) throw new Error("the password reached the log");
 });

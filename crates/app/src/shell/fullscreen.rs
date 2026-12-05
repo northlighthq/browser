@@ -44,7 +44,7 @@ pub(super) fn report_keyboard_lock() {
         eprintln!(
             "warning: this libcef lets pages lock the keyboard; a page that was fullscreen can then keep the browser's shortcuts and Ctrl+Shift+L until it unlocks or is left"
         );
-        notice_at_start(KEYBOARD_LOCK_NOTICE);
+        protection_notice(KEYBOARD_LOCK_NOTICE);
     }
 }
 

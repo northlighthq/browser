@@ -12,7 +12,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin, privateToken, lockedKeyring, containerToken } from "../lib/fixtures.mjs";
-import { sleep, profile, targets, waitFor, Session, check, ui, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, targets, waitFor, Session, check, ui, uiState, command, noticeText } from "../lib/harness.mjs";
 import { centerOf, rightClick } from "../lib/input.mjs";
 import { openMenu, chooseItem } from "../lib/surface.mjs";
 import { uiTargets, newWindowUi, stateOf, closeWindow } from "./windows.mjs";
@@ -303,13 +303,13 @@ export const protectedContainerRefused = check("a protected container is not ope
   await command({ cmd: "new_container_tab", container: 7 });
   // Its keyring is not in the profile (the fixture names a made-up id), so nothing can
   // open it.
-  const notice = await waitFor("notice", async () => (await uiState()).notice);
+  const notice = await waitFor("notice", noticeText);
   if (!notice.includes("Bank") || !notice.includes("keyring")) throw new Error(`notice: ${notice}`);
   await waitFor("notice shown", () => ui.eval(`!!document.querySelector('.notice')`));
   if ((await uiState()).tabs.length !== before) throw new Error("a tab was opened");
   if (existsSync(join(profile, "container-7"))) throw new Error("the locked container got a directory");
   await command({ cmd: "dismiss_notice" });
-  await waitFor("notice dismissed", async () => (await uiState()).notice === null);
+  await waitFor("notice dismissed", async () => (await noticeText()) === null);
 });
 
 export const deleteContainer = check("deleting a container closes its tabs and forgets it", async () => {

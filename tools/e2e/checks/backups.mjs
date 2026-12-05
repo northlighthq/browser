@@ -15,7 +15,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, sta
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin, loginPassword, loginUser, privateToken, vaultPassword } from "../lib/fixtures.mjs";
-import { child, profile, stderr, waitFor, check, step, relaunch, ui, uiState, command, useProfile } from "../lib/harness.mjs";
+import { child, profile, stderr, waitFor, check, step, relaunch, ui, uiState, command, useProfile, noticeText } from "../lib/harness.mjs";
 import { clipboardText, passwordsKeyring, unlockPasswords } from "./passwords.mjs";
 
 // The page bookmarked for the export: its address is unique, so finding it in the backup
@@ -85,7 +85,7 @@ export const settingsRestored = check("damaged settings are reported at start an
   const broken = join(profile, "backups", "broken");
   const kept = existsSync(broken) ? readdirSync(broken).filter((n) => readFileSync(join(broken, n), "utf8") === damaged) : [];
   if (kept.length !== 1) throw new Error(`the damaged file is kept ${kept.length} times`);
-  const notice = await waitFor("the notice", async () => (await uiState()).notice);
+  const notice = await waitFor("the notice", noticeText);
   if (!notice.startsWith("Settings.json could not be read") || !notice.includes("restored from the snapshot of")) {
     throw new Error(`the notice says: ${notice}`);
   }

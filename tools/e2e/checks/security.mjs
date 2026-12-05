@@ -113,7 +113,7 @@ export const pageCommandsLeaveClipboard = check("a disguised command a page copi
       if (warning.kind !== "clipboard_command" || warning.site !== "127.0.0.1" || warning.text !== expected) {
         throw new Error(`warning: ${JSON.stringify(warning)}`);
       }
-      const shown = await waitFor("the command in the sheet", () => ui.eval(`document.querySelector(".sheet.warning code")?.textContent ?? null`));
+      const shown = await waitFor("the command in the warning", () => ui.eval(`document.querySelector(".notice.warning code")?.textContent ?? null`));
       if (button === "#bad" && shown !== clickfixHidden) throw new Error(`shown: ${JSON.stringify(shown)}`);
       // After the second removal.
       await sleep(800);
