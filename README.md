@@ -195,4 +195,15 @@ Please report security issues privately to the maintainers rather than in a publ
 
 ## License
 
-Not yet decided.
+The browser is free software under the GNU General Public License, version 3 or (at
+your option) any later version (`GPL-3.0-or-later`, [LICENSE](LICENSE)): the crates
+`app`, `vault`, `sealer`, `plugins`, `import` and `winmain`, and everything in this
+repository that does not say otherwise.
+
+The pieces plugin and theme authors build on are under `MIT OR Apache-2.0`
+([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)), so plugins and themes
+can use any license: the crates `ipc`, `package`, `devkit`, `theme` and `host`, the
+JavaScript SDK in `sdk/js` and the example plugins in `examples/plugins`.
+
+Each crate's `Cargo.toml` (and `sdk/js/package.json`) states its license. See
+`docs/adr/0053-gpl-for-the-browser.md` for the reasons.

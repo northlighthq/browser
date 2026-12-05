@@ -644,6 +644,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The browser is free software under the GNU GPL, version 3 or later; the plugin and
+  theme kit (`ipc`, `package`, `devkit`, `theme`, `host`, the JavaScript SDK) is under
+  MIT OR Apache-2.0, so plugins and themes can use any license.
 - The login dropdown shows saved logins with an account symbol and suggests a password
   with a key, in clearer contrast, and draws no rule above "Manage passwords…".
 - Plugin widgets and dialogs name their plugin beside a plugin symbol, no longer a grey
