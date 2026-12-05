@@ -281,9 +281,11 @@ export const pageKeepsSaveAndBookmarkChords = check("Ctrl+S saves the page and C
     await chord("d", 0x44);
     await waitFor("bookmark removed by Ctrl+D", async () => (await bookmarked()) === false);
     const saved = copies();
+    const listed = async () => (await uiState()).downloads.filter((d) => d.name.startsWith("Fixture Menu")).length;
+    const listedBefore = await listed();
     await chord("s", 0x53);
     await waitFor("saved by Ctrl+S", async () => copies() === saved + 1);
-    await waitFor(`${name} listed`, async () => (await uiState()).downloads.filter((d) => d.name.startsWith("Fixture Menu")).length >= 2);
+    await waitFor(`${name} listed`, async () => (await listed()) === listedBefore + 1);
     await page.eval("window.taken = 0; addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 's' || e.key === 'd')) { e.preventDefault(); window.taken++; } })");
     await chord("s", 0x53);
     await chord("d", 0x44);
