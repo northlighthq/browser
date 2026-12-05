@@ -456,6 +456,9 @@ pub(super) fn perform(
                 .ok_or_else(|| "this page has no source to show".to_string())?;
             return open_from_source(&source);
         }
+        MenuAction::PageSave => {
+            save_page(&page.ok_or_else(|| need("a page"))?.browser)?;
+        }
         MenuAction::PagePrint => {
             let page = page.ok_or_else(|| need("a page"))?;
             if !print_page(&page.browser) {

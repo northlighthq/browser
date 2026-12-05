@@ -139,6 +139,7 @@ actions! {
     ImageDownload = "image.download",
     ImageCopyAddress = "image.copy_address",
     ImageCopy = "image.copy",
+    PageSave = "page.save",
     MediaOpenInNewTab = "media.open_in_new_tab",
     MediaDownload = "media.download",
     MediaCopyAddress = "media.copy_address",

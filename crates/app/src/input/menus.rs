@@ -1072,6 +1072,7 @@ const ENTRIES: &[Entry] = &[
     item(C::Page, 0, A::NavStop, "Stop").when("loading").icon(I::Close),
     item(C::Page, 1, A::PageCopyAddress, "Copy page address").when("page.has_address").icon(I::Link),
     item(C::Page, 1, A::PageViewSource, "View page source").when("page.has_source").icon(I::Code),
+    item(C::Page, 1, A::PageSave, "Save page").when("page.has_source").icon(I::Download),
     item(C::Page, 1, A::PagePrint, "Print…").icon(I::Print),
     // Zoom acts on the active page, which a split view's other page is not.
     inline(C::Page, 2, Generator::Zoom).when("page.active"),

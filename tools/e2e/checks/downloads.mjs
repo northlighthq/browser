@@ -1,5 +1,5 @@
-// Downloads: a sanitized file name, the downloads sheet and its menu, and printing,
-// which saves a PDF in the download folder.
+// Downloads: a sanitized file name, the downloads sheet and its menu, printing, which
+// saves a PDF in the download folder, and saving a page there as MHTML.
 //
 // Order: "downloads are saved with a sanitized name" must download the run's first
 // file; printing and "downloads that are programs in disguise" download more later.
@@ -10,7 +10,7 @@ import { basename, join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
 import { downloads, downloadsBefore, waitFor, check, ui, surf, uiState, command, allTargets, targets, Session, sleep, Skipped, windows } from "../lib/harness.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
-import { findItem, labelsOf, openMenu, menuClosed, drawnMenu, chooseItem } from "../lib/surface.mjs";
+import { findItem, labelsOf, openMenu, menuClosed, drawnMenu, chooseItem, surfaceAway } from "../lib/surface.mjs";
 
 export const sanitizedName = check("downloads are saved with a sanitized name", async () => {
   await command({ cmd: "navigate", input: `${origin}/report.txt` });
@@ -216,4 +216,37 @@ export const disguisedPrograms = check("downloads that are programs in disguise 
     if ((await uiState()).active !== before) await command({ cmd: "close_tab", id: null });
     await command({ cmd: "activate", id: before, focus: true });
   }
+});
+
+export const savePageMhtml = check("the page menu saves the page as one MHTML file in the download folder", async () => {
+  // Page.captureSnapshot is experimental (navigation/saved_page.rs): a CEF bump that
+  // drops it or changes its answer fails here.
+  const url = `${origin}/menu.html`;
+  const name = "Fixture Menu.mhtml";
+  const before = (await uiState()).active;
+  const old = new Set(readdirSync(downloads));
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("menu page shown", async () => {
+    const st = await uiState();
+    return st.active !== before && st.url === url && st.active;
+  });
+  const target = await waitFor("menu page target", async () => (await targets()).find((x) => x.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  try {
+    await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+    await rightClick(page, { x: 300, y: 5 });
+    await chooseItem(await openMenu("page"), "Save page");
+  } finally {
+    page.close();
+  }
+  await surfaceAway();
+  const saved = await waitFor(`${name} saved`, async () => readdirSync(downloads).find((f) => !old.has(f) && f.startsWith("Fixture Menu")));
+  if (saved !== name) throw new Error(`the page was saved as ${saved}, not ${name}`);
+  await waitFor(`${name} listed`, async () => (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
+  const text = readFileSync(join(downloads, name), "latin1");
+  if (!text.includes("multipart/related") || !text.includes(`Snapshot-Content-Location: ${url}`) || !text.includes("Fixture Menu")) {
+    throw new Error(`${name} is not an MHTML snapshot of ${url}: ${text.slice(0, 200)}`);
+  }
+  await command({ cmd: "close_tab", id: tab });
+  await waitFor("menu page closed", async () => !(await uiState()).tabs.some((t) => t.id === tab));
 });

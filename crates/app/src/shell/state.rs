@@ -207,6 +207,9 @@ pub(super) struct Shell {
     pub(super) next_image_copy: u32,
     pub(super) latest_image_copy: u32,
     pub(super) next_image_message: i32,
+    /// The page being saved, and the id of the next snapshot message (see `page_save`).
+    pub(super) page_save: Option<PageSave>,
+    pub(super) next_save_message: i32,
     /// Id of the next DevTools message that styles a PDF viewer (see `pdf_viewer`).
     pub(super) next_viewer_message: i32,
     /// Print jobs whose PDF is being copied to the download folder, by download id,
