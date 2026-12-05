@@ -951,6 +951,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Clicking a `mailto:`, `tel:` or other link to another program no longer replaces
+  the page with an error page, losing what was typed into it. The tab asks whether to
+  open the link in the desktop's program for it. A page cannot open one without a
+  click, and links to schemes whose programs have been used to run code from a link
+  (`ms-msdt:`, `search-ms:` and a few others) are never opened.
 - Importing from Firefox reads its bookmarks and cookies again: databases Firefox
   keeps in write-ahead-log mode (all of its own) failed with "not a readable
   database: unable to open database file".

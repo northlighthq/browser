@@ -131,6 +131,7 @@ use tab_views::*;
 use workspaces::*;
 
 // What the UI page draws over the window, and what it asks the user.
+mod external_links;
 mod menu;
 mod overlay;
 mod passwords;
@@ -138,6 +139,7 @@ mod prompt_queue;
 mod site_cards;
 mod site_permissions;
 mod warnings;
+use external_links::*;
 use menu::*;
 use overlay::*;
 use prompt_queue::*;
