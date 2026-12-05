@@ -51,7 +51,12 @@ export const [ui, setUi] = createStore<UiState>({
     },
     // The defaults of `scam::Choices`.
     scam: { password_reuse: true, clipboard_commands: true, lookalikes: true, dialog_floods: true, disguised_downloads: true },
-    filters: { lists: [], updating: false, error: null },
+    filters: {
+      lists: [],
+      updating: false,
+      error: null,
+      scriptlets: { enabled: false, version: null, commit: null, downloading: false, error: null, updatesOff: null },
+    },
     downloadDir: "",
     customDownloadDir: false,
     memoryBudgetMb: null,

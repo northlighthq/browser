@@ -142,6 +142,7 @@ name = "app"
 version = "0.0.1"
 dependencies = [
  "adblock",
+ "base64",
  "cef",
  "getrandom 0.4.3",
  "idna",

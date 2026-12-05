@@ -234,6 +234,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::SetScamProtection { scam } => set_scam_protection(scam),
         Command::AnswerWarning { id, answer } => answer_warning(id, answer),
         Command::SetFilterList { list, enabled } => set_filter_list(list, enabled),
+        Command::SetScriptlets { enabled } => set_scriptlets(enabled),
         Command::UpdateFilterLists => {
             shield::update_now();
             Ok(())

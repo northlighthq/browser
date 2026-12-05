@@ -76,6 +76,48 @@ const filesPage = `<!doctype html><title>Fixture Files</title>
       });
     }</script>`;
 
+// Scriptlets in uBlock Origin's resource module layout (registerScriptlet calls),
+// written for this suite: the browser downloads them through
+// --test-scriptlet-resources instead of uBlock Origin's code. `e2e-mark` leaves a mark
+// and a value on the page's window (the document has no element yet when scriptlets
+// run); `trusted-e2e-mark` may run only from a trusted list (uBlock filters, Quick
+// fixes).
+export const scriptletModule = `import { registerScriptlet } from './base.js';
+export function e2eMarkFn(key, value) {
+    const marks = window.e2eMarks ?? (window.e2eMarks = {});
+    marks[key] = (marks[key] ?? '') + value + ';';
+}
+registerScriptlet(e2eMarkFn, { name: 'e2e-mark.fn' });
+function e2eMark(value = '') {
+    e2eMarkFn('e2eScriptlet', value);
+    Object.defineProperty(window, 'e2eScriptletValue', { value, configurable: true });
+}
+registerScriptlet(e2eMark, {
+    name: 'e2e-mark.js',
+    dependencies: [ e2eMarkFn ],
+    world: 'MAIN',
+});
+function trustedE2eMark(value = '') {
+    e2eMarkFn('e2eTrusted', value);
+}
+registerScriptlet(trustedE2eMark, {
+    name: 'trusted-e2e-mark.js',
+    requiresTrust: true,
+    dependencies: [ e2eMarkFn ],
+});
+`;
+/** The scriptlet file's path in the release the browser is pointed at. */
+const scriptletPath = "src/js/resources/e2e.js";
+/**
+ * How often the scriptlet file was fetched, and whether it is served altered (its hash
+ * then differs from the one the browser accepts).
+ */
+export const scriptletFixture = { requests: 0, tampered: false };
+/** The --test-scriptlet-resources value, set by `startFixtures`. */
+export let scriptletSource = null;
+/** Names a scriptlet could leave on the page's window if its wrapper leaked them. */
+const scriptletInternals = ["scriptletGlobals", "e2eMark", "e2eMarkFn", "trustedE2eMark"];
+
 const pages = {
   "/one.html": "<!doctype html><title>Fixture One</title><p>one</p>",
   // A fake check that copies a disguised command (two ways), and a page that copies an
@@ -116,6 +158,13 @@ const pages = {
   // Elements for the cosmetic rules of the seeded list (see `filterList`). No script: the
   // rules must apply to pages that run none.
   "/cosmetic.html": `<!doctype html><title>Fixture Cosmetic</title>${cosmeticElements()}`,
+  // What the page's first script sees: the marks and value scriptlets leave (they run
+  // before it, in the page's own world), and none of their internals.
+  "/scriptlet.html": `<!doctype html><title>Fixture Scriptlet</title><script>
+    window.seen = JSON.stringify({ mark: window.e2eMarks?.e2eScriptlet ?? null,
+      value: window.e2eScriptletValue ?? null, trusted: window.e2eMarks?.e2eTrusted ?? null,
+      leaked: ${JSON.stringify(scriptletInternals)}.filter((n) => n in window) });
+  </script>`,
   "/csp.html": `<!doctype html><title>Fixture CSP</title>${cosmeticElements()}`,
   "/frame.html": `<!doctype html><title>Fixture Frame</title><iframe src="/cosmetic.html"></iframe>`,
   // Pages that change their address without loading a new document, early and after load.
@@ -148,6 +197,9 @@ function filterList() {
     "! Site-specific rule, and a site exception for the generic class rule",
     "127.0.0.1##.e2e-site-ad",
     "localhost#@#.e2e-generic-ad",
+    "! Scriptlets (checks/shield.mjs): one for the site, and a trusted one this list may not run",
+    "127.0.0.1##+js(e2e-mark, hello)",
+    "127.0.0.1##+js(trusted-e2e-mark, easy)",
   ];
   // A stored list needs at least 100 rules (see `shield::lists::MIN_RULES`).
   for (let i = 0; i < 120; i++) rules.push(`||e2e-padding-${i}.invalid^`);
@@ -370,6 +422,18 @@ export const server = createServer((req, res) => {
       "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
     return;
   }
+  // Any query: each visit has an address of its own (checks/shield.mjs).
+  if (path === "/scriptlet.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(pages[path]);
+    return;
+  }
+  if (path === `/scriptlets/${"0".repeat(40)}/${scriptletPath}`) {
+    scriptletFixture.requests++;
+    res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
+    res.end(scriptletFixture.tampered ? scriptletModule.replace("e2eScriptlet", "e2eAltered") : scriptletModule);
+    return;
+  }
   if (path === "/cached.js") {
     // A script the HTTP cache may keep for an hour: a reload uses the kept copy, a
     // reload that bypasses the cache fetches it again.
@@ -428,6 +492,7 @@ export async function startFixtures() {
   origin = `http://127.0.0.1:${server.address().port}`;
   cardOrigin = `http://localhost:${server.address().port}`;
   loginUrl = `${origin}/login.html`;
+  scriptletSource = `${origin}/scriptlets|${scriptletPath}=${createHash("sha256").update(scriptletModule).digest("hex")}`;
   certDir = mkdtempSync(join(tmpdir(), "browser-e2e-cert-"));
   try {
     execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
@@ -521,4 +586,11 @@ export function seedProfile(profile) {
   writeFileSync(join(profile, "filter-lists", "easylist.txt"), filterList());
   writeFileSync(join(profile, "filter-lists", "easyprivacy.txt"), filterList().replace("end-to-end test list", "second list"));
   writeFileSync(join(profile, "filter-lists", "phishing-filter.txt"), threatList());
+  // uBlock Origin's lists, off until scriptlets are turned on, which turns them on: a
+  // trusted scriptlet from Quick fixes.
+  const ublockList = (title, extra) => [`! Title: ${title}`, ...extra,
+    ...Array.from({ length: 120 }, (_, i) => `||${title.replace(/\W/g, "")}-${i}.invalid^`)].join("\n") + "\n";
+  writeFileSync(join(profile, "filter-lists", "ublock-filters.txt"), ublockList("end-to-end uBlock filters", []));
+  writeFileSync(join(profile, "filter-lists", "ublock-quick-fixes.txt"),
+    ublockList("end-to-end quick fixes", ["127.0.0.1##+js(trusted-e2e-mark, quick)"]));
 }

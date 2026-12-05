@@ -455,6 +455,11 @@ pub enum Command {
         list: FilterList,
         enabled: bool,
     },
+    /// Turns scriptlets on (which downloads uBlock Origin's code and turns on its lists)
+    /// or off (which removes the downloaded code).
+    SetScriptlets {
+        enabled: bool,
+    },
     /// Downloads the enabled filter lists now.
     UpdateFilterLists,
     /// Allows ads on the active tab's site for this session (and reloads it), or blocks
@@ -1269,6 +1274,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetPrivacy { .. }
         | Command::SetScamProtection { .. }
         | Command::SetFilterList { .. }
+        | Command::SetScriptlets { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
         | Command::SetChromiumOption { .. }
@@ -2077,6 +2083,7 @@ mod tests {
                 list: FilterList::EasyList,
                 enabled: false,
             },
+            Command::SetScriptlets { enabled: true },
             Command::UpdateFilterLists,
             Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },

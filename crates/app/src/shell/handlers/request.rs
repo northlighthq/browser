@@ -29,9 +29,13 @@ wrap_request_handler! {
                 return 0;
             };
             let url = CefString::from(&request.url()).to_string();
-            i32::from(
-                threat_navigation(browser, frame, &url) || lookalike_navigation(browser, frame, &url),
-            )
+            let cancel = threat_navigation(browser, frame, &url) || lookalike_navigation(browser, frame, &url);
+            if !cancel {
+                // The site's scriptlets go ahead to the frame when its renderer will
+                // show the new document, so they run before its first script there.
+                inject::before_browse(browser, frame, &url);
+            }
+            i32::from(cancel)
         }
 
         // Called on the UI thread when the renderer of a tab's page ends without the

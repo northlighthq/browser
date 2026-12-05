@@ -49,6 +49,9 @@ pub struct Settings {
     pub ad_blocking: bool,
     /// Filter lists in use, from the fixed catalog (never a URL: see `shield::lists`).
     pub filter_lists: Vec<FilterList>,
+    /// Run scriptlets (`##+js` rules) with uBlock Origin's code, which is downloaded only
+    /// once this is on (see `shield::scriptlets`). Off unless the user turns it on.
+    pub scriptlets: bool,
     /// Where downloads are saved; `None`: the system's download directory.
     pub download_dir: Option<PathBuf>,
     /// Memory budget of the tab governor in MiB (Linux); `None`: the default.
@@ -173,6 +176,7 @@ impl Default for Settings {
             remote_suggestions: false,
             ad_blocking: true,
             filter_lists: FilterList::DEFAULT.to_vec(),
+            scriptlets: false,
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
@@ -556,6 +560,9 @@ mod tests {
     fn blocking_is_on_by_default() {
         assert!(Settings::default().ad_blocking);
         assert!(parse("{}").unwrap().ad_blocking);
+        // Scriptlets download uBlock Origin's code: only after the user turns them on.
+        assert!(!Settings::default().scriptlets);
+        assert!(!parse("{}").unwrap().scriptlets);
     }
 
     #[test]
@@ -913,6 +920,7 @@ mod tests {
             remote_suggestions: true,
             ad_blocking: false,
             filter_lists: vec![FilterList::UblockFilters],
+            scriptlets: true,
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),
             follow_system: true,

@@ -21,6 +21,9 @@ pub enum FilterList {
     EasyList,
     EasyPrivacy,
     UblockFilters,
+    /// uBlock Origin's short-lived fixes, most of them scriptlets for sites that change
+    /// often (video sites among them).
+    UblockQuickFixes,
     EasyListGermany,
     ListeFr,
     EasyListSpanish,
@@ -36,10 +39,11 @@ pub enum FilterList {
 
 impl FilterList {
     /// Every list, in the order the settings show them.
-    pub const ALL: [FilterList; 11] = [
+    pub const ALL: [FilterList; 12] = [
         FilterList::EasyList,
         FilterList::EasyPrivacy,
         FilterList::UblockFilters,
+        FilterList::UblockQuickFixes,
         FilterList::EasyListGermany,
         FilterList::ListeFr,
         FilterList::EasyListSpanish,
@@ -66,6 +70,9 @@ impl FilterList {
             FilterList::UblockFilters => {
                 "https://ublockorigin.github.io/uAssets/filters/filters.txt"
             }
+            FilterList::UblockQuickFixes => {
+                "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"
+            }
             FilterList::EasyListGermany => {
                 "https://easylist.to/easylistgermany/easylistgermany.txt"
             }
@@ -90,6 +97,21 @@ impl FilterList {
             }
         }
     }
+
+    /// Whether the list may use scriptlets that only uBlock Origin's own lists may use
+    /// (`trusted-` ones, which can set cookies or rewrite responses), as uBlock Origin
+    /// allows them only from its own lists. See `scriptlets::modules::TRUSTED`.
+    pub fn is_trusted(self) -> bool {
+        matches!(
+            self,
+            FilterList::UblockFilters | FilterList::UblockQuickFixes
+        )
+    }
+
+    /// The lists that scriptlets mostly come from, turned on with them: EasyList has
+    /// none, and most of the rules for video sites are in uBlock Origin's lists.
+    pub const SCRIPTLET_LISTS: [FilterList; 2] =
+        [FilterList::UblockFilters, FilterList::UblockQuickFixes];
 
     /// Whether this is a threat list: matched against the addresses tabs navigate to,
     /// never against a page's requests, and shown as the browser's own page.
@@ -149,6 +171,7 @@ impl FilterList {
             FilterList::EasyList => "EasyList (ads)",
             FilterList::EasyPrivacy => "EasyPrivacy (trackers)",
             FilterList::UblockFilters => "uBlock filters",
+            FilterList::UblockQuickFixes => "uBlock filters – Quick fixes",
             FilterList::EasyListGermany => "EasyList Germany",
             FilterList::ListeFr => "Liste FR",
             FilterList::EasyListSpanish => "EasyList Spanish",
@@ -166,6 +189,7 @@ impl FilterList {
             FilterList::EasyList => "easylist.txt",
             FilterList::EasyPrivacy => "easyprivacy.txt",
             FilterList::UblockFilters => "ublock-filters.txt",
+            FilterList::UblockQuickFixes => "ublock-quick-fixes.txt",
             FilterList::EasyListGermany => "easylist-germany.txt",
             FilterList::ListeFr => "liste-fr.txt",
             FilterList::EasyListSpanish => "easylist-spanish.txt",
@@ -196,7 +220,7 @@ const MANIFEST_FILE: &str = "engine.json";
 /// Version of what this module writes next to the engine. Raise it when the way the
 /// engine is built changes (for example a parse option or an adblock crate feature), so
 /// that engines built the old way are rebuilt from the stored lists.
-const ENGINE_FORMAT: u32 = 2;
+const ENGINE_FORMAT: u32 = 3;
 
 /// Checks a downloaded list before it replaces the stored one. Returns why it was refused.
 pub fn validate(text: &str) -> Result<(), String> {
@@ -241,13 +265,35 @@ pub fn needs_download(age: Option<Duration>) -> bool {
     age.is_none_or(|age| age >= MAX_AGE)
 }
 
-/// Compiles lists into an engine. Rules the engine cannot parse are skipped by the
-/// engine itself; cosmetic selectors are checked with a CSS parser (the crate's
-/// `css-validation` feature), so a selector that would end its rule early is dropped.
+/// Compiles lists into an engine, none of them trusted (see [`compile_catalog`]).
 pub fn compile(lists: impl IntoIterator<Item = String>) -> Engine {
     let mut filters = FilterSet::new(false);
     for list in lists {
         filters.add_filter_list(list, ParseOptions::default());
+    }
+    Engine::new_with_filter_set(filters)
+}
+
+/// Compiles catalog lists into an engine. Rules the engine cannot parse are skipped by
+/// the engine itself; cosmetic selectors are checked with a CSS parser (the crate's
+/// `css-validation` feature), so a selector that would end its rule early is dropped.
+/// Only the rules of [`FilterList::is_trusted`] lists carry the permission that trusted
+/// scriptlets need; the engine refuses such a scriptlet from any other list.
+pub fn compile_catalog(lists: impl IntoIterator<Item = (FilterList, String)>) -> Engine {
+    let mut filters = FilterSet::new(false);
+    for (list, text) in lists {
+        let permissions = if list.is_trusted() {
+            super::scriptlets::modules::TRUSTED
+        } else {
+            adblock::resources::PermissionMask::default()
+        };
+        filters.add_filter_list(
+            text,
+            ParseOptions {
+                permissions,
+                ..ParseOptions::default()
+            },
+        );
     }
     Engine::new_with_filter_set(filters)
 }

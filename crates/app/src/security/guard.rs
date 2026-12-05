@@ -69,6 +69,10 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // Test double: sends file chooser requests to another D-Bus bus (`system::portal`),
     // whose owner then decides which files pages are given.
     "portal-bus",
+    // Test double: replaces uBlock Origin's reviewed scriptlet code with files from a
+    // URL and hashes of the caller's choice (`shield::scriptlets::Source::test`), which
+    // the browser would then run in the pages of every site its lists name.
+    "test-scriptlet-resources",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:

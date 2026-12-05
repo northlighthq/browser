@@ -11,8 +11,24 @@
 //! CEF does not guarantee delivery of process messages: an answer sent while a frame's new
 //! document is still being set up can be lost. So the load-end message asks again for
 //! the document-start rules when the frame has not received them.
+//!
+//! Scriptlets must run before the page's own scripts, so they cannot wait for an answer
+//! at document start. The browser sends them ahead instead ([`MSG_SCRIPTLETS`]) when a
+//! frame is about to navigate to a page of its own site, whose renderer stays the same.
+//! The renderer keeps the last script per browser and site and runs it in the main world
+//! as each document of that site starts. A renderer gets only the scripts of the site it
+//! shows or is navigating to (renderers are locked to one site), computed from public
+//! filter lists and the user's choices for that site and page, never another site's.
+//!
+//! A document in a renderer of its own (a navigation to another site, a new tab, a frame
+//! of another site inside a page) gets its scriptlets from the document-start request
+//! instead, and they run late, when the answer arrives, after the page's first scripts.
+//! Sending them ahead does not help there: CEF connects a frame created in a new renderer
+//! only when its document commits, and delivers what was sent to it before then only
+//! after the document's script context exists (measured with CEF 158; see
+//! `docs/adr/0054-*`).
 
-use super::cosmetic::{self, MAX_URL_LEN, MSG_CLASSES, MSG_REQUEST, MSG_RULES};
+use super::cosmetic::{self, MAX_URL_LEN, MSG_CLASSES, MSG_REQUEST, MSG_RULES, MSG_SCRIPTLETS};
 use cef::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,6 +36,10 @@ use std::collections::HashMap;
 /// Most frames remembered by [`STARTED`]; beyond it the record is cleared, which only
 /// costs rules added twice to a frame.
 const MAX_STARTED: usize = 256;
+
+/// Most scriptlet scripts a renderer keeps (one per browser and site); beyond it they
+/// are cleared, which only costs the next document a late start.
+const MAX_SCRIPTLET_SITES: usize = 32;
 
 /// What a frame's document got at document start.
 struct Started {
@@ -35,17 +55,77 @@ thread_local! {
     /// Renderer: frames (by identifier) whose current document received its
     /// document-start rules.
     static STARTED: RefCell<HashMap<String, Started>> = RefCell::new(HashMap::new());
+    /// Renderer: the scriptlet script for the next documents of a site in a browser, as
+    /// the browser last sent it (empty: none applies).
+    static SCRIPTLETS: RefCell<HashMap<(i32, String), String>> = RefCell::new(HashMap::new());
+    /// Renderer: frames (by identifier) whose current document's scriptlets are settled
+    /// (run, or known to be none), with that document's site.
+    static SCRIPTLETS_RAN: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
 
 /// Renderer: asks the browser for the rules of `frame`, whose script context was just
-/// created.
-pub fn request_rules(frame: &Frame) {
+/// created, and for its scriptlets if they were not sent ahead (`scriptlets_settled`).
+pub fn request_rules(frame: &Frame, scriptlets_settled: bool) {
     let url = CefString::from(&frame.url()).to_string();
     if cosmetic::applies_to(&url) && url.len() <= MAX_URL_LEN {
         send(frame, ProcessId::BROWSER, MSG_REQUEST, |args| {
             args.set_string(0, Some(&CefString::from(url.as_str())));
+            args.set_bool(1, i32::from(!scriptlets_settled));
         });
     }
+}
+
+/// Renderer: runs the scriptlets the browser sent ahead for the site of `frame`'s new
+/// document in `browser`, in `context` (the document's main world, just created, before
+/// any page script). Returns whether they were settled: run, known to be none, or not
+/// applicable (not a web page); `false` when nothing was sent ahead, and the
+/// document-start request then asks for them.
+pub fn run_scriptlets(browser: &Browser, frame: &Frame, context: &V8Context) -> bool {
+    let id = CefString::from(&frame.identifier()).to_string();
+    SCRIPTLETS_RAN.with(|r| r.borrow_mut().remove(&id));
+    let url = CefString::from(&frame.url()).to_string();
+    if !cosmetic::applies_to(&url) || url.len() > MAX_URL_LEN {
+        return true;
+    }
+    let Some(site) = super::site(&url) else {
+        return true;
+    };
+    let script = SCRIPTLETS.with(|s| {
+        s.borrow()
+            .get(&(browser.identifier(), site.clone()))
+            .cloned()
+    });
+    let Some(script) = script else {
+        return false;
+    };
+    if !script.is_empty() && context.enter() == 1 {
+        // Each scriptlet catches its own errors; a page can make one fail, never reach
+        // its functions, which are all local to the script.
+        eval(context, &script);
+        context.exit();
+    }
+    mark_scriptlets_ran(&id, site);
+    true
+}
+
+fn mark_scriptlets_ran(id: &str, site: String) {
+    SCRIPTLETS_RAN.with(|r| {
+        let mut ran = r.borrow_mut();
+        if ran.len() >= MAX_STARTED {
+            ran.clear();
+        }
+        ran.insert(id.to_string(), site);
+    });
+}
+
+fn keep_scriptlets(browser: i32, site: String, script: String) {
+    SCRIPTLETS.with(|s| {
+        let mut scripts = s.borrow_mut();
+        if scripts.len() >= MAX_SCRIPTLET_SITES {
+            scripts.clear();
+        }
+        scripts.insert((browser, site), script);
+    });
 }
 
 /// Renderer: sends the classes and ids of `frame`, which has finished loading, so the
@@ -66,7 +146,12 @@ pub fn report_classes(frame: &Frame) {
     })
     .flatten()
     .unwrap_or_default();
-    if started.is_some() && classes.is_empty() && ids.is_empty() {
+    // The answer that carries late scriptlets can be lost like the rules' (see the
+    // module docs): a document whose scriptlets are not settled asks again.
+    let id = CefString::from(&frame.identifier()).to_string();
+    let scriptlets_settled = super::site(&url)
+        .is_some_and(|site| SCRIPTLETS_RAN.with(|r| r.borrow().get(&id) == Some(&site)));
+    if started.is_some() && scriptlets_settled && classes.is_empty() && ids.is_empty() {
         return;
     }
     send(frame, ProcessId::BROWSER, MSG_CLASSES, |args| {
@@ -74,13 +159,29 @@ pub fn report_classes(frame: &Frame) {
         args.set_list(1, string_list(&classes).as_mut());
         args.set_list(2, string_list(&ids).as_mut());
         args.set_bool(3, i32::from(started.is_none()));
+        args.set_bool(4, i32::from(!scriptlets_settled));
     });
 }
 
-/// Renderer: adds the rules of a [`MSG_RULES`] message to its frame. Returns whether the
-/// message was one of ours.
-pub fn on_renderer_message(frame: Option<&Frame>, message: &ProcessMessage) -> bool {
-    if CefString::from(&message.name()).to_string() != MSG_RULES {
+/// Renderer: keeps the scriptlets of a [`MSG_SCRIPTLETS`] message, and adds the rules of
+/// a [`MSG_RULES`] message to its frame. Returns whether the message was one of ours.
+pub fn on_renderer_message(
+    browser: Option<&Browser>,
+    frame: Option<&Frame>,
+    message: &ProcessMessage,
+) -> bool {
+    let name = CefString::from(&message.name()).to_string();
+    if name == MSG_SCRIPTLETS {
+        if let (Some(browser), Some(args)) = (browser, message.argument_list()) {
+            let url = CefString::from(&args.string(0)).to_string();
+            if let Some(site) = super::site(&url) {
+                let script = CefString::from(&args.string(1)).to_string();
+                keep_scriptlets(browser.identifier(), site, script);
+            }
+        }
+        return true;
+    }
+    if name != MSG_RULES {
         return false;
     }
     let (Some(frame), Some(args)) = (frame, message.argument_list()) else {
@@ -100,7 +201,23 @@ pub fn on_renderer_message(frame: Option<&Frame>, message: &ProcessMessage) -> b
     // not arrived by load end, with the class rules); they are added once.
     if args.bool(1) == 1 && started(frame, &url).is_none() {
         rules.push_str(&CefString::from(&args.string(2)).to_string());
-        mark_started(frame, site, args.bool(4) == 1);
+        mark_started(frame, site.clone(), args.bool(4) == 1);
+    }
+    // Scriptlets the document-start request asked for: kept for the site's next
+    // documents, and run now (late) unless this document already settled its own.
+    if args.size() > 5 {
+        let script = CefString::from(&args.string(5)).to_string();
+        let id = CefString::from(&frame.identifier()).to_string();
+        let settled = SCRIPTLETS_RAN.with(|r| r.borrow().get(&id) == Some(&site));
+        if let Some(browser) = browser {
+            keep_scriptlets(browser.identifier(), site.clone(), script.clone());
+        }
+        if !settled {
+            if !script.is_empty() {
+                in_context(frame, |context| eval(context, &script));
+            }
+            mark_scriptlets_ran(&id, site.clone());
+        }
     }
     let class_rules = CefString::from(&args.string(3)).to_string();
     if !class_rules.is_empty() {
@@ -175,6 +292,17 @@ pub fn on_browser_message(browser: &Browser, frame: &Frame, message: &ProcessMes
             .unwrap_or_default()
     };
     let with_start = name == MSG_REQUEST || args.bool(3) == 1;
+    // Unlike rule texts, scriptlets go only to the site the browser itself shows in the
+    // frame, so a renderer cannot ask for another site's (and learn whether the user
+    // allowed that site). Where the browser's record is still the previous document's,
+    // they are left out, and the load-end message asks again.
+    let asked =
+        (name == MSG_REQUEST && args.bool(1) == 1) || (name == MSG_CLASSES && args.bool(4) == 1);
+    let with_scriptlets = asked
+        && super::site(&url).is_some_and(|site| {
+            super::site(&CefString::from(&frame.url()).to_string()).as_deref()
+                == Some(site.as_str())
+        });
     let start_rules = if with_start {
         super::cosmetic_rules(&url, &top)
     } else {
@@ -191,16 +319,73 @@ pub fn on_browser_message(browser: &Browser, frame: &Frame, message: &ProcessMes
     super::record_cosmetic(browser.identifier(), start_rules.len() + class_rules.len());
     // An empty answer to a document-start request is still sent: it tells the renderer
     // not to ask again at load end, and whether to scan the frame at all.
-    if with_start || !class_rules.is_empty() {
+    if with_start || asked || !class_rules.is_empty() {
         send(frame, ProcessId::RENDERER, MSG_RULES, |args| {
             args.set_string(0, Some(&CefString::from(url.as_str())));
             args.set_bool(1, i32::from(with_start));
             args.set_string(2, Some(&CefString::from(start_rules.join("\n").as_str())));
             args.set_string(3, Some(&CefString::from(class_rules.join("\n").as_str())));
             args.set_bool(4, i32::from(super::filtering_active(&url, &top)));
+            if with_scriptlets {
+                args.set_string(
+                    5,
+                    Some(&CefString::from(
+                        super::scriptlet_script(&url, &top).as_str(),
+                    )),
+                );
+            }
         });
     }
     true
+}
+
+/// Browser: a frame of a tab is about to navigate to `url` (`OnBeforeBrowse`, redirects
+/// included). Sends the scriptlets for `url` ahead to the frame if its renderer is the
+/// one that will show the new document and may know `url`: its document (or, for a
+/// blank subframe, its parent's) is of the same site. A document in a renderer of its
+/// own gets its scriptlets late, from the document-start request (see the module docs).
+pub fn before_browse(browser: &Browser, frame: &Frame, url: &str) {
+    // A frame showing another site's page is in that site's renderer: it must not learn
+    // where the frame goes (a redirect's target included), and does not need the
+    // scripts. A blank document lives in the renderer of the frame that made it, which
+    // for a subframe is its parent; a blank main frame may be a page's pop-up.
+    let current = CefString::from(&frame.url()).to_string();
+    let host_page = if super::site(&current).is_some() {
+        Some(current)
+    } else if frame.is_main() != 1 {
+        frame
+            .parent()
+            .map(|p| CefString::from(&p.url()).to_string())
+            .filter(|u| super::site(u).is_some())
+    } else {
+        None
+    };
+    if host_page.is_some_and(|page| super::same_site(&page, url)) {
+        push_scriptlets(browser, frame, url);
+    }
+}
+
+/// Browser: sends `frame` the scriptlets for a document at `url` in it (empty when none
+/// applies, which also replaces what its renderer kept from before).
+fn push_scriptlets(browser: &Browser, frame: &Frame, url: &str) {
+    if url.len() > MAX_URL_LEN || !cosmetic::applies_to(url) {
+        return;
+    }
+    // Per-site exceptions follow the tab's top-level page: for the main frame that is
+    // the page being navigated to.
+    let top = if frame.is_main() == 1 {
+        url.to_string()
+    } else {
+        browser
+            .main_frame()
+            .map(|f| CefString::from(&f.url()).to_string())
+            .unwrap_or_default()
+    };
+    let script = super::scriptlet_script(url, &top);
+    send(frame, ProcessId::RENDERER, MSG_SCRIPTLETS, |args| {
+        args.set_string(0, Some(&CefString::from(url)));
+        args.set_string(1, Some(&CefString::from(script.as_str())));
+    });
 }
 
 fn send(frame: &Frame, target: ProcessId, name: &str, fill: impl FnOnce(&ListValue)) {

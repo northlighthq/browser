@@ -162,6 +162,8 @@ pub(super) struct Shell {
     pub(super) chromium: crate::system::flags::Choices,
     pub(super) chromium_started: crate::system::flags::Choices,
     pub(super) filter_lists: Vec<FilterList>,
+    /// Scriptlets are on (`Settings::scriptlets`).
+    pub(super) scriptlets: bool,
     /// What the filter-lists worker last reported.
     pub(super) filters: shield::FilterStatus,
     /// The download folder chosen in the settings, if any (`download_dir` is the one used).

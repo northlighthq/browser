@@ -8,6 +8,10 @@
 //! in the settings. Without any stored list (first start offline) nothing is blocked and
 //! the settings say why.
 //!
+//! Scriptlets (`##+js(...)` rules, `scriptlets`) run only once the user turned them on
+//! and the code they need was downloaded from uBlock Origin and matched the reviewed
+//! hashes; the worker keeps that code up to date with the lists.
+//!
 //! Per-site exceptions ("allow ads on this site") are kept in memory for the session
 //! only: a list of sites is browsing data, which is not written to the profile (see
 //! `docs/adr/0003-*`).
@@ -15,6 +19,7 @@
 pub mod cosmetic;
 pub mod inject;
 pub mod lists;
+pub mod scriptlets;
 
 use adblock::Engine;
 use adblock::request::Request;
@@ -61,6 +66,8 @@ static CONTROL: Mutex<Option<Sender<Control>>> = Mutex::new(None);
 enum Control {
     /// The enabled lists changed.
     Configure(Vec<FilterList>),
+    /// Scriptlets were turned on or off.
+    Scriptlets(bool),
     /// Download every enabled list now, fresh or not.
     UpdateNow,
 }
@@ -75,6 +82,8 @@ pub struct FilterStatus {
     pub updating: bool,
     /// Why nothing is blocked although blocking is on, if that is the case.
     pub error: Option<String>,
+    /// Scriptlets: whether they are on and the code they run.
+    pub scriptlets: scriptlets::ScriptletStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,8 +106,10 @@ pub struct ListStatus {
 
 impl FilterStatus {
     /// Before the worker reported anything.
-    pub fn starting(enabled: &[FilterList]) -> Self {
-        Lists::new(PathBuf::new(), enabled.to_vec()).status(true, false)
+    pub fn starting(enabled: &[FilterList], scriptlets: bool) -> Self {
+        let mut lists = Lists::new(PathBuf::new(), enabled.to_vec());
+        lists.scriptlets.enabled = scriptlets;
+        lists.status(true, false)
     }
 }
 
@@ -107,18 +118,24 @@ pub fn set_enabled(enabled: bool) {
     ENABLED.store(enabled, Ordering::Relaxed);
 }
 
-/// Starts the filter-lists worker: it loads the stored lists of `enabled` from `dir`,
-/// then keeps them up to date. `report` is called on the worker thread with every new
-/// state of the lists.
+/// Starts the filter-lists worker: it loads the stored lists of `enabled` from `dir`
+/// (and the stored scriptlet code if `scriptlets` is on), then keeps them up to date.
+/// `report` is called on the worker thread with every new state of the lists.
 pub fn start(
     dir: PathBuf,
     enabled: Vec<FilterList>,
+    scriptlets: bool,
     report: impl Fn(FilterStatus) + Send + 'static,
 ) {
     let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("filter-lists".to_string())
-        .spawn(move || run(Lists::new(dir, enabled), &rx, &report));
+        .spawn(move || {
+            let mut lists = Lists::new(dir, enabled);
+            lists.scriptlets.enabled = scriptlets;
+            lists.scriptlets.load_stored();
+            run(lists, &rx, &report)
+        });
     match spawned {
         Ok(_) => match CONTROL.lock() {
             Ok(mut control) => *control = Some(tx),
@@ -133,9 +150,15 @@ pub fn configure(enabled: Vec<FilterList>) {
     send(Control::Configure(enabled));
 }
 
-/// Downloads every enabled list now.
+/// Downloads every enabled list now (and checks the scriptlet code, if it is on).
 pub fn update_now() {
     send(Control::UpdateNow);
+}
+
+/// Turns scriptlets on (the code is downloaded if it is not stored) or off (the stored
+/// code is removed).
+pub fn set_scriptlets(enabled: bool) {
+    send(Control::Scriptlets(enabled));
 }
 
 fn send(command: Control) {
@@ -148,9 +171,17 @@ fn send(command: Control) {
     }
 }
 
-/// Installs the engines of the stored copies of the enabled lists.
+/// Installs the engines of the stored copies of the enabled lists, with the scriptlet
+/// code if it is on and loaded.
 fn install_all(lists: &mut Lists) {
-    install(lists.load());
+    let mut engine = lists.load();
+    if let (Some(engine), Some(loaded)) = (engine.as_mut(), lists.scriptlets.loaded()) {
+        match loaded.storage() {
+            Ok(storage) => engine.use_resource_storage(storage),
+            Err(e) => lists.scriptlets.engine_refused(e),
+        }
+    }
+    install(engine);
     let threats = lists.load_threats();
     match THREATS.write() {
         Ok(mut guard) => *guard = threats,
@@ -194,9 +225,12 @@ fn run(mut lists: Lists, rx: &Receiver<Control>, report: &dyn Fn(FilterStatus)) 
     let mut force = false;
     loop {
         let now = SystemTime::now();
-        if lists.due(now, force) {
+        let scriptlets_due = lists.scriptlets.due(now, force);
+        if lists.due(now, force) || scriptlets_due {
             report(lists.status(true, is_installed()));
-            if lists.refresh(&download, now, force) {
+            let lists_changed = lists.refresh(&download, now, force);
+            let code_changed = lists.scriptlets.refresh(&download_resource, now, force);
+            if lists_changed || code_changed {
                 install_all(&mut lists);
                 // Compiling the lists leaves megabytes of freed memory in the heap.
                 crate::system::heap::trim();
@@ -207,6 +241,12 @@ fn run(mut lists: Lists, rx: &Receiver<Control>, report: &dyn Fn(FilterStatus)) 
             Ok(Control::Configure(enabled)) => {
                 lists.set_enabled(enabled);
                 install_all(&mut lists);
+                false
+            }
+            Ok(Control::Scriptlets(enabled)) => {
+                if lists.scriptlets.set_enabled(enabled) {
+                    install_all(&mut lists);
+                }
                 false
             }
             Ok(Control::UpdateNow) => true,
@@ -223,11 +263,14 @@ struct Lists {
     /// When each stored copy was written.
     updated: HashMap<FilterList, SystemTime>,
     errors: HashMap<FilterList, String>,
+    /// The scriptlet code, kept in the same directory.
+    scriptlets: scriptlets::Scriptlets,
 }
 
 impl Lists {
     fn new(dir: PathBuf, enabled: Vec<FilterList>) -> Self {
         Self {
+            scriptlets: scriptlets::Scriptlets::new(dir.clone(), false),
             dir,
             enabled,
             updated: HashMap::new(),
@@ -250,7 +293,7 @@ impl Lists {
             match lists::read_list(&self.dir, list) {
                 Ok(Some((text, written))) => {
                     self.updated.insert(list, written);
-                    texts.push(text);
+                    texts.push((list, text));
                     present.push(list);
                 }
                 Ok(None) => {
@@ -271,7 +314,7 @@ impl Lists {
             Ok(None) => {}
             Err(e) => eprintln!("warning: {e}"),
         }
-        let engine = lists::compile(texts);
+        let engine = lists::compile_catalog(texts);
         if let Err(e) = lists::save_engine(&self.dir, &present, &engine) {
             eprintln!("warning: cannot cache the filter engine: {e}");
         }
@@ -384,6 +427,7 @@ impl Lists {
                 .collect(),
             updating,
             error,
+            scriptlets: self.scriptlets.status(updating),
         }
     }
 }
@@ -403,6 +447,29 @@ fn download(url: &str) -> Result<String, String> {
         .with_config()
         .limit(lists::MAX_LIST_BYTES)
         .read_to_string()
+        .map_err(|e| format!("cannot read {url}: {e}"))
+}
+
+/// Downloads a scriptlet resource file or the signed manifest, over HTTPS except from
+/// the end-to-end test's source (`scriptlets::Source::test`), refusing large bodies.
+fn download_resource(url: &str) -> Result<Vec<u8>, String> {
+    let https_only = scriptlets::Source::current().is_ok_and(|s| s.https_only);
+    if https_only && !url.starts_with("https://") {
+        return Err(format!("refusing {url}: not HTTPS"));
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .https_only(https_only)
+        .build()
+        .into();
+    agent
+        .get(url)
+        .call()
+        .map_err(|e| format!("cannot download {url}: {e}"))?
+        .body_mut()
+        .with_config()
+        .limit(scriptlets::MAX_FILE_BYTES)
+        .read_to_vec()
         .map_err(|e| format!("cannot read {url}: {e}"))
 }
 
@@ -489,6 +556,19 @@ pub fn cosmetic_rules(url: &str, top_url: &str) -> Vec<String> {
     match cosmetic_engine_for(top_url) {
         Some(engine) if cosmetic::applies_to(url) => cosmetic::url_rules(&engine, url),
         _ => Vec::new(),
+    }
+}
+
+/// The scriptlets to run in a frame at `url` of a page at `top_url`, as one script to
+/// evaluate in the frame's main world (see [`scriptlets::wrap`]); empty where none
+/// applies: blocking off, the site allowed or its hiding off, no scriptlet code loaded,
+/// not a web page, or no rule for the site.
+pub fn scriptlet_script(url: &str, top_url: &str) -> String {
+    match cosmetic_engine_for(top_url) {
+        Some(engine) if cosmetic::applies_to(url) => {
+            scriptlets::wrap(&engine.url_cosmetic_resources(url).injected_script)
+        }
+        _ => String::new(),
     }
 }
 

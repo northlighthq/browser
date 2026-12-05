@@ -53,6 +53,28 @@ function ListsUpdate() {
   );
 }
 
+/** What the scriptlet code in use is, or why there is none; and whether it updates. */
+function ScriptletsStatus() {
+  const status = () => ui.settings.filters.scriptlets;
+  const state = () => {
+    const s = status();
+    if (s.downloading) return "Downloading from uBlock Origin's repository on GitHub";
+    if (s.version) return `In use: uBlock Origin ${s.version}, commit ${(s.commit ?? "").slice(0, 12)}, checked before every use`;
+    if (!s.enabled) return "Off: nothing is downloaded and no scriptlet runs";
+    if (s.error) return "Not in use";
+    return "Not downloaded yet";
+  };
+  return (
+    <div class="setting">
+      <span class="setting-text">
+        <span class="setting-label">{state()}</span>
+        <Show when={status().error}>{(error) => <span class="setting-error">{error()}</span>}</Show>
+        <Show when={status().enabled && status().updatesOff}>{(why) => <span class="setting-note">{why()}</span>}</Show>
+      </span>
+    </div>
+  );
+}
+
 /** Changes some privacy choices; the browser gets them all at once. */
 const setPrivacy = (change: Partial<Choices>) => send({ cmd: "set_privacy", privacy: { ...ui.settings.privacy, ...change } });
 const privacy = () => ui.settings.privacy;
@@ -76,6 +98,19 @@ registerCategory({
           value: () => ui.settings.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
         },
+        {
+          kind: "toggle",
+          id: "scriptlets",
+          label: "Remove video ads and anti-blocker walls with scriptlets",
+          note:
+            "Downloads uBlock Origin's scriptlets, code by the uBlock Origin authors under the GPL version 3, from its " +
+            "repository on GitHub, and runs them in the pages that the uBlock filters and Quick fixes lists name, " +
+            "before the page's own scripts, for example to remove the ads in YouTube's videos. Only files whose " +
+            "SHA-256 matches a reviewed release are used. Turning it on also turns those two lists on",
+          value: () => ui.settings.filters.scriptlets.enabled,
+          set: (enabled) => send({ cmd: "set_scriptlets", enabled }),
+        },
+        { kind: "custom", id: "scriptlets-status", label: "Scriptlet code", render: () => <ScriptletsStatus /> },
       ],
     },
     {

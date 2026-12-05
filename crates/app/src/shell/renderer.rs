@@ -75,10 +75,12 @@ wrap_render_process_handler! {
                 && is_main_world(frame, context)
             {
                 // Web content: the login script and the clipboard guard first, before
-                // any page script, then ask for the cosmetic rules of the new document.
+                // any page script, then the site's scriptlets if the browser sent them
+                // ahead, then ask for the cosmetic rules of the new document.
                 crate::passwords::logins::inject::install(frame, context);
                 crate::security::clickfix::inject::install(context);
-                inject::request_rules(frame);
+                let settled = browser.as_deref().is_some_and(|b| inject::run_scriptlets(b, frame, context));
+                inject::request_rules(frame, settled);
             }
         }
 
@@ -107,7 +109,7 @@ wrap_render_process_handler! {
         ) -> i32 {
             if let Some(message) = message.as_deref()
                 && !browser.as_deref().is_some_and(renderer_is_ui)
-                && (inject::on_renderer_message(frame.as_deref(), message)
+                && (inject::on_renderer_message(browser.as_deref(), frame.as_deref(), message)
                     || crate::passwords::logins::inject::on_renderer_message(frame.as_deref(), message))
             {
                 return 1;

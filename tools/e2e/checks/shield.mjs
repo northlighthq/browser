@@ -1,14 +1,17 @@
 // Ad blocking: network rules from the stored filter lists, cosmetic rules, site
-// exceptions, the filter list settings, and the shield's card.
+// exceptions, the filter list settings, scriptlets, and the shield's card.
 //
 // Order: "known ad requests are blocked" runs first: it waits up to 20 s for the engine
 // compiled at start; the checks after it load their own pages but rely on the engine
 // being ready. "clicking the shield opens its card" switches to another tab and back, so
-// it needs a second tab.
+// it needs a second tab. The scriptlet checks run in their listed order: the first
+// needs scriptlets never turned on in this profile, the next ones turn them on from the
+// fixture server (--test-scriptlet-resources), and the last turns them and uBlock
+// Origin's lists off again.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { origin, server } from "../lib/fixtures.mjs";
+import { cardOrigin, origin, scriptletFixture, server } from "../lib/fixtures.mjs";
 import { sleep, profile, allTargets, targets, waitFor, Session, check, ui, surf, uiState, command, activeTitle } from "../lib/harness.mjs";
 import { clickWarning } from "./passwords.mjs";
 import { centerOf, press, leftClick } from "../lib/input.mjs";
@@ -138,11 +141,11 @@ export const allowAdsOnSite = check("allowing ads on a site shows them until blo
 export const filterListsInSettings = check("filter lists are listed in the settings and can be turned off", async () => {
   const lists = (await uiState()).settings.filters.lists;
   const easylist = lists.find((l) => l.list === "easy_list");
-  // Eight ad and tracker lists, and three threat lists, of which only the phishing list
+  // Nine ad and tracker lists, and three threat lists, of which only the phishing list
   // is on, with its stored copy.
   const threats = lists.filter((l) => l.threat);
   const phishing = threats.find((l) => l.list === "phishing_filter");
-  if (lists.length - threats.length !== 8 || threats.length !== 3 || threats.some((l) => l.enabled !== (l.list === "phishing_filter") || !l.terms)
+  if (lists.length - threats.length !== 9 || threats.length !== 3 || threats.some((l) => l.enabled !== (l.list === "phishing_filter") || !l.terms)
     || !phishing?.terms.includes("On by default: ") || phishing.updated === null || phishing.error
     || !easylist?.enabled || easylist.updated === null || easylist.error) {
     throw new Error(`lists: ${JSON.stringify(lists)}`);
@@ -187,6 +190,155 @@ export const adBlockingToggle = check("turning ad blocking off lets the ad throu
   await waitFor("loaded with blocking off", async () => (await adState()) === "loaded", 15000);
   await command({ cmd: "set_ad_blocking", enabled: true });
   await waitFor("blocked again", async () => (await adState()) === "blocked", 15000);
+});
+
+let scriptletVisit = 0;
+/**
+ * Opens the scriptlet page of `base` at a new address in the active tab (or a new tab)
+ * and returns what its first script saw (fixtures `/scriptlet.html`).
+ */
+const seenAt = async (base, newTab = false) => {
+  const url = `${base}/scriptlet.html?visit=${++scriptletVisit}`;
+  await command(newTab ? { cmd: "open_tab", url } : { cmd: "navigate", input: url });
+  return waitFor(`the scriptlet page at ${base}`, async () => {
+    const page = (await targets()).find((t) => t.url === url);
+    if (!page) return null;
+    const s = new Session(page.webSocketDebuggerUrl);
+    try {
+      const seen = await s.eval("window.seen ?? null");
+      return seen ? JSON.parse(seen) : null;
+    } finally {
+      s.close();
+    }
+  });
+};
+const scriptletState = async () => (await uiState()).settings.filters.scriptlets;
+const scriptletDir = () => join(profile, "filter-lists", "scriptlets");
+/** What the page sees with no scriptlet. */
+const SEEN_NONE = JSON.stringify({ mark: null, value: null, trusted: null, leaked: [] });
+/**
+ * What it sees on 127.0.0.1 with scriptlets on: the EasyList rule's mark and value, the
+ * trusted mark from Quick fixes but not EasyList's, and none of the scriptlets' internals.
+ */
+const SEEN_RUN = JSON.stringify({ mark: "hello;", value: "hello", trusted: "quick;", leaked: [] });
+const expectSeen = async (base, expected, what, newTab = false) => {
+  const seen = JSON.stringify(await seenAt(base, newTab));
+  if (seen !== expected) throw new Error(`${what}: the page saw ${seen}`);
+};
+
+export const scriptletsOffUntilChosen = check("scriptlet code is not downloaded before scriptlets are turned on, and none runs", async () => {
+  const st = await scriptletState();
+  if (st.enabled || st.version !== null || st.downloading) throw new Error(`scriptlets: ${JSON.stringify(st)}`);
+  if (scriptletFixture.requests !== 0) throw new Error(`the scriptlet file was fetched ${scriptletFixture.requests} times`);
+  if (existsSync(scriptletDir())) throw new Error("scriptlet code is stored");
+  await expectSeen(origin, SEEN_NONE, "scriptlets off");
+});
+
+export const scriptletsRefuseWrongHash = check("a scriptlet file that is not the reviewed one is refused, and the settings say why", async () => {
+  scriptletFixture.tampered = true;
+  await command({ cmd: "set_scriptlets", enabled: true });
+  const st = await waitFor("the download refused", async () => {
+    const s = await scriptletState();
+    return s.enabled && s.error && !s.downloading ? s : null;
+  });
+  if (st.version !== null || !st.error.includes("src/js/resources/e2e.js") || !st.error.includes("SHA-256")) {
+    throw new Error(`scriptlets: ${JSON.stringify(st)}`);
+  }
+  if (scriptletFixture.requests < 1) throw new Error("the scriptlet file was not fetched");
+  if (existsSync(join(scriptletDir(), "release.json"))) throw new Error("the refused file was stored");
+  const lists = (await uiState()).settings.filters.lists;
+  if (!["ublock_filters", "ublock_quick_fixes"].every((id) => lists.find((l) => l.list === id)?.enabled)) {
+    throw new Error("turning scriptlets on did not turn uBlock Origin's lists on");
+  }
+  await expectSeen(origin, SEEN_NONE, "refused code");
+  await command({ cmd: "set_settings_open", open: true });
+  try {
+    await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.includes("Privacy")).click()`);
+    const shown = await waitFor("the scriptlet status", () =>
+      ui.eval(`document.querySelector("[data-setting='privacy/scriptlets-status']")?.innerText ?? ""`));
+    if (!shown.includes("Not in use") || !shown.includes("does not match the reviewed")) throw new Error(`the settings show ${JSON.stringify(shown)}`);
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+/** The marks scriptlets left on the page at `url` by now, late ones included. */
+const marksNow = async (url) => {
+  const page = (await targets()).find((t) => t.url === url);
+  if (!page) return null;
+  const s = new Session(page.webSocketDebuggerUrl);
+  try {
+    return await s.eval("JSON.stringify(window.e2eMarks ?? null)");
+  } finally {
+    s.close();
+  }
+};
+/** Whether `marks` are those of the scriptlets on 127.0.0.1, each run once (in any order). */
+const marksRan = (marks) => {
+  const m = JSON.parse(marks ?? "null");
+  return m !== null && Object.keys(m).length === 2 && m.e2eScriptlet === "hello;" && m.e2eTrusted === "quick;";
+};
+const currentUrl = () => `${origin}/scriptlet.html?visit=${scriptletVisit}`;
+
+export const scriptletsRunFirst = check("scriptlets run in the page's world, before its first script while its renderer stays and late in a new one, only on the site their rules name", async () => {
+  scriptletFixture.tampered = false;
+  // Off and on again downloads at once.
+  await command({ cmd: "set_scriptlets", enabled: false });
+  await command({ cmd: "set_scriptlets", enabled: true });
+  await waitFor("the code in use", async () => {
+    const s = await scriptletState();
+    return s.version === "test" && !s.error;
+  });
+  if (!existsSync(join(scriptletDir(), "release.json"))) throw new Error("the code was not stored");
+  // The engine takes the code a moment after the status shows it. The active tab shows
+  // 127.0.0.1, so the renderer stays the same and gets the scriptlets ahead.
+  await waitFor("the scriptlets running", async () => JSON.stringify(await seenAt(origin)) === SEEN_RUN, 20000);
+  await expectSeen(origin, SEEN_RUN, "after a same-site navigation");
+  await command({ cmd: "reload" });
+  await waitFor("reloaded", async () => marksRan(await marksNow(currentUrl())));
+  // A site that no rule names: none runs, early or late.
+  await expectSeen(cardOrigin, SEEN_NONE, "a site without rules");
+  await sleep(1000);
+  if ((await marksNow(`${cardOrigin}/scriptlet.html?visit=${scriptletVisit}`)) !== "null") throw new Error("a scriptlet ran on a site without rules");
+  // A document in a renderer of its own (another site's, a new tab's) gets them late,
+  // from the document-start request: CEF delivers nothing to it before its first
+  // script. Its next document, in the same renderer, gets them first again.
+  await seenAt(origin);
+  await waitFor("late scriptlets after a cross-site navigation", async () => marksRan(await marksNow(currentUrl())));
+  await expectSeen(origin, SEEN_RUN, "the next document after a cross-site navigation");
+  await seenAt(origin, true);
+  try {
+    await waitFor("late scriptlets in a new tab", async () => marksRan(await marksNow(currentUrl())));
+  } finally {
+    await command({ cmd: "close_tab", id: null });
+  }
+});
+
+export const scriptletsFollowShield = check("allowing a site or turning scriptlets off stops them from the next page", async () => {
+  await expectSeen(origin, SEEN_RUN, "before allowing the site");
+  await command({ cmd: "set_site_allowed", allowed: true });
+  await waitFor("allowed", async () => (await uiState()).shield.allowed);
+  await expectSeen(origin, SEEN_NONE, "the site allowed");
+  await command({ cmd: "set_site_allowed", allowed: false });
+  await waitFor("blocked again", async () => !(await uiState()).shield.allowed);
+  await expectSeen(origin, SEEN_RUN, "the site blocked again");
+  await command({ cmd: "set_scriptlets", enabled: false });
+  await waitFor("scriptlets off", async () => {
+    const s = await scriptletState();
+    return !s.enabled && s.version === null;
+  });
+  if (existsSync(scriptletDir())) throw new Error("the code stayed stored after turning scriptlets off");
+  await expectSeen(origin, SEEN_NONE, "scriptlets off");
+  // uBlock Origin's lists, which turning scriptlets on turned on, go off again.
+  await command({ cmd: "set_filter_list", list: "ublock_filters", enabled: false });
+  await command({ cmd: "set_filter_list", list: "ublock_quick_fixes", enabled: false });
+  await waitFor("saved", () => {
+    try {
+      const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"));
+      return j.scriptlets === false && !j.filter_lists.includes("ublock_filters") && !j.filter_lists.includes("ublock_quick_fixes");
+    } catch { return false; }
+  });
 });
 
 export const shieldCard = check("clicking the shield opens its card with the blocked hosts, not the address field", async () => {

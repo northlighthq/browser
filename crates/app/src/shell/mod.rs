@@ -240,6 +240,7 @@ pub fn open(
     shield::start(
         data_dir.join("filter-lists"),
         prefs.filter_lists.clone(),
+        prefs.scriptlets,
         |status| {
             let mut task = FilterStatusTask::new(status);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
@@ -285,8 +286,9 @@ pub fn open(
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
         s.scam = prefs.scam;
-        s.filters = shield::FilterStatus::starting(&prefs.filter_lists);
+        s.filters = shield::FilterStatus::starting(&prefs.filter_lists, prefs.scriptlets);
         s.filter_lists = prefs.filter_lists.clone();
+        s.scriptlets = prefs.scriptlets;
         s.custom_download_dir = prefs.download_dir.clone();
         s.memory_budget_mb = prefs.memory_budget_mb;
         s.spaces = Spaces::restore(&prefs.workspaces);

@@ -111,6 +111,7 @@ pub(super) fn save_settings() {
                 scam: s.scam,
                 chromium: s.chromium.clone(),
                 filter_lists: s.filter_lists.clone(),
+                scriptlets: s.scriptlets,
                 download_dir: s.custom_download_dir.clone(),
                 memory_budget_mb: s.memory_budget_mb,
                 workspaces: s.spaces.saved(),

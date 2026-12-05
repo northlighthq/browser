@@ -99,6 +99,34 @@ pub(super) fn set_filter_list(list: FilterList, enabled: bool) -> Result<(), Str
     settings_changed(Setting::FilterLists)
 }
 
+/// Turns scriptlets on or off. On also turns on the lists most scriptlet rules are in
+/// (`FilterList::SCRIPTLET_LISTS`), as the setting's text says; off leaves the lists as
+/// they are.
+pub(super) fn set_scriptlets(enabled: bool) -> Result<(), String> {
+    let lists = with_shell(|s| {
+        s.scriptlets = enabled;
+        s.filters.scriptlets.enabled = enabled;
+        if !enabled {
+            return None;
+        }
+        let missing: Vec<FilterList> = FilterList::SCRIPTLET_LISTS
+            .into_iter()
+            .filter(|l| !s.filter_lists.contains(l))
+            .collect();
+        if missing.is_empty() {
+            return None;
+        }
+        s.filter_lists.extend(missing);
+        Some(s.filter_lists.clone())
+    });
+    if let Some(lists) = lists {
+        shield::configure(lists);
+    }
+    shield::set_scriptlets(enabled);
+    // Plugins see an ad blocking change; which part changed is not in the event catalog.
+    settings_changed(Setting::AdBlocking)
+}
+
 /// Allows or blocks content on the active tab's site for this session, and reloads it.
 pub(super) fn set_site_allowed(w: WindowId, allowed: bool) -> Result<(), String> {
     let active = with_shell(|s| {

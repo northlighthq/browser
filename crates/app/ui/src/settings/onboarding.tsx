@@ -182,8 +182,15 @@ const STEPS: Step[] = [
     id: "protections",
     name: "Privacy",
     title: "Blocked by default",
-    lead: "What the browser does for you without asking. Each of these can be changed in Settings, Privacy.",
-    body: () => <Summary />,
+    lead:
+      "What the browser does for you without asking, and one choice that downloads code from another project. Each " +
+      "of these can be changed in Settings, Privacy.",
+    body: () => (
+      <>
+        <Summary />
+        <Items keys={["privacy/scriptlets", "privacy/scriptlets-status"]} />
+      </>
+    ),
     next: () => "Start browsing",
   },
 ];
