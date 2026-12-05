@@ -63,6 +63,7 @@ import * as sponsorblock from "./checks/sponsorblock.mjs";
 import * as surface from "./checks/surface.mjs";
 import * as tabs from "./checks/tabs.mjs";
 import * as updates from "./checks/updates.mjs";
+import * as appimage from "./checks/appimage.mjs";
 import * as windows from "./checks/windows.mjs";
 import * as workspaces from "./checks/workspaces.mjs";
 
@@ -392,4 +393,13 @@ await runSuite([
   updates.requiredUpdateShowsEveryTime,
   updates.turnedOffMakesNoRequest,
   updates.withheldManifestIsReported,
+  // Starts the browser again as a copy from an AppImage (simulated), with an
+  // installation of the test's own; Linux only.
+  ...(process.platform === "win32" ? [] : [
+    appimage.prepare,
+    appimage.noSandboxRefused,
+    appimage.installCardOffered,
+    appimage.portableRemembered,
+    appimage.settingsShowInstallation,
+  ]),
 ]);
