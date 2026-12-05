@@ -52,7 +52,14 @@ What the engine and CEF offer (cef 158.0.0, adblock 0.13.6):
   response for 800 ms, arrived after the document's script context was created. A
   message sent through a frame already connected in the same renderer arrived first.
   `extra_info` reaches every renderer of a browser synchronously, but is fixed when
-  the browser is created.
+  the browser is created: CEF keeps it in the browser's `CefBrowserInfo` and sends a
+  copy to each renderer process that gets a frame of the browser, before its first
+  document there (`libcef/browser/browser_info_manager.cc`), including a new renderer
+  after a navigation to another site. A dictionary that is not read-only, which is
+  all the embedder can create, is copied into each browser (`browser_info.cc`).
+- `BrowserProcessHandler::OnBeforeChildProcessLaunch` can add switches to each new
+  renderer process's command line, which the renderer reads before its first
+  document.
 
 ## Decision
 
@@ -114,12 +121,15 @@ scripts where CEF allows it.
      keeps it per browser and site and runs it in the main world when the document's
      script context is created, after the login script and the clipboard guard and
      before any page script.
+   - Otherwise, when the tab carries a scriptlet index that is still current (see 6a),
+     the renderer finds the frame's scriptlets in it and runs them in the same place,
+     before any page script. This covers the documents in a renderer of their own: the
+     first page of a site reached from another site or opened in a new tab, and frames
+     of another site inside a page.
    - Otherwise the document-start request asks for the scriptlets, and the load-end
      message asks again if that answer was lost; they then run late, after the page's
-     first scripts. This is the case for every document in a renderer of its own:
-     the first page of a site reached from another site or opened in a new tab, and
-     frames of another site inside a page. The next documents of that site in the same
-     renderer (links within the site, reloads) get them first again.
+     first scripts. The next documents of that site in the same renderer (links within
+     the site, reloads) get them first again.
    - A renderer is sent only scripts for the site it shows or is navigating to,
      computed from public lists and the user's choices; a frame showing another site,
      or a blank main frame (which may be a page's pop-up), is never told where a
@@ -155,26 +165,66 @@ scripts where CEF allows it.
    The pinned release in the browser stays the fallback, and a manifest can only name
    files that its signer reviewed.
 
+6a. **Scriptlet index.** The filter-lists worker builds, whenever the lists or the code
+   change, one index for all tabs (`shield::scriptlets::index`): an engine compiled by
+   the same function (`lists::compile_catalog`), from the same list texts and with the
+   same permission bits as the browser's engine, but from their `+js(` lines only,
+   serialized; and the resources those rules name with their dependencies, as text.
+   Each scriptlet it carries must match the engine's `^function\s+NAME\s*\(` pattern,
+   or no index is built. The whole is deflated (zlib) and put in the `extra_info` of
+   every tab and web pop-up created afterwards, with the gate it was handed out under.
+   A renderer keeps the compressed bytes (one copy for every browser that has the same
+   index) and, for a document nothing was sent ahead for, decodes them and asks the
+   engine for the frame's URL, so the result is the browser path's for the same lists.
+   - The index is the same for every tab, holds only rules from the user's lists and
+     code that passed the hash check, and never depends on the sites a tab visits.
+     Interface browsers (UI page, divider, DevTools, the hidden browser of a protected
+     container) get none, and a renderer of the UI page ignores one.
+   - Per-site choices cannot be in it without telling one site's renderer about
+     another site, and `extra_info` cannot change after the browser is created. So the
+     browser keeps a gate, a counter raised whenever blocking is turned on or off, a
+     site is allowed or has hiding turned off (or back), or scriptlets are turned off.
+     A renderer uses an index only if it was handed out under the newest gate it knows:
+     the browser sends every frame of every tab and pop-up the new gate when it rises,
+     and puts the current gate on each new renderer process's command line, because a
+     tab's new renderer gets the tab's old `extra_info`. No index is handed out while
+     blocking is off or any site exception exists in the session. A renderer without
+     an index therefore learns only that some exception exists, never which.
+   - A tab created before the latest change of the gate uses the late path in new
+     renderers until it is closed; tabs created after it carry the new index. A list
+     update does not raise the gate: a tab keeps the index of the lists of its
+     creation, which are public and verified, until it is closed.
+
 7. **Not in this change.** `$redirect` resources: a rule with `$redirect` still blocks
    the request. Scriptlets in the isolated world.
 
 ## Consequences
 
 - With the feature on, the scriptlets uBlock Origin's lists name run on those sites,
-  YouTube's video ads among them, when the page's renderer already showed the site:
-  links within a site and reloads. The first page of a site reached from another site
-  or opened in a new tab gets them late, after its inline scripts; for YouTube that
-  means the first video page loaded that way can still show ads, and later videos
-  (fetched by the page's own scripts) and reloads do not. Whether this holds on
-  YouTube today is UNVERIFIED by any repeatable test: the end-to-end test checks the
-  mechanism with fixture scriptlets only.
-- Fixing the late case needs a channel CEF does not offer: a libcef change that lets
-  the browser hand a new renderer data before its document commits, or sending each
-  new tab's renderer its scripts through `extra_info`, or the DevTools method
-  `Page.addScriptToEvaluateOnNewDocument`, which works across renderers but hands the
-  script and the destination's host to the renderer of the page being left (another
-  site's). Each is a maintainer decision; revisit when one is made, or when CEF can
-  deliver a message to a frame before it commits.
+  YouTube's video ads among them, before the page's first script: on links within a
+  site and reloads, and, through the index, on the first page of a site in a new tab
+  or after a navigation from another site. They still run late on such a first page in
+  a tab created before the gate last rose (blocking or scriptlets turned off and on, a
+  site allowed or its hiding turned off), in any tab created while a site exception
+  exists, and when a gate message has not yet reached a renderer that starts a
+  document (a few milliseconds after the change). Whether this holds on YouTube today
+  is UNVERIFIED by any repeatable test: the end-to-end test checks the mechanism with
+  fixture scriptlets only.
+- The index costs memory in every live tab and time at a document start: one
+  compressed copy per tab in the browser process (CEF copies `extra_info` into each
+  browser; discarding a tab frees its copy), one per renderer process that holds a
+  tab's frames, and, for each document it is used for, decoding it and matching the
+  frame's URL, on the renderer's main thread before the page's first script, sites
+  without scriptlets included. With the lists of 2026-12-05 and uBlock Origin 1.77.4
+  the index is 87,433 bytes compressed; the browser process grew by a median 56 KiB per
+  tab (27-90 KiB over three rounds) and each renderer by a median 172 KiB (78-233 KiB);
+  decoding and matching took 18-22 ms in a debug build, and the release figure is
+  UNVERIFIED (`results/scriptlet-index-2026-12-05`). A renderer could keep the decoded
+  engine to decode once, at a memory cost that is not measured. A per-tab cost that
+  grows with the lists is the observation that would make us revisit this (a read-only
+  dictionary shared by all browsers would need a libcef change).
+- Revisit when CEF can deliver a message to a frame before it commits: the index and
+  the gate would then not be needed.
 - Code from another project runs in the main world of many sites. The hashes make the
   code exactly the reviewed release; they do not make the release harmless, and a
   scriptlet can see and change everything its page can. Reviewing each release before
