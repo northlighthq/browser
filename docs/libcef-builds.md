@@ -1,7 +1,7 @@
 # Patched libcef builds
 
 The browser can run on a libcef built from source with the patches in `patches/cef/`
-(ADR 0037, ADR 0040). Those builds run on the project's build node, in two daily slots,
+(ADR 0037, ADR 0040, ADR 0052). Those builds run on the project's build node, in two daily slots,
 through a Jenkins controller and one build agent, each a container with resource limits
 (ADR 0044). Nobody builds libcef there by hand.
 

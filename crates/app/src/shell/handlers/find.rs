@@ -3,7 +3,7 @@
 use super::*;
 
 wrap_find_handler! {
-    pub(super) struct TabFindHandler;
+    pub(super) struct TabFindHandler {}
 
     impl FindHandler {
         fn on_find_result(
@@ -15,12 +15,13 @@ wrap_find_handler! {
             active_match_ordinal: i32,
             _final_update: i32,
         ) {
+            let Some(w) = browser.as_deref().and_then(tab_window) else { return };
             let Some(browser_id) = browser.map(|b| b.identifier()) else { return };
             let is_active = with_shell(|s| {
-                let active = s.tabs.active().and_then(|id| s.entries.get(&id))?;
+                let active = s.win(w).tabs.active().and_then(|id| s.entries.get(&id))?;
                 let matches = active.browser.as_ref()?.identifier() == browser_id;
                 if matches {
-                    s.find = Some(UiFind { current: active_match_ordinal.max(0), count: count.max(0) });
+                    s.win_mut(w).find = Some(UiFind { current: active_match_ordinal.max(0), count: count.max(0) });
                 }
                 Some(matches)
             });
@@ -32,8 +33,8 @@ wrap_find_handler! {
 }
 
 /// Ends the search reported by `find.started`, if one is going on.
-pub(in crate::shell) fn end_search() {
-    if let Some(tab) = with_shell(|s| s.searching.take()) {
+pub(in crate::shell) fn end_search(w: WindowId) {
+    if let Some(tab) = with_shell(|s| s.win_mut(w).searching.take()) {
         emit(EventKind::FindEnded, || Event::FindEnded { tab });
     }
 }

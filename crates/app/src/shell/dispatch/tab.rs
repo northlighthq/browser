@@ -3,11 +3,11 @@
 use super::*;
 
 /// Opens a private tab in a new group of its own.
-pub(super) fn new_private_group() -> Result<(), String> {
-    new_tab(NEW_TAB_URL, Open::Private, None).and_then(|()| {
+pub(super) fn new_private_group(w: WindowId) -> Result<(), String> {
+    new_tab(w, NEW_TAB_URL, Open::Private, None).and_then(|()| {
         let grouped = with_shell(|s| {
-            let tab = s.tabs.active().ok_or("no active tab")?;
-            new_group(s, tab).map(|()| tab)
+            let tab = s.win(w).tabs.active().ok_or("no active tab")?;
+            new_group(s, w, tab).map(|()| tab)
         });
         let tab = grouped.as_ref().ok().copied();
         spaces_changed(grouped.map(|_| ()), false)
@@ -15,25 +15,25 @@ pub(super) fn new_private_group() -> Result<(), String> {
                 if let Some(tab) = tab {
                     report_new_group(tab);
                 }
-                focus_address_bar();
+                focus_address_bar(w);
             })
             .map_err(|e| format!("cannot make a private group: {e}"))
     })
 }
 
 /// Opens a new tab in `group`, in the group's private session if it has one.
-pub(super) fn new_tab_in_group(group: GroupId) -> Result<(), String> {
+pub(super) fn new_tab_in_group(w: WindowId, group: GroupId) -> Result<(), String> {
     match with_shell(|s| s.spaces.group(group).map(|g| g.private)) {
         Some(private) => {
             let open = private.map_or(Open::Normal, Open::InPrivateGroup);
-            new_blank_tab(open, Some(group))
+            new_blank_tab(w, open, Some(group))
         }
         None => Err(format!("cannot add a tab to group {group}: no such group")),
     }
 }
 
 /// Pins or unpins tab `id`, keeping pinned tabs at the start of the list.
-pub(in crate::shell) fn set_pinned(id: TabId, pinned: bool) -> Result<(), String> {
+pub(in crate::shell) fn set_pinned(w: WindowId, id: TabId, pinned: bool) -> Result<(), String> {
     // Pinned tabs stay at the start of the list: a newly pinned tab joins the
     // end of that block, an unpinned one leads the rest.
     let found = with_shell(|s| {
@@ -47,12 +47,13 @@ pub(in crate::shell) fn set_pinned(id: TabId, pinned: bool) -> Result<(), String
         s.spaces
             .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
         let first_unpinned = s
+            .win(w)
             .tabs
             .ids()
             .iter()
             .copied()
             .find(|&t| t != id && s.entries.get(&t).is_some_and(|e| !e.pinned));
-        s.tabs.move_before(id, first_unpinned);
+        s.win_mut(w).tabs.move_before(id, first_unpinned);
         Some(())
     });
     match found {
@@ -70,12 +71,13 @@ pub(in crate::shell) fn set_pinned(id: TabId, pinned: bool) -> Result<(), String
 
 /// Moves tab `id` (see `Command::MoveTab`), showing another tab when it leaves the screen.
 pub(super) fn place_tab(
+    w: WindowId,
     id: TabId,
     before: Option<TabId>,
     workspace: Option<WorkspaceId>,
     group: Option<GroupId>,
 ) -> Result<(), String> {
-    match with_shell(|s| move_tab(s, id, before, workspace, group)) {
+    match with_shell(|s| move_tab(s, w, id, before, workspace, group)) {
         Ok(left_screen) => {
             if let Some(to) = with_shell(|s| s.entries.get(&id).map(|e| e.workspace)) {
                 emit(EventKind::TabMoved, || Event::TabMoved {
@@ -85,7 +87,7 @@ pub(super) fn place_tab(
                     group,
                 });
             }
-            show_after_move(left_screen)
+            show_after_move(w, left_screen)
         }
         Err(e) => {
             push_state();
@@ -95,11 +97,11 @@ pub(super) fn place_tab(
 }
 
 /// Activates the tab `step` places after the active one in the workspace on screen.
-pub(super) fn step_tab(step: isize) -> Result<(), String> {
+pub(super) fn step_tab(w: WindowId, step: isize) -> Result<(), String> {
     // Cycle through the tabs of the workspace on screen only.
     let next = with_shell(|s| {
-        let ids = workspace_tabs(s, s.active_workspace);
-        tabs::step_in(&ids, s.tabs.active(), step)
+        let ids = workspace_tabs(s, w, s.win(w).active_workspace);
+        tabs::step_in(&ids, s.win(w).tabs.active(), step)
     });
     if let Some(id) = next {
         activate(id, true);
@@ -108,15 +110,15 @@ pub(super) fn step_tab(step: isize) -> Result<(), String> {
 }
 
 /// Shows tab `id` next to the active tab in split view.
-pub(super) fn split_with(id: TabId) -> Result<(), String> {
-    leave_fullscreen();
+pub(super) fn split_with(w: WindowId, id: TabId) -> Result<(), String> {
+    leave_fullscreen(w);
     let ok = with_shell(|s| {
-        let active = s.tabs.active()?;
-        (active != id && s.entries.contains_key(&id)).then(|| s.split = Some(id))
+        let active = s.win(w).tabs.active()?;
+        (active != id && s.entries.contains_key(&id)).then(|| s.win_mut(w).split = Some(id))
     });
     match ok {
         Some(()) => {
-            let active = with_shell(|s| s.tabs.active());
+            let active = with_shell(|s| s.win(w).tabs.active());
             if let Some(active) = active {
                 // The split tab may be frozen or discarded: bring it back first.
                 wake(id);
@@ -133,19 +135,20 @@ pub(super) fn split_with(id: TabId) -> Result<(), String> {
 }
 
 /// Moves the split to the pointer (see `drag_split`) and reports the new ratio.
-pub(super) fn resize_split(screen_x: Option<i32>) -> Result<(), String> {
-    drag_split(screen_x).map(|()| {
+pub(super) fn resize_split(w: WindowId, screen_x: Option<i32>) -> Result<(), String> {
+    drag_split(w, screen_x).map(|()| {
         emit(EventKind::SplitResized, || Event::SplitResized {
             // The ratio is clamped to [MIN_SPLIT, 1 - MIN_SPLIT].
-            percent: (with_shell(|s| s.split_ratio).unwrap_or(0.5) * 100.0).round() as u32,
+            percent: (with_shell(|s| s.win(w).split_ratio).unwrap_or(0.5) * 100.0).round() as u32,
         })
     })
 }
 
 /// Ends split view, keeping the active tab on screen.
-pub(super) fn close_split() -> Result<(), String> {
-    leave_fullscreen();
-    let (active, was_split) = with_shell(|s| (s.tabs.active(), s.split.take().is_some()));
+pub(super) fn close_split(w: WindowId) -> Result<(), String> {
+    leave_fullscreen(w);
+    let (active, was_split) =
+        with_shell(|s| (s.win(w).tabs.active(), s.win_mut(w).split.take().is_some()));
     if let Some(active) = active {
         activate(active, true);
     }
@@ -157,9 +160,9 @@ pub(super) fn close_split() -> Result<(), String> {
 
 /// Reopens the last closed tab in the session it was closed in: a container tab goes back
 /// to its container.
-pub(super) fn reopen_closed_tab() -> Result<(), String> {
+pub(super) fn reopen_closed_tab(w: WindowId) -> Result<(), String> {
     match with_shell(|s| s.closed.pop()) {
-        Some((url, session)) => new_tab(&url, Open::FromOpener(session), None),
+        Some((url, session)) => new_tab(w, &url, Open::FromOpener(session), None),
         None => Ok(()),
     }
 }
@@ -231,6 +234,7 @@ pub(super) fn toggle_bookmark(id: TabId) -> Result<(), String> {
 
 /// Places the dropped stack `ids` (see `Command::MoveTabs`) and makes it the selection.
 pub(super) fn place_stack(
+    w: WindowId,
     ids: Vec<TabId>,
     before: Option<TabId>,
     workspace: Option<WorkspaceId>,
@@ -249,6 +253,20 @@ pub(super) fn place_stack(
             stack.push(id);
         }
     }
+    // Tabs dropped here from another window's sidebar join this window first.
+    let foreign: Vec<TabId> = with_shell(|s| {
+        stack
+            .iter()
+            .copied()
+            .filter(|id| s.window_of_tab(*id).is_some_and(|o| o != w))
+            .collect()
+    });
+    if !foreign.is_empty()
+        && let Err(e) = take_dragged_tabs(w, &foreign, workspace)
+    {
+        push_state();
+        return Err(format!("cannot move the dragged tabs: {e}"));
+    }
     let plan = with_shell(|s| {
         let mut sessions = Vec::with_capacity(stack.len());
         for id in &stack {
@@ -259,7 +277,7 @@ pub(super) fn place_stack(
         let to = workspace
             .or_else(|| s.entries.get(&first).map(|e| e.workspace))
             .ok_or_else(|| format!("no tab {first}"))?;
-        let order = workspace_tabs(s, to);
+        let order = workspace_tabs(s, w, to);
         if before.is_some_and(|b| !order.contains(&b)) {
             return Err(format!("tab {before:?} is not in workspace {to}"));
         }
@@ -297,16 +315,16 @@ pub(super) fn place_stack(
     let mut errors = Vec::new();
     for id in &lands {
         if pinned.contains(id)
-            && let Err(e) = set_pinned(*id, false)
+            && let Err(e) = set_pinned(w, *id, false)
         {
             errors.push(e);
             continue;
         }
-        if let Err(e) = place_tab(*id, landmark, Some(to), group) {
+        if let Err(e) = place_tab(w, *id, landmark, Some(to), group) {
             errors.push(e);
         }
     }
-    with_shell(|s| s.selection.set(&lands));
+    with_shell(|s| s.win_mut(w).selection.set(&lands));
     push_state();
     if !stays.is_empty() {
         errors.push(format!(
@@ -321,15 +339,16 @@ pub(super) fn place_stack(
 }
 
 /// Changes the selection with a click on tab `id` (see `tabs::Selection::click`).
-pub(super) fn select_tab(id: TabId, mode: SelectMode) -> Result<(), String> {
+pub(super) fn select_tab(w: WindowId, id: TabId, mode: SelectMode) -> Result<(), String> {
     let found = with_shell(|s| {
         if !s.entries.contains_key(&id) {
             return false;
         }
         // Tabs that closed or left the workspace on screen leave the selection first.
-        let listed = workspace_tabs(s, s.active_workspace);
-        s.selection.retain(|t| listed.contains(&t));
-        s.selection.click(id, mode, &shown_tabs(s), s.tabs.active());
+        let listed = workspace_tabs(s, w, s.win(w).active_workspace);
+        s.win_mut(w).selection.retain(|t| listed.contains(&t));
+        let (shown, active) = (shown_tabs(s, w), s.win(w).tabs.active());
+        s.win_mut(w).selection.click(id, mode, &shown, active);
         true
     });
     push_state();
@@ -341,15 +360,15 @@ pub(super) fn select_tab(id: TabId, mode: SelectMode) -> Result<(), String> {
 }
 
 /// Ends the selection.
-pub(super) fn clear_selection() -> Result<(), String> {
-    with_shell(|s| s.selection.clear());
+pub(super) fn clear_selection(w: WindowId) -> Result<(), String> {
+    with_shell(|s| s.win_mut(w).selection.clear());
     push_state();
     Ok(())
 }
 
 /// Closes tabs `ids`. When the active tab is among them, the nearest tab that stays
 /// is shown first (see `tabs::after_closing`), so the others are not shown in turn.
-pub(super) fn close_tabs(ids: &[TabId]) -> Result<(), String> {
+pub(super) fn close_tabs(w: WindowId, ids: &[TabId]) -> Result<(), String> {
     if ids.len() > tabs::MAX_STACK {
         return Err(format!(
             "cannot close {} tabs at once: at most {} can be",
@@ -358,24 +377,28 @@ pub(super) fn close_tabs(ids: &[TabId]) -> Result<(), String> {
         ));
     }
     let next = with_shell(|s| {
-        tabs::after_closing(&workspace_tabs(s, s.active_workspace), ids, s.tabs.active())
+        tabs::after_closing(
+            &workspace_tabs(s, w, s.win(w).active_workspace),
+            ids,
+            s.win(w).tabs.active(),
+        )
     });
     if let Some(next) = next {
         activate(next, true);
     }
     for &id in ids {
-        close_tab(Some(id));
+        close_tab(w, Some(id));
     }
     Ok(())
 }
 
 /// Closes the selection, or the active tab when nothing is selected (Ctrl+W).
-pub(super) fn close_selection_or_active() -> Result<(), String> {
-    let selected = with_shell(|s| selected(s));
+pub(super) fn close_selection_or_active(w: WindowId) -> Result<(), String> {
+    let selected = with_shell(|s| selected(s, w));
     if selected.is_empty() {
-        close_tab(None);
+        close_tab(w, None);
         Ok(())
     } else {
-        close_tabs(&selected)
+        close_tabs(w, &selected)
     }
 }

@@ -2,10 +2,12 @@
 //!
 //! It writes a project from a template, builds and checks it, makes and rotates
 //! publisher keys, packs a plugin directory into a package and signs it, and keeps
-//! marketplaces: their signed index and the packages they list (`marketplace`). Every format,
-//! signature and check lives in the `package` crate, which the browser uses to verify
-//! what this tool writes; this binary only reads and writes files, runs the builds
-//! (Node, cargo), asks for passphrases and draws randomness from the operating system.
+//! marketplaces: their signed index and the packages they list (`marketplace`), and
+//! signs the browser's manifest of reviewed uBlock Origin versions (`scriptlets`).
+//! Every format, signature and check lives in the `package` crate, which the browser
+//! uses to verify what this tool writes; this binary only reads and writes files, runs
+//! the builds (Node, cargo, and `git` to check a uBlock Origin checkout), asks for
+//! passphrases and draws randomness from the operating system.
 //!
 //! The names the browser's catalogs decide (capabilities, event kinds, menu contexts,
 //! hotkeys, pieces) and widget layouts are not part of this tool: `check` lists them,
@@ -14,6 +16,7 @@
 mod marketplace;
 mod passphrase;
 mod project;
+mod scriptlets;
 mod wasm;
 
 use package::container::{self, MANIFEST_PATH, MAX_ENTRIES, MAX_FILE, MAX_PACKAGE};
@@ -48,12 +51,15 @@ usage:
                          [--passphrase-file <file>]
   devkit marketplace sign <dir> --key <key-file> [--days <n>] [--passphrase-file <file>]
   devkit marketplace check <dir> [--fingerprint <fingerprint>]
+  devkit scriptlets add <dir> <ublock-origin-checkout> --version <version> --commit <commit>
+                        --key <key-file> [--days <n>] [--passphrase-file <file>]
 
 `build` writes <dir>/dist, the directory to check, pack and sign; it replaces an
 earlier build there. A passphrase file holds the passphrase, optionally followed by one line break. Without
 one, the passphrase is asked for on the terminal. A marketplace's index is signed with
 its own key (made with `key new`) and is valid for --days days (default 90, at most
-180) after signing.";
+180) after signing. `scriptlets add` adds a reviewed uBlock Origin commit, checked out
+clean, to the browser's manifest in <dir> and signs it with the project's key.";
 
 /// How a command failed.
 enum Failure {
@@ -183,6 +189,29 @@ fn run(args: &[String]) -> Result<(), Failure> {
         ["marketplace", "check", rest @ ..] => {
             let args = Args::parse(rest, &["--fingerprint"], 1)?;
             marketplace::check(Path::new(&args.positional[0]), args.value("--fingerprint"))
+        }
+        ["scriptlets", "add", rest @ ..] => {
+            let args = Args::parse(
+                rest,
+                &[
+                    "--version",
+                    "--commit",
+                    "--key",
+                    "--days",
+                    "--passphrase-file",
+                ],
+                2,
+            )?;
+            scriptlets::add(
+                Path::new(&args.positional[0]),
+                Path::new(&args.positional[1]),
+                args.value("--version")
+                    .ok_or_else(|| missing("--version"))?,
+                args.value("--commit").ok_or_else(|| missing("--commit"))?,
+                &args.required("--key")?,
+                scriptlets::days(args.value("--days"))?,
+                args.path("--passphrase-file"),
+            )
         }
         [] => Err(Failure::Usage("no command".to_string())),
         [command, ..] => Err(Failure::Usage(format!("unknown command {command:?}"))),

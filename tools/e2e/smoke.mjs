@@ -59,8 +59,10 @@ import * as settings from "./checks/settings.mjs";
 import * as shield from "./checks/shield.mjs";
 import * as shutdown from "./checks/shutdown.mjs";
 import * as sitecards from "./checks/sitecards.mjs";
+import * as sponsorblock from "./checks/sponsorblock.mjs";
 import * as surface from "./checks/surface.mjs";
 import * as tabs from "./checks/tabs.mjs";
+import * as windows from "./checks/windows.mjs";
 import * as workspaces from "./checks/workspaces.mjs";
 
 await runSuite([
@@ -85,6 +87,10 @@ await runSuite([
   tabs.pinAndUnpin,
   tabs.reorderPinnedFirst,
   tabs.closeSelectsNeighbour,
+  windows.ctrlNOpensWindow,
+  windows.menuMovesToNewWindow,
+  windows.tearOffKeepsPage,
+  windows.dragBetweenWindows,
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
   navigation.unreachableShowsErrorPage,
@@ -105,9 +111,15 @@ await runSuite([
   shield.allowAdsOnSite,
   shield.filterListsInSettings,
   shield.adBlockingToggle,
+  shield.scriptletsOffUntilChosen,
+  shield.scriptletsRefuseWrongHash,
+  shield.scriptletsRunFirst,
+  shield.scriptletsFollowShield,
   shield.shieldCard,
   sitecards.lockCardHttp,
   sitecards.clearSiteData,
+  // Before the first private tab, which makes a stock libcef add an observer twice.
+  windows.noDuplicateObserver,
   sitecards.privateLockCard,
   shield.shieldCardSwitch,
   sitecards.cardsHangFromIcons,
@@ -143,6 +155,9 @@ await runSuite([
   privacy.privacySettingsPage,
   privacy.thirdPartyCookiesBlocked,
   privacy.trackingParametersStripped,
+  sponsorblock.sponsorBlockOffSendsNothing,
+  sponsorblock.sponsorBlockSkipsAndUndoes,
+  sponsorblock.sponsorBlockFollowsSpaNavigation,
   layout.compactSidebar,
   layout.compactShortcutGlides,
   layout.compactSidebarPeeks,
@@ -164,6 +179,7 @@ await runSuite([
   menus.addressBarMenu,
   layout.splitView,
   layout.pageFullscreen,
+  layout.keyboardLockRefused,
   search.historySuggestions,
   settings.lightTheme,
   settings.themeSwitch,
@@ -359,4 +375,5 @@ await runSuite([
   restore.restoredAfterCleanExit,
   restore.restoredAfterKill,
   restore.crashLoopSafeMode,
+  restore.restoredWindows,
 ]);

@@ -140,8 +140,21 @@ wrap_task! {
 /// Fills the native surfaces that show the ground with `background`: the window, the
 /// page panels, the page corners and the dock's.
 fn repaint_ground() {
-    let (window, content, masks) =
-        with_shell(|s| (s.window.clone(), s.content.clone(), s.corner_masks.clone()));
+    for w in with_shell(|s| s.window_ids()) {
+        repaint_window_ground(w);
+    }
+}
+
+/// Fills window `w`'s native surfaces that show the ground (see `repaint_ground`).
+fn repaint_window_ground(w: WindowId) {
+    let (window, content, masks) = with_shell(|s| {
+        let win = s.win(w);
+        (
+            win.window.clone(),
+            win.content.clone(),
+            win.corner_masks.clone(),
+        )
+    });
     if let Some(window) = window {
         View::from(&window).set_background_color(background());
     }
@@ -151,10 +164,11 @@ fn repaint_ground() {
     for mask in masks {
         repaint_mask(&mask.overlay, mask.corner, true);
     }
-    repaint_startup_cover();
+    repaint_startup_cover(w);
     let (panels, dock_masks) = with_shell(|s| {
-        let d = &s.dock;
-        let panels: Vec<View> = [&s.stage, &d.spacer, &d.panel, &d.column]
+        let win = s.win(w);
+        let d = &win.dock;
+        let panels: Vec<View> = [&win.stage, &d.spacer, &d.panel, &d.column]
             .into_iter()
             .filter_map(|p| p.as_ref().map(View::from))
             .collect();
@@ -230,7 +244,7 @@ pub(super) fn refresh_look() {
 /// bar spans the page column rather than the whole window: the sidebar keeps its full
 /// height, moving the sidebar to the other side only reorders the window's two
 /// children, and the sidebar view is untouched when the top bar comes or goes.
-fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
+fn build_window(w: WindowId, window: &mut Window, start: &Start) -> Result<(), String> {
     let horizontal = BoxLayoutSettings {
         horizontal: 1,
         cross_axis_alignment: AxisAlignment::STRETCH,
@@ -259,8 +273,8 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     let ui_url = with_shell(|s| s.ui_url.clone());
     let mut extra = dictionary_value_create().ok_or("cannot create the UI marker")?;
     extra.set_bool(Some(&CefString::from(UI_BROWSER_KEY)), 1);
-    let mut ui_client = UiClient::new();
-    let mut ui_delegate = UiViewDelegate::new();
+    let mut ui_client = UiClient::new(w);
+    let mut ui_delegate = UiViewDelegate::new(w);
     let ui_view = browser_view_create(
         Some(&mut ui_client),
         Some(&CefString::from(ui_url.as_str())),
@@ -286,7 +300,7 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     // `adopt_sidebar`): browser views draw above the views around them, so only an
     // overlay can widen over the pages without moving them when the compact sidebar
     // peeks.
-    let room = panel_create(Some(&mut SidebarRoomDelegate::new()))
+    let room = panel_create(Some(&mut SidebarRoomDelegate::new(w)))
         .ok_or("cannot create the sidebar's room")?;
     let mut room_as_view = View::from(&room);
     room_as_view.set_background_color(background());
@@ -302,16 +316,16 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     row.add_child_view(Some(&mut column_as_view));
     layout.set_flex_for_view(Some(&mut column_as_view), 1);
 
-    let mut panel_delegate = ContentPanelDelegate::new();
+    let mut panel_delegate = ContentPanelDelegate::new(w);
     let content =
         panel_create(Some(&mut panel_delegate)).ok_or("cannot create the content panel")?;
-    let side = with_shell(|s| sidebar_side_shown(s));
+    let side = with_shell(|s| sidebar_side_shown(s, w));
     let margins = page_margins(side, false);
     let content_layout = content
         .set_to_box_layout(Some(&page_layout(margins)))
         .ok_or("cannot set the content layout")?;
     let stage =
-        panel_create(Some(&mut StagePanelDelegate::new())).ok_or("cannot create the page area")?;
+        panel_create(Some(&mut StagePanelDelegate::new(w))).ok_or("cannot create the page area")?;
     let stage_layout = stage
         .set_to_box_layout(Some(&horizontal))
         .ok_or("cannot set the page area's layout")?;
@@ -323,61 +337,80 @@ fn build_window(window: &mut Window, start_url: &str) -> Result<(), String> {
     content_as_view.set_background_color(background());
     stage.add_child_view(Some(&mut content_as_view));
     stage_layout.set_flex_for_view(Some(&mut content_as_view), 1);
-    with_shell(|s| {
-        s.stage = Some(stage.clone());
-        s.stage_layout = Some(stage_layout.clone());
+    with_window(w, |win| {
+        win.stage = Some(stage.clone());
+        win.stage_layout = Some(stage_layout.clone());
     });
     if with_shell(|s| s.throwaway)
-        && let Err(e) = create_dock(&stage, &stage_layout)
+        && let Err(e) = create_dock(w, &stage, &stage_layout)
     {
         eprintln!("error: {e}; developer tools are not available");
     }
 
-    with_shell(|s| {
-        s.window = Some(window.clone());
-        s.row = Some(row.clone());
-        s.sidebar_room = Some(room.clone());
-        s.column = Some(column);
-        s.content = Some(content);
-        s.content_layout = Some(content_layout);
-        s.dock.margins = Some(margins);
-        s.ui_view = Some(ui_view);
+    with_window(w, |win| {
+        win.window = Some(window.clone());
+        win.row = Some(row.clone());
+        win.sidebar_room = Some(room.clone());
+        win.column = Some(column);
+        win.content = Some(content);
+        win.content_layout = Some(content_layout);
+        win.dock.margins = Some(margins);
+        win.ui_view = Some(ui_view);
     });
     if side == SidebarSide::Right {
         // -1: the last place.
         row.reorder_child_view(Some(&mut room_as_view), -1);
     }
 
-    if with_shell(|s| s.dock.panel.is_some()) {
+    if with_shell(|s| s.win(w).dock.panel.is_some()) {
         // The dock's margins follow the page area's.
-        set_stage_layout();
+        set_stage_layout(w);
     }
-    new_tab(start_url, Open::Normal, None)
+    match start {
+        Start::Url(url) => new_tab(w, url, Open::Normal, None),
+        Start::Tabs(ids) => move_tabs_to_window(w, ids, None),
+        Start::Restored { plan, .. } => {
+            if session_restore::insert(w, plan.clone()) == 0 {
+                new_tab(w, NEW_TAB_URL, Open::Normal, None)
+            } else {
+                Ok(())
+            }
+        }
+    }
 }
 
 /// Arranges the window again by the layout in use (see `arrange`) and applies it.
-pub(super) fn apply_layout() {
+pub(super) fn apply_layout(w: WindowId) {
     let dock_before = with_shell(|s| {
-        let before = s.dock.side;
-        arrange(s);
+        let before = s.win(w).dock.side;
+        arrange(s, w);
         before
     });
-    lay_out_window(dock_before);
+    lay_out_window(w, dock_before);
+}
+
+/// Arranges every window again (see `apply_layout`): after a setting or the theme that
+/// decides the layout changed.
+pub(super) fn apply_layout_everywhere() {
+    for w in with_shell(|s| s.window_ids()) {
+        apply_layout(w);
+    }
 }
 
 /// Applies the arrangement: the sidebar's side and width, the top bar's height, the
 /// dock's side, and the page margins that go with them. `dock_before` is the side the
 /// dock was on. The pages and their corners follow in the next layout (see
 /// `ContentPanelDelegate`).
-fn lay_out_window(dock_before: DockSide) {
+fn lay_out_window(w: WindowId, dock_before: DockSide) {
     let (window, row, room, content, top_bar, side) = with_shell(|s| {
+        let win = s.win(w);
         (
-            s.window.clone(),
-            s.row.clone(),
-            s.sidebar_room.clone(),
-            s.content.clone(),
-            s.top_bar.clone(),
-            sidebar_side_shown(s),
+            win.window.clone(),
+            win.row.clone(),
+            win.sidebar_room.clone(),
+            win.content.clone(),
+            win.top_bar.clone(),
+            sidebar_side_shown(s, w),
         )
     });
     let (Some(window), Some(row), Some(_)) = (window, row, content) else {
@@ -400,17 +433,17 @@ fn lay_out_window(dock_before: DockSide) {
     // `TopBarViewDelegate`).
     if let Some(bar) = &top_bar {
         let bar = View::from(bar);
-        bar.set_visible(i32::from(with_shell(fullscreen_tab).is_none()));
+        bar.set_visible(i32::from(with_shell(|s| fullscreen_tab(s, w)).is_none()));
         bar.invalidate_layout();
     }
     window.layout();
-    set_page_margins(true);
-    let (dock, dock_now) = with_shell(|s| (s.dock.panel.is_some(), s.dock.side));
+    set_page_margins(w, true);
+    let (dock, dock_now) = with_shell(|s| (s.win(w).dock.panel.is_some(), s.win(w).dock.side));
     if dock {
         // The dock's margins follow the page area's.
-        set_stage_layout();
+        set_stage_layout(w);
         if dock_now != dock_before {
-            arrange_dock();
+            arrange_dock(w);
         }
     }
 }
@@ -418,24 +451,34 @@ fn lay_out_window(dock_before: DockSide) {
 /// Arranges the window again and applies the arrangement only when it changed: after
 /// the window's size changed (a layout that reads the window's width class) or another
 /// theme was chosen (a theme's own layout).
-pub(super) fn rearrange() {
+pub(super) fn rearrange(w: WindowId) {
     let (changed, dock_before) = with_shell(|s| {
-        let before = s.dock.side;
-        (arrange(s), before)
+        let before = s.win(w).dock.side;
+        (arrange(s, w), before)
     });
     if changed {
-        lay_out_window(dock_before);
+        lay_out_window(w, dock_before);
         push_state();
     }
 }
 
+/// Arranges every window again where its arrangement changed (see `rearrange`).
+pub(super) fn rearrange_everywhere() {
+    for w in with_shell(|s| s.window_ids()) {
+        rearrange(w);
+    }
+}
+
 wrap_task! {
-    struct RearrangeTask {}
+    struct RearrangeTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            fit_startup_cover();
-            rearrange();
+            fit_startup_cover(self.window);
+            rearrange(self.window);
+            refresh_sidebar_screen(self.window);
         }
     }
 }
@@ -474,15 +517,19 @@ fn window_title(page_title: &str) -> String {
     }
 }
 
-pub(super) fn set_window_title(page_title: &str) {
-    if let Some(window) = with_shell(|s| s.window.clone()) {
+pub(super) fn set_window_title(w: WindowId, page_title: &str) {
+    if let Some(window) = with_shell(|s| s.win(w).window.clone()) {
         window.set_title(Some(&CefString::from(window_title(page_title).as_str())));
     }
 }
 
 wrap_window_delegate! {
     pub(super) struct MainWindowDelegate {
-        start_url: String,
+        window: WindowId,
+        start: Start,
+        // Where to place the window (DIP: x, y, width, height); `None`: where the
+        // desktop puts it.
+        bounds: Option<(i32, i32, i32, i32)>,
     }
 
     impl ViewDelegate {
@@ -506,35 +553,58 @@ wrap_window_delegate! {
             let Some(window) = window else {
                 return;
             };
-            if let Err(e) = build_window(window, &self.start_url) {
+            let first = with_shell(|s| s.windows.len() == 1);
+            if let Err(e) = build_window(self.window, window, &self.start) {
                 eprintln!("error: {e}");
-                quit_message_loop();
+                if first {
+                    quit_message_loop();
+                } else {
+                    window.close();
+                }
                 return;
             }
             set_app_icon(window);
-            add_startup_cover(window);
+            add_startup_cover(self.window, window);
             window.show();
             // Below the overlays added after it (corner masks, surface, divider).
-            if let Err(e) = adopt_sidebar(window) {
+            if let Err(e) = adopt_sidebar(self.window, window) {
                 eprintln!("error: {e}");
-                quit_message_loop();
+                if first {
+                    quit_message_loop();
+                } else {
+                    window.close();
+                }
                 return;
             }
-            if let Err(e) = add_corner_masks(window) {
+            if let Err(e) = add_corner_masks(self.window, window) {
                 eprintln!("warning: {e}; the page keeps square corners");
             }
-            // The first-run flow takes the settings' place over the window. After the
-            // corner masks, which the settings hide.
-            if !with_shell(|s| s.onboarded) {
-                show_settings(true);
+            // The first-run flow takes the settings' place over the first window. After
+            // the corner masks, which the settings hide.
+            if first && !with_shell(|s| s.onboarded) {
+                show_settings(self.window, true);
             }
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
-            remove_startup_cover();
+            let w = self.window;
+            remove_startup_cover(w);
+            // Another window stays open: this one closes alone, with its tabs. Windows
+            // already closing do not count, so that two windows closing together still
+            // end the browser through the last one.
+            let others = with_shell(|s| {
+                !s.closing
+                    && !s.quitting
+                    && s.windows
+                        .iter()
+                        .any(|(&other, win)| other != w && !win.closing)
+            });
+            if others {
+                return i32::from(close_one_window(w));
+            }
             // Protected containers' cookies and tabs are sealed first, while their
             // browsers and contexts still exist; the window is closed again then.
-            if passwords::seal_before_exit() {
+            if passwords::seal_before_exit(w) {
                 return 0;
             }
             // The open tabs' last session, while every tab still exists.
@@ -545,16 +615,18 @@ wrap_window_delegate! {
                 s.closing = true;
                 let mut all: Vec<Browser> = s.entries.values().filter_map(|e| e.browser.clone()).collect();
                 all.extend(s.entries.values().filter_map(|e| e.devtools_browser.clone()));
-                all.extend(s.ui_browser.clone());
-                all.extend(s.divider_browser.clone());
-                all.extend(s.dock.header_browser.clone());
-                all.extend(s.dock.splitter_browser.clone());
-                all.extend(s.top_bar_browser.clone());
-                all.extend(s.surface_browser.clone());
-
-                // Its DevTools observers are CEF objects: released here, not after CEF
-                // shut down with the thread-local shell.
-                s.surface_use = None;
+                for win in s.windows.values_mut() {
+                    win.closing = true;
+                    all.extend(win.ui_browser.clone());
+                    all.extend(win.divider_browser.clone());
+                    all.extend(win.dock.header_browser.clone());
+                    all.extend(win.dock.splitter_browser.clone());
+                    all.extend(win.top_bar_browser.clone());
+                    all.extend(win.surface_browser.clone());
+                    // Its DevTools observers are CEF objects: released here, not after
+                    // CEF shut down with the thread-local shell.
+                    win.surface_use = None;
+                }
                 s.devtools_styles.clear();
                 all
             });
@@ -571,6 +643,17 @@ wrap_window_delegate! {
             0
         }
 
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            window_destroyed(self.window);
+        }
+
+        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
+            // An empty rectangle: the preferred size, placed by the desktop.
+            self.bounds
+                .map(|(x, y, width, height)| Rect { x, y, width, height })
+                .unwrap_or_default()
+        }
+
         fn window_runtime_style(&self) -> RuntimeStyle {
             RuntimeStyle::ALLOY
         }
@@ -582,7 +665,7 @@ wrap_window_delegate! {
         // Posted: the layout it may cause changes the window's views, which is not done
         // from inside CEF's own bounds notification.
         fn on_window_bounds_changed(&self, _window: Option<&mut Window>, _new_bounds: Option<&Rect>) {
-            let mut task = RearrangeTask::new();
+            let mut task = RearrangeTask::new(self.window);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot schedule arranging the window for its new size");
             }
@@ -591,12 +674,13 @@ wrap_window_delegate! {
         // The desktop may end the window's fullscreen while a page has it.
         fn on_window_fullscreen_transition(&self, window: Option<&mut Window>, is_completed: i32) {
             if let Some(window) = window.filter(|_| is_completed == 1) {
-                window_fullscreen_settled(window);
+                window_fullscreen_settled(self.window, window);
             }
         }
 
         fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
             if active == 1 {
+                with_shell(|s| s.focused = self.window);
                 emit(EventKind::WindowFocused, || Event::WindowFocused {});
             } else {
                 emit(EventKind::WindowBlurred, || Event::WindowBlurred {});
@@ -659,11 +743,14 @@ wrap_panel_delegate! {
 }
 
 wrap_panel_delegate! {
-    struct SidebarRoomDelegate {}
+    struct SidebarRoomDelegate {
+        window: WindowId,
+    }
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            let (sidebar, open, window) = with_shell(|s| (sidebar_width(s), s.settings_open, s.window.clone()));
+            let w = self.window;
+            let (sidebar, open, window) = with_shell(|s| (sidebar_width(s, w), s.win(w).settings_open, s.win(w).window.clone()));
             let width = match window {
                 // The settings cover the page area (see `show_settings`).
                 Some(window) if open => View::from(&window).size().width,
@@ -676,7 +763,7 @@ wrap_panel_delegate! {
         }
 
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
-            place_sidebar();
+            place_sidebar(self.window);
         }
 
         // See `MainWindowDelegate::on_theme_changed`.
@@ -692,29 +779,50 @@ wrap_panel_delegate! {
 
 /// Puts the UI view in its overlay over the sidebar's room. Done once the window is
 /// shown, before the other overlays, which are drawn above it.
-fn adopt_sidebar(window: &Window) -> Result<(), String> {
-    let ui_view = with_shell(|s| s.ui_view.clone()).ok_or("the UI view is missing")?;
+fn adopt_sidebar(w: WindowId, window: &Window) -> Result<(), String> {
+    let ui_view = with_shell(|s| s.win(w).ui_view.clone()).ok_or("the UI view is missing")?;
     let overlay = window
         .add_overlay_view(Some(&mut View::from(&ui_view)), DockingMode::CUSTOM, 1)
         .ok_or("cannot put the browser UI over the window")?;
-    with_shell(|s| s.sidebar_overlay = Some(overlay.clone()));
-    place_sidebar();
+    with_window(w, |win| win.sidebar_overlay = Some(overlay.clone()));
+    place_sidebar(w);
     overlay.set_visible(1);
     Ok(())
 }
 
-/// Puts the UI view's overlay over the sidebar's room, as wide as a wide sidebar while
-/// the compact one peeks, on the side of the room that faces the pages.
-pub(super) fn place_sidebar() {
+/// Tells window `w`'s UI page the window's new place and size on the screen (its
+/// `screenX` and `outerWidth`, which the sidebar's tab drags compare with where they
+/// were let go). A page in an overlay learns them only when the overlay's own bounds
+/// change, which a window that changed only its width does not do: the overlay is
+/// sized one DIP narrower and back.
+fn refresh_sidebar_screen(w: WindowId) {
+    let Some(overlay) = with_shell(|s| s.win(w).sidebar_overlay.clone()) else {
+        return;
+    };
+    let bounds = overlay.bounds();
+    if bounds.width < 2 {
+        return;
+    }
+    overlay.set_bounds(Some(&Rect {
+        width: bounds.width - 1,
+        ..bounds
+    }));
+    overlay.set_bounds(Some(&bounds));
+}
+
+/// Puts window `w`'s UI view's overlay over the sidebar's room, as wide as a wide
+/// sidebar while the compact one peeks, on the side of the room that faces the pages.
+pub(super) fn place_sidebar(w: WindowId) {
     let Some((overlay, room, window, peek, side)) = with_shell(|s| {
+        let win = s.win(w);
         Some((
-            s.sidebar_overlay.clone()?,
-            s.sidebar_room.clone()?,
-            s.window.clone()?,
-            (s.peek_shown > 0.0)
-                .then(|| wide_sidebar_width(s).map(|w| (w, s.peek_shown)))
+            win.sidebar_overlay.clone()?,
+            win.sidebar_room.clone()?,
+            win.window.clone()?,
+            (win.peek_shown > 0.0)
+                .then(|| wide_sidebar_width(s, w).map(|wide| (wide, win.peek_shown)))
                 .flatten(),
-            sidebar_side_shown(s),
+            sidebar_side_shown(s, w),
         ))
     }) else {
         return;

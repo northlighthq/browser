@@ -444,7 +444,11 @@ wrap_life_span_handler! {
                 .and_then(popup_of)
                 .and_then(|key| with_shell(|s| s.popups.get(&key).map(|p| (p.session, p.group))));
             match place {
-                Some((session, group)) if !url.is_empty() => open_in_session(url, session, group),
+                Some((session, group)) if !url.is_empty() => {
+                    // As tabs of the window the user last activated.
+                    let w = with_shell(|s| s.focused_window()).unwrap_or_default();
+                    open_in_session(w, url, session, group);
+                }
                 Some(_) => {}
                 None => eprintln!("error: refused to open a page from an unknown pop-up"),
             }

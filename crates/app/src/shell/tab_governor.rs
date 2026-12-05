@@ -202,7 +202,7 @@ fn govern() {
                 *origins.entry((entry.session, origin)).or_default() += 1;
             }
         }
-        let active = s.tabs.active();
+        let shown = s.shown_tabs();
         let facts: Vec<TabFacts> = s
             .entries
             .iter()
@@ -213,8 +213,8 @@ fn govern() {
                     .map_or((None, false), |p| p.facts(now));
                 TabFacts {
                     id,
-                    // The tab shown in split view is on screen too.
-                    active: active == Some(id) || s.split == Some(id),
+                    // Every window's shown tab, and the other page of its split view.
+                    active: shown.contains(&id),
                     frozen: e.frozen,
                     // A crashed page has no renderer left to freeze, compress or discard.
                     discarded: e.discarded() || e.discarding || e.discarded_in_place || e.crashed,
@@ -275,9 +275,12 @@ fn govern() {
                         Some((chosen, s.entries.get(&f.id)?.browser.clone()?))
                     })
                     .collect();
-                if let Some(ui) = &s.ui_browser {
-                    tabs.push((false, ui.clone()));
-                }
+                // The UI pages' renderers are never compressed.
+                tabs.extend(
+                    s.windows
+                        .values()
+                        .filter_map(|win| Some((false, win.ui_browser.clone()?))),
+                );
                 s.compressed_frozen.extend(ids);
                 freeze_compress = Some(tabs);
             }
@@ -325,9 +328,11 @@ fn govern() {
                                 Some((governor::compressible(&s.policy, f), browser))
                             })
                             .collect();
-                        if let Some(ui) = &s.ui_browser {
-                            tabs.push((false, ui.clone()));
-                        }
+                        tabs.extend(
+                            s.windows
+                                .values()
+                                .filter_map(|win| Some((false, win.ui_browser.clone()?))),
+                        );
                         compress = Some((bytes, tabs));
                         s.last_compress = Some((now, used.unwrap_or(0), bytes));
                     }
@@ -369,7 +374,8 @@ fn govern() {
         Some((
             work,
             stop_workers,
-            s.ui_browser.clone(),
+            // The UI page that follows the service workers stops them.
+            s.worker_observer.and_then(|w| s.win(w).ui_browser.clone()),
             compress,
             freeze_compress,
         ))

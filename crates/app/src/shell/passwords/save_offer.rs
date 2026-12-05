@@ -17,9 +17,12 @@ pub(super) struct Offer {
     password: Secret,
     pub(super) update: bool,
     since: Instant,
+    /// The operation that checks this login against the store, once it is asked.
+    check: Option<u32>,
 }
 
 pub(super) fn offer(
+    w: WindowId,
     tab: TabId,
     store: Option<StoreRef>,
     session: Session,
@@ -64,6 +67,7 @@ pub(super) fn offer(
             password: Secret(submitted.password),
             update: false,
             since: Instant::now(),
+            check: None,
         })
     });
     match store.filter(|_| unlocked) {
@@ -78,14 +82,32 @@ pub(super) fn offer(
             });
             if let Some(job) = job {
                 let op = next_op(After::Offer);
+                with_shell(|s| {
+                    if let Some(o) = s.passwords.offer.as_mut() {
+                        o.check = Some(op);
+                    }
+                });
                 submit(Job::Logins { op, store, job });
             }
         }
-        None => show_save_card(),
+        None => show_save_card(w),
     }
 }
 
-pub(super) fn offer_checked(outcome: CheckOutcome) {
+/// Check `op` of a login against the store answered `outcome`. It applies only to the
+/// offer it was asked for: that offer may be gone (answered, or its tab closed) or
+/// replaced by a newer one, and a save card opened without an offer would show nothing
+/// while keeping the login dropdown from opening.
+pub(super) fn offer_checked(w: WindowId, op: u32, outcome: CheckOutcome) {
+    let current = with_shell(|s| {
+        s.passwords
+            .offer
+            .as_ref()
+            .is_some_and(|o| o.check == Some(op))
+    });
+    if !current {
+        return;
+    }
     match outcome {
         CheckOutcome::Save | CheckOutcome::Update => {
             with_shell(|s| {
@@ -93,13 +115,13 @@ pub(super) fn offer_checked(outcome: CheckOutcome) {
                     o.update = outcome == CheckOutcome::Update;
                 }
             });
-            show_save_card();
+            show_save_card(w);
         }
         CheckOutcome::Saved | CheckOutcome::Never => with_shell(|s| s.passwords.offer = None),
     }
 }
 
-fn show_save_card() {
+fn show_save_card(w: WindowId) {
     // A vault card in progress is not interrupted; the offer waits.
     let busy = with_shell(|s| {
         matches!(
@@ -108,8 +130,8 @@ fn show_save_card() {
                 kind: CardKind::Vault(_),
                 ..
             })
-        ) || s.menu.as_ref().is_some_and(|m| m.open)
-            || s.card.as_ref().is_some_and(|c| c.open)
+        ) || s.win(w).menu.as_ref().is_some_and(|m| m.open)
+            || s.win(w).card.as_ref().is_some_and(|c| c.open)
     });
     if busy {
         return;
@@ -127,13 +149,14 @@ fn show_save_card() {
     with_shell(|s| {
         s.passwords.card = Some(Card {
             token,
+            window: w,
             open: true,
             kind: CardKind::Save,
             anchor: CardAnchor::Sheet,
         })
     });
     if existing.is_none() {
-        focus_ui_view();
+        focus_ui_view(w);
     }
     send_card();
     schedule(OfferTimeoutTask::new(token), OFFER_MS as i64);
@@ -195,8 +218,8 @@ pub(super) fn saves_while_locked(s: &Shell, id: KeyringId) -> bool {
 
 /// Asks in card `token` for what saving needs first, if anything: `goal`. If that
 /// cannot be asked, the card closes and the window says why.
-fn ask_first(token: u32, goal: Goal) {
-    if let Err(e) = open_vault_at(goal, Opening::Turn(token)) {
+fn ask_first(w: WindowId, token: u32, goal: Goal) {
+    if let Err(e) = open_vault_at(w, goal, Opening::Turn(token)) {
         eprintln!("warning: saved passwords: {e}");
         close_card(token);
         with_shell(|s| s.notice = Some(capitalized(&format!("the password was not saved: {e}"))));
@@ -207,7 +230,7 @@ fn ask_first(token: u32, goal: Goal) {
 /// Saves the offered login, from save card `token`: protects the saved passwords first
 /// if there is no keyring yet, or unlocks them, in the card; the card then confirms the
 /// save (`show_saved`).
-pub(super) fn save_offer(token: u32) {
+pub(super) fn save_offer(w: WindowId, token: u32) {
     let state = with_shell(|s| {
         let o = s.passwords.offer.as_ref()?;
         let session = s.entries.get(&o.tab).map(|e| e.session);
@@ -222,6 +245,7 @@ pub(super) fn save_offer(token: u32) {
         store.or_else(|| session.and_then(|s| with_shell(|sh| store_of(sh, s).ok().flatten())));
     let Some(store) = store else {
         ask_first(
+            w,
             token,
             Goal::Create {
                 purpose: Purpose::Passwords,
@@ -235,6 +259,7 @@ pub(super) fn save_offer(token: u32) {
     let locked_save = !unlocked && with_shell(|s| saves_while_locked(s, store.keyring));
     if !unlocked && !locked_save {
         ask_first(
+            w,
             token,
             Goal::Unlock {
                 keyring: store.keyring,
@@ -249,6 +274,7 @@ pub(super) fn save_offer(token: u32) {
     };
     if locked_save {
         turn_card(
+            w,
             token,
             CardKind::Saved(offer.origin.host().to_string(), Saved::Saving),
             false,
@@ -266,6 +292,7 @@ pub(super) fn save_offer(token: u32) {
     }
     used();
     turn_card(
+        w,
         token,
         CardKind::Saved(offer.origin.host().to_string(), Saved::Saving),
         false,
@@ -285,7 +312,7 @@ pub(super) fn save_offer(token: u32) {
 
 /// Never offers to save on the offered login's site again, from save card `token`
 /// (unlocking the saved passwords first, in the card), then closes the card.
-pub(super) fn never_offer(token: u32) {
+pub(super) fn never_offer(w: WindowId, token: u32) {
     let state = with_shell(|s| {
         let o = s.passwords.offer.as_ref()?;
         Some(o.store)
@@ -302,6 +329,7 @@ pub(super) fn never_offer(token: u32) {
     };
     if !with_shell(|s| is_unlocked(s, store.keyring)) {
         ask_first(
+            w,
             token,
             Goal::Unlock {
                 keyring: store.keyring,

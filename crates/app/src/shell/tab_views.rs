@@ -15,20 +15,25 @@ pub(super) const NEW_TAB_URL: &str = "about:blank";
 
 /// Opens a blank tab (in the session `open` calls for, and in `group` if given) and
 /// focuses the address bar, so the user can type where to go.
-pub(super) fn new_blank_tab(open: Open, group: Option<GroupId>) -> Result<(), String> {
-    new_tab(NEW_TAB_URL, open, group).map(|()| focus_address_bar())
+pub(super) fn new_blank_tab(w: WindowId, open: Open, group: Option<GroupId>) -> Result<(), String> {
+    new_tab(w, NEW_TAB_URL, open, group).map(|()| focus_address_bar(w))
 }
 
 /// Opens a tab and activates it, in the session `open` calls for (see
 /// `session::session_for`). In `group` it goes to the end of that group, in the group's
 /// workspace; otherwise next to the active tab, or after the active tab's group so that
 /// every group stays in one block.
-pub(super) fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(), String> {
+pub(super) fn new_tab(
+    w: WindowId,
+    url: &str,
+    open: Open,
+    group: Option<GroupId>,
+) -> Result<(), String> {
     let mut closed = None;
     let opened = with_shell(|s| {
         let workspace = match group {
             Some(g) => s.spaces.group(g).ok_or("no such group")?.workspace,
-            None => s.active_workspace,
+            None => s.win(w).active_workspace,
         };
         let mut last = s.last_private;
         let session = session::session_for(open, s.spaces.container_of(workspace), || {
@@ -50,23 +55,24 @@ pub(super) fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(
         entry.workspace = workspace;
         entry.group = group;
         let beside = group.or_else(|| {
-            let active = s.tabs.active()?;
+            let active = s.win(w).tabs.active()?;
             s.entries.get(&active).and_then(|e| e.group)
         });
         s.entries.insert(id, entry);
-        s.tabs.add(id);
+        s.win_mut(w).tabs.add(id);
         if let Some(beside) = beside {
             let in_group = |t: &TabId| s.entries.get(t).is_some_and(|e| e.group == Some(beside));
             let members: Vec<TabId> = s
+                .win(w)
                 .tabs
                 .ids()
                 .iter()
                 .copied()
                 .filter(|t| *t != id && in_group(t))
                 .collect();
-            let before = spaces::group_end(s.tabs.ids(), &members);
+            let before = spaces::group_end(s.win(w).tabs.ids(), &members);
             if !members.is_empty() && before != Some(id) {
-                s.tabs.move_before(id, before);
+                s.win_mut(w).tabs.move_before(id, before);
             }
         }
         Ok::<_, String>((id, workspace))
@@ -75,9 +81,10 @@ pub(super) fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(
     if let Some(session::Closed::Locked { keyring, name }) = closed {
         let retry = url.to_string();
         let asked = passwords::unlock_then(
+            w,
             &keyring,
             Box::new(move || {
-                if let Err(e) = new_tab(&retry, open, group) {
+                if let Err(e) = new_tab(w, &retry, open, group) {
                     eprintln!("error: {e}");
                 }
             }),
@@ -113,10 +120,12 @@ pub(super) fn new_tab(url: &str, open: Open, group: Option<GroupId>) -> Result<(
 
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.
 fn create_view(id: TabId, url: &str) -> Result<(), String> {
-    let (content, layout, session) = with_shell(|s| {
+    let (w, content, layout, session) = with_shell(|s| {
+        let w = s.window_of_tab(id).unwrap_or_default();
         (
-            s.content.clone(),
-            s.content_layout.clone(),
+            w,
+            s.win(w).content.clone(),
+            s.win(w).content_layout.clone(),
             s.entries.get(&id).map(|e| e.session),
         )
     });
@@ -152,6 +161,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
             // tab or a container must not show what was browsed elsewhere.
             let (marks, pinned) = if session == Session::Default {
                 let pinned: Vec<error_page::Pinned> = s
+                    .win(w)
                     .tabs
                     .ids()
                     .iter()
@@ -159,7 +169,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                     .filter(|e| {
                         e.pinned
                             && e.session == Session::Default
-                            && e.workspace == s.active_workspace
+                            && e.workspace == s.win(w).active_workspace
                     })
                     .map(|e| error_page::Pinned {
                         title: &e.title,
@@ -397,7 +407,8 @@ pub(super) fn session_context(session: Session) -> Result<SessionContext, String
     match gate {
         Ok(()) => {}
         Err(session::Closed::Locked { keyring, name }) => {
-            if let Err(e) = passwords::unlock_then(&keyring, Box::new(|| {})) {
+            let w = with_shell(|s| s.focused_window()).unwrap_or_default();
+            if let Err(e) = passwords::unlock_then(w, &keyring, Box::new(|| {})) {
                 eprintln!("error: {e}");
             }
             return Err(format!(
@@ -542,21 +553,25 @@ pub(super) fn open_waiting(session: Session) {
             .filter(|(_, e)| e.session == session)
             .filter_map(|(&id, e)| e.awaiting.take().map(|url| (id, url)))
             .collect();
-        let shown = s.tabs.active();
-        (waiting, shown)
+        (waiting, s.shown_tabs())
     });
-    let mut show = false;
+    let mut show = Vec::new();
     for (id, url) in waiting {
         if let Err(e) = create_view(id, &url) {
             eprintln!("error: {e}");
             remove_tab(id);
             continue;
         }
-        show |= Some(id) == shown || with_shell(|s| s.split == Some(id));
+        if shown.contains(&id) {
+            show.extend(with_shell(|s| s.window_of_tab(id)));
+        }
     }
-    // Its view was created hidden: show it as the active tab (or split page) again.
-    if show && let Some(active) = shown {
-        activate(active, true);
+    // Its view was created hidden: show its window's active tab (or split page) again.
+    show.dedup();
+    for w in show {
+        if let Some(active) = active_tab(w) {
+            activate(active, true);
+        }
     }
 }
 
@@ -791,41 +806,44 @@ fn revive(id: TabId, recreate: Option<String>, resume: Option<Browser>, reload: 
 /// Shows the given tab, hides the others and focuses its content. A discarded tab is
 /// recreated; a frozen tab is resumed.
 pub(super) fn activate(id: TabId, focus: bool) {
-    dismiss_menu();
-    if with_shell(fullscreen_tab).is_some_and(|t| t != id) {
-        leave_fullscreen();
+    let Some(w) = with_shell(|s| s.window_of_tab(id)) else {
+        return;
+    };
+    dismiss_menu(w);
+    if with_shell(|s| fullscreen_tab(s, w)).is_some_and(|t| t != id) {
+        leave_fullscreen(w);
     }
     let now = Instant::now();
     let mut changes = (None, None, false);
     let mut searched = None;
     let mut status_cleared = false;
     let found = with_shell(|s| {
-        let previous = s.tabs.active();
-        let (previous_workspace, previous_split) = (s.active_workspace, s.split);
-        if !s.tabs.activate(id) {
+        let previous = s.win(w).tabs.active();
+        let (previous_workspace, previous_split) = (s.win(w).active_workspace, s.win(w).split);
+        if !s.win_mut(w).tabs.activate(id) {
             return None;
         }
-        s.selection.activated(id);
+        s.win_mut(w).selection.activated(id);
         // Search results and the hovered link belonged to the previous tab.
         if previous != Some(id) {
-            s.find = None;
-            status_cleared = !s.status.is_empty();
-            s.status.clear();
-            searched = s.searching.take();
+            s.win_mut(w).find = None;
+            status_cleared = !s.win(w).status.is_empty();
+            s.win_mut(w).status.clear();
+            searched = s.win_mut(w).searching.take();
         }
         // Activating the other half of a split swaps the halves; any other tab ends it.
-        if s.split == Some(id) {
-            s.split = previous.filter(|&p| p != id);
+        if s.win(w).split == Some(id) {
+            s.win_mut(w).split = previous.filter(|&p| p != id);
         } else if previous != Some(id) {
-            s.split = None;
+            s.win_mut(w).split = None;
         }
         if let Some(workspace) = s.entries.get(&id).map(|e| e.workspace) {
-            s.active_workspace = workspace;
+            s.win_mut(w).active_workspace = workspace;
         }
         changes = (
             (previous != Some(id)).then_some(id),
-            (s.active_workspace != previous_workspace).then_some(s.active_workspace),
-            previous_split.is_some() && s.split.is_none(),
+            (s.win(w).active_workspace != previous_workspace).then_some(s.win(w).active_workspace),
+            previous_split.is_some() && s.win(w).split.is_none(),
         );
         if let Some(prev) = previous.filter(|&p| p != id)
             && let Some(entry) = s.entries.get_mut(&prev)
@@ -863,13 +881,16 @@ pub(super) fn activate(id: TabId, focus: bool) {
     }
 
     let (views, focused, content, window, title) = with_shell(|s| {
+        // This window's pages only: the other windows show theirs.
+        let mine = s.win(w).tabs.ids();
         let views: Vec<(BrowserView, bool)> = s
             .entries
             .iter()
+            .filter(|(tab, _)| mine.contains(tab))
             .filter_map(|(&tab, e)| {
                 e.view
                     .clone()
-                    .map(|v| (v, tab == id || s.split == Some(tab)))
+                    .map(|v| (v, tab == id || s.win(w).split == Some(tab)))
             })
             .collect();
         let title = s
@@ -879,7 +900,13 @@ pub(super) fn activate(id: TabId, focus: bool) {
             .unwrap_or_default();
         // The page asked for, not the other page of split view.
         let focused = s.entries.get(&id).and_then(|e| e.view.clone());
-        (views, focused, s.content.clone(), s.window.clone(), title)
+        (
+            views,
+            focused,
+            s.win(w).content.clone(),
+            s.win(w).window.clone(),
+            title,
+        )
     });
     for (view, visible) in &views {
         View::from(view).set_visible(i32::from(*visible));
@@ -888,42 +915,55 @@ pub(super) fn activate(id: TabId, focus: bool) {
         }
     }
     if content.is_some() {
-        sync_divider();
-        sync_dock(false);
-        layout_pages();
+        sync_divider(w);
+        sync_dock(w, false);
+        layout_pages(w);
     }
     if let Some(view) = focused.filter(|_| focus) {
         View::from(&view).request_focus();
     }
     if window.is_some() {
-        set_window_title(&title);
+        set_window_title(w, &title);
     }
     push_state();
     if status_cleared {
-        send_status();
+        send_status(w);
     }
 }
 
 /// Closes a tab. A live tab's browser runs `beforeunload` first, then CEF calls
 /// `do_close`, where the view is detached (see `detach_tab`). A discarded tab has no
 /// browser and is removed directly.
-pub(super) fn close_tab(id: Option<TabId>) {
-    close(id, false);
+pub(super) fn close_tab(w: WindowId, id: Option<TabId>) {
+    close(w, id, false);
+}
+
+/// Closes tab `id`, in whichever window it is (see `close_tab`).
+pub(super) fn close_tab_id(id: TabId) {
+    if let Some(w) = with_shell(|s| s.window_of_tab(id)) {
+        close(w, Some(id), false);
+    }
 }
 
 /// Closes a tab at once, without running its page's `beforeunload` handler.
 pub(super) fn close_tab_unprompted(id: TabId) {
-    close(Some(id), true);
+    if let Some(w) = with_shell(|s| s.window_of_tab(id)) {
+        close(w, Some(id), true);
+    }
 }
 
 /// Closes tab `id` (the active tab if `None`); with `force`, without asking its page.
-fn close(id: Option<TabId>, force: bool) {
-    dismiss_menu();
-    if let Some(id) = id.or_else(|| with_shell(|s| s.tabs.active())) {
+/// `w` is the window whose active tab `None` means.
+fn close(w: WindowId, id: Option<TabId>, force: bool) {
+    let w = id
+        .and_then(|id| with_shell(|s| s.window_of_tab(id)))
+        .unwrap_or(w);
+    dismiss_menu(w);
+    if let Some(id) = id.or_else(|| with_shell(|s| s.win(w).tabs.active())) {
         passwords::tab_closed(id);
     }
     let target = with_shell(|s| {
-        let id = id.or(s.tabs.active())?;
+        let id = id.or(s.win(w).tabs.active())?;
         let entry = s.entries.get(&id)?;
         Some((id, entry.browser.clone()))
     });
@@ -943,6 +983,15 @@ fn close(id: Option<TabId>, force: bool) {
 /// keeps its entry; a closed tab is removed.
 fn detach_tab(browser_id: i32) {
     let found = with_shell(|s| {
+        let w = s
+            .entries
+            .iter()
+            .find(|(_, e)| {
+                e.browser
+                    .as_ref()
+                    .is_some_and(|b| b.identifier() == browser_id)
+            })
+            .and_then(|(&id, _)| s.window_of_tab(id))?;
         let (&id, entry) = s.entries.iter_mut().find(|(_, e)| {
             e.browser
                 .as_ref()
@@ -962,7 +1011,7 @@ fn detach_tab(browser_id: i32) {
         } else {
             entry.view.clone()
         };
-        Some((id, discarding, view, s.content.clone()))
+        Some((id, discarding, view, s.win(w).content.clone()))
     });
     let Some((id, discarding, view, content)) = found else {
         return;
@@ -981,8 +1030,11 @@ fn detach_tab(browser_id: i32) {
 
 /// Removes a tab entry and selects the next tab; closes the window after the last tab.
 fn remove_tab(id: TabId) {
-    if with_shell(fullscreen_tab) == Some(id) {
-        leave_fullscreen();
+    let Some(w) = with_shell(|s| s.window_of_tab(id)) else {
+        return;
+    };
+    if with_shell(|s| fullscreen_tab(s, w)) == Some(id) {
+        leave_fullscreen(w);
     }
     // Questions from the closing tab are declined; its warnings go with it.
     drop_prompts(|p| p.tab == id);
@@ -990,7 +1042,7 @@ fn remove_tab(id: TabId) {
     with_shell(|s| s.pressure.remove(&id));
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;
-        if !s.closing && records_history(s, entry.session) {
+        if !s.closing && !s.win(w).closing && records_history(s, entry.session) {
             tabs::remember_closed(&mut s.closed, &entry.url, entry.session);
         }
         // The last tab of a private session: release its context, which discards the
@@ -1007,18 +1059,18 @@ fn remove_tab(id: TabId) {
                 .retain(|(session, _, _)| *session != entry.session);
             s.site_permissions.forget_session(entry.session);
         }
-        if s.split == Some(id) {
-            s.split = None;
+        if s.win(w).split == Some(id) {
+            s.win_mut(w).split = None;
         }
-        let was_active = s.tabs.active() == Some(id);
-        s.tabs.remove(id);
+        let was_active = s.win(w).tabs.active() == Some(id);
+        s.win_mut(w).tabs.remove(id);
         let entries = &s.entries;
         s.spaces
             .prune_groups(|g| entries.values().any(|e| e.group == Some(g)));
         // The next tab comes from the same workspace while it has any left.
-        let mut next = s.tabs.active();
+        let mut next = s.win(w).tabs.active();
         if was_active {
-            let same = workspace_tabs(s, entry.workspace);
+            let same = workspace_tabs(s, w, entry.workspace);
             if next.is_none_or(|n| !same.contains(&n))
                 && let Some(&first) = same.first()
             {
@@ -1030,11 +1082,11 @@ fn remove_tab(id: TabId) {
             entry.devtools,
             entry.devtools_browser,
             entry.bridge.map(Bridge::stop),
-            s.content.clone(),
+            s.win(w).content.clone(),
             next,
-            s.tabs.is_empty(),
-            s.closing,
-            s.window.clone(),
+            s.win(w).tabs.is_empty(),
+            s.closing || s.win(w).closing,
+            s.win(w).window.clone(),
             ended,
         ))
     });
@@ -1065,10 +1117,13 @@ fn remove_tab(id: TabId) {
     // (`detach_devtools`), as a tab's does.
     drop(bridge);
     if let Some(devtools) = devtools {
-        if let Some(host) = devtools_browser.as_ref().and_then(|b| b.host()) {
+        // Listed first: CEF may ask `do_close` before `close_browser` returns, and
+        // their window is found from this list once their tab is gone.
+        let host = devtools_browser.as_ref().and_then(|b| b.host());
+        with_shell(|s| s.win_mut(w).dock.closing.push((devtools_browser, devtools)));
+        if let Some(host) = host {
             host.close_browser(1);
         }
-        with_shell(|s| s.dock.closing.push((devtools_browser, devtools)));
     }
     if closing {
         // The window is closing and every tab with a page is closing with it. Showing
@@ -1087,9 +1142,9 @@ fn remove_tab(id: TabId) {
     }
 }
 
-pub(super) fn focus_active_tab() {
+pub(super) fn focus_active_tab(w: WindowId) {
     let view = with_shell(|s| {
-        let id = s.tabs.active()?;
+        let id = s.win(w).tabs.active()?;
         s.entries.get(&id).and_then(|e| e.view.clone())
     });
     if let Some(view) = view {

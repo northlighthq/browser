@@ -1,6 +1,6 @@
 # 0011. Cosmetic filtering through the render-process handler, and managed filter lists
 
-Status: Proposed
+Status: Proposed; its scriptlet part superseded by 0054
 Date: 2026-11-30
 
 ## Context

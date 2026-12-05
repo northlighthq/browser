@@ -17,44 +17,36 @@ thread_local! {
     static SHELL: RefCell<Shell> = RefCell::new(Shell::default());
 }
 
+/// Tabs a window's sidebar is dragging. Only the browser knows which tabs a drag
+/// carries: another window's page accepts a drop of tabs only while one is registered,
+/// so a drag a web page forges with the browser's media type moves nothing.
+pub(super) struct TabDrag {
+    /// The window the tabs are in.
+    pub(super) from: WindowId,
+    pub(super) ids: Vec<TabId>,
+    /// Tells this drag from a later one, for the tasks that end it.
+    pub(super) serial: u64,
+}
+
 #[derive(Default)]
 pub(super) struct Shell {
-    pub(super) window: Option<Window>,
-    /// The page column next to the sidebar: the top bar (when shown) above the stage.
-    pub(super) column: Option<Panel>,
-    /// The pages (`content`) and, on throwaway profiles, the dock after them (see
-    /// `create_dock`).
-    pub(super) stage: Option<Panel>,
-    pub(super) stage_layout: Option<BoxLayout>,
-    pub(super) content: Option<Panel>,
-    pub(super) content_layout: Option<BoxLayout>,
-    /// The row below the top bar: the sidebar's room and the page column.
-    pub(super) row: Option<Panel>,
-    /// The sidebar's room in the row; the UI view is drawn over it (see `place_sidebar`).
-    pub(super) sidebar_room: Option<Panel>,
-    /// The overlay that holds the UI view, over the sidebar's room or, while the settings
-    /// are open, over the whole window.
-    pub(super) sidebar_overlay: Option<OverlayController>,
-    /// The compact sidebar shows wide over the pages while the pointer is on it.
-    pub(super) sidebar_peek: bool,
-    /// How much of the wide sidebar the peek shows, 0 to 1, and its motion there.
-    pub(super) peek_shown: f64,
-    pub(super) peek_motion: Option<PeekMotion>,
-    /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
-    /// Created the first time the address bar moves to the top; hidden, not closed,
-    /// when it moves back.
-    pub(super) top_bar: Option<BrowserView>,
-    pub(super) top_bar_browser: Option<Browser>,
-    /// DevTools message asking the UI page to open the top bar, until it answers.
-    pub(super) top_bar_request: Option<i32>,
-    /// The surface over the window that menus and dropdowns are drawn on (see
-    /// `adopt_surface`): only its overlay controller is kept, the view tree owns the view.
-    pub(super) surface: Option<OverlayController>,
-    pub(super) surface_browser: Option<Browser>,
-    pub(super) surface_request: Option<i32>,
-    /// The windows the UI page is opening, in order, from `on_before_popup` until their
-    /// views exist: at startup it may open the top bar and the surface back to back.
-    pub(super) opening: std::collections::VecDeque<Popup>,
+    /// The browser's windows, in the order they opened (see `WindowState`).
+    pub(super) windows: std::collections::BTreeMap<WindowId, WindowState>,
+    /// What a window that is gone is written to (see `win_mut`).
+    pub(super) gone: WindowState,
+    /// Last window id handed out; ids are never reused.
+    pub(super) last_window: WindowId,
+    /// The window the user last activated: where what has no window of its own (a
+    /// notice, a card no tab asked for) is shown.
+    pub(super) focused: WindowId,
+    /// Tabs being dragged out of a window's sidebar, which another window's sidebar may
+    /// take (see `windows::start_tab_drag`).
+    pub(super) tab_drag: Option<TabDrag>,
+    /// Last drag serial handed out.
+    pub(super) last_tab_drag: u64,
+    /// The user asked to quit: closing a window ends the browser even while others are
+    /// open.
+    pub(super) quitting: bool,
     /// Pages' pop-ups waiting for their view delegate (see `take_popup`).
     pub(super) popup_requests: std::collections::VecDeque<PopupRequest>,
     /// Pop-ups waiting for their view, by key, in order (see `show_popup`).
@@ -62,14 +54,6 @@ pub(super) struct Shell {
     /// Open pop-up windows by key (see `popup_windows`).
     pub(super) popups: HashMap<u32, PopupWindow>,
     pub(super) next_popup: u32,
-    /// What the surface shows now (see `SurfaceUse`).
-    pub(super) surface_use: Option<SurfaceUse>,
-    /// The overlay that covers the surface while it gets its size (see `add_veil`), and
-    /// the use it covers.
-    pub(super) veil: Option<OverlayController>,
-    pub(super) veil_token: Option<u32>,
-    /// The cover over the window until the UI page has drawn (see `startup_cover`).
-    pub(super) startup_cover: Option<StartupCover>,
     pub(super) address_bar: AddressBar,
     pub(super) sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
@@ -79,9 +63,6 @@ pub(super) struct Shell {
     /// The browser's own layout (`theme::builtin::default_layout`), read when the
     /// browser starts.
     pub(super) own_layout: Option<theme::layout::Layout>,
-    /// The window as the layout in use arranges it for the layout settings and the
-    /// window's width now (see `arrange`). Set before the window is created.
-    pub(super) arrangement: Option<theme::layout::Arrangement>,
     /// The chosen theme's id, the themes there are to choose from and the user's
     /// overrides (see `ui::theme`).
     pub(super) theme: String,
@@ -95,26 +76,13 @@ pub(super) struct Shell {
     pub(super) theme_exported: Option<Result<String, String>>,
     /// Settings, Backups (see `backups`).
     pub(super) backups: backups::Backups,
-    /// Corner masks, one set per page (two in split view).
-    pub(super) corner_masks: Vec<CornerMask>,
-    /// Share of the page area the left page takes in split view; `None`: half.
-    pub(super) split_ratio: Option<f64>,
-    /// The divider between split pages while split view is on, and its browser.
-    pub(super) divider: Option<(BrowserView, OverlayController)>,
-    pub(super) divider_browser: Option<Browser>,
-    /// The panel of developer tools beside or below the pages (see `dock`).
-    pub(super) dock: Dock,
     /// DevTools frontends being given the browser's appearance, by browser id (see
     /// `style_devtools`).
     pub(super) devtools_styles: HashMap<i32, StyleRun>,
     /// The stylesheet holding the browser's appearance in each DevTools frontend, by
     /// browser id, refilled when the theme changes (see `restyle_devtools`).
     pub(super) devtools_sheets: HashMap<i32, String>,
-    pub(super) ui_view: Option<BrowserView>,
-    pub(super) ui_browser: Option<Browser>,
     pub(super) ui_url: String,
-    pub(super) subscriber: Option<Arc<Mutex<dyn BrowserSideCallback>>>,
-    pub(super) tabs: TabList,
     pub(super) entries: HashMap<TabId, TabEntry>,
     pub(super) next_id: TabId,
     pub(super) closing: bool,
@@ -143,17 +111,8 @@ pub(super) struct Shell {
     pub(super) last_file_dialog: u32,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
-    /// The sidebar moving to its width after `compact` changed (see `set_compact`).
-    pub(super) sidebar_motion: Option<SidebarMotion>,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
     pub(super) closed: Vec<(String, Session)>,
-    /// Result of the search in the active tab while the find bar is open.
-    pub(super) find: Option<UiFind>,
-    /// The tab being searched since the search started (`find.started`), so that each
-    /// typed letter does not report a new search.
-    pub(super) searching: Option<TabId>,
-    /// Target of the link under the pointer in the active tab (empty: none).
-    pub(super) status: String,
     /// Questions waiting for the user, oldest first.
     pub(super) prompts: Vec<Prompt>,
     pub(super) next_prompt: u32,
@@ -198,36 +157,30 @@ pub(super) struct Shell {
     pub(super) privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub(super) scam: crate::security::scam::Choices,
+    /// SponsorBlock's choices, answers, what each tab was sent and the skip notice.
+    pub(super) sponsorblock: sponsorblock::SponsorBlock,
     /// The Chromium options the user chose (see `flags`), and the feature choices this
     /// start applied (none in safe mode), which tell what waits for a restart.
     pub(super) chromium: crate::system::flags::Choices,
     pub(super) chromium_started: crate::system::flags::Choices,
     pub(super) filter_lists: Vec<FilterList>,
+    /// Scriptlets are on (`Settings::scriptlets`).
+    pub(super) scriptlets: bool,
     /// What the filter-lists worker last reported.
     pub(super) filters: shield::FilterStatus,
     /// The download folder chosen in the settings, if any (`download_dir` is the one used).
     pub(super) custom_download_dir: Option<std::path::PathBuf>,
     pub(super) memory_budget_mb: Option<u64>,
-    /// The settings cover the page area.
-    pub(super) settings_open: bool,
     /// The first-run flow was finished or skipped (`Settings::onboarded`). While it is
     /// not, the settings are open and the UI page shows the flow in their place.
     pub(super) onboarded: bool,
     /// Workspaces and tab groups (see `spaces`), and the workspace on screen.
     pub(super) spaces: Spaces,
-    pub(super) active_workspace: WorkspaceId,
-    /// Tab shown next to the active one in split view.
-    pub(super) split: Option<TabId>,
-    /// Tabs selected together in the sidebar (see `tabs::Selection`); read through
-    /// `selected`, which leaves out tabs that closed or left the workspace on screen.
-    pub(super) selection: Selection,
     /// Service worker versions, followed through DevTools on the UI browser.
     pub(super) workers: Workers,
-    pub(super) worker_observer: Option<Registration>,
+    pub(super) worker_observer: Option<WindowId>,
     /// Tabs being discarded whose service workers are stopped once the tab is closed.
     pub(super) worker_stops: Vec<TabId>,
-    /// The open context menu, or the last one (see `OpenMenu`).
-    pub(super) menu: Option<OpenMenu>,
     pub(super) next_menu: u32,
     /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
     pub(super) next_probe_message: i32,
@@ -240,14 +193,9 @@ pub(super) struct Shell {
     pub(super) next_print: u32,
     /// Tabs whose next print job the user asked for, not the page (see `print_page`).
     pub(super) user_prints: HashSet<TabId>,
-    /// The page that has the whole window, and what its fullscreen hid (see
-    /// `fullscreen`).
-    pub(super) fullscreen: Option<PageFullscreen>,
     /// Counts the pages' fullscreens, so a hint's timer from an earlier one hides
     /// nothing (see `fullscreen`).
     pub(super) fullscreen_generation: u64,
-    /// The open site card, or the last one (see `OpenCard`).
-    pub(super) card: Option<OpenCard>,
     /// Answers to permission requests while the browser runs, for the lock card.
     pub(super) permission_answers: Vec<prompts::Answer>,
     /// Answers the user chose to remember for sites (see `site_permissions`).
@@ -268,9 +216,6 @@ pub(super) struct Shell {
     pub(super) safe_mode: bool,
     /// The open tabs kept between runs (see `session_restore`).
     pub(super) session_restore: session_restore::SessionRestore,
-    /// The escape chord was pressed and the UI page was asked for the lock card; the
-    /// next card opened is marked as the escape chord's (`site_cards::escape`).
-    pub(super) escape_pending: bool,
     pub(super) gestures: Gestures,
     /// The action whose new shortcut the next key pressed in the UI becomes.
     pub(super) recording: Option<actions::Action>,
@@ -302,6 +247,110 @@ pub(super) struct Shell {
     pub(super) notice: Option<String>,
     /// Saved passwords and keyrings (see `passwords`).
     pub(super) passwords: passwords::Passwords,
+}
+
+/// A window's number, unique for the browser's life.
+pub(super) type WindowId = u32;
+
+/// What belongs to one window: its views, its UI page and what that page shows, and
+/// its tabs. Workspaces, containers and settings are the browser's; every window shows
+/// one workspace at a time, with the tabs of that workspace that are its own.
+#[derive(Default)]
+pub(super) struct WindowState {
+    pub(super) window: Option<Window>,
+    /// The page column next to the sidebar: the top bar (when shown) above the stage.
+    pub(super) column: Option<Panel>,
+    /// The pages (`content`) and, on throwaway profiles, the dock after them (see
+    /// `create_dock`).
+    pub(super) stage: Option<Panel>,
+    pub(super) stage_layout: Option<BoxLayout>,
+    pub(super) content: Option<Panel>,
+    pub(super) content_layout: Option<BoxLayout>,
+    /// The row below the top bar: the sidebar's room and the page column.
+    pub(super) row: Option<Panel>,
+    /// The sidebar's room in the row; the UI view is drawn over it (see `place_sidebar`).
+    pub(super) sidebar_room: Option<Panel>,
+    /// The overlay that holds the UI view, over the sidebar's room or, while the settings
+    /// are open, over the whole window.
+    pub(super) sidebar_overlay: Option<OverlayController>,
+    /// The compact sidebar shows wide over the pages while the pointer is on it.
+    pub(super) sidebar_peek: bool,
+    /// How much of the wide sidebar the peek shows, 0 to 1, and its motion there.
+    pub(super) peek_shown: f64,
+    pub(super) peek_motion: Option<PeekMotion>,
+    /// The sidebar moving to its width after `compact` changed (see `set_compact`).
+    pub(super) sidebar_motion: Option<SidebarMotion>,
+    /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).
+    /// Created the first time the address bar moves to the top; hidden, not closed,
+    /// when it moves back.
+    pub(super) top_bar: Option<BrowserView>,
+    pub(super) top_bar_browser: Option<Browser>,
+    /// DevTools message asking the UI page to open the top bar, until it answers.
+    pub(super) top_bar_request: Option<i32>,
+    /// The surface over the window that menus and dropdowns are drawn on (see
+    /// `adopt_surface`): only its overlay controller is kept, the view tree owns the view.
+    pub(super) surface: Option<OverlayController>,
+    pub(super) surface_browser: Option<Browser>,
+    pub(super) surface_request: Option<i32>,
+    /// The windows the UI page is opening, in order, from `on_before_popup` until their
+    /// views exist: at startup it may open the top bar and the surface back to back.
+    pub(super) opening: std::collections::VecDeque<Popup>,
+    /// What the surface shows now (see `SurfaceUse`).
+    pub(super) surface_use: Option<SurfaceUse>,
+    /// The overlay that covers the surface while it gets its size (see `add_veil`), and
+    /// the use it covers.
+    pub(super) veil: Option<OverlayController>,
+    pub(super) veil_token: Option<u32>,
+    /// The cover over the window until the UI page has drawn (see `startup_cover`).
+    pub(super) startup_cover: Option<StartupCover>,
+    /// The window as the layout in use arranges it for the layout settings and the
+    /// window's width now (see `arrange`). Set before the window is created.
+    pub(super) arrangement: Option<theme::layout::Arrangement>,
+    /// Corner masks, one set per page (two in split view).
+    pub(super) corner_masks: Vec<CornerMask>,
+    /// Share of the page area the left page takes in split view; `None`: half.
+    pub(super) split_ratio: Option<f64>,
+    /// The divider between split pages while split view is on, and its browser.
+    pub(super) divider: Option<(BrowserView, OverlayController)>,
+    pub(super) divider_browser: Option<Browser>,
+    /// The panel of developer tools beside or below the pages (see `dock`).
+    pub(super) dock: Dock,
+    pub(super) ui_view: Option<BrowserView>,
+    pub(super) ui_browser: Option<Browser>,
+    pub(super) subscriber: Option<Arc<Mutex<dyn BrowserSideCallback>>>,
+    pub(super) tabs: TabList,
+    /// Result of the search in the active tab while the find bar is open.
+    pub(super) find: Option<UiFind>,
+    /// The tab being searched since the search started (`find.started`), so that each
+    /// typed letter does not report a new search.
+    pub(super) searching: Option<TabId>,
+    /// Target of the link under the pointer in the active tab (empty: none).
+    pub(super) status: String,
+    /// The settings cover the page area.
+    pub(super) settings_open: bool,
+    pub(super) active_workspace: WorkspaceId,
+    /// Tab shown next to the active one in split view.
+    pub(super) split: Option<TabId>,
+    /// Tabs selected together in the sidebar (see `tabs::Selection`); read through
+    /// `selected`, which leaves out tabs that closed or left the workspace on screen.
+    pub(super) selection: Selection,
+    /// The open context menu, or the last one (see `OpenMenu`).
+    pub(super) menu: Option<OpenMenu>,
+    /// The page that has the whole window, and what its fullscreen hid (see
+    /// `fullscreen`).
+    pub(super) fullscreen: Option<PageFullscreen>,
+    /// The open site card, or the last one (see `OpenCard`).
+    pub(super) card: Option<OpenCard>,
+    /// The escape chord was pressed and the UI page was asked for the lock card; the
+    /// next card opened is marked as the escape chord's (`site_cards::escape`).
+    pub(super) escape_pending: bool,
+    /// The observer of the UI page's DevTools messages (see `observe_ui_devtools`).
+    pub(super) ui_observer: Option<Registration>,
+    /// The window is closing: its browsers were asked to close.
+    pub(super) closing: bool,
+    /// When this window alone began to close, while others stay open (see
+    /// `windows::close_one_window`).
+    pub(super) closing_since: Option<Instant>,
 }
 
 /// The windows the UI page may open.
@@ -426,14 +475,151 @@ pub(super) fn with_shell<R>(f: impl FnOnce(&mut Shell) -> R) -> R {
     SHELL.with(|s| f(&mut s.borrow_mut()))
 }
 
-/// Whether tab `id` is on screen (the active tab or the other split page).
-pub(super) fn is_shown_tab(id: TabId) -> bool {
-    with_shell(|s| s.tabs.active() == Some(id) || s.split == Some(id))
+/// Applies `f` to window `w`'s state; `None` once the window is gone (a task posted
+/// before it closed).
+pub(super) fn with_window<R>(w: WindowId, f: impl FnOnce(&mut WindowState) -> R) -> Option<R> {
+    with_shell(|s| s.windows.get_mut(&w).map(f))
 }
 
-pub(super) fn with_active_browser(f: impl FnOnce(&Browser)) {
+thread_local! {
+    /// What a window that is gone reads as: no views, no tabs. Leaked once per thread,
+    /// so it is never dropped after CEF shut down.
+    static NO_WINDOW: &'static WindowState = Box::leak(Box::default());
+}
+
+impl Shell {
+    /// Registers a new window's state under a new id, which it returns. The window
+    /// counts as the one last activated until another is.
+    pub(super) fn add_window_state(&mut self, win: WindowState) -> WindowId {
+        self.last_window += 1;
+        let w = self.last_window;
+        self.windows.insert(w, win);
+        self.focused = w;
+        w
+    }
+
+    /// Window `w`'s state; once the window is gone (a task posted before it closed), an
+    /// empty one, as the window's own state read after its views were released.
+    pub(super) fn win(&self, w: WindowId) -> &WindowState {
+        match self.windows.get(&w) {
+            Some(win) => win,
+            None => NO_WINDOW.with(|empty| *empty),
+        }
+    }
+
+    /// Window `w`'s state to change; once the window is gone, an empty one that is
+    /// emptied again at the next call, so what is written to it goes nowhere.
+    pub(super) fn win_mut(&mut self, w: WindowId) -> &mut WindowState {
+        match self.windows.get_mut(&w) {
+            Some(win) => win,
+            None => {
+                self.gone = WindowState::default();
+                &mut self.gone
+            }
+        }
+    }
+
+    /// The window that holds tab `id`.
+    pub(super) fn window_of_tab(&self, id: TabId) -> Option<WindowId> {
+        self.windows
+            .iter()
+            .find(|(_, win)| win.tabs.ids().contains(&id))
+            .map(|(&w, _)| w)
+    }
+
+    /// Every tab of every window, window by window in the order they opened.
+    pub(super) fn all_tabs(&self) -> Vec<TabId> {
+        self.windows
+            .values()
+            .flat_map(|win| win.tabs.ids().iter().copied())
+            .collect()
+    }
+
+    /// The tabs on screen: each window's active tab and the other page of its split
+    /// view.
+    pub(super) fn shown_tabs(&self) -> Vec<TabId> {
+        self.windows
+            .values()
+            .flat_map(|win| win.tabs.active().into_iter().chain(win.split))
+            .collect()
+    }
+
+    /// The windows, in the order they opened.
+    pub(super) fn window_ids(&self) -> Vec<WindowId> {
+        self.windows.keys().copied().collect()
+    }
+
+    /// The window for what has no window of its own: the one the user last activated,
+    /// or else the first.
+    pub(super) fn focused_window(&self) -> Option<WindowId> {
+        if self.windows.contains_key(&self.focused) {
+            Some(self.focused)
+        } else {
+            self.windows.keys().next().copied()
+        }
+    }
+
+    /// The window whose UI page, or a window that page opened (the top bar, the surface,
+    /// the dock's parts, the split view's divider), is `browser`.
+    pub(super) fn window_of_ui(&self, browser: &Browser) -> Option<WindowId> {
+        let id = browser.identifier();
+        let is = |b: &Option<Browser>| b.as_ref().is_some_and(|b| b.identifier() == id);
+        self.windows
+            .iter()
+            .find(|(_, win)| {
+                is(&win.ui_browser)
+                    || is(&win.top_bar_browser)
+                    || is(&win.surface_browser)
+                    || is(&win.divider_browser)
+                    || is(&win.dock.header_browser)
+                    || is(&win.dock.splitter_browser)
+            })
+            .map(|(&w, _)| w)
+    }
+}
+
+/// The window of the tab that owns `browser`.
+pub(super) fn tab_window(browser: &Browser) -> Option<WindowId> {
+    let tab = tab_of(browser)?;
+    with_shell(|s| s.window_of_tab(tab))
+}
+
+/// The window `browser` is in: a tab's, its DevTools' (also after their tab closed,
+/// while they leave the dock), or the UI page's or one of the windows that page opened.
+pub(super) fn browser_window(browser: &Browser) -> Option<WindowId> {
+    let id = browser.identifier();
+    let is = |b: &Option<Browser>| b.as_ref().is_some_and(|b| b.identifier() == id);
+    with_shell(|s| {
+        s.window_of_ui(browser)
+            .or_else(|| {
+                let (&tab, _) = s
+                    .entries
+                    .iter()
+                    .find(|(_, e)| is(&e.browser) || is(&e.devtools_browser))?;
+                s.window_of_tab(tab)
+            })
+            .or_else(|| {
+                s.windows
+                    .iter()
+                    .find(|(_, win)| win.dock.closing.iter().any(|(b, _)| is(b)))
+                    .map(|(&w, _)| w)
+            })
+    })
+}
+
+/// Whether tab `id` is on screen (its window's active tab or other split page).
+pub(super) fn is_shown_tab(id: TabId) -> bool {
+    with_shell(|s| s.shown_tabs().contains(&id))
+}
+
+/// The tab window `w` shows, if any.
+pub(super) fn active_tab(w: WindowId) -> Option<TabId> {
+    with_shell(|s| s.win(w).tabs.active())
+}
+
+pub(super) fn with_active_browser(w: WindowId, f: impl FnOnce(&Browser)) {
     let browser = with_shell(|s| {
-        let id = s.tabs.active()?;
+        let id = s.win(w).tabs.active()?;
         s.entries.get(&id).and_then(|e| e.browser.clone())
     });
     if let Some(browser) = browser {
@@ -442,7 +628,8 @@ pub(super) fn with_active_browser(f: impl FnOnce(&Browser)) {
 }
 
 /// Applies `f` to the tab entry owning `browser`, then refreshes the UI.
-/// Returns whether that tab is the active one, or `None` if no tab owns `browser`.
+/// Returns whether that tab is the one its window shows, or `None` if no tab owns
+/// `browser`.
 pub(super) fn update_tab(
     browser: Option<&mut Browser>,
     f: impl FnOnce(&mut TabEntry),
@@ -455,7 +642,7 @@ pub(super) fn update_tab(
                 .is_some_and(|b| b.identifier() == browser_id)
         })?;
         f(entry);
-        Some(s.tabs.active() == Some(id))
+        Some(s.windows.values().any(|win| win.tabs.active() == Some(id)))
     })?;
     push_state();
     Some(is_active)
@@ -539,5 +726,76 @@ pub(super) fn browser_closed() {
             callback.cancel();
         }
         quit_message_loop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window whose tab list holds `tabs`, showing `active` and, in split view, `split`.
+    fn window_with(tabs: &[TabId], active: TabId, split: Option<TabId>) -> WindowState {
+        let mut win = WindowState::default();
+        for &id in tabs {
+            win.tabs.add(id);
+            win.tabs.move_before(id, None);
+        }
+        win.tabs.activate(active);
+        win.split = split;
+        win
+    }
+
+    fn two_windows() -> (Shell, WindowId, WindowId) {
+        let mut s = Shell::default();
+        let first = s.add_window_state(window_with(&[1, 2, 3], 2, None));
+        let second = s.add_window_state(window_with(&[4, 5, 6], 6, Some(4)));
+        (s, first, second)
+    }
+
+    #[test]
+    fn every_window_shows_its_active_tab_and_its_split_page() {
+        let (s, _, _) = two_windows();
+        let mut shown = s.shown_tabs();
+        shown.sort_unstable();
+        // The governor keeps these awake: a background tab of one window may be the
+        // page another window shows.
+        assert_eq!(shown, vec![2, 4, 6]);
+    }
+
+    #[test]
+    fn tabs_belong_to_the_window_whose_list_holds_them() {
+        let (s, first, second) = two_windows();
+        assert_eq!(s.window_of_tab(3), Some(first));
+        assert_eq!(s.window_of_tab(4), Some(second));
+        assert_eq!(s.window_of_tab(7), None);
+        assert_eq!(s.all_tabs(), vec![1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn new_windows_get_new_ids_and_count_as_last_activated() {
+        let (s, first, second) = two_windows();
+        assert_ne!(first, second);
+        assert_eq!(s.focused_window(), Some(second));
+        assert_eq!(s.window_ids(), vec![first, second]);
+    }
+
+    #[test]
+    fn a_closed_focused_window_hands_over_to_the_first_one() {
+        let (mut s, first, second) = two_windows();
+        s.windows.remove(&second);
+        assert_eq!(s.focused_window(), Some(first));
+        s.windows.remove(&first);
+        assert_eq!(s.focused_window(), None);
+    }
+
+    #[test]
+    fn a_window_that_is_gone_reads_empty_and_takes_no_writes() {
+        let (mut s, first, _) = two_windows();
+        let gone = 99;
+        assert!(s.win(gone).tabs.ids().is_empty());
+        s.win_mut(gone).tabs.add(42);
+        assert!(s.win(gone).tabs.ids().is_empty());
+        assert_eq!(s.window_of_tab(42), None);
+        assert_eq!(s.win(first).tabs.ids(), &[1, 2, 3]);
     }
 }

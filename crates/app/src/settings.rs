@@ -49,6 +49,9 @@ pub struct Settings {
     pub ad_blocking: bool,
     /// Filter lists in use, from the fixed catalog (never a URL: see `shield::lists`).
     pub filter_lists: Vec<FilterList>,
+    /// Run scriptlets (`##+js` rules) with uBlock Origin's code, which is downloaded only
+    /// once this is on (see `shield::scriptlets`). Off unless the user turns it on.
+    pub scriptlets: bool,
     /// Where downloads are saved; `None`: the system's download directory.
     pub download_dir: Option<PathBuf>,
     /// Memory budget of the tab governor in MiB (Linux); `None`: the default.
@@ -104,6 +107,9 @@ pub struct Settings {
     pub privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub scam: crate::security::scam::Choices,
+    /// Whether SponsorBlock segments are looked up and which are skipped (see
+    /// `media::sponsorblock`). Off unless the user turns it on.
+    pub sponsorblock: crate::media::sponsorblock::Choices,
     /// Chromium options the user changed, by catalog id (`system::flags`): on or off.
     /// Checked against the catalog by `flags::restore`, so an id that is not in it is
     /// dropped alone instead of making the whole file unreadable.
@@ -170,9 +176,10 @@ impl Default for Settings {
             search: EngineId::default(),
             custom_engines: Vec::new(),
             bookmarks: Vec::new(),
-            remote_suggestions: true,
+            remote_suggestions: false,
             ad_blocking: true,
             filter_lists: FilterList::DEFAULT.to_vec(),
+            scriptlets: false,
             download_dir: None,
             memory_budget_mb: None,
             workspaces: Vec::new(),
@@ -192,6 +199,7 @@ impl Default for Settings {
             dock_height: dock::DEFAULT_SHARE_BOTTOM,
             privacy: crate::security::privacy::Choices::default(),
             scam: crate::security::scam::Choices::default(),
+            sponsorblock: crate::media::sponsorblock::Choices::default(),
             chromium: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
@@ -556,6 +564,9 @@ mod tests {
     fn blocking_is_on_by_default() {
         assert!(Settings::default().ad_blocking);
         assert!(parse("{}").unwrap().ad_blocking);
+        // Scriptlets download uBlock Origin's code: only after the user turns them on.
+        assert!(!Settings::default().scriptlets);
+        assert!(!parse("{}").unwrap().scriptlets);
     }
 
     #[test]
@@ -565,9 +576,9 @@ mod tests {
     }
 
     #[test]
-    fn remote_suggestions_are_on_by_default() {
-        assert!(Settings::default().remote_suggestions);
-        assert!(parse("{}").unwrap().remote_suggestions);
+    fn remote_suggestions_are_off_by_default() {
+        assert!(!Settings::default().remote_suggestions);
+        assert!(!parse("{}").unwrap().remote_suggestions);
     }
 
     #[test]
@@ -913,6 +924,7 @@ mod tests {
             remote_suggestions: true,
             ad_blocking: false,
             filter_lists: vec![FilterList::UblockFilters],
+            scriptlets: true,
             download_dir: Some(PathBuf::from("/home/u/dl")),
             memory_budget_mb: Some(2048),
             follow_system: true,
@@ -941,6 +953,17 @@ mod tests {
                 dialog_floods: false,
                 disguised_downloads: false,
             },
+            sponsorblock: crate::media::sponsorblock::Choices {
+                enabled: true,
+                sponsor: false,
+                selfpromo: true,
+                interaction: true,
+                intro: true,
+                outro: true,
+                preview: true,
+                music_offtopic: true,
+                filler: true,
+            },
             chromium: [("back-forward-cache".to_string(), true)].into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
@@ -956,6 +979,23 @@ mod tests {
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn sponsorblock_is_off_with_only_sponsors_chosen_by_default() {
+        let defaults = parse("{}").unwrap().sponsorblock;
+        assert!(!defaults.enabled);
+        assert!(defaults.sponsor);
+        assert!(!defaults.selfpromo && !defaults.interaction && !defaults.intro);
+        assert!(
+            !defaults.outro && !defaults.preview && !defaults.music_offtopic && !defaults.filler
+        );
+        // A file naming only some categories keeps the defaults for the others.
+        let partial = parse(r#"{"sponsorblock":{"enabled":true,"filler":true}}"#)
+            .unwrap()
+            .sponsorblock;
+        assert!(partial.enabled && partial.filler && partial.sponsor && !partial.intro);
+        assert!(parse(r#"{"sponsorblock":{"enabled":true,"mute":true}}"#).is_err());
     }
 
     #[test]

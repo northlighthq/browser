@@ -11,6 +11,7 @@ import type { FilterStatus } from "./FilterStatus";
 import type { NewTabPosition } from "./NewTabPosition";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
+import type { SponsorBlockChoices } from "./SponsorBlockChoices";
 
 /**
  * The settings as the UI shows them.
@@ -20,6 +21,10 @@ export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>,
  * Which scam protections are on.
  */
 scam: ScamChoices, 
+/**
+ * Whether SponsorBlock is on and which segments it skips.
+ */
+sponsorblock: SponsorBlockChoices, 
 /**
  * The filter lists and their state.
  */

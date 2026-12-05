@@ -1,6 +1,6 @@
 // Window layout: the startup cover, the compact sidebar, the top bar and the sidebar's
 // side, every combination of the layout settings under the browser's own layout, split
-// view, and a page in fullscreen.
+// view, a page in fullscreen, and the keyboard lock refused to it.
 //
 // Order: "the startup cover lifts" runs right after the first tab loaded and changes
 // nothing. "the address bar moves to a top bar" types "fixture" and needs suggestions
@@ -105,6 +105,10 @@ export const compactSidebarPeeks = check("the compact sidebar peeks wide over th
     const [compact, pageWidth] = [await ui.eval("innerWidth"), await page.eval("innerWidth")];
     await ui.eval("window.widths = []; addEventListener('resize', () => widths.push(innerWidth)); true");
     await page.eval("window.widths = []; addEventListener('resize', () => widths.push(innerWidth)); true");
+    // The pointer comes from the page: a check before may have left it on the sidebar
+    // (a real click there), where it would not enter the sidebar again.
+    await move(compact + 200, 300);
+    await sleep(300);
     // The pointer rests on the compact sidebar: it peeks, drawn wide.
     await move(compact / 2, 300);
     await waitFor("peeking", async () => (await uiState()).sidebarPeek === true);
@@ -282,12 +286,13 @@ export const everyOwnLayout = check("every combination of the layout settings ar
   const size = "[innerWidth, innerHeight]";
   // The regions' sizes, read at the same moment (a tiling compositor may resize the
   // window at any time). The page's margin is 8 at the bottom and on the side away
-  // from the sidebar, none below the top bar; the dock takes room on its side and
-  // makes the gap there itself.
+  // from the sidebar, none below the top bar, and the page has its frame (1 on every
+  // side) inside that room; the dock takes room on its side and makes the gap there
+  // itself.
   const sized = async (want, dock) => {
     const [[bw, bh], [uw, uh], [pw, ph]] = await Promise.all([bar.eval(size), ui.eval(size), page.eval(size)]);
     if (bh !== 40 || uw !== (want.compact ? 52 : 272)) return null;
-    const fullWidth = bw - uw - 8, fullHeight = uh - 8;
+    const fullWidth = bw - uw - 8 - 2, fullHeight = uh - 8 - 2;
     const fits = !dock ? pw === fullWidth && ph === fullHeight
       : want.dockSide === "right" ? pw < fullWidth - 100 && ph === fullHeight : pw === fullWidth && ph < fullHeight - 100;
     return fits ? [pw, ph] : null;
@@ -301,7 +306,7 @@ export const everyOwnLayout = check("every combination of the layout settings ar
     if (!pageSize) return (miss = "sizes", false);
     const box = pageOnScreen();
     if (box === null) return (sampled = false, true);
-    const expected = [want.sidebarSide === "left" ? (want.compact ? 52 : 272) : 8, 40, ...pageSize].join();
+    const expected = [(want.sidebarSide === "left" ? (want.compact ? 52 : 272) : 8) + 1, 40 + 1, ...pageSize].join();
     return box.join() === expected || ((miss = `on screen at ${box.join()}, not ${expected}`), false);
   };
   const combinations = [];
@@ -426,6 +431,9 @@ export const splitView = check("split view shows a second tab and can be closed"
   await waitFor("tabs closed", async () => !(await uiState()).tabs.some((t) => t.id === other.id || t.id === main.id));
 });
 
+// What the browser says on standard error when its libcef lacks the keyboard lock patch.
+const STOCK_KEYBOARD_LOCK = "this libcef lets pages lock the keyboard";
+
 // A page in fullscreen (ADR 0047) has the whole window: the sidebar, the top bar and
 // the other page of split view are hidden, and the browser draws a hint naming the site
 // over the page for a few seconds. Escape gives the window back even while the page
@@ -486,9 +494,12 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
       console.log("note: no own display or ImageMagick; the fullscreen hint was not looked at");
     }
 
-    // Escape with the real keyboard, while the page holds the keyboard lock.
+    // Escape with the real keyboard, after the page asked for the keyboard lock: a stock
+    // libcef grants it, the patched one refuses it (ADR 0052); Escape leaves either way.
+    const refused = !stderr.includes(STOCK_KEYBOARD_LOCK);
     locked = (await page.eval("navigator.keyboard.lock().then(() => true, (e) => String(e))")) === true;
-    if (!locked) throw new Error("the page could not lock the keyboard");
+    if (locked && refused) throw new Error("the page locked the keyboard although the libcef refuses keyboard lock");
+    if (!locked && !refused) throw new Error("the page could not lock the keyboard");
     if (!keyboard) console.log("note: no own display or xdotool; Escape was sent through DevTools, past the keyboard lock");
     await escape();
     await left("Escape");
@@ -528,6 +539,72 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
     if ((await uiState()).split !== null) await command({ cmd: "close_split" });
     for (const id of [tab.id, other.id]) {
       if ((await uiState()).tabs.some((t) => t.id === id)) await command({ cmd: "close_tab", id });
+    }
+    await command({ cmd: "activate", id: before, focus: true });
+  }
+});
+
+// Keyboard lock (ADR 0052): the patched libcef refuses `navigator.keyboard.lock()`, so
+// a page that went fullscreen and asked for the lock keeps no key from the browser:
+// Ctrl+Shift+L and Ctrl+T pressed on the real keyboard (DevTools' key events pass a
+// keyboard lock by) reach the browser, and the page never sees them. With a stock
+// libcef such a page receives both and the check is skipped. Opens its own tab and the
+// one Ctrl+T opens, and closes both.
+export const keyboardLockRefused = check("a page that went fullscreen and asked for the keyboard lock keeps neither Ctrl+Shift+L nor Ctrl+T from the browser", async () => {
+  if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
+    throw new Skipped("needs the libcef keyboard lock patch (patches/cef/keyboard-lock.patch, docs/adr/0052-libcef-refuses-keyboard-lock.md); a stock libcef lets such a page keep the browser's shortcuts");
+  }
+  if (!display || !findProgram("xdotool")) throw new Skipped("needs the isolated display and xdotool: only real key presses are held by a keyboard lock");
+  const url = `${origin}/one.html?keyboard-lock`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("keyboard lock tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === url && !x.loading); });
+  const page = new Session((await waitFor("its target", async () => (await targets()).find((t) => t.url === url))).webSocketDebuggerUrl);
+  const keyboard = nativeKeyboard();
+  let opened = null;
+  // Fullscreen as in "a page in fullscreen has the whole window": the page takes the
+  // focus with a click, then asks.
+  const enter = async () => {
+    await command({ cmd: "activate", id: tab.id, focus: true });
+    const box = pageOnScreen();
+    if (box) await nativeClickWindow({ x: box[0] + box[2] / 2, y: box[1] + box[3] / 2 });
+    else console.log("note: no ImageMagick; the page was not clicked to take the focus");
+    await waitFor("the page focused", () => page.eval("document.hasFocus()"));
+    const entered = await page.eval(`document.documentElement.requestFullscreen().then(() => true, (e) => String(e))`, true);
+    if (entered !== true) throw new Error(`fullscreen refused: ${entered}`);
+    await waitFor("the page fills the window", () => page.eval("innerWidth === outerWidth && innerHeight === outerHeight"));
+  };
+  const seen = () => page.eval("JSON.stringify(window.keysSeen)");
+  try {
+    // The page takes both shortcuts' key presses if it gets them, as a page that means
+    // to keep them would (the modifiers' own presses reach every page).
+    await page.eval(`document.documentElement.style.background = "${PAGE_COLOUR}"; window.keysSeen = [];
+      addEventListener("keydown", (e) => { if (e.ctrlKey && (e.code === "KeyL" || e.code === "KeyT")) { keysSeen.push(e.code); e.preventDefault(); e.stopImmediatePropagation(); } }, true); true`);
+    await enter();
+    const lock = await page.eval("navigator.keyboard.lock().then(() => 'locked', (e) => e.name)");
+
+    // The escape chord: out of fullscreen, under the browser's own lock card.
+    keyboard.press("ctrl+shift+l");
+    await waitFor("Ctrl+Shift+L reached the browser", async () => !(await page.eval("!!document.fullscreenElement")) && (await uiState()).card?.card === "lock");
+    if ((await seen()) !== "[]") throw new Error(`the page saw ${await seen()}`);
+    await press(surf, "Escape");
+    await waitFor("lock card closed", async () => (await uiState()).card === null);
+
+    // An ordinary shortcut, in fullscreen again: Ctrl+T opens a tab.
+    await enter();
+    const tabs = (await uiState()).tabs.map((t) => t.id);
+    keyboard.press("ctrl+t");
+    opened = await waitFor("Ctrl+T reached the browser", async () => { const x = await uiState(); return x.tabs.find((t) => !tabs.includes(t.id) && t.id === x.active); });
+    if ((await seen()) !== "[]") throw new Error(`the page saw ${await seen()}`);
+    if (await page.eval("!!document.fullscreenElement")) throw new Error("the page kept fullscreen after Ctrl+T");
+
+    // Last, so that a libcef granting the lock fails on the keys above.
+    if (lock === "locked") throw new Error("the page locked the keyboard");
+  } finally {
+    await page.eval("navigator.keyboard.unlock(), true");
+    page.close();
+    for (const id of [opened?.id, tab.id]) {
+      if (id !== undefined && (await uiState()).tabs.some((t) => t.id === id)) await command({ cmd: "close_tab", id });
     }
     await command({ cmd: "activate", id: before, focus: true });
   }

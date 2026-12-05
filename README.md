@@ -27,7 +27,7 @@ Chrome's or Google's user interface.
 - "View page source" in a page's context menu opens its source in a new tab of the
   same session (a private tab's source is fetched privately).
 - Search engines: six built in, plus your own (https URL with `%s`, optional keyword
-  such as `w query`). Suggestions from the search engine are on unless turned off; see
+  such as `w query`). Suggestions from the search engine are off unless turned on; see
   `docs/adr/0010-private-search-suggestions.md` for what they send.
 - An error page for failed navigations (Reload tries the address again), and a page
   for tabs whose page crashed, with a Reload link.
@@ -50,17 +50,23 @@ Chrome's or Google's user interface.
   tab from being frozen, compressed or discarded. A discarded tab's running service
   worker is stopped, so its process exits within seconds; it restarts when the site is
   used again.
-- Keyboard shortcuts: `Ctrl+T`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`, `Ctrl+Tab`,
-  `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Ctrl+Shift+R`/`Shift+F5`/`Ctrl+F5` (reload without
-  the cache), `Alt+Left`, `Alt+Right`.
+- More than one window (`Ctrl+N`), each with its own sidebar, tabs and layout and one
+  workspace of its own; workspaces, groups and containers are shared. Tabs move to
+  another window from their menu or by dragging: out of the window into a new one, or
+  onto another window's sidebar. They keep their pages
+  (`docs/adr/0051-more-than-one-window.md`).
+- Keyboard shortcuts: `Ctrl+T`, `Ctrl+N`, `Ctrl+Shift+N`, `Ctrl+W`, `Ctrl+L`,
+  `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+R`/`F5`, `Ctrl+Shift+R`/`Shift+F5`/`Ctrl+F5`
+  (reload without the cache), `Alt+Left`, `Alt+Right`.
 - Private tabs and private groups: cookies, storage and cache kept in memory, apart
   from other tabs, and discarded when the session's last tab closes. Containers: named
   sessions with their own cookies and storage in the profile, optionally the default of
   a workspace (`docs/adr/0007-session-isolation.md`).
-- Restoring tabs: the open tabs, workspaces, groups and pinned tabs are kept between
-  runs sealed to the saved passwords' keyring, and offered at the next start, which
-  restores them after an unlock (`docs/adr/0048-sealed-session-restore.md`). Repeated
-  failed starts start the browser in safe mode.
+- Restoring tabs: the open windows and their tabs, workspaces, groups and pinned tabs
+  are kept between runs sealed to the saved passwords' keyring, and offered at the next
+  start, which restores them after an unlock
+  (`docs/adr/0048-sealed-session-restore.md`). Repeated failed starts start the browser
+  in safe mode.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
@@ -72,18 +78,34 @@ Chrome's or Google's user interface.
   asks first, then saves the page as a PDF in the download folder and lists it with the
   downloads.
 - Full screen: a page that asks for it (videos, slide decks, the PDF viewer's Present)
-  fills the screen under a short hint naming the site; Esc always leaves.
+  fills the screen under a short hint naming the site; Esc always leaves. With a libcef
+  built with the browser's keyboard lock patch no page can lock the keyboard, so the
+  browser's shortcuts always reach it; with a stock libcef a page that was in full
+  screen can keep them. See `docs/adr/0052-libcef-refuses-keyboard-lock.md`.
 - Themes: four built in, editable in Settings › Appearance with contrast and colour
   rules that refuse unreadable values, and exportable as `theme.json`
   (`docs/themes.md`). Web pages are never themed.
 - Ad and tracker blocking with Brave's adblock engine: network requests are blocked and
-  matched page elements are hidden (cosmetic filtering; scriptlets are not supported).
-  EasyList and EasyPrivacy are on by default; uBlock filters and regional lists can be
-  turned on in the settings. Lists are downloaded over HTTPS on first start, checked,
-  kept in the profile and refreshed daily; no list ships with the browser, so a first
-  start without network blocks nothing until a download succeeds. The shield in the
-  address bar counts blocked requests and allows ads on a site for the session. See
+  matched page elements are hidden (cosmetic filtering). EasyList and EasyPrivacy are on
+  by default; uBlock filters, Quick fixes and regional lists can be turned on in the
+  settings. Lists are downloaded over HTTPS on first start, checked, kept in the profile
+  and refreshed daily; no list ships with the browser, so a first start without network
+  blocks nothing until a download succeeds. The shield in the address bar counts blocked
+  requests and allows ads on a site for the session. See
   `docs/adr/0011-cosmetic-filtering-and-filter-list-updates.md`.
+- Scriptlets (`##+js(...)` rules, which remove YouTube's video ads in uBlock Origin), off
+  by default: when turned on in the first-run flow or in Settings › Privacy, the browser
+  downloads uBlock Origin's scriptlets (GPLv3, by the uBlock Origin authors) from its
+  GitHub repository at one reviewed commit and uses them only if every file's SHA-256 is
+  the reviewed one. They run before the page's scripts when its renderer already showed
+  the site, and late on the first page of a site reached from another site or in a new
+  tab. See `docs/adr/0054-scriptlets-downloaded-on-request.md`.
+- SponsorBlock, off by default (Settings › Privacy): on YouTube watch pages, sponsor
+  segments that the SponsorBlock community marked are skipped, with an Undo in the
+  sidebar; other kinds of segments can be chosen. Each video is looked up at
+  sponsor.ajay.app by the browser process with 5 characters of a hash of its id, never
+  the id or cookies. The segment data is CC BY-NC-SA 4.0. See
+  `docs/adr/0055-sponsorblock.md`.
 
 - Permission requests (camera, microphone, screen, notifications, clipboard, multiple
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once
@@ -186,4 +208,15 @@ Please report security issues privately to the maintainers rather than in a publ
 
 ## License
 
-Not yet decided.
+The browser is free software under the GNU General Public License, version 3 or (at
+your option) any later version (`GPL-3.0-or-later`, [LICENSE](LICENSE)): the crates
+`app`, `vault`, `sealer`, `plugins`, `import` and `winmain`, and everything in this
+repository that does not say otherwise.
+
+The pieces plugin and theme authors build on are under `MIT OR Apache-2.0`
+([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)), so plugins and themes
+can use any license: the crates `ipc`, `package`, `devkit`, `theme` and `host`, the
+JavaScript SDK in `sdk/js` and the example plugins in `examples/plugins`.
+
+Each crate's `Cargo.toml` (and `sdk/js/package.json`) states its license. See
+`docs/adr/0053-gpl-for-the-browser.md` for the reasons.

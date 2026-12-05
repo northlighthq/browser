@@ -488,8 +488,10 @@ wrap_download_handler! {
             let download_url = CefString::from(&item.url()).to_string();
             let warning = disguised_download(browser.as_deref(), &download_url, &name);
             // The warning is shown in the sidebar, which a page's fullscreen hides.
-            if warning.is_some() {
-                leave_fullscreen();
+            if warning.is_some()
+                && let Some(w) = browser.as_deref().and_then(browser_window)
+            {
+                leave_fullscreen(w);
             }
             let dir = with_shell(|s| {
                 s.naming.insert(id, callback.clone());

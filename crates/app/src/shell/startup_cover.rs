@@ -39,7 +39,7 @@ const COVER_DEADLINE_MS: i64 = 5000;
 /// ground rather than an empty sidebar, a white page and the page moving when the top
 /// bar arrives. A cover that cannot be added is only a warning: the window then shows
 /// what it showed before.
-pub(super) fn add_startup_cover(window: &Window) {
+pub(super) fn add_startup_cover(w: WindowId, window: &Window) {
     let overlay = (|| {
         let button = label_button_create(Some(&mut CoverButtonDelegate::new()), None)?;
         button.set_ink_drop_enabled(0);
@@ -56,8 +56,8 @@ pub(super) fn add_startup_cover(window: &Window) {
         );
         return;
     };
-    let old = with_shell(|s| {
-        s.startup_cover.replace(StartupCover {
+    let old = with_window(w, |win| {
+        win.startup_cover.replace(StartupCover {
             overlay,
             added: Instant::now(),
             lifting: None,
@@ -65,21 +65,22 @@ pub(super) fn add_startup_cover(window: &Window) {
             ticking: false,
         })
     });
-    if let Some(old) = old {
+    if let Some(old) = old.flatten() {
         old.overlay.destroy();
     }
-    fit_startup_cover();
-    schedule(MarkDueTask::new(), startup::MARK_AFTER.as_millis() as i64);
-    schedule(CoverDeadlineTask::new(), COVER_DEADLINE_MS);
+    fit_startup_cover(w);
+    schedule(MarkDueTask::new(w), startup::MARK_AFTER.as_millis() as i64);
+    schedule(CoverDeadlineTask::new(w), COVER_DEADLINE_MS);
 }
 
 /// Sizes the cover to the window's client area; the window may be resized right after
 /// it appears (a tiling compositor).
-pub(super) fn fit_startup_cover() {
+pub(super) fn fit_startup_cover(w: WindowId) {
     let (overlay, window) = with_shell(|s| {
+        let win = s.win(w);
         (
-            s.startup_cover.as_ref().map(|c| c.overlay.clone()),
-            s.window.clone(),
+            win.startup_cover.as_ref().map(|c| c.overlay.clone()),
+            win.window.clone(),
         )
     });
     let (Some(overlay), Some(window)) = (overlay, window) else {
@@ -108,8 +109,8 @@ pub(super) fn fit_startup_cover() {
 }
 
 /// The UI page has drawn its first frame: the cover lifts (at once with reduced motion).
-pub(super) fn ui_drawn() {
-    let start = with_shell(|s| match &mut s.startup_cover {
+pub(super) fn ui_drawn(w: WindowId) {
+    let start = with_window(w, |win| match &mut win.startup_cover {
         Some(cover) if cover.lifting.is_none() => {
             // The first frame of the lift is already its second step: the interface
             // starts to show in the next frame the window draws.
@@ -119,15 +120,16 @@ pub(super) fn ui_drawn() {
         }
         _ => false,
     });
-    if start {
-        cover_frame();
+    if start == Some(true) {
+        cover_frame(w);
     }
 }
 
 /// Repaints the cover's ground after the window's ground changed (see `repaint_ground`).
-pub(super) fn repaint_startup_cover() {
+pub(super) fn repaint_startup_cover(w: WindowId) {
     let overlay = with_shell(|s| {
-        s.startup_cover
+        s.win(w)
+            .startup_cover
             .as_ref()
             .filter(|c| c.lifting.is_none())
             .map(|c| c.overlay.clone())
@@ -138,18 +140,19 @@ pub(super) fn repaint_startup_cover() {
 }
 
 /// Removes the cover at once: the window is closing, or the UI page never drew.
-pub(super) fn remove_startup_cover() {
-    if let Some(cover) = with_shell(|s| s.startup_cover.take()) {
+pub(super) fn remove_startup_cover(w: WindowId) {
+    if let Some(cover) = with_window(w, |win| win.startup_cover.take()).flatten() {
         cover.overlay.destroy();
     }
 }
 
 /// Draws one frame of the cover and posts the next while the mark shows or the cover
 /// lifts; removes the cover once it has lifted.
-fn cover_frame() {
+fn cover_frame(w: WindowId) {
     let reduced = REDUCED_MOTION.load(Ordering::Relaxed);
     let Some((overlay, added, lifting, mark)) = with_shell(|s| {
-        s.startup_cover
+        s.win(w)
+            .startup_cover
             .as_ref()
             .map(|c| (c.overlay.clone(), c.added, c.lifting, c.mark.clone()))
     }) else {
@@ -158,7 +161,7 @@ fn cover_frame() {
     if let Some(since) = lifting.map(|l| l.elapsed())
         && startup::lifted(since, reduced)
     {
-        return remove_startup_cover();
+        return remove_startup_cover(w);
     }
     let cover = lifting.map_or(1.0, |l| startup::lift_opacity(l.elapsed(), reduced));
     let mark_opacity =
@@ -174,8 +177,8 @@ fn cover_frame() {
             && !paint_mark(button, mark, mark_opacity)
         {
             eprintln!("warning: cannot build the startup cover's mark; the cover shows without it");
-            with_shell(|s| {
-                if let Some(cover) = &mut s.startup_cover {
+            with_window(w, |win| {
+                if let Some(cover) = &mut win.startup_cover {
                     cover.mark = None;
                 }
             });
@@ -184,14 +187,14 @@ fn cover_frame() {
     // Still: nothing changes until the cover lifts.
     let still = lifting.is_none() && (reduced || mark.is_none());
     if still {
-        with_shell(|s| {
-            if let Some(cover) = &mut s.startup_cover {
+        with_window(w, |win| {
+            if let Some(cover) = &mut win.startup_cover {
                 cover.ticking = false;
             }
         });
         return;
     }
-    schedule(CoverFrameTask::new(), FRAME_MS);
+    schedule(CoverFrameTask::new(w), FRAME_MS);
 }
 
 /// Shows the mark's pixels at `opacity` in every state of `button`; `false` if CEF
@@ -244,51 +247,58 @@ fn mark_pixels() -> Vec<(f32, usize, Vec<u8>)> {
 }
 
 wrap_task! {
-    struct MarkDueTask {}
+    struct MarkDueTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let due = with_shell(|s| {
-                s.startup_cover.as_ref().is_some_and(|c| c.lifting.is_none() && c.mark.is_none())
+                s.win(w).startup_cover.as_ref().is_some_and(|c| c.lifting.is_none() && c.mark.is_none())
             });
             if !due {
                 return;
             }
             let mark = mark_pixels();
-            let start = with_shell(|s| match &mut s.startup_cover {
+            let start = with_window(w, |win| match &mut win.startup_cover {
                 Some(cover) => {
                     cover.mark = Some(mark);
                     !std::mem::replace(&mut cover.ticking, true)
                 }
                 None => false,
             });
-            if start {
-                cover_frame();
+            if start == Some(true) {
+                cover_frame(w);
             }
         }
     }
 }
 
 wrap_task! {
-    struct CoverFrameTask {}
+    struct CoverFrameTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            cover_frame();
+            cover_frame(self.window);
         }
     }
 }
 
 wrap_task! {
-    struct CoverDeadlineTask {}
+    struct CoverDeadlineTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            if with_shell(|s| s.startup_cover.as_ref().is_some_and(|c| c.lifting.is_none())) {
+            if with_shell(|s| s.win(self.window).startup_cover.as_ref().is_some_and(|c| c.lifting.is_none())) {
                 eprintln!(
                     "warning: the browser UI did not report its first frame within {COVER_DEADLINE_MS} ms; the window is shown as it is"
                 );
-                remove_startup_cover();
+                remove_startup_cover(self.window);
             }
         }
     }

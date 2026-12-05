@@ -233,8 +233,26 @@ struct SubmitCheck {
 }
 
 /// What a card on the surface shows.
+/// Window `w` is gone: a card it showed goes with it.
+pub(super) fn window_gone(s: &mut Shell, w: WindowId) {
+    if s.passwords.card.as_ref().is_some_and(|c| c.window == w) {
+        s.passwords.card = None;
+    }
+}
+
+/// The window a password card shows in: the open card's, or else the window the user
+/// last activated.
+pub(super) fn card_window(s: &mut Shell) -> WindowId {
+    match &s.passwords.card {
+        Some(card) => card.window,
+        None => s.focused_window().unwrap_or_default(),
+    }
+}
+
 struct Card {
     token: u32,
+    // The window whose surface shows the card.
+    window: WindowId,
     open: bool,
     kind: CardKind,
     anchor: CardAnchor,
@@ -322,7 +340,9 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             for event in keys::take_events() {
-                on_key_event(event);
+                // The vault's answers are about the card, in the window that shows it.
+                let w = with_shell(card_window);
+                on_key_event(w, event);
             }
         }
     }
@@ -392,7 +412,7 @@ pub(in crate::shell) fn used() {
     with_shell(|s| s.passwords.last_use = Some(Instant::now()));
 }
 
-fn on_key_event(event: KeyEvent) {
+fn on_key_event(w: WindowId, event: KeyEvent) {
     match event {
         KeyEvent::Keyrings {
             passwords,
@@ -488,14 +508,14 @@ fn on_key_event(event: KeyEvent) {
         }
         KeyEvent::Done { op, result } => {
             let after = with_shell(|s| s.passwords.afters.remove(&op));
-            done(op, after, result);
+            done(w, op, after, result);
         }
         KeyEvent::Usernames { op, logins } => {
             if matches!(
                 with_shell(|s| s.passwords.afters.get(&op).map(|_| ())),
                 Some(())
             ) {
-                show_dropdown_rows(logins);
+                show_dropdown_rows(w, logins);
             }
         }
         KeyEvent::Reused { op, sites } => reuse_answered(op, Matched::Sites(&sites)),
@@ -510,7 +530,7 @@ fn on_key_event(event: KeyEvent) {
         ),
         KeyEvent::Check { op, outcome } => {
             if with_shell(|s| matches!(s.passwords.afters.get(&op), Some(After::Offer))) {
-                offer_checked(outcome);
+                offer_checked(w, op, outcome);
             }
         }
         KeyEvent::Password {
@@ -523,13 +543,16 @@ fn on_key_event(event: KeyEvent) {
             with_shell(|s| s.passwords.afters.insert(op, After::Quiet));
             match after {
                 Some(After::Fill(field)) => fill(&field, &username, &password, false),
-                Some(After::Reveal(id)) => send_to_ui(&UiRevealed {
-                    kind: "password_revealed",
-                    id: &id.to_string(),
-                    password: password.as_str(),
-                    hide_after_ms: REVEAL_MS,
-                }),
-                Some(After::Copy) => copy_password(password),
+                Some(After::Reveal(id)) => send_to_ui(
+                    w,
+                    &UiRevealed {
+                        kind: "password_revealed",
+                        id: &id.to_string(),
+                        password: password.as_str(),
+                        hide_after_ms: REVEAL_MS,
+                    },
+                ),
+                Some(After::Copy) => copy_password(w, password),
                 _ => {}
             }
         }
@@ -561,7 +584,7 @@ fn on_key_event(event: KeyEvent) {
         KeyEvent::Hints { op, hints } => {
             let after = with_shell(|s| s.passwords.afters.remove(&op));
             if let Some(After::Hints(field)) = after {
-                show_hint_rows(field, hints);
+                show_hint_rows(w, field, hints);
             }
         }
         KeyEvent::List { store, entries, .. } => {
@@ -604,15 +627,17 @@ fn reuse_answered(op: u32, matched: Matched) {
                 session,
                 submitted,
             } = *check;
-            if !reuse_found(tab, &url, true, matched) {
-                offer(tab, store, session, submitted);
+            if !reuse_found(tab, &url, true, matched)
+                && let Some(w) = with_shell(|s| s.window_of_tab(tab))
+            {
+                offer(w, tab, store, session, submitted);
             }
         }
         _ => {}
     }
 }
 
-fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
+fn done(w: WindowId, op: u32, after: Option<After>, result: Result<(), Failure>) {
     match after {
         Some(After::Card) => card_done(op, result),
         Some(After::OpenState(container)) => {
@@ -653,7 +678,7 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
                 submitted,
                 ..
             } = *check;
-            offer(tab, store, session, submitted);
+            offer(w, tab, store, session, submitted);
         }
         Some(After::PluginFile { then, plain }) => then(result.map(|()| plain)),
         // Without an answer first (`logins_imported`), the import failed.
@@ -683,18 +708,20 @@ fn done(op: u32, after: Option<After>, result: Result<(), Failure>) {
             if let Err(e) = result {
                 eprintln!("warning: saved passwords: {e}");
                 show_saved(
+                    w,
                     token,
                     Saved::Failed(capitalized(&format!("the password was not saved: {e}"))),
                 );
             }
         }
-        Some(After::Queued(token)) => show_saved(token, Saved::Queued),
+        Some(After::Queued(token)) => show_saved(w, token, Saved::Queued),
         Some(After::Hints(_)) => {}
         Some(After::Saved(token) | After::SavedLocked(token)) => match result {
-            Ok(()) => show_saved(token, Saved::Done),
+            Ok(()) => show_saved(w, token, Saved::Done),
             Err(e) => {
                 eprintln!("warning: saved passwords: {e}");
                 show_saved(
+                    w,
                     token,
                     Saved::Failed(capitalized(&format!("the password was not saved: {e}"))),
                 );
@@ -952,6 +979,7 @@ pub(in crate::shell) fn check_reuse(
 /// (while the keyring is locked, with their tags), then offered for saving unless that
 /// warned.
 pub(super) fn submitted_login(
+    w: WindowId,
     tab: TabId,
     url: String,
     store: Option<StoreRef>,
@@ -990,12 +1018,12 @@ pub(super) fn submitted_login(
                         submitted,
                         ..
                     } = *check;
-                    offer(tab, store, session, submitted);
+                    offer(w, tab, store, session, submitted);
                 }
             }
             return;
         }
-        return offer(tab, store, session, submitted);
+        return offer(w, tab, store, session, submitted);
     };
     let typed = Secret::new(submitted.password.as_str().to_string());
     let op = next_op(After::ReusedSubmit(Box::new(SubmitCheck {

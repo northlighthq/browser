@@ -21,6 +21,7 @@ import {
   WarningIcon,
 } from "../components/icons";
 import { HANDWRITING } from "./handwriting";
+import { PasswordSheetSlot } from "../sheets/passwords";
 import { Item } from "./items";
 import { itemByKey, type SettingItem } from "./registry";
 
@@ -308,8 +309,15 @@ const STEPS: Step[] = [
     name: "Privacy",
     title: "Blocked by default",
     heading: () => <Written word="privacy" class="step" />,
-    lead: "What the browser does for you without asking. Each of these can be changed in Settings, Privacy.",
-    body: () => <Summary />,
+    lead:
+      "What the browser does for you without asking, and one choice that downloads code from another project. Each " +
+      "of these can be changed in Settings, Privacy.",
+    body: () => (
+      <>
+        <Summary />
+        <Items keys={["privacy/scriptlets", "privacy/scriptlets-status"]} />
+      </>
+    ),
     next: () => "Start browsing",
   },
 ];
@@ -426,6 +434,8 @@ export function Onboarding() {
           </button>
         </div>
       </footer>
+      {/* The keyring step's password cards rise here, as they would in the sidebar. */}
+      <PasswordSheetSlot />
     </div>
   );
 }

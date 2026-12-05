@@ -38,6 +38,7 @@ import { applyLook, closeTabs, setFavicons, setStatus, setUi, sidebarRight, ui }
 import "./styles/index.css";
 import { mountSurface, onSurface, current, playing, visible } from "./layout/surface";
 import { captureRows } from "./sidebar/tablist/glide";
+import { onForeignDrag } from "./app/interact";
 import { renameGroup } from "./sidebar/tablist/rows";
 import { TopBar } from "./layout/titlebar";
 import { mountTopBar, topBarDoc, topBarShown } from "./layout/topbar";
@@ -111,6 +112,8 @@ subscribe((message) => {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
     copyText(message.text);
+  } else if (message.type === "foreign_drag") {
+    onForeignDrag(message.ids);
   } else if (message.type === "settingsCategory") {
     showSettingsCategory(message.id);
   } else if (message.type === "focus-find") {

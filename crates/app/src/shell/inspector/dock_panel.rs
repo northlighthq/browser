@@ -98,9 +98,9 @@ fn dock_layout(side: DockSide, insets: Insets) -> BoxLayoutSettings {
 
 /// The dock's margins: the page area's own on every side but the one facing the
 /// pages, where the splitter is.
-fn dock_insets(s: &Shell) -> Insets {
-    let m = base_margins(s);
-    match s.dock.side {
+fn dock_insets(s: &Shell, w: WindowId) -> Insets {
+    let m = base_margins(s, w);
+    match s.win(w).dock.side {
         DockSide::Right => Insets {
             top: m.top,
             left: 0,
@@ -118,12 +118,16 @@ fn dock_insets(s: &Shell) -> Insets {
 
 /// Builds the dock in the stage after the pages, hidden until DevTools open: a spacer,
 /// then the dock with the splitter and the column for the header and the tools.
-pub(in crate::shell) fn create_dock(stage: &Panel, stage_layout: &BoxLayout) -> Result<(), String> {
-    let side = with_shell(|s| s.dock.side);
+pub(in crate::shell) fn create_dock(
+    w: WindowId,
+    stage: &Panel,
+    stage_layout: &BoxLayout,
+) -> Result<(), String> {
+    let side = with_shell(|s| s.win(w).dock.side);
     let spacer =
-        panel_create(Some(&mut DockSpacerDelegate::new())).ok_or("cannot create the dock")?;
+        panel_create(Some(&mut DockSpacerDelegate::new(w))).ok_or("cannot create the dock")?;
     let panel =
-        panel_create(Some(&mut DockPanelDelegate::new())).ok_or("cannot create the dock")?;
+        panel_create(Some(&mut DockPanelDelegate::new(w))).ok_or("cannot create the dock")?;
     let panel_layout = panel
         .set_to_box_layout(Some(&dock_layout(side, Insets::default())))
         .ok_or("cannot set the dock's layout")?;
@@ -149,11 +153,11 @@ pub(in crate::shell) fn create_dock(stage: &Panel, stage_layout: &BoxLayout) -> 
         view.set_background_color(background());
     }
     with_shell(|s| {
-        s.dock.spacer = Some(spacer);
-        s.dock.panel = Some(panel);
-        s.dock.panel_layout = Some(panel_layout);
-        s.dock.column = Some(column);
-        s.dock.column_layout = Some(column_layout);
+        s.win_mut(w).dock.spacer = Some(spacer);
+        s.win_mut(w).dock.panel = Some(panel);
+        s.win_mut(w).dock.panel_layout = Some(panel_layout);
+        s.win_mut(w).dock.column = Some(column);
+        s.win_mut(w).dock.column_layout = Some(column_layout);
     });
     Ok(())
 }
@@ -161,17 +165,17 @@ pub(in crate::shell) fn create_dock(stage: &Panel, stage_layout: &BoxLayout) -> 
 /// Lays the stage out along the dock's side: `[pages][spacer][dock]` in a row for a
 /// dock on the right, in a column for one at the bottom. A new box layout forgets the
 /// flex weights of the old one, so they are set again.
-pub(in crate::shell) fn set_stage_layout() {
+pub(in crate::shell) fn set_stage_layout(w: WindowId) {
     let (stage, content, spacer, panel, column, splitter, side, insets) = with_shell(|s| {
         (
-            s.stage.clone(),
-            s.content.clone(),
-            s.dock.spacer.clone(),
-            s.dock.panel.clone(),
-            s.dock.column.clone(),
-            s.dock.splitter.clone(),
-            s.dock.side,
-            dock_insets(s),
+            s.win(w).stage.clone(),
+            s.win(w).content.clone(),
+            s.win(w).dock.spacer.clone(),
+            s.win(w).dock.panel.clone(),
+            s.win(w).dock.column.clone(),
+            s.win(w).dock.splitter.clone(),
+            s.win(w).dock.side,
+            dock_insets(s, w),
         )
     });
     let Some(stage) = stage else { return };
@@ -208,20 +212,20 @@ pub(in crate::shell) fn set_stage_layout() {
         eprintln!("error: cannot lay out the dock");
     }
     with_shell(|s| {
-        s.stage_layout = Some(stage_layout);
-        s.dock.panel_layout = panel_layout;
+        s.win_mut(w).stage_layout = Some(stage_layout);
+        s.win_mut(w).dock.panel_layout = panel_layout;
         // Measured again on the new axis.
-        s.dock.rest = None;
+        s.win_mut(w).dock.rest = None;
     });
-    measure_dock();
+    measure_dock(w);
 }
 
 /// Measures the dock's size at rest in the stage, and lays the stage out again when it
 /// changed (the window or the share changed). Its spacer and the dock take their
 /// preferred sizes from it (`DockSpacerDelegate`, `DockPanelDelegate`).
-fn measure_dock() {
+fn measure_dock(w: WindowId) {
     let found = with_shell(|s| {
-        let stage = s.stage.as_ref()?;
+        let stage = s.win(w).stage.as_ref()?;
         let size = View::from(stage).size();
         let area = surface::Area {
             x: 0,
@@ -231,17 +235,17 @@ fn measure_dock() {
         };
         let rest = dock::rest_size(
             area,
-            base_margins(s),
-            s.dock.side,
-            s.dock.share(),
+            base_margins(s, w),
+            s.win(w).dock.side,
+            s.win(w).dock.share(),
             PAGE_MARGIN,
         );
-        let changed = s.dock.rest != Some(rest);
-        s.dock.rest = Some(rest);
-        changed.then(|| s.stage.clone()).flatten()
+        let changed = s.win(w).dock.rest != Some(rest);
+        s.win_mut(w).dock.rest = Some(rest);
+        changed.then(|| s.win(w).stage.clone()).flatten()
     });
     if let Some(stage) = found {
-        relayout_dock(&stage);
+        relayout_dock(w, &stage);
     }
 }
 
@@ -249,14 +253,14 @@ fn measure_dock() {
 /// caches preferred sizes until the view's layout is invalidated. The spacer and the
 /// dock show only while they have a length: CEF reads an empty preferred size as "use
 /// the default", which is the view's current size.
-fn relayout_dock(stage: &Panel) {
+fn relayout_dock(w: WindowId, stage: &Panel) {
     let (spacer, panel, content, lengths, in_layout) = with_shell(|s| {
         (
-            s.dock.spacer.clone(),
-            s.dock.panel.clone(),
-            s.content.clone(),
-            dock_lengths(s),
-            s.dock.open || s.dock.motion.is_some(),
+            s.win(w).dock.spacer.clone(),
+            s.win(w).dock.panel.clone(),
+            s.win(w).content.clone(),
+            dock_lengths(s, w),
+            s.win(w).dock.open || s.win(w).dock.motion.is_some(),
         )
     });
     for (view, length) in [
@@ -277,10 +281,10 @@ fn relayout_dock(stage: &Panel) {
 
 /// The spacer's and the dock's lengths along the stage's axis now, the dock's margin on
 /// the outer edge included.
-fn dock_lengths(s: &Shell) -> (i32, i32) {
-    let (spacer, dock) = dock::split(s.dock.rest.unwrap_or(0), s.dock.shown);
-    let insets = dock_insets(s);
-    let outer = match s.dock.side {
+fn dock_lengths(s: &Shell, w: WindowId) -> (i32, i32) {
+    let (spacer, dock) = dock::split(s.win(w).dock.rest.unwrap_or(0), s.win(w).dock.shown);
+    let insets = dock_insets(s, w);
+    let outer = match s.win(w).dock.side {
         DockSide::Right => insets.right,
         DockSide::Bottom => insets.bottom,
     };
@@ -289,8 +293,8 @@ fn dock_lengths(s: &Shell) -> (i32, i32) {
 
 /// A preferred size `length` long along the stage's axis. The other side is 1, never
 /// 0: CEF reads an empty size as "use the default", which is the view's current size.
-fn along_dock(s: &Shell, length: i32) -> Size {
-    match s.dock.side {
+fn along_dock(s: &Shell, w: WindowId, length: i32) -> Size {
+    match s.win(w).dock.side {
         DockSide::Right => Size {
             width: length,
             height: 1,
@@ -306,22 +310,23 @@ fn along_dock(s: &Shell, length: i32) -> Size {
 /// whether DevTools or the header fill the column: while the dock moves, DevTools are
 /// hidden and the header draws the whole dock, so that nothing but the header is laid
 /// out on a frame of the motion.
-pub(in crate::shell) fn arrange_dock() {
-    measure_dock();
+pub(in crate::shell) fn arrange_dock(w: WindowId) {
+    measure_dock(w);
     let (panel, header, devtools, column_layout, in_layout, moving) = with_shell(|s| {
-        let in_layout = s.dock.open || s.dock.motion.is_some();
+        let in_layout = s.win(w).dock.open || s.win(w).dock.motion.is_some();
         let devtools = s
+            .win(w)
             .tabs
             .active()
             .and_then(|id| s.entries.get(&id))
             .and_then(|e| e.devtools.clone());
         (
-            s.dock.panel.clone(),
-            s.dock.header.clone(),
+            s.win(w).dock.panel.clone(),
+            s.win(w).dock.header.clone(),
             devtools,
-            s.dock.column_layout.clone(),
+            s.win(w).dock.column_layout.clone(),
             in_layout,
-            s.dock.motion.is_some(),
+            s.win(w).dock.motion.is_some(),
         )
     });
     if let (Some(layout), Some(header)) = (&column_layout, &header) {
@@ -344,24 +349,31 @@ pub(in crate::shell) fn arrange_dock() {
     if let Some(panel) = &panel {
         View::from(panel).invalidate_layout();
     }
-    set_page_margins(false);
-    if let Some(stage) = with_shell(|s| s.stage.clone()) {
-        relayout_dock(&stage);
+    set_page_margins(w, false);
+    if let Some(stage) = with_shell(|s| s.win(w).stage.clone()) {
+        relayout_dock(w, &stage);
     }
-    place_dock_masks();
+    place_dock_masks(w);
 }
 
 /// Puts the masks on the bottom corners of DevTools at rest; hidden while the dock
 /// moves, when the header draws the whole dock with its corners.
-pub(in crate::shell) fn place_dock_masks() {
+pub(in crate::shell) fn place_dock_masks(w: WindowId) {
     let (masks, window, devtools) = with_shell(|s| {
         let devtools = s
+            .win(w)
             .tabs
             .active()
             .and_then(|id| s.entries.get(&id))
             .and_then(|e| e.devtools.clone())
-            .filter(|_| s.dock.open && s.dock.motion.is_none() && !s.settings_open);
-        (s.dock.masks.clone(), s.window.clone(), devtools)
+            .filter(|_| {
+                s.win(w).dock.open && s.win(w).dock.motion.is_none() && !s.win(w).settings_open
+            });
+        (
+            s.win(w).dock.masks.clone(),
+            s.win(w).window.clone(),
+            devtools,
+        )
     });
     let view = devtools
         .map(|d| View::from(&d))
@@ -394,16 +406,16 @@ pub(in crate::shell) fn place_dock_masks() {
 
 /// Starts the dock sliding to `to` (1: in, 0: out) from where it is now. `close`: the
 /// tab whose DevTools close once the dock is out.
-pub(super) fn move_dock(to: f64, close: Option<TabId>) {
+pub(super) fn move_dock(w: WindowId, to: f64, close: Option<TabId>) {
     let start = with_shell(|s| {
-        let from = s.dock.shown;
+        let from = s.win(w).dock.shown;
         let ms = if to > from {
             dock::OPEN_MS
         } else {
             dock::CLOSE_MS
         };
-        let running = s.dock.motion.is_some();
-        s.dock.motion = Some(Motion {
+        let running = s.win(w).dock.motion.is_some();
+        s.win_mut(w).dock.motion = Some(Motion {
             from,
             to,
             started: Instant::now(),
@@ -413,53 +425,56 @@ pub(super) fn move_dock(to: f64, close: Option<TabId>) {
         !running
     });
     if start {
-        arrange_dock();
-        step_dock();
+        arrange_dock(w);
+        step_dock(w);
     }
 }
 
 /// One step of the dock's motion, at the time elapsed since it started; the next one
 /// is scheduled until the motion is over.
-fn step_dock() {
+fn step_dock(w: WindowId) {
     let (more, ended, close, stage) = with_shell(|s| {
-        let stage = s.stage.clone();
-        let Some(motion) = &s.dock.motion else {
+        let stage = s.win(w).stage.clone();
+        let Some(motion) = &s.win(w).dock.motion else {
             return (false, false, None, stage);
         };
         let time = motion.started.elapsed().as_secs_f64() / motion.duration.as_secs_f64();
         if time >= 1.0 {
-            s.dock.shown = motion.to;
-            let close = s.dock.motion.take().and_then(|m| m.close);
+            s.win_mut(w).dock.shown = motion.to;
+            let close = s.win_mut(w).dock.motion.take().and_then(|m| m.close);
             return (false, true, close, stage);
         }
-        s.dock.shown = motion.from + (motion.to - motion.from) * dock::spring(time);
+        s.win_mut(w).dock.shown = motion.from + (motion.to - motion.from) * dock::spring(time);
         (true, false, None, stage)
     });
     if ended {
         // DevTools come back (or the dock goes) and the pages take any room back.
-        arrange_dock();
+        arrange_dock(w);
     } else if let Some(stage) = stage {
-        relayout_dock(&stage);
+        relayout_dock(w, &stage);
     }
     if let Some(tab) = close {
         close_devtools(tab);
     }
     if more {
-        let mut task = DockStepTask::new();
+        let mut task = DockStepTask::new(w);
         if post_delayed_task(ThreadId::UI, Some(&mut task), DOCK_STEP_MS) != 1 {
             eprintln!("error: cannot schedule the dock's motion; it stops where it is");
-            with_shell(|s| s.dock.motion = None);
-            arrange_dock();
+            with_shell(|s| s.win_mut(w).dock.motion = None);
+            arrange_dock(w);
         }
     }
 }
 
 wrap_task! {
-    struct DockStepTask {}
+    struct DockStepTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            step_dock();
+            let w = self.window;
+            step_dock(w);
         }
     }
 }
@@ -468,49 +483,49 @@ wrap_task! {
 /// tab has none, when they are closing or while the settings cover the page area.
 /// `slide`: the dock slides in or out (the user opened or closed it) instead of
 /// appearing or going at once (another tab became active).
-pub(in crate::shell) fn sync_dock(slide: bool) {
+pub(in crate::shell) fn sync_dock(w: WindowId, slide: bool) {
     let (open, was_open, closing) = with_shell(|s| {
-        let active = s.tabs.active();
-        let closing = s.dock.motion.as_ref().and_then(|m| m.close);
-        let open = !s.settings_open
+        let active = s.win(w).tabs.active();
+        let closing = s.win(w).dock.motion.as_ref().and_then(|m| m.close);
+        let open = !s.win(w).settings_open
             && closing.is_none_or(|t| Some(t) != active)
             && active.is_some_and(|id| s.entries.get(&id).is_some_and(|e| e.devtools.is_some()));
-        let was_open = s.dock.open;
-        s.dock.open = open;
+        let was_open = s.win(w).dock.open;
+        s.win_mut(w).dock.open = open;
         (open, was_open, closing)
     });
     if open != was_open && slide {
-        move_dock(if open { 1.0 } else { 0.0 }, None);
+        move_dock(w, if open { 1.0 } else { 0.0 }, None);
         return;
     }
     if open != was_open {
         with_shell(|s| {
-            s.dock.motion = None;
-            s.dock.shown = if open { 1.0 } else { 0.0 };
+            s.win_mut(w).dock.motion = None;
+            s.win_mut(w).dock.shown = if open { 1.0 } else { 0.0 };
         });
         // DevTools that were sliding out close now.
         if let Some(tab) = closing {
             close_devtools(tab);
         }
     }
-    arrange_dock();
+    arrange_dock(w);
 }
 
 /// Moves the dock to where the layout in use places `side`.
-pub(in crate::shell) fn set_dock_side(side: DockSide) {
-    with_shell(|s| s.dock.setting = side);
-    apply_layout();
+pub(in crate::shell) fn set_dock_side(w: WindowId, side: DockSide) {
+    with_shell(|s| s.win_mut(w).dock.setting = side);
+    apply_layout(w);
 }
 
 /// Moves the splitter to the pointer's screen position, kept within the limits of
 /// `dock`; `None` puts it back where it starts.
-pub(in crate::shell) fn drag_dock(screen: Option<(i32, i32)>) -> Result<(), String> {
+pub(in crate::shell) fn drag_dock(w: WindowId, screen: Option<(i32, i32)>) -> Result<(), String> {
     with_shell(|s| {
-        let side = s.dock.side;
+        let side = s.win(w).dock.side;
         let share = match screen {
             None => dock::default_share(side),
             Some((x, y)) => {
-                let stage = s.stage.as_ref().ok_or("the window is not ready")?;
+                let stage = s.win(w).stage.as_ref().ok_or("the window is not ready")?;
                 let b = View::from(stage).bounds_in_screen();
                 let area = surface::Area {
                     x: b.x,
@@ -518,28 +533,28 @@ pub(in crate::shell) fn drag_dock(screen: Option<(i32, i32)>) -> Result<(), Stri
                     width: b.width,
                     height: b.height,
                 };
-                dock::share_at((x, y), area, base_margins(s), side, PAGE_MARGIN)
+                dock::share_at((x, y), area, base_margins(s, w), side, PAGE_MARGIN)
             }
         };
         match side {
-            DockSide::Right => s.dock.share_right = share,
-            DockSide::Bottom => s.dock.share_bottom = share,
+            DockSide::Right => s.win_mut(w).dock.share_right = share,
+            DockSide::Bottom => s.win_mut(w).dock.share_bottom = share,
         }
         Ok::<(), String>(())
     })?;
-    measure_dock();
-    place_dock_masks();
+    measure_dock(w);
+    place_dock_masks(w);
     Ok(())
 }
 
 /// Saves the settings once the splitter has stopped moving for `DOCK_SAVE_MS`, rather
 /// than on every step of a drag.
-pub(in crate::shell) fn save_dock_later() {
+pub(in crate::shell) fn save_dock_later(w: WindowId) {
     let generation = with_shell(|s| {
-        s.dock.saves += 1;
-        s.dock.saves
+        s.win_mut(w).dock.saves += 1;
+        s.win(w).dock.saves
     });
-    let mut task = SaveDockTask::new(generation);
+    let mut task = SaveDockTask::new(w, generation);
     if post_delayed_task(ThreadId::UI, Some(&mut task), DOCK_SAVE_MS) != 1 {
         eprintln!("error: cannot schedule saving the developer tools' size; it is not kept");
     }
@@ -547,12 +562,14 @@ pub(in crate::shell) fn save_dock_later() {
 
 wrap_task! {
     struct SaveDockTask {
+        window: WindowId,
         generation: u64,
     }
 
     impl Task {
         fn execute(&self) {
-            if with_shell(|s| s.dock.saves == self.generation) {
+            let w = self.window;
+            if with_shell(|s| s.win(w).dock.saves == self.generation) {
                 save_settings();
             }
         }
@@ -578,12 +595,15 @@ wrap_panel_delegate! {
 // The stage: the pages and the dock after them (see `create_dock`). When its size
 // changes, so does the dock's at rest.
 wrap_panel_delegate! {
-    pub(in crate::shell) struct StagePanelDelegate {}
+    pub(in crate::shell) struct StagePanelDelegate {
+        window: WindowId,
+    }
 
     impl ViewDelegate {
         fn on_layout_changed(&self, _view: Option<&mut View>, _new_bounds: Option<&Rect>) {
-            if with_shell(|s| s.dock.open || s.dock.motion.is_some()) {
-                measure_dock();
+            let w = self.window;
+            if with_shell(|s| s.win(w).dock.open || s.win(w).dock.motion.is_some()) {
+                measure_dock(w);
             }
         }
 
@@ -601,11 +621,14 @@ wrap_panel_delegate! {
 // The spacer before the dock: what the dock does not take of its room at rest while
 // it moves (see `dock::split`).
 wrap_panel_delegate! {
-    struct DockSpacerDelegate {}
+    struct DockSpacerDelegate {
+        window: WindowId,
+    }
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            with_shell(|s| along_dock(s, dock_lengths(s).0))
+            let w = self.window;
+            with_shell(|s| along_dock(s, w, dock_lengths(s, w).0))
         }
 
         // See `MainWindowDelegate::on_theme_changed`.
@@ -621,11 +644,14 @@ wrap_panel_delegate! {
 
 // The dock: as long along the stage's axis as it is on screen (see `dock::split`).
 wrap_panel_delegate! {
-    struct DockPanelDelegate {}
+    struct DockPanelDelegate {
+        window: WindowId,
+    }
 
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            with_shell(|s| along_dock(s, dock_lengths(s).1))
+            let w = self.window;
+            with_shell(|s| along_dock(s, w, dock_lengths(s, w).1))
         }
 
         // See `MainWindowDelegate::on_theme_changed`.

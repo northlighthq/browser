@@ -14,16 +14,24 @@
 use adblock::Engine;
 use adblock::cosmetic_filter_cache::{ProceduralOrActionFilter, UrlSpecificResources};
 
-/// Renderer to browser: the rules for a frame. Arguments: the frame's URL.
+/// Renderer to browser: the rules for a frame. Arguments: the frame's URL, and whether
+/// the frame's scriptlets are wanted too (the browser had not sent them before the
+/// document started; see `inject`).
 pub const MSG_REQUEST: &str = "shield.cosmetic";
 /// Renderer to browser: generic rules for classes and ids. Arguments: the frame's URL,
-/// a list of classes, a list of ids, and whether the rules of [`MSG_REQUEST`] are wanted
-/// too (the frame did not get them at document start).
+/// a list of classes, a list of ids, whether the rules of [`MSG_REQUEST`] are wanted
+/// too (the frame did not get them at document start), and whether its scriptlets are
+/// (they did not run, and no answer said there are none).
 pub const MSG_CLASSES: &str = "shield.classes";
 /// Browser to renderer: rules to add. Arguments: the URL they were computed for, whether
-/// the rules of [`MSG_REQUEST`] are included, those rule texts, and the class and id rule
-/// texts; rule texts are separated by newlines.
+/// the rules of [`MSG_REQUEST`] are included, those rule texts, the class and id rule
+/// texts (rule texts are separated by newlines), whether filtering is active there, and,
+/// when they were asked for, the frame's scriptlets (a script, empty for none).
 pub const MSG_RULES: &str = "shield.rules";
+/// Browser to renderer, before a document starts: the scriptlets for a URL in this
+/// browser. Arguments: the URL, and the script to run in the next documents of its site
+/// (empty: none).
+pub const MSG_SCRIPTLETS: &str = "shield.scriptlets";
 
 /// Most classes and most ids taken from one frame; a page with more gets the generic
 /// rules of the first ones found.

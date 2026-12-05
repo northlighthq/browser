@@ -3,6 +3,7 @@ name = "app"
 version = "0.0.1"
 edition.workspace = true
 publish.workspace = true
+license = "GPL-3.0-or-later"
 
 [lints]
 workspace = true
@@ -20,6 +21,9 @@ idna.workspace = true
 ureq.workspace = true
 getrandom.workspace = true
 ring.workspace = true
+# Resource texts handed to the ad blocking engine (`shield::scriptlets`), which takes them
+# in base64; already built into the browser through `adblock` and `ureq`.
+base64.workspace = true
 # Encrypted keyrings for saved passwords and protected containers. It links no C
 # library; TPM commands run in the separate `sealer` process.
 vault = { path = "../vault" }

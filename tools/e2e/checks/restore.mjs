@@ -1,6 +1,6 @@
 // Restoring tabs between runs (ADR 0048) and the safe mode after failed starts.
 //
-// Order: after the safe-mode checks, last. Relies on the Passwords keyring that
+// Order: after the safe-mode checks, last; the windows check after those. Relies on the Passwords keyring that
 // passwords.mjs created with `vaultPassword` (the session's key is written at its
 // unlocks). Restarts the browser several times, kills it with SIGKILL on purpose, and
 // leaves it running normally on the same profile.
@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { origin, vaultPassword } from "../lib/fixtures.mjs";
 import { sleep, profile, child, exited, stderr, waitFor, check, relaunch, uiState, command, ui, surf } from "../lib/harness.mjs";
 import { typeInPasswordCard, clickInPasswordCard, passwordCardGone } from "./passwords.mjs";
+import { uiTargets, newWindowUi, stateOf, closeWindow } from "./windows.mjs";
 
 /** Only ever in the addresses of normal tabs, which are kept sealed. */
 const keptToken = `restorekept${Math.random().toString(16).slice(2, 12)}`;
@@ -136,6 +137,61 @@ export const crashLoopSafeMode = check("three failed starts in a row start the b
   const after = await uiState();
   if (after.safeMode || after.sessionRestore.crashLoop !== null) throw new Error("still in safe mode after asking for a normal start");
   // Left running normally, with nothing waiting to be answered.
+  await command({ cmd: "restore_session", answer: "discard" });
+  await waitFor("offer gone", async () => (await uiState()).sessionRestore.offer === null);
+});
+
+/** Only ever in the address of a tab in a second window, kept sealed. */
+const windowToken = `restorewindow${Math.random().toString(16).slice(2, 12)}`;
+
+/** Only ever in the address of a tab in the first window, kept sealed. */
+const firstWindowToken = `restorefirst${Math.random().toString(16).slice(2, 12)}`;
+
+export const restoredWindows = check("Quit keeps every window; restoring brings back the second where it was, with its tab; closing the last window quits", async () => {
+  await command({ cmd: "open_tab", url: `${origin}/two.html?${firstWindowToken}` });
+  await waitFor("the first window's tab listed", async () => tabWith(await uiState(), firstWindowToken));
+  const before = await uiTargets();
+  await command({ cmd: "open_tab", url: `${origin}/one.html?${windowToken}` });
+  const tab = await waitFor("the tab listed", async () => tabWith(await uiState(), windowToken));
+  // Grab offset 60, 60: the window goes to 100, 50, inside the 1400 x 900 display.
+  await command({ cmd: "move_tabs_to_new_window", ids: [tab.id], screen: [160, 110] });
+  const second = await newWindowUi(before);
+  await waitFor("the tab in the second window", async () => (await stateOf(second.session)).active === tab.id);
+  const placed = await second.session.eval("[screenX, screenY, outerWidth, outerHeight]");
+  if (placed[0] !== 100 || placed[1] !== 50) throw new Error(`the second window is at ${placed}, not 100,50`);
+  second.session.close();
+  // The first window activated last: its tabs come back into the window a start opens.
+  await command({ cmd: "focus_address_bar" });
+  await waitFor("the first window focused", () => ui.eval("document.hasFocus()"));
+  // Quit from the first window ends the browser with both windows open.
+  await command({ cmd: "quit" }).catch((e) => {
+    if (!e.message.includes("connection closed")) throw e;
+  });
+  const { code, signal } = await Promise.race([exited, sleep(15000).then(() => ({ code: "timeout" }))]);
+  if (code !== 0) throw new Error(`exit code ${code} signal ${signal}`);
+
+  await relaunch(`${origin}/one.html`);
+  await waitFor("the offer", async () => (await uiState()).sessionRestore.offer);
+  const relaunched = await uiTargets();
+  await restoreWithUnlock();
+  const restored = await newWindowUi(relaunched);
+  try {
+    const s = await waitFor("the second window's tab back", async () => {
+      const s = await stateOf(restored.session);
+      return tabWith(s, windowToken)?.id === s.active ? s : null;
+    }, 15000);
+    if (s.tabs.length !== 1) throw new Error(`the second window has ${s.tabs.length} tabs`);
+    if (tabWith(await uiState(), windowToken)) throw new Error("the second window's tab came back in the first window");
+    if (!tabWith(await uiState(), firstWindowToken)) throw new Error("the first window's tabs did not come back");
+    const bounds = await restored.session.eval("[screenX, screenY, outerWidth, outerHeight]");
+    if (bounds.join() !== placed.join()) throw new Error(`the second window came back at ${bounds}, not ${placed}`);
+  } finally {
+    await closeWindow(restored);
+  }
+  // The last window closing ends the browser cleanly.
+  await closeCleanly();
+  // Left running normally, with nothing waiting to be answered.
+  await relaunch(`${origin}/one.html`);
   await command({ cmd: "restore_session", answer: "discard" });
   await waitFor("offer gone", async () => (await uiState()).sessionRestore.offer === null);
 });

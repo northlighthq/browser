@@ -492,7 +492,7 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
     await clickInPasswordCard("button", "Unlock");
     await waitFor("wrong password said", async () => (await drawnPassword())?.text.includes("Wrong password. Try again."));
     // The card shakes; what was typed stays, selected, to be typed over.
-    const kept = await waitFor("typed text selected", () => surf.eval(`(() => {
+    const kept = await waitFor("typed text selected", () => inCard(`(() => {
       const f = document.querySelector(".password-card input"), form = document.querySelector(".password-card .vault-form");
       return document.activeElement === f && f.selectionStart === 0 && f.selectionEnd === f.value.length
         ? [f.value.length, form.classList.contains("shake") || form.classList.contains("shake2")] : null; })()`));
@@ -501,18 +501,18 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
     // down and holds its Unlock button until then.
     const unlockButton = `[...document.querySelectorAll(".password-card button.primary")].find((b) => b.textContent.includes("Unlock"))`;
     const tryAgain = async () => {
-      await waitFor("Unlock usable", async () => !(await surf.eval(`${unlockButton}?.disabled ?? true`)), 10000);
+      await waitFor("Unlock usable", async () => !(await inCard(`${unlockButton}?.disabled ?? true`)), 10000);
       await typeInPasswordCard(0, "still not the password");
       await clickInPasswordCard("button.primary", "Unlock");
     };
     await tryAgain();
     await waitFor("second wrong password said", async () => (await drawnPassword())?.text.includes("Wrong password. Try again."));
     await tryAgain();
-    await waitFor("a wait counted", async () => (await drawnPassword())?.text.includes("Try again in 1 s.") && (await surf.eval(`${unlockButton}.disabled`)));
+    await waitFor("a wait counted", async () => (await drawnPassword())?.text.includes("Try again in 1 s.") && (await inCard(`${unlockButton}.disabled`)));
     await tryAgain();
     await waitFor("a longer wait", async () => (await drawnPassword())?.text.includes("Try again in 2 s."), 5000);
     await waitFor("the wait counting down", async () => (await drawnPassword())?.text.includes("Try again in 1 s."), 3000);
-    await waitFor("Unlock usable again", async () => !(await surf.eval(`${unlockButton}.disabled`)), 5000);
+    await waitFor("Unlock usable again", async () => !(await inCard(`${unlockButton}.disabled`)), 5000);
     await typeInPasswordCard(0, vaultPassword);
     await clickInPasswordCard("button", "Unlock");
     await waitFor("dropdown after unlocking", async () => {
@@ -520,7 +520,7 @@ export const unlockFromDropdown = check("a locked keyring is unlocked from the d
       return c?.dropdown && c.text.includes("alice");
     });
     if (!(await passwordsKeyring())?.unlocked) throw new Error("not unlocked");
-    // The password was typed into the card on the surface; once it closes, the keyboard
+    // The password was typed into the card in its sheet; once it closes, the keyboard
     // focus is back in the page's field, with nothing pressed in between.
     await waitFor("the page's field focused again", () => page.eval(`document.hasFocus() && document.activeElement?.id === "user"`));
     // The dropdown's keys reach the browser before the page: Down chooses the first

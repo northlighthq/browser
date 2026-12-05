@@ -33,6 +33,9 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | `easylist.to` | Our own filter-list download (ADR 0011), outside Chromium's network stack: invisible in the NetLog, seen in `strace` | First start, then daily | Settings, Privacy, filter lists | Ours |
 | `malware-filter.gitlab.io` | Our own threat-list download (ADR 0033), like the filter lists: the Phishing URL Blocklist, on by default since 2026-12-02, after these runs | First start, then daily | Settings, Privacy, threat lists | Ours (UNVERIFIED in a run: the idle check allows it as a catalog host) |
 | `cdn.jsdelivr.net`, and `malware-filter.gitlab.io` for the Malicious URL Blocklist | The other threat lists' downloads, off by default | Daily, only once the user turns one on | Settings, Privacy, threat lists | Ours |
+| `raw.githubusercontent.com` | Scriptlets (ADR 0054): uBlock Origin's resource files at one reviewed commit (`/gorhill/uBlock/<commit>/src/js/...`, 35 files), off by default, outside Chromium's network stack | When the user turns scriptlets on, then only when a newer reviewed release is accepted (never while the pinned one is in use) | Settings, Privacy, "Remove video ads and anti-blocker walls with scriptlets"; also the first-run flow's last step | Ours (not in the idle runs: off by default) |
+| `ublockorigin.github.io` | uBlock filters and Quick fixes lists, off by default; turning scriptlets on turns both on | Daily, once on | Settings, Privacy, filter lists | Ours |
+| `sponsor.ajay.app` | Our own SponsorBlock lookup (ADR 0055), off by default, outside Chromium's network stack like the filter lists: `GET /api/skipSegments/<5 hex characters of SHA-256(video id)>?categories=[...]`, no cookie, `Referer` or `Origin` | Only once the user turns it on: when a tab's main frame shows a YouTube watch page whose video was not looked up in the last 30 minutes (60 s after a failure), and for open watch pages when it is turned on | Settings, Privacy, "Sponsored segments on YouTube" | Ours (added after these runs) |
 
 Not observed in these runs, with their control (from Chromium's source at the 158 tag;
 see section 3): variations seed (off in unbranded builds unless
@@ -245,10 +248,19 @@ Exceptions, each justified:
    for HaGeZi's) are off by default and downloaded only once the user turns one on.
    Addresses are matched against the downloaded copy, never sent anywhere
    (`docs/adr/0033-scam-prevention.md`).
-2. **Search suggestions** while the user types in the address bar or the new tab page's
+2. **Scriptlets, off by default** (ADR 0054). Turned on by the user, in Settings,
+   Privacy or the first-run flow, the browser downloads uBlock Origin's resource files
+   from `raw.githubusercontent.com` at the commit of a reviewed release and turns on the
+   uBlock filters and Quick fixes lists (`ublockorigin.github.io`, daily). The files are
+   fetched again only when a newer reviewed release is accepted; requests carry no
+   identifier but the IP address and a fixed User-Agent. A signed manifest of reviewed
+   releases would be fetched daily from the project's host once one is configured; none
+   is (no key), so that request does not exist yet. Turning scriptlets off deletes the
+   files.
+3. **Search suggestions** while the user types in the address bar or the new tab page's
    search box: on by default, off in the search settings; never for private tabs or
    input that looks like an address, a path or a secret (ADR 0010).
-3. **Component updates: off by default (pending confirmation).** They are the only
+4. **Component updates: off by default (pending confirmation).** They are the only
    source of the CRLSet, Chromium's revocation list for a small set of high-value
    certificates. With the updater off from the first start the browser has **no CRLSet
    at all**: the `defaults` and `attributionA` profiles have no
@@ -261,9 +273,9 @@ Exceptions, each justified:
    only while the updater runs; with `--disable-component-update` no component is
    registered. Whether the updater can be limited to CRLSet without the others is
    UNVERIFIED.
-4. **Safe Browsing: off.** It does not work in this build (HTTP 400). The filter lists
+5. **Safe Browsing: off.** It does not work in this build (HTTP 400). The filter lists
    block known malware and phishing domains only partly; that gap is stated in the UI.
-5. **Spell checking: off by default**, because enabling it downloads the dictionary of
+6. **Spell checking: off by default**, because enabling it downloads the dictionary of
    each language from Google (with the client's IP address in the redirect). When the
    user turns it on, the note says so.
 
@@ -311,6 +323,19 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   for look-alike addresses (no user names), to tell whether the site is one the user
   uses.
 
+**Blocking** (first; `docs/adr/0054-scriptlets-downloaded-on-request.md` for scriptlets)
+
+- *Block ads and trackers* — On.
+- *Remove video ads and anti-blocker walls with scriptlets* — the note says that it
+  downloads uBlock Origin's scriptlets, code by the uBlock Origin authors under the GPL
+  version 3, from its repository on GitHub; that it runs them in the pages the uBlock
+  filters and Quick fixes lists name, before the page's own scripts; that only files
+  matching a reviewed release's SHA-256 are used; and that it turns those two lists on.
+  Off. Below it, the code in use (uBlock Origin version and commit), a download in
+  progress, why no code is in use, and that automatic updates are off while no project
+  key is configured. Off deletes the downloaded files; the two lists stay on until
+  turned off. The same switch is in the first-run flow's last step.
+
 **Threat lists** (after "Filter lists"; `docs/adr/0033-scam-prevention.md`)
 
 - One switch per list: *Phishing URL Blocklist (malware-filter)* (on),
@@ -353,6 +378,26 @@ note, then default). Notes are kept to one line, so each switch stays beside its
 - *Check spelling* — "Downloads a dictionary for each language from Google". Off.
 - A line without a switch: "Safe Browsing is not available — Google refuses its updates
   in this browser. The filter lists block some malicious sites".
+
+**Sponsored segments on YouTube** (ADR 0055; last)
+
+- *Skip segments marked on SponsorBlock* — "While a YouTube video is open, sends
+  sponsor.ajay.app 5 characters of a hash of its id; never the address or cookies".
+  Off. While it is on, the browser process looks up the video of a tab whose main
+  frame shows `youtube.com/watch?v=<id>` (`www.`, `m.`; not Shorts or embedded players)
+  with the first 5 hex characters of the SHA-256 of the id; the server answers with
+  every video sharing them (about seven, observed) and the browser keeps the one it
+  asked for. Every lookup asks for all eight categories, so it tells nothing about the
+  choices below. Answers stay in memory for 30 minutes (failures 60 seconds), at most
+  512 videos, never on disk; private tabs and containers look up too. The request
+  shows in `strace`, not in the NetLog, and Chromium's proxy settings do not apply to
+  it. A script is installed in a YouTube page only once there are segments to skip.
+- One switch per category, each "Only while segments are skipped" while the feature is
+  off: *Sponsors* (on), *Unpaid self-promotion*, *Interaction reminders*, *Intros*,
+  *Endcards and credits*, *Previews and recaps*, *Non-music sections*, *Filler and
+  tangents* (off).
+- A line without a switch: "Segment data from SponsorBlock, sponsor.ajay.app, CC BY-NC-SA
+  4.0 — Marked by its community. This browser only reads it: it never submits or votes".
 
 Component updates are a switch, read at start; the other settings apply at once in
 every session.

@@ -14,7 +14,7 @@ use super::*;
 /// visible flick. A label button is the only CEF view that shows an image (see the
 /// corner masks); it cannot take the focus and is hidden between uses. Only its overlay
 /// controller is kept (see `CornerMask`).
-pub(super) fn add_veil(window: &Window) {
+pub(super) fn add_veil(w: WindowId, window: &Window) {
     let veil = (|| {
         let button = label_button_create(Some(&mut VeilButtonDelegate::new()), None)?;
         button.set_ink_drop_enabled(0);
@@ -29,7 +29,7 @@ pub(super) fn add_veil(window: &Window) {
     if veil.is_none() {
         eprintln!("warning: cannot add the menu surface's veil; menus may flicker as they open");
     }
-    let old = with_shell(|s| std::mem::replace(&mut s.veil, veil));
+    let old = with_shell(|s| std::mem::replace(&mut s.win_mut(w).veil, veil));
     if let Some(old) = old {
         old.destroy();
     }
@@ -38,8 +38,14 @@ pub(super) fn add_veil(window: &Window) {
 /// Shows the veil over `cover` with `jpeg` (the backdrop the UI page drew for it), so
 /// that the surface moving there shows nothing else until it has drawn at its size.
 /// `false` when there is no veil or the image is not one of `cover` at `scale`.
-pub(super) fn show_veil(token: u32, cover: &surface::Area, jpeg: &str, scale: f32) -> bool {
-    let Some(veil) = with_shell(|s| s.veil.clone()) else {
+pub(super) fn show_veil(
+    w: WindowId,
+    token: u32,
+    cover: &surface::Area,
+    jpeg: &str,
+    scale: f32,
+) -> bool {
+    let Some(veil) = with_shell(|s| s.win(w).veil.clone()) else {
         return false;
     };
     let shown = (|| {
@@ -89,8 +95,8 @@ pub(super) fn show_veil(token: u32, cover: &surface::Area, jpeg: &str, scale: f3
         height: cover.height,
     }));
     veil.set_visible(1);
-    with_shell(|s| s.veil_token = Some(token));
-    schedule(VeilDeadlineTask::new(token), VEIL_DEADLINE_MS);
+    with_shell(|s| s.win_mut(w).veil_token = Some(token));
+    schedule(VeilDeadlineTask::new(w, token), VEIL_DEADLINE_MS);
     true
 }
 
@@ -120,13 +126,13 @@ pub(super) fn veil_is_stale(cover: &surface::Area, jpeg: &str, scale: f32) -> bo
 
 /// Hides the veil (of use `token` only, if given) and drops its image, which shows page
 /// pixels.
-pub(in crate::shell) fn hide_veil(token: Option<u32>) {
+pub(in crate::shell) fn hide_veil(w: WindowId, token: Option<u32>) {
     let veil = with_shell(|s| {
-        if token.is_some() && s.veil_token != token {
+        if token.is_some() && s.win(w).veil_token != token {
             return None;
         }
-        s.veil_token = None;
-        s.veil.clone()
+        s.win_mut(w).veil_token = None;
+        s.win(w).veil.clone()
     });
     let Some(veil) = veil else { return };
     veil.set_visible(0);
@@ -148,16 +154,18 @@ pub(in crate::shell) fn hide_veil(token: Option<u32>) {
 
 wrap_task! {
     struct VeilDeadlineTask {
+        window: WindowId,
         token: u32,
     }
 
     impl Task {
         fn execute(&self) {
-            if with_shell(|s| s.veil_token == Some(self.token)) {
+            let w = self.window;
+            if with_shell(|s| s.win(w).veil_token == Some(self.token)) {
                 eprintln!(
                     "warning: the menu surface did not report its first frame within {VEIL_DEADLINE_MS} ms; it is shown as it is"
                 );
-                hide_veil(Some(self.token));
+                hide_veil(w, Some(self.token));
             }
         }
     }

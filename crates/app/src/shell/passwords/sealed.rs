@@ -624,7 +624,8 @@ fn append_offer(state: &mut State, offer: &RestoreOffer) {
 fn tabs_of(s: &Shell, session: Session) -> State {
     let mut state = State::default();
     let mut group_index: HashMap<GroupId, usize> = HashMap::new();
-    for id in s.tabs.ids() {
+    // Every window's tabs, window by window.
+    for id in &s.all_tabs() {
         let Some(entry) = s.entries.get(id).filter(|e| e.session == session) else {
             continue;
         };
@@ -650,7 +651,7 @@ fn tabs_of(s: &Shell, session: Session) -> State {
             group_index.insert(g, state.groups.len() - 1);
             Some(state.groups.len() - 1)
         });
-        if s.tabs.active() == Some(*id) {
+        if state.active.is_none() && s.windows.values().any(|win| win.tabs.active() == Some(*id)) {
             state.active = Some(state.tabs.len());
         }
         state.tabs.push(SavedTab {
@@ -810,7 +811,7 @@ wrap_task! {
 /// Called when the window is asked to close: seals every restored container first.
 /// Returns whether the window must wait; it is closed again once every snapshot was
 /// handed to the vault's thread.
-pub(in crate::shell) fn seal_before_exit() -> bool {
+pub(in crate::shell) fn seal_before_exit(w: WindowId) -> bool {
     let (ids, waiting) = with_shell(|s| {
         let ids: Vec<ContainerId> = s
             .passwords
@@ -832,14 +833,14 @@ pub(in crate::shell) fn seal_before_exit() -> bool {
     }
     with_shell(|s| s.passwords.exit_snapshots = Some(ids.len()));
     // A snapshot whose cookie visit never ends must not keep the window open.
-    schedule(ExitDeadlineTask::new(), EXIT_DEADLINE_MS);
+    schedule(ExitDeadlineTask::new(w), EXIT_DEADLINE_MS);
     let since = Instant::now();
     for id in ids {
-        let done = Box::new(|| {
+        let done = Box::new(move || {
             let done = with_shell(|s| {
                 let left = s.passwords.exit_snapshots.as_mut()?;
                 *left = left.saturating_sub(1);
-                (*left == 0).then(|| s.window.clone()).flatten()
+                (*left == 0).then(|| s.win(w).window.clone()).flatten()
             });
             if let Some(window) = done {
                 window.close();
@@ -859,14 +860,17 @@ pub(in crate::shell) fn seal_before_exit() -> bool {
 }
 
 wrap_task! {
-    struct ExitDeadlineTask {}
+    struct ExitDeadlineTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let late = with_shell(|s| {
                 let left = s.passwords.exit_snapshots.filter(|left| *left > 0)?;
                 s.passwords.exit_snapshots = Some(0);
-                Some((left, s.window.clone()))
+                Some((left, s.win(w).window.clone()))
             });
             if let Some((left, window)) = late {
                 eprintln!(
@@ -909,15 +913,29 @@ pub(in crate::shell) fn lock_keyrings(keyring: Option<KeyringId>) {
         finish_lock(keyring);
         return;
     }
-    // Locking must not close the window: if only locked tabs are open, a blank tab of
-    // the default session stays.
+    // Locking must not close a window: a window where only locked tabs are open keeps a
+    // blank tab of the default session.
     let sessions: Vec<Session> = targets
         .iter()
         .map(|&id| Session::Container { id })
         .collect();
-    let only_locked = with_shell(|s| s.entries.values().all(|e| sessions.contains(&e.session)));
-    if only_locked && let Err(e) = new_tab(NEW_TAB_URL, Open::Normal, None) {
-        eprintln!("error: {e}");
+    let only_locked: Vec<WindowId> = with_shell(|s| {
+        s.windows
+            .iter()
+            .filter(|(_, win)| {
+                win.tabs.ids().iter().all(|t| {
+                    s.entries
+                        .get(t)
+                        .is_some_and(|e| sessions.contains(&e.session))
+                })
+            })
+            .map(|(&w, _)| w)
+            .collect()
+    });
+    for w in only_locked {
+        if let Err(e) = new_tab(w, NEW_TAB_URL, Open::Normal, None) {
+            eprintln!("error: {e}");
+        }
     }
     let lock = with_shell(|s| {
         s.passwords.next_lock = s.passwords.next_lock.wrapping_add(1);
@@ -1066,7 +1084,7 @@ fn close_container_tabs(id: ContainerId) {
         tab_closed(tab);
         match browser.and_then(|b| b.host()) {
             Some(host) => host.close_browser(1),
-            None => close_tab(Some(tab)),
+            None => close_tab_id(tab),
         }
     }
 }
@@ -1129,7 +1147,11 @@ pub(in crate::shell) fn ui_offer(s: &Shell) -> Option<UiRestoreOffer> {
 
 /// Answers the offer of container `id`: with `restore`, its tabs open again in the
 /// active workspace, with their groups, pinned state and active tab.
-pub(in crate::shell) fn answer_offer(id: ContainerId, restore: bool) -> Result<(), String> {
+pub(in crate::shell) fn answer_offer(
+    w: WindowId,
+    id: ContainerId,
+    restore: bool,
+) -> Result<(), String> {
     let offer = with_shell(|s| {
         let at = s.passwords.offers.iter().position(|o| o.container == id)?;
         Some(s.passwords.offers.remove(at))
@@ -1139,7 +1161,7 @@ pub(in crate::shell) fn answer_offer(id: ContainerId, restore: bool) -> Result<(
         push_state();
         return Ok(());
     }
-    let workspace = with_shell(|s| s.active_workspace);
+    let workspace = with_shell(|s| s.win(w).active_workspace);
     let groups: Vec<Option<GroupId>> = offer
         .groups
         .iter()
@@ -1156,11 +1178,11 @@ pub(in crate::shell) fn answer_offer(id: ContainerId, restore: bool) -> Result<(
     let mut active = None;
     for (i, tab) in offer.tabs.iter().enumerate() {
         let group = tab.group.and_then(|g| groups.get(g).copied().flatten());
-        new_tab(&tab.url, Open::InContainer(id), group)?;
-        let opened = with_shell(|s| s.tabs.active());
+        new_tab(w, &tab.url, Open::InContainer(id), group)?;
+        let opened = with_shell(|s| s.win(w).tabs.active());
         if let Some(opened) = opened {
             if tab.pinned {
-                set_pinned(opened, true)?;
+                set_pinned(w, opened, true)?;
             }
             if offer.active == Some(i) {
                 active = Some(opened);

@@ -35,7 +35,7 @@ Facts that shape the design:
 
 ## Decision
 
-Remote suggestions are on by default and turned off in the search settings. When on,
+Remote suggestions are off by default and turned on in the search settings. When on,
 the browser asks the engine about what is typed only through a dedicated in-memory
 request context, after strict local checks, and treats the answer as untrusted.
 Oblivious HTTP is not implemented: the project owns no relay and no engine offers a
@@ -43,10 +43,8 @@ gateway. The design below is what it would take.
 
 Shipped behaviour (`suggest.rs`, `shell/`):
 
-- On by default, as users expect from a search box, with a note in the settings saying
-  what is sent and to whom and a switch to turn them off. Local suggestions (open
-  tabs, this session's history) work either way. The checks below are what keeps the
-  default acceptable: addresses, paths, secrets and private sessions never leave.
+- Opt-in, with a note in the settings saying what is sent and to whom. Local
+  suggestions (open tabs, this session's history) work either way.
 - The new tab page's search box shows the same suggestions: the page asks the browser
   at `https://new-tab.invalid/suggest`, which only the browser's own new tab page in a
   tab of the profile's session gets an answer from, under the same checks.

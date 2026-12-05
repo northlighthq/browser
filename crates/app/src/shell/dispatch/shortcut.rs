@@ -3,7 +3,11 @@
 use super::*;
 
 /// Reports a sidebar gesture and runs the action bound to it.
-pub(super) fn run_gesture(gesture: Gesture, clipboard: Option<String>) -> Result<(), String> {
+pub(super) fn run_gesture(
+    w: WindowId,
+    gesture: Gesture,
+    clipboard: Option<String>,
+) -> Result<(), String> {
     match gesture {
         Gesture::SidebarEmptyMiddleClick => emit(EventKind::GestureSidebarEmptyMiddleClick, || {
             Event::GestureSidebarEmptyMiddleClick {}
@@ -14,9 +18,9 @@ pub(super) fn run_gesture(gesture: Gesture, clipboard: Option<String>) -> Result
     }
     match with_shell(|s| s.gestures.action(gesture)) {
         Some(actions::Action::OpenTabFromClipboard) => {
-            open_tab_from_clipboard(clipboard.as_deref())
+            open_tab_from_clipboard(w, clipboard.as_deref())
         }
-        Some(action) => run_action(action),
+        Some(action) => run_action(w, action),
         None => Ok(()),
     }
 }

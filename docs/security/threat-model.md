@@ -74,6 +74,11 @@ exists. What it must not do is make theft easier or leave more behind:
 
 ## Not covered
 
+- Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,
+  ADR 0054), that code runs in the main world of every site uBlock Origin's lists name,
+  with the page's privileges. The hashes guarantee only that the code is the release
+  that was reviewed; the manual review before a release is pinned or signed is the
+  defence.
 - A session compromised before a password was saved (it sees it typed).
 - Copies of keyring files taken before a method was removed (ADR 0008), and rollback of
   keyring or store files to older authentic versions (undetected). An exported backup

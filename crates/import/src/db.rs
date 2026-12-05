@@ -17,6 +17,9 @@ use std::io::Read;
 use std::path::Path;
 use zeroize::Zeroizing;
 
+/// The first bytes of every SQLite database file.
+const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
+
 /// An open database and the bytes it was read from. The connection is closed before the
 /// bytes are zeroed (fields drop in declaration order).
 pub struct Database {
@@ -101,6 +104,16 @@ pub fn from_bytes(mut bytes: Zeroizing<Vec<u8>>, name: &str) -> Result<Database,
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)
         .map_err(failed)?;
     let size = i64::try_from(bytes.len()).map_err(|_| Error(format!("{name} is too large")))?;
+    // A database in write-ahead-log mode (Firefox keeps all of its own in it) says so in
+    // its header's read and write versions (bytes 18 and 19, value 2). SQLite cannot keep
+    // a log for an in-memory database and refuses to open one marked so ("unable to open
+    // database file"). Its log is empty (`open` checks), so the file alone is the whole
+    // database: marking this copy as a rollback-journal database (value 1) reads the same
+    // pages. Only the importer's buffer changes, never the file.
+    if bytes.starts_with(SQLITE_MAGIC) && bytes.len() >= 20 && bytes[18] == 2 && bytes[19] == 2 {
+        bytes[18] = 1;
+        bytes[19] = 1;
+    }
     // SAFETY: `conn` is a live connection and "main" a NUL-terminated name. Without
     // `SQLITE_DESERIALIZE_FREEONCLOSE` and `RESIZEABLE` SQLite neither frees nor
     // reallocates the buffer, and with `READONLY` never writes it; the buffer is kept
@@ -202,6 +215,27 @@ pub(crate) mod tests {
         // An empty log is what a clean close leaves.
         std::fs::write(dir.join("y.sqlite-wal"), b"").unwrap();
         assert!(open(&path, "y").is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_database_in_write_ahead_log_mode_is_read() {
+        let dir = temp_dir("walmode");
+        let path = file_with(
+            &dir,
+            "w.sqlite",
+            "PRAGMA journal_mode = WAL; CREATE TABLE t(a); INSERT INTO t VALUES (5);",
+        );
+        let before = std::fs::read(&path).unwrap();
+        assert_eq!(&before[18..20], &[2, 2], "the fixture is in WAL mode");
+        let db = open(&path, "w").unwrap();
+        let a: i64 = db
+            .conn()
+            .query_row("SELECT a FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(a, 5);
+        drop(db);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

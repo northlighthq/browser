@@ -36,26 +36,26 @@ pub(super) struct UiShortcutNotice {
 
 /// Runs a bindable action. The clipboard action needs the text a gesture supplies
 /// (`Command::Gesture`) and is refused here.
-pub(super) fn run_action(action: actions::Action) -> Result<(), String> {
+pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), String> {
     // Zoom keeps the page's fullscreen; any other hotkey wants the browser back.
     if !matches!(
         action,
         actions::Action::ZoomIn | actions::Action::ZoomOut | actions::Action::ZoomReset
     ) {
-        leave_fullscreen();
+        leave_fullscreen(w);
     }
     match (action, action.command()) {
         (_, Some(command)) => {
-            run(command);
+            run(w, command);
             Ok(())
         }
         (actions::Action::ToggleCompact, None) => {
             let compact = with_shell(|s| !s.compact);
-            run(Command::SetCompact { compact });
+            run(w, Command::SetCompact { compact });
             Ok(())
         }
         (actions::Action::NewContainerTab, None) => {
-            perform_in_ui(MenuAction::ContainerPicker, None, None);
+            perform_in_ui(w, MenuAction::ContainerPicker, None, None);
             Ok(())
         }
         (other, None) => Err(format!(
@@ -67,11 +67,11 @@ pub(super) fn run_action(action: actions::Action) -> Result<(), String> {
 /// Opens the clipboard's text in a new tab if it is a web address (see
 /// `omnibox::clipboard_url`), otherwise a blank tab with the address bar focused. The
 /// text is never logged, not even in errors.
-pub(super) fn open_tab_from_clipboard(clipboard: Option<&str>) -> Result<(), String> {
+pub(super) fn open_tab_from_clipboard(w: WindowId, clipboard: Option<&str>) -> Result<(), String> {
     match clipboard.and_then(omnibox::clipboard_url) {
-        Some(url) => new_tab(&url, Open::Normal, None)
+        Some(url) => new_tab(w, &url, Open::Normal, None)
             .map_err(|_| "cannot open the clipboard's address in a new tab".to_string()),
-        None => new_blank_tab(Open::Normal, None),
+        None => new_blank_tab(w, Open::Normal, None),
     }
 }
 

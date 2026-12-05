@@ -115,11 +115,13 @@
   overscroll-behavior: contain;
 }
 
-.sheet-list::-webkit-scrollbar {
+.sheet-list::-webkit-scrollbar,
+.password-sheet-body::-webkit-scrollbar {
   width: 6px;
 }
 
-.sheet-list::-webkit-scrollbar-thumb {
+.sheet-list::-webkit-scrollbar-thumb,
+.password-sheet-body::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: var(--scrollbar-thumb);
 }
@@ -146,10 +148,21 @@
   padding: 18px 14px 14px;
 }
 
-/* A password card (sheets/passwords.tsx): the card's own body, at the sheet's width. */
+/* A password card (sheets/passwords.tsx): the card's own body, at the sheet's width.
+   It may take most of the sidebar, since its buttons end what it asks; taller than
+   that (a short window), the body scrolls and the sheet keeps its place. */
 .password-sheet {
   min-height: 128px;
+  max-height: calc(100% - 64px);
   padding: 18px 14px 14px;
+}
+
+.password-sheet-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* In the settings' column, which takes the sidebar's place while they are open. */

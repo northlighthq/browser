@@ -1,7 +1,8 @@
 //! Remote search suggestions: what may be sent to a search engine while the user types,
 //! how the request is made, and how the answer is read.
 //!
-//! Remote suggestions are on unless the user turns them off, and even then input that
+//! What is typed in the address bar stays private until the user presses Enter, so
+//! remote suggestions are off unless the user turns them on, and even then input that
 //! looks like an address, a path or a secret is never sent, nor anything typed in a
 //! private session. Requests go through a request context of their own that keeps
 //! nothing (no cookies, no cache, no credentials) and sends no referrer. The engine

@@ -19,8 +19,17 @@
 // window paints frames, so a drag lands where the pointer is even when the window is
 // hidden. Positions are set through CSSOM properties, which the page's
 // Content-Security-Policy allows (inline style attributes are not).
+//
+// Tabs move between windows too. The page that starts a tab drag tells the browser
+// which tabs it carries, and the browser tells the other windows' pages; a drag that
+// enters this page with the browser's tab media type is taken as that drag. The ids are
+// never read from the drag's data, which a web page could forge: the browser moves only
+// the tabs of the drag it was told about. Tabs let go outside every window move to a
+// new window there.
 
 import { createSignal } from "solid-js";
+import { send } from "./bridge";
+import { ui } from "./store";
 
 export type Payload = { kind: "tab"; ids: number[] } | { kind: "group"; id: number } | { kind: "workspace"; id: number };
 
@@ -42,6 +51,8 @@ export interface Drag {
   over: HTMLElement | null;
   /** Where the pointer holds the drag image, from its top left corner, and its height. */
   grab: { x: number; y: number; h: number };
+  /** Started by another window's page: tabs of that window (see `onForeignDrag`). */
+  foreign?: boolean;
 }
 
 /** Media type of the browser's own tab drags, for drops between its windows. */
@@ -105,8 +116,10 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
  * from where it was to the pointer at `x`, `y`, shrinking into the stack.
  */
 function pick(d: Drag, id: number, x: number, y: number) {
-  if (d.payload.kind !== "tab" || d.payload.ids.includes(id)) return;
-  setCurrent({ ...d, payload: { kind: "tab", ids: [...d.payload.ids, id] } });
+  if (d.foreign || d.payload.kind !== "tab" || d.payload.ids.includes(id)) return;
+  const ids = [...d.payload.ids, id];
+  setCurrent({ ...d, payload: { kind: "tab", ids } });
+  send({ cmd: "start_tab_drag", ids });
   const el = pickUp?.element(id);
   if (!el) return;
   if (!reducedMotion.matches) {
@@ -154,7 +167,14 @@ function enter(found: [HTMLElement, Target] | null, payload: Payload) {
   }
 }
 
-function finish(end: DragEnd) {
+/**
+ * Ends the drag. A tab drag this page started tells the browser, with the point on the
+ * screen where it was let go outside the window, if it was.
+ */
+function finish(end: DragEnd, screen: [number, number] | null = null) {
+  const d = current();
+  if (d && !d.foreign && d.payload.kind === "tab") send({ cmd: "end_tab_drag", screen });
+  foreignDepth = 0;
   setEnded(end);
   clearTimeout(dwellTimer);
   over?.[0].classList.remove("drag-over");
@@ -173,7 +193,14 @@ function finish(end: DragEnd) {
 // drop target when `dragenter` is cancelled too, and a drag that enters an element and
 // stays still may get no `dragover` before the dwell is due.
 function onDragOver(e: DragEvent) {
-  const d = current();
+  let d = current();
+  // Tabs of another window, dragged in.
+  if (!d && foreign && e.dataTransfer?.types.includes(TAB_MIME)) {
+    d = { payload: { kind: "tab", ids: foreign }, started: foreign.length, over: null, grab: FOREIGN_GRAB, foreign: true };
+    setCurrent(d);
+    document.body.classList.add("dragging");
+    document.body.dataset.drag = "tab";
+  }
   if (!d) return;
   // Ctrl or Shift held over another tab picks it up.
   if ((e.ctrlKey || e.shiftKey) && pickUp) {
@@ -218,6 +245,30 @@ function showCount(payload: Payload, d: Drag, x: number, y: number) {
 document.addEventListener("dragenter", onDragOver);
 document.addEventListener("dragover", onDragOver);
 
+/** The tabs another window's page is dragging, as the browser told this page. */
+let foreign: number[] | null = null;
+/** Where the pointer holds a drag from another window: its image is that page's. */
+const FOREIGN_GRAB = { x: 24, y: 16, h: 32 };
+/** How many elements of this page a drag from another window is inside of. */
+let foreignDepth = 0;
+
+/** The browser's word on the tab drag of another window: its tabs, or `null` once it ended. */
+export function onForeignDrag(ids: number[] | null) {
+  foreign = ids;
+  // A drop here is reported by this page's own `drop`, which may come a little after
+  // the other page reported the end.
+  if (!ids && current()?.foreign) setTimeout(() => current()?.foreign && !foreign && finish("cancelled"), 300);
+}
+
+// A drag from another window that leaves the page ends here: no `dragend` comes to a
+// page that did not start the drag.
+document.addEventListener("dragenter", () => {
+  if (current()?.foreign) foreignDepth++;
+});
+document.addEventListener("dragleave", () => {
+  if (current()?.foreign && --foreignDepth <= 0) finish("cancelled");
+});
+
 document.addEventListener("drop", (e) => {
   const d = current();
   if (!d) return;
@@ -232,7 +283,15 @@ document.addEventListener("dragend", (e) => {
   if (!current()) return;
   // Let go outside the window: past its edges on the screen.
   const outside = e.screenX < screenX || e.screenY < screenY || e.screenX >= screenX + outerWidth || e.screenY >= screenY + outerHeight;
-  finish(outside ? "outside" : "cancelled");
+  // Tabs let go outside go to a new window there, unless they are all of this window's
+  // tabs or another window's sidebar takes them (the browser waits a moment for that
+  // drop). `dropEffect` cannot tell a drop on nothing from one another window or
+  // application took: on X11 Chromium reports the last operation a target offered,
+  // even after the pointer left every target. Tabs dropped on another application
+  // therefore give it their URLs and also move to a new window.
+  const d = current();
+  const torn = outside && d?.payload.kind === "tab" && d.payload.ids.length < ui.tabs.length;
+  finish(outside ? "outside" : "cancelled", torn ? [e.screenX, e.screenY] : null);
 });
 
 export interface DragSource {
@@ -288,6 +347,7 @@ export function draggable(el: HTMLElement, source: DragSource) {
     // What is dragged, for styles that differ by kind (`body[data-drag="tab"]`).
     document.body.dataset.drag = payload.kind;
     const started = payload.kind === "tab" ? payload.ids.length : 0;
+    if (payload.kind === "tab") send({ cmd: "start_tab_drag", ids: payload.ids });
     setCurrent({ payload, started, over: null, grab: { x: e.clientX - rect.left, y: e.clientY - rect.top, h: rect.height } });
   });
 }

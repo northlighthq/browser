@@ -20,6 +20,10 @@ import { type Row, SuggestionList } from "./suggestions";
  * (a compact sidebar widening first) before it opens from wherever the bar is. */
 const ESCAPE_WAIT_FRAMES = 90;
 
+/** How many frames in a row the sidebar keeps its width before the escape chord's card
+ * opens from it: it passes its width once on the way while it glides. */
+const ESCAPE_REST_FRAMES = 3;
+
 /** How long the address field may lose the focus to the suggestions on the surface
  * before it counts as lost, in ms: a click there moves the focus to the surface. */
 const BLUR_GRACE_MS = 60;
@@ -95,9 +99,17 @@ export function Omnibox(props: { bar?: boolean }) {
       escapeRequest,
       () => {
         const view = wrap.ownerDocument.defaultView;
+        // A widening sidebar glides to its width, and the browser closes a card when
+        // the pages move under it: the card waits until the sidebar has kept the
+        // arrangement's width for a few frames.
+        let resting = 0;
         const laidOut = () => {
           const field = wrap.querySelector(".omnibox")?.getBoundingClientRect();
-          return !!field && field.width > 0 && field.right <= (view?.innerWidth ?? 0) && (props.bar || !ui.compact);
+          if (!field || field.width <= 0 || field.right > (view?.innerWidth ?? 0)) return false;
+          if (props.bar) return true;
+          const wide = !ui.compact && view?.innerWidth === ui.arrangement?.sidebar.size;
+          resting = wide ? resting + 1 : 0;
+          return resting >= ESCAPE_REST_FRAMES;
         };
         let frames = 0;
         const attempt = () => {

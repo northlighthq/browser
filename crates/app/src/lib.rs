@@ -9,6 +9,7 @@ mod developer;
 mod importing;
 mod input;
 mod installed;
+mod media;
 mod memory;
 mod navigation;
 mod passwords;
@@ -89,6 +90,18 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     } else {
         None
     };
+    // Refused on the real profile by the preflight's switch check.
+    let sponsorblock = if is_browser_process {
+        match media::sponsorblock::test_endpoint(&switches) {
+            Ok(endpoint) => endpoint.unwrap_or_default(),
+            Err(message) => {
+                eprintln!("error: {message}");
+                return FAILURE;
+            }
+        }
+    } else {
+        media::sponsorblock::Endpoint::default()
+    };
 
     // Made non-dumpable once CEF has started its zygotes (`app`), not here: the zygote
     // sets up its user namespace in a child forked from this process, which cannot
@@ -110,6 +123,19 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             .any(|s| s.name == "simulate-missing-tpm-access")
     {
         passwords::tpm_access::simulate();
+    }
+    // Refused on the real profile by `security::guard::check_switches`.
+    if is_browser_process
+        && let Some(switch) = switches
+            .iter()
+            .rev()
+            .find(|s| s.name == "test-scriptlet-resources")
+    {
+        let value = switch.value.as_deref().unwrap_or_default();
+        if let Err(message) = security::shield::scriptlets::use_test_source(value) {
+            eprintln!("error: {message}");
+            return FAILURE;
+        }
     }
     // Refused on the real profile by `security::guard::check_switches`.
     #[cfg(target_os = "linux")]
@@ -292,6 +318,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         safe_mode: safe_mode_switch || last_run.crash_loop.is_some(),
         plugin_dirs,
         import_home,
+        sponsorblock,
         last_run,
         profile_notices,
     };

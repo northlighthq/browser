@@ -5,9 +5,15 @@ use super::*;
 
 /// What the lock card can tell at once: the connection, the certificate and the
 /// permission answers. Cookies and storage are asked for separately.
-pub(super) fn lock_card_now(browser: &Browser, session: Session, token: u32) -> LockCard {
+pub(super) fn lock_card_now(
+    w: WindowId,
+    browser: &Browser,
+    session: Session,
+    token: u32,
+) -> LockCard {
     let (scheme, origin) = with_shell(|s| {
-        s.card
+        s.win(w)
+            .card
             .as_ref()
             .filter(|c| c.token == token)
             .map(|c| (c.address.scheme.clone(), c.address.origin.clone()))
@@ -15,7 +21,7 @@ pub(super) fn lock_card_now(browser: &Browser, session: Session, token: u32) -> 
     .unwrap_or_default();
     let (ssl, cert, pems) = ssl_facts(browser);
     with_shell(|s| {
-        if let Some(card) = s.card.as_mut().filter(|c| c.token == token) {
+        if let Some(card) = s.win_mut(w).card.as_mut().filter(|c| c.token == token) {
             card.pems = pems;
         }
     });
@@ -67,11 +73,13 @@ fn permission_answers(s: &Shell, session: Session, origin: &str) -> Vec<Permissi
 /// Forgets the answer remembered for `permission` of the site lock card `token` shows,
 /// and sends the card again.
 pub(in crate::shell) fn forget_card_permission(
+    w: WindowId,
     token: u32,
     permission: Permission,
 ) -> Result<(), String> {
     let found = with_shell(|s| {
         let card = s
+            .win(w)
             .card
             .as_ref()
             .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
@@ -83,6 +91,7 @@ pub(in crate::shell) fn forget_card_permission(
     with_shell(|s| {
         let listed = permission_answers(s, session, &origin);
         if let Some(lock) = s
+            .win_mut(w)
             .card
             .as_mut()
             .filter(|c| c.token == token)
@@ -91,7 +100,7 @@ pub(in crate::shell) fn forget_card_permission(
             lock.permissions = listed;
         }
     });
-    send_card(token);
+    send_card(w, token);
     Ok(())
 }
 

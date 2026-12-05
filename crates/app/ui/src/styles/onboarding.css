@@ -52,6 +52,15 @@ body:has(.onboarding) {
   }
 }
 
+/* A password card (sheets/passwords.tsx) rises from the window's bottom edge, centred
+   and about as wide as a sheet in a wide sidebar, over the step's buttons. */
+.onboarding > .password-sheet {
+  right: 0;
+  left: 0;
+  width: min(380px, calc(100% - 12px));
+  margin: 0 auto;
+}
+
 /* A text button whose word lines up with the step's left edge. */
 .onboarding-skip {
   justify-self: start;

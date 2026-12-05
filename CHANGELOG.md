@@ -7,6 +7,47 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
+  to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
+  GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
+  lists name in those sites' pages, for example to remove the ads in YouTube's videos.
+  Turning them on also turns on the uBlock filters and Quick fixes lists; turning them
+  off deletes the downloaded code. They run before the page's own scripts when the tab
+  already showed the site, and later, once the page has started, on the first page of a
+  site reached from another site or opened in a new tab. Scriptlets that need an
+  isolated world, and `$redirect` rules' surrogates, are not supported.
+- "uBlock filters – Quick fixes" in the filter lists, off by default.
+- `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
+  browser will accept scriptlet updates from once the project configures a key.
+- Skipping sponsored segments on YouTube with SponsorBlock, off by default (Settings,
+  Privacy, "Sponsored segments on YouTube"). While it is on, a YouTube watch page's
+  sponsor segments, as the SponsorBlock community marked them, are skipped, and a
+  notice in the sidebar offers Undo for a few seconds; other kinds of segments
+  (self-promotion, intros, endcards and more) can be chosen one by one. Each new video
+  is looked up at sponsor.ajay.app with only 5 characters of a hash of its id, without
+  cookies or the page's address. The segment data is SponsorBlock's, under CC BY-NC-SA
+  4.0. Shorts and players embedded in other sites are not covered.
+- More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
+  menus, opens a window with its own sidebar, tabs and layout. Each window shows one
+  workspace of its own; workspaces, groups and containers are shared by all windows.
+  Closing a window closes its tabs; closing the last one quits as before. A saved
+  shortcut that already gave Ctrl+N to another action keeps it, and "New window" then
+  has no shortcut until one is set in Settings, Shortcuts.
+- "Quit" in the profile menu closes every window at once and keeps the tabs of all of
+  them for the next start; closing windows one by one keeps only the last one's. It
+  has no shortcut by default (one can be set in Settings, Shortcuts).
+- Tabs move between windows and keep their pages (nothing reloads): "Move to new
+  window" in a tab's menu (or for the selected tabs), dragging tabs out of the window,
+  which opens a new window where they are let go, and dragging them onto another
+  window's sidebar, which shows where they will land as within a window. A window
+  keeps at least one tab of its own when tabs are dragged out. Tabs dropped on another
+  application give it their addresses and also move to a new window. On Wayland,
+  where the window cannot tell where the pointer is on the screen, dragging out is
+  untested.
+- Restored sessions bring back every window, with its place on the screen, the
+  workspace it showed and the tab it showed; sessions saved by earlier versions come
+  back in one window as before.
+
 - A first-run flow on a new profile, on the new tab page's photo blurred: a short
   welcome with the word written out by hand, then one screen each for
   setting up saved passwords (with its recovery code; "Not now" postpones it), so that
@@ -624,6 +665,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The browser is free software under the GNU GPL, version 3 or later; the plugin and
+  theme kit (`ipc`, `package`, `devkit`, `theme`, `host`, the JavaScript SDK) is under
+  MIT OR Apache-2.0, so plugins and themes can use any license.
 - The login dropdown shows saved logins with an account symbol and suggests a password
   with a key, in clearer contrast, and draws no rule above "Manage passwords…".
 - Plugin widgets and dialogs name their plugin beside a plugin symbol, no longer a grey
@@ -679,9 +723,6 @@ All notable changes to this project are documented in this file. The format is b
   search box is a frosted field with the search engine's name beside it, and it now
   shows the search engine's suggestions as you type, joined to the box. Recent sites and the note shown
   before any site was visited are gone.
-- Search suggestions from the search engine are on by default; they can be turned off
-  in the search settings. Addresses, paths, things that look like secrets and anything
-  typed in a private tab are still never sent.
 - Up to seven suggestions from the search engine are shown, in the address bar and on
   the new tab page, instead of four.
 - With the address bar at the top, back, forward and reload sit at the start of the
@@ -901,6 +942,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Importing from Firefox reads its bookmarks and cookies again: databases Firefox
+  keeps in write-ahead-log mode (all of its own) failed with "not a readable
+  database: unable to open database file".
 - A plugin's text field has the interface's look, a list row in a plugin or a site card
   puts its icon beside its text, and a plugin loaded for development no longer has its
   mark in the middle of its modal's title bar.
@@ -912,6 +956,18 @@ All notable changes to this project are documented in this file. The format is b
   other one.
 - A plugin's notice no longer has its title under the sheet's handle, and its text lines
   up with the sheet's edges.
+- Importing from Firefox brings the tabs of the previous session when Firefox was
+  started without restoring it (they wait behind "Restore previous session"), not only
+  the tabs opened since.
+- A login checked against the saved passwords after its save offer had gone (its tab
+  closed right after signing in) or had been replaced by a newer one no longer opens a
+  save card with nothing in it. That empty card was never drawn, but it kept the saved
+  logins' dropdown from opening on any site until another password card replaced it.
+- In a tab whose page the browser had once looked into from a world of its own (as it
+  does before putting a background tab to sleep), every later page got the login script
+  and the clipboard guard twice: each submitted login was reported and checked twice,
+  and each focused login field asked for its saved user names twice. They now run once
+  per page.
 - Closing the window while sleeping tabs were open (tabs put to sleep to save memory,
   restored from the last session or imported from another browser) no longer crashes
   the browser on its way out, which also made the next start report that it had not
@@ -1075,6 +1131,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Scriptlet code is accepted only if the SHA-256 of every file matches the reviewed
+  uBlock Origin release built into the browser (1.77.4); a file that does not match is
+  refused with a message in the settings, and the stored files are checked again each
+  time they are read. Scriptlets that uBlock Origin marks as needing trust run only
+  from uBlock Origin's own lists, and filter arguments reach scriptlets only as strings.
+- With a libcef built with the browser's keyboard lock patch, no page can lock the
+  keyboard (`navigator.keyboard.lock()` is refused), so the browser's shortcuts and
+  Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
+  a stock libcef such a page could keep them until it unlocked or was left; the
+  browser now says so on standard error at startup.
 - Choices made in chrome://flags and stored in the profile's `Local State` file no
   longer reach Chromium. Any program that could write that file could turn off site
   isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real

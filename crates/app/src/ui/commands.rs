@@ -151,6 +151,27 @@ pub enum Command {
         workspace: Option<WorkspaceId>,
         group: Option<GroupId>,
     },
+    /// Opens a new window showing a new tab.
+    NewWindow,
+    /// Moves tabs `ids` (at most `tabs::MAX_STACK`), in that order, into a new window.
+    /// With `screen`, a point on the screen in DIP where dragged tabs were let go
+    /// outside every window, the new window's top left corner is placed near it.
+    MoveTabsToNewWindow {
+        ids: Vec<TabId>,
+        screen: Option<(i32, i32)>,
+    },
+    /// The sidebar started dragging tabs `ids` (at most `tabs::MAX_STACK`) of its
+    /// window, or picked up more on the way; another window's sidebar may take them
+    /// with `MoveTabs`.
+    StartTabDrag {
+        ids: Vec<TabId>,
+    },
+    /// The sidebar's tab drag ended. With `screen`, a point on the screen in DIP where
+    /// the tabs were let go outside the window, they move to a new window there unless
+    /// another window's sidebar took them.
+    EndTabDrag {
+        screen: Option<(i32, i32)>,
+    },
     /// Changes the selection of several tabs with a click on tab `id` (see
     /// `tabs::Selection::click`).
     SelectTab {
@@ -330,6 +351,9 @@ pub enum Command {
     ToggleMaximizeWindow,
     /// Closes the window, as its frame's close button would.
     CloseWindow,
+    /// Closes every window and ends the browser, keeping the tabs of all windows for the
+    /// next start as closing the last window does.
+    Quit,
     /// Puts the address bar and the navigation buttons in the sidebar or above the pages.
     SetAddressBar {
         position: AddressBar,
@@ -429,6 +453,11 @@ pub enum Command {
     /// Uses a filter list from the catalog, or stops using it.
     SetFilterList {
         list: FilterList,
+        enabled: bool,
+    },
+    /// Turns scriptlets on (which downloads uBlock Origin's code and turns on its lists)
+    /// or off (which removes the downloaded code).
+    SetScriptlets {
         enabled: bool,
     },
     /// Downloads the enabled filter lists now.
@@ -574,6 +603,14 @@ pub enum Command {
     /// Replaces the scam-protection choices (Settings, Privacy); they apply at once.
     SetScamProtection {
         scam: crate::security::scam::Choices,
+    },
+    /// Replaces the SponsorBlock choices (Settings, Privacy); they apply at once.
+    SetSponsorBlock {
+        sponsorblock: crate::media::sponsorblock::Choices,
+    },
+    /// Plays the segment a skip notice is about after all (its Undo).
+    UndoSkip {
+        notice: u32,
     },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
@@ -1138,7 +1175,21 @@ pub fn announced(command: &Command) -> Announced {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
         Command::MoveTab { .. } => Emits(&[K::TabMoved]),
-        Command::MoveTabs { .. } => Emits(&[K::TabMoved, K::TabPinned]),
+        Command::MoveTabs { .. } => Emits(&[
+            K::TabMoved,
+            K::TabPinned,
+            // Tabs dropped from another window are shown in this one.
+            K::TabActivated,
+            K::SplitClosed,
+        ]),
+        Command::NewWindow => Emits(&[K::TabCreated, K::TabActivated]),
+        Command::MoveTabsToNewWindow { .. } => {
+            Emits(&[K::TabMoved, K::TabActivated, K::SplitClosed])
+        }
+        Command::StartTabDrag { .. } => {
+            Silent("a drag changes nothing until it is dropped, which reports its own events")
+        }
+        Command::EndTabDrag { .. } => Emits(&[K::TabMoved, K::TabActivated, K::SplitClosed]),
         Command::SelectTab { .. } | Command::ClearSelection => Silent(
             "a selection changes nothing until an action runs on it, which reports its own events",
         ),
@@ -1203,6 +1254,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::MinimizeWindow | Command::ToggleMaximizeWindow | Command::CloseWindow => {
             Silent("the window's own buttons; a native frame's buttons produce no events either")
         }
+        Command::Quit => Silent("the browser ends: there is no plugin left to tell"),
         Command::Suggest { .. } => {
             Silent("address-bar input is typed text, which never produces events")
         }
@@ -1229,7 +1281,9 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAdBlocking { .. }
         | Command::SetPrivacy { .. }
         | Command::SetScamProtection { .. }
+        | Command::SetSponsorBlock { .. }
         | Command::SetFilterList { .. }
+        | Command::SetScriptlets { .. }
         | Command::SetDownloadDir { .. }
         | Command::SetMemoryBudget { .. }
         | Command::SetChromiumOption { .. }
@@ -1291,6 +1345,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::AnswerWarning { .. } => {
             Silent("scam warnings would reveal which sites the user uses and was warned about")
+        }
+        Command::UndoSkip { .. } => {
+            Silent("which videos the user watches and seeks in is not in the event catalog")
         }
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
@@ -2016,6 +2073,7 @@ mod tests {
             Command::MinimizeWindow,
             Command::ToggleMaximizeWindow,
             Command::CloseWindow,
+            Command::Quit,
             Command::Suggest { input: "a".into() },
             Command::SetTheme { light: true },
             Command::ChooseTheme { id: "a.b".into() },
@@ -2037,6 +2095,7 @@ mod tests {
                 list: FilterList::EasyList,
                 enabled: false,
             },
+            Command::SetScriptlets { enabled: true },
             Command::UpdateFilterLists,
             Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },
@@ -2071,6 +2130,10 @@ mod tests {
             Command::SetScamProtection {
                 scam: crate::security::scam::Choices::default(),
             },
+            Command::SetSponsorBlock {
+                sponsorblock: crate::media::sponsorblock::Choices::default(),
+            },
+            Command::UndoSkip { notice: 1 },
             Command::RunAction {
                 action: Action::Reload,
             },

@@ -16,6 +16,8 @@ import { ui } from "../app/store";
 /** What each action does, in the words the settings use. */
 export const ACTION_LABELS: Record<Action, string> = {
   new_tab: "New tab",
+  new_window: "New window",
+  quit: "Quit",
   new_private_tab: "New private tab",
   close_tab: "Close tab",
   reopen_closed_tab: "Reopen closed tab",
@@ -75,7 +77,7 @@ const GROUPS: { title: string; actions: Action[]; folded?: { label: string; acti
       ],
     },
   },
-  { title: "Interface", actions: ["toggle_compact", "open_settings", "toggle_dev_tools", "lock_everything"] },
+  { title: "Interface", actions: ["new_window", "quit", "toggle_compact", "open_settings", "toggle_dev_tools", "lock_everything"] },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [

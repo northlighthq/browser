@@ -84,12 +84,15 @@ pub(super) struct UiBackupCode<'a> {
 }
 
 /// Sends the UI page the recovery code the backups hold now, or that there is none.
-fn show_code() {
+fn show_code(w: WindowId) {
     let code = with_shell(|s| s.backups.code.clone());
-    send_to_ui(&UiBackupCode {
-        kind: "backup_code",
-        code: code.as_ref().map(|c| c.as_str()),
-    });
+    send_to_ui(
+        w,
+        &UiBackupCode {
+            kind: "backup_code",
+            code: code.as_ref().map(|c| c.as_str()),
+        },
+    );
 }
 
 pub(super) fn ui_backups(s: &Shell) -> UiBackups<'_> {
@@ -371,7 +374,10 @@ wrap_task! {
         fn execute(&self) {
             let outcome = self.outcome.lock().ok().and_then(|mut o| o.take());
             if let Some(outcome) = outcome {
-                arrived(outcome);
+                // The code is shown in the settings of the window the user last
+                // activated.
+                let w = with_shell(|s| s.focused_window()).unwrap_or_default();
+                arrived(w, outcome);
             }
         }
     }
@@ -385,7 +391,7 @@ fn to_ui(outcome: Outcome) {
 }
 
 /// A job's outcome, on the UI thread.
-fn arrived(outcome: Outcome) {
+fn arrived(w: WindowId, outcome: Outcome) {
     // Only an export changes the code; the first snapshot can arrive before the UI page
     // listens.
     let exported = matches!(outcome, Outcome::Exported(_));
@@ -428,20 +434,20 @@ fn arrived(outcome: Outcome) {
     });
     push_state();
     if exported {
-        show_code();
+        show_code(w);
     }
 }
 
 /// Settings, Backups: what the user did.
-pub(super) fn run(action: BackupAction) -> Result<(), String> {
-    let result = act(action);
+pub(super) fn run(w: WindowId, action: BackupAction) -> Result<(), String> {
+    let result = act(w, action);
     with_shell(|s| s.backups.error = result.as_ref().err().map(|e| capitalized(e)));
     push_state();
-    show_code();
+    show_code(w);
     result
 }
 
-fn act(action: BackupAction) -> Result<(), String> {
+fn act(w: WindowId, action: BackupAction) -> Result<(), String> {
     if with_shell(|s| s.backups.busy.is_some())
         && !matches!(action, BackupAction::DismissCode | BackupAction::CopyCode)
     {
@@ -479,7 +485,7 @@ fn act(action: BackupAction) -> Result<(), String> {
         BackupAction::CopyCode => {
             let code = with_shell(|s| s.backups.code.clone())
                 .ok_or("there is no recovery code to copy")?;
-            passwords::copy_recovery_code(&code);
+            passwords::copy_recovery_code(w, &code);
             Ok(())
         }
         BackupAction::Choose { path } => match path {
@@ -493,7 +499,7 @@ fn act(action: BackupAction) -> Result<(), String> {
                 chosen(std::path::PathBuf::from(path));
                 Ok(())
             }
-            None => open_chooser(),
+            None => open_chooser(w),
         },
         BackupAction::Check { secret } => {
             let path =
@@ -539,14 +545,14 @@ fn send_or_idle(job: Job) -> Result<(), String> {
 }
 
 /// Settings were closed: what was shown once goes.
-pub(super) fn settings_closed() {
+pub(super) fn settings_closed(w: WindowId) {
     with_shell(|s| {
         s.backups.code = None;
         s.backups.exported = None;
         s.backups.left_out.clear();
         s.backups.error = None;
     });
-    show_code();
+    show_code(w);
 }
 
 fn chosen(path: std::path::PathBuf) {
@@ -558,8 +564,8 @@ fn chosen(path: std::path::PathBuf) {
     push_state();
 }
 
-fn open_chooser() -> Result<(), String> {
-    let host = with_shell(|s| s.ui_browser.clone())
+fn open_chooser(w: WindowId) -> Result<(), String> {
+    let host = with_shell(|s| s.win(w).ui_browser.clone())
         .and_then(|b| b.host())
         .ok_or("the browser's interface has no host to show a file chooser")?;
     let mut filters = CefStringList::new();

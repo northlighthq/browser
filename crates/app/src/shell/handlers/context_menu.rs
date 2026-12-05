@@ -15,7 +15,7 @@ fn keep_model_non_empty(model: &MenuModel) {
 pub(in crate::shell) const MAX_SPELLING_SUGGESTIONS: usize = 5;
 
 wrap_context_menu_handler! {
-    pub(super) struct TabContextMenuHandler;
+    pub(super) struct TabContextMenuHandler {}
 
     impl ContextMenuHandler {
         // CEF's own menu is never shown (`run_context_menu` dismisses it), but it must
@@ -40,13 +40,16 @@ wrap_context_menu_handler! {
             _model: Option<&mut MenuModel>,
             callback: Option<&mut RunContextMenuCallback>,
         ) -> i32 {
+            let Some(w) = browser.as_deref().and_then(tab_window) else {
+                return 0;
+            };
             // CEF waits for exactly one answer; its menu is replaced, so it is
             // dismissed at once and ours is shown separately.
             if let Some(callback) = callback {
                 callback.cancel();
             }
             if let (Some(browser), Some(params)) = (browser, params) {
-                open_page_menu(browser, frame.as_deref(), params);
+                open_page_menu(w, browser, frame.as_deref(), params);
             }
             1
         }
@@ -88,7 +91,9 @@ wrap_context_menu_handler! {
 }
 
 wrap_context_menu_handler! {
-    pub(in crate::shell) struct DividerContextMenuHandler;
+    pub(in crate::shell) struct DividerContextMenuHandler {
+        window: WindowId,
+    }
 
     impl ContextMenuHandler {
         fn on_before_context_menu(
@@ -113,12 +118,15 @@ wrap_context_menu_handler! {
             _model: Option<&mut MenuModel>,
             callback: Option<&mut RunContextMenuCallback>,
         ) -> i32 {
+            let Some(w) = browser.as_deref().and_then(browser_window) else {
+                return 0;
+            };
             if let Some(callback) = callback {
                 callback.cancel();
             }
             let Some(params) = params else { return 1 };
             let (x, y) = (params.xcoord(), params.ycoord());
-            let Some(view) = with_shell(|s| s.divider.as_ref().map(|(v, _)| View::from(v))) else {
+            let Some(view) = with_shell(|s| s.win(w).divider.as_ref().map(|(v, _)| View::from(v))) else {
                 return 1;
             };
             let data = MenuData {
@@ -127,7 +135,7 @@ wrap_context_menu_handler! {
             };
             let built = menus::build(&[Context::Divider], &Facts::default(), &data);
             let anchor = Anchor { view, x, y, opener: Opener::Divider, keep_focus: false };
-            show_menu(MenuSubject::Divider, built, Context::Divider, anchor);
+            show_menu(w, MenuSubject::Divider, built, Context::Divider, anchor);
             1
         }
     }

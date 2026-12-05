@@ -93,12 +93,14 @@ mod split_view;
 mod startup_cover;
 mod top_bar;
 mod window;
+mod windows;
 use corner_masks::*;
 use layout::*;
 use split_view::*;
 use startup_cover::*;
 use top_bar::*;
 use window::*;
+use windows::*;
 
 // The UI page: its bridge, its browser, the state pushed to it, and the renderer's side.
 mod renderer;
@@ -160,6 +162,7 @@ mod preferences;
 mod privacy;
 mod session_restore;
 mod shortcuts;
+mod sponsorblock;
 mod suggestions;
 use chromium::*;
 // Snapshots, export and import of the profile's state.
@@ -194,6 +197,10 @@ pub struct Launch {
     /// The home the importer looks for other browsers' profiles in, in place of the
     /// user's (`guard::import_sources_home`, throwaway profiles only).
     pub import_home: Option<std::path::PathBuf>,
+    /// Where SponsorBlock lookups go and which host counts as YouTube: the public API
+    /// unless the throwaway-only test switches name a fake server
+    /// (`media::sponsorblock::test_endpoint`).
+    pub sponsorblock: crate::media::sponsorblock::Endpoint,
     /// How the last runs ended and which of their sessions wait (`session_restore`).
     pub last_run: LastRun,
     /// What the check of the profile's state found before CEF started, and the import
@@ -217,9 +224,16 @@ pub fn open(
         safe_mode,
         plugin_dirs,
         import_home,
+        sponsorblock: sponsorblock_endpoint,
         last_run,
         profile_notices,
     } = launch;
+    if let Some(host) = &sponsorblock_endpoint.test_host {
+        eprintln!(
+            "warning: --sponsorblock-api: SponsorBlock lookups go to {} and watch pages of {host} count as YouTube's",
+            sponsorblock_endpoint.api
+        );
+    }
     if log_events {
         BUS.with(|bus| bus.borrow_mut().subscribe(log_subscription()));
     }
@@ -228,6 +242,7 @@ pub fn open(
     REDUCED_MOTION.store(prefs.reduced_motion, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
+    report_keyboard_lock();
     passwords::start(
         data_dir,
         prefs.auto_lock_minutes,
@@ -237,6 +252,7 @@ pub fn open(
     shield::start(
         data_dir.join("filter-lists"),
         prefs.filter_lists.clone(),
+        prefs.scriptlets,
         |status| {
             let mut task = FilterStatusTask::new(status);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
@@ -273,11 +289,7 @@ pub fn open(
         s.address_colours = prefs.address_colours;
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();
-        // Validated by `Settings::sanitized`.
-        s.dock.setting = prefs.dock_side;
         s.own_layout = Some(own_layout);
-        s.dock.share_right = prefs.dock_width;
-        s.dock.share_bottom = prefs.dock_height;
         s.search = prefs.search;
         s.custom_engines = prefs.custom_engines.clone();
         s.bookmarks = prefs.bookmarks.clone();
@@ -286,12 +298,14 @@ pub fn open(
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
         s.scam = prefs.scam;
-        s.filters = shield::FilterStatus::starting(&prefs.filter_lists);
+        s.sponsorblock =
+            sponsorblock::SponsorBlock::new(prefs.sponsorblock, sponsorblock_endpoint.clone());
+        s.filters = shield::FilterStatus::starting(&prefs.filter_lists, prefs.scriptlets);
         s.filter_lists = prefs.filter_lists.clone();
+        s.scriptlets = prefs.scriptlets;
         s.custom_download_dir = prefs.download_dir.clone();
         s.memory_budget_mb = prefs.memory_budget_mb;
         s.spaces = Spaces::restore(&prefs.workspaces);
-        s.active_workspace = s.spaces.first();
         let (containers, warnings) = Containers::restore(&prefs.containers, reserved_containers);
         for w in warnings {
             eprintln!("warning: {w}");
@@ -316,13 +330,23 @@ pub fn open(
         s.site_permissions = take_loaded_site_permissions();
         s.onboarded = prefs.onboarded;
     });
+    // The first window, showing the first workspace. The dock's side and sizes are
+    // validated by `Settings::sanitized`.
+    let w = with_shell(|s| {
+        let mut win = WindowState::default();
+        win.dock.setting = prefs.dock_side;
+        win.dock.share_right = prefs.dock_width;
+        win.dock.share_bottom = prefs.dock_height;
+        win.active_workspace = s.spaces.first();
+        s.add_window_state(win)
+    });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();
     snap_ground();
-    with_shell(arrange);
+    with_shell(|s| arrange(s, w));
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }
@@ -350,7 +374,7 @@ pub fn open(
     drop((plugin_dirs, import_home));
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
-    let mut delegate = MainWindowDelegate::new(start_url.to_string());
+    let mut delegate = MainWindowDelegate::new(w, Start::Url(start_url.to_string()), None);
     if window_create_top_level(Some(&mut delegate)).is_none() {
         eprintln!("error: CEF failed to create the main window");
         quit_message_loop();

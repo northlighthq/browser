@@ -1,6 +1,7 @@
 // The first-run flow: shown over the window on a new profile, walked step by step (the
 // keyboard, the keyring postponed, the import step, a theme and the startup choice
-// saved, the read-only summary), shown only once, and ended at once by "Skip".
+// saved, the read-only summary and the scriptlet choice), shown only once, and ended
+// at once by "Skip".
 //
 // Order: near the end, while the browser is stopped and started again around them, on
 // two new profiles of their own (the suite's is seeded as onboarded, lib/fixtures.mjs).
@@ -165,17 +166,38 @@ export const sessionModeSaved = check("the startup choice made in the first-run 
   await waitFor("saved", () => savedSettings()?.restore_session === "after_crash");
 });
 
-export const summaryEnds = check("the summary only shows what is blocked, and the last step ends the flow for good", async () => {
+export const summaryEnds = check("the summary only shows what is blocked, scriptlets are a choice there, and the last step ends the flow for good", async () => {
   await next("protections");
   const shown = await ui.eval(`(() => {
     const body = document.querySelector(".onboarding-body");
-    return { rows: body.querySelectorAll(".onboarding-protections li").length, controls: body.querySelectorAll("input, select, [role=switch], button").length,
+    const summary = body.querySelector(".onboarding-protections");
+    return { rows: summary.querySelectorAll("li").length, controls: summary.querySelectorAll("input, select, [role=switch], button").length,
+      choices: [...body.querySelectorAll("input, select, [role=switch], button")].map((c) => c.closest("[data-setting]")?.dataset.setting ?? "?"),
       text: body.innerText };
   })()`);
-  if (shown.rows < 5 || shown.controls !== 0) throw new Error(`summary: ${JSON.stringify(shown)}`);
-  for (const what of ["Ads and trackers", "Global Privacy Control", "Third-party cookies"]) {
-    if (!shown.text.includes(what)) throw new Error(`the summary leaves out ${what}`);
+  if (shown.rows < 5 || shown.controls !== 0 || JSON.stringify(shown.choices) !== JSON.stringify(["privacy/scriptlets"])) {
+    throw new Error(`summary: ${JSON.stringify(shown)}`);
   }
+  for (const what of ["Ads and trackers", "Global Privacy Control", "Third-party cookies", "uBlock Origin", "GitHub", "GPL"]) {
+    if (!shown.text.includes(what)) throw new Error(`the step leaves out ${what}`);
+  }
+  // Scriptlets are off on a new profile; the choice turns them on (from the fixture
+  // server) and off again, as the settings do.
+  const toggle = "[data-setting='privacy/scriptlets'] input";
+  if (await ui.eval(`document.querySelector(${JSON.stringify(toggle)}).checked`)) throw new Error("scriptlets are on by default");
+  await clickUi(toggle);
+  await waitFor("scriptlets in use", async () => {
+    const st = (await uiState()).settings.filters.scriptlets;
+    return st.enabled && st.version === "test";
+  });
+  await waitFor("the status shown", () => ui.eval(`(document.querySelector("[data-setting='privacy/scriptlets-status']")?.innerText ?? "").includes("In use")`));
+  await waitFor("saved on", () => savedSettings()?.scriptlets === true);
+  await clickUi(toggle);
+  await waitFor("scriptlets off", async () => {
+    const st = (await uiState()).settings.filters.scriptlets;
+    return !st.enabled && st.version === null;
+  });
+  await waitFor("saved off", () => savedSettings()?.scriptlets === false);
   if ((await ui.eval(`document.querySelector("#onboarding-next").textContent`)) !== "Start browsing") throw new Error("no way to finish");
   await clickUi("#onboarding-next");
   await waitFor("the pages", async () => {

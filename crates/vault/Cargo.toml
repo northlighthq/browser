@@ -3,6 +3,7 @@ name = "vault"
 version = "0.0.1"
 edition.workspace = true
 publish.workspace = true
+license = "GPL-3.0-or-later"
 
 [lints]
 workspace = true

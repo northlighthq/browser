@@ -43,12 +43,18 @@ pub(in crate::shell) fn open_plugin_file(
 
 /// Asks for the Passwords keyring to be unlocked, then runs `then`. Fails when the
 /// profile has no Passwords keyring.
-pub(in crate::shell) fn unlock_passwords_then(then: Box<dyn FnOnce()>) -> Result<(), String> {
+pub(in crate::shell) fn unlock_passwords_then(
+    w: WindowId,
+    then: Box<dyn FnOnce()>,
+) -> Result<(), String> {
     let (keyring, _) = passwords_keyring().ok_or("the profile has no Passwords keyring")?;
-    open_vault(Goal::Unlock {
-        keyring,
-        then: Then::Run(then),
-    })
+    open_vault(
+        w,
+        Goal::Unlock {
+            keyring,
+            then: Then::Run(then),
+        },
+    )
 }
 
 /// An opened plugin file arrived: kept until the operation's end hands it over.

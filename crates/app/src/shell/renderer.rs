@@ -1,6 +1,7 @@
 //! The renderer process's side of the shell. The main frame of the UI page (and of the
 //! divider) gets the message router's renderer half, its bridge to the browser; web
-//! content gets the login script and asks for its cosmetic rules instead.
+//! content gets the login script and asks for its cosmetic rules instead, and a tab's
+//! main frame gets the SponsorBlock skip script once the browser sends it segments.
 //!
 //! Which browsers are interface pages is read from `extra_info`, which the browser
 //! process sets when it creates them; a page can never claim it.
@@ -22,6 +23,18 @@ fn renderer_is_ui(browser: &Browser) -> bool {
         .ok()
         .and_then(|set| set.as_ref().map(|s| s.contains(&browser.identifier())))
         .unwrap_or(false)
+}
+
+/// Whether `context` is the page's own JavaScript world of `frame`. CEF reports the
+/// contexts of isolated worlds too, such as one created through DevTools
+/// (`Page.createIsolatedWorld`, which the tab governor's lock probe and the sealing of a
+/// protected container's site data use), and Blink creates such a world again for every
+/// later document of the frame. The page's scripts never run there, and the login
+/// script and the clipboard guard belong once in each document.
+fn is_main_world(frame: &Frame, context: &V8Context) -> bool {
+    frame
+        .v8_context()
+        .is_some_and(|main| main.is_same(Some(&mut context.clone())) == 1)
 }
 
 wrap_render_process_handler! {
@@ -59,14 +72,16 @@ wrap_render_process_handler! {
                 renderer_router().on_context_created(browser.cloned(), frame.cloned(), context.cloned());
             } else if let Some(frame) = frame
                 && !browser.as_deref().is_some_and(renderer_is_ui)
+                && let Some(context) = context.as_deref()
+                && is_main_world(frame, context)
             {
                 // Web content: the login script and the clipboard guard first, before
-                // any page script, then ask for the cosmetic rules of the new document.
-                if let Some(context) = context.as_deref() {
-                    crate::passwords::logins::inject::install(frame, context);
-                    crate::security::clickfix::inject::install(context);
-                }
-                inject::request_rules(frame);
+                // any page script, then the site's scriptlets if the browser sent them
+                // ahead, then ask for the cosmetic rules of the new document.
+                crate::passwords::logins::inject::install(frame, context);
+                crate::security::clickfix::inject::install(context);
+                let settled = browser.as_deref().is_some_and(|b| inject::run_scriptlets(b, frame, context));
+                inject::request_rules(frame, settled);
             }
         }
 
@@ -83,6 +98,9 @@ wrap_render_process_handler! {
                 && !browser.as_deref().is_some_and(renderer_is_ui)
             {
                 crate::passwords::logins::inject::forget(frame);
+                if let Some(context) = context.as_deref() {
+                    crate::media::skipper::forget(frame, context);
+                }
             }
         }
 
@@ -95,8 +113,9 @@ wrap_render_process_handler! {
         ) -> i32 {
             if let Some(message) = message.as_deref()
                 && !browser.as_deref().is_some_and(renderer_is_ui)
-                && (inject::on_renderer_message(frame.as_deref(), message)
-                    || crate::passwords::logins::inject::on_renderer_message(frame.as_deref(), message))
+                && (inject::on_renderer_message(browser.as_deref(), frame.as_deref(), message)
+                    || crate::passwords::logins::inject::on_renderer_message(frame.as_deref(), message)
+                    || crate::media::skipper::on_renderer_message(frame.as_deref(), message))
             {
                 return 1;
             }

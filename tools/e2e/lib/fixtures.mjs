@@ -76,6 +76,48 @@ const filesPage = `<!doctype html><title>Fixture Files</title>
       });
     }</script>`;
 
+// Scriptlets in uBlock Origin's resource module layout (registerScriptlet calls),
+// written for this suite: the browser downloads them through
+// --test-scriptlet-resources instead of uBlock Origin's code. `e2e-mark` leaves a mark
+// and a value on the page's window (the document has no element yet when scriptlets
+// run); `trusted-e2e-mark` may run only from a trusted list (uBlock filters, Quick
+// fixes).
+export const scriptletModule = `import { registerScriptlet } from './base.js';
+export function e2eMarkFn(key, value) {
+    const marks = window.e2eMarks ?? (window.e2eMarks = {});
+    marks[key] = (marks[key] ?? '') + value + ';';
+}
+registerScriptlet(e2eMarkFn, { name: 'e2e-mark.fn' });
+function e2eMark(value = '') {
+    e2eMarkFn('e2eScriptlet', value);
+    Object.defineProperty(window, 'e2eScriptletValue', { value, configurable: true });
+}
+registerScriptlet(e2eMark, {
+    name: 'e2e-mark.js',
+    dependencies: [ e2eMarkFn ],
+    world: 'MAIN',
+});
+function trustedE2eMark(value = '') {
+    e2eMarkFn('e2eTrusted', value);
+}
+registerScriptlet(trustedE2eMark, {
+    name: 'trusted-e2e-mark.js',
+    requiresTrust: true,
+    dependencies: [ e2eMarkFn ],
+});
+`;
+/** The scriptlet file's path in the release the browser is pointed at. */
+const scriptletPath = "src/js/resources/e2e.js";
+/**
+ * How often the scriptlet file was fetched, and whether it is served altered (its hash
+ * then differs from the one the browser accepts).
+ */
+export const scriptletFixture = { requests: 0, tampered: false };
+/** The --test-scriptlet-resources value, set by `startFixtures`. */
+export let scriptletSource = null;
+/** Names a scriptlet could leave on the page's window if its wrapper leaked them. */
+const scriptletInternals = ["scriptletGlobals", "e2eMark", "e2eMarkFn", "trustedE2eMark"];
+
 const pages = {
   "/one.html": "<!doctype html><title>Fixture One</title><p>one</p>",
   // A fake check that copies a disguised command (two ways), and a page that copies an
@@ -116,6 +158,13 @@ const pages = {
   // Elements for the cosmetic rules of the seeded list (see `filterList`). No script: the
   // rules must apply to pages that run none.
   "/cosmetic.html": `<!doctype html><title>Fixture Cosmetic</title>${cosmeticElements()}`,
+  // What the page's first script sees: the marks and value scriptlets leave (they run
+  // before it, in the page's own world), and none of their internals.
+  "/scriptlet.html": `<!doctype html><title>Fixture Scriptlet</title><script>
+    window.seen = JSON.stringify({ mark: window.e2eMarks?.e2eScriptlet ?? null,
+      value: window.e2eScriptletValue ?? null, trusted: window.e2eMarks?.e2eTrusted ?? null,
+      leaked: ${JSON.stringify(scriptletInternals)}.filter((n) => n in window) });
+  </script>`,
   "/csp.html": `<!doctype html><title>Fixture CSP</title>${cosmeticElements()}`,
   "/frame.html": `<!doctype html><title>Fixture Frame</title><iframe src="/cosmetic.html"></iframe>`,
   // Pages that change their address without loading a new document, early and after load.
@@ -148,6 +197,9 @@ function filterList() {
     "! Site-specific rule, and a site exception for the generic class rule",
     "127.0.0.1##.e2e-site-ad",
     "localhost#@#.e2e-generic-ad",
+    "! Scriptlets (checks/shield.mjs): one for the site, and a trusted one this list may not run",
+    "127.0.0.1##+js(e2e-mark, hello)",
+    "127.0.0.1##+js(trusted-e2e-mark, easy)",
   ];
   // A stored list needs at least 100 rules (see `shield::lists::MIN_RULES`).
   for (let i = 0; i < 120; i++) rules.push(`||e2e-padding-${i}.invalid^`);
@@ -370,6 +422,18 @@ export const server = createServer((req, res) => {
       "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
     return;
   }
+  // Any query: each visit has an address of its own (checks/shield.mjs).
+  if (path === "/scriptlet.html") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(pages[path]);
+    return;
+  }
+  if (path === `/scriptlets/${"0".repeat(40)}/${scriptletPath}`) {
+    scriptletFixture.requests++;
+    res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
+    res.end(scriptletFixture.tampered ? scriptletModule.replace("e2eScriptlet", "e2eAltered") : scriptletModule);
+    return;
+  }
   if (path === "/cached.js") {
     // A script the HTTP cache may keep for an hour: a reload uses the kept copy, a
     // reload that bypasses the cache fetches it again.
@@ -428,6 +492,9 @@ export async function startFixtures() {
   origin = `http://127.0.0.1:${server.address().port}`;
   cardOrigin = `http://localhost:${server.address().port}`;
   loginUrl = `${origin}/login.html`;
+  scriptletSource = `${origin}/scriptlets|${scriptletPath}=${createHash("sha256").update(scriptletModule).digest("hex")}`;
+  await new Promise((r) => sponsorServer.listen(0, "127.0.0.1", r));
+  sponsorApi = `http://127.0.0.1:${sponsorServer.address().port}`;
   certDir = mkdtempSync(join(tmpdir(), "browser-e2e-cert-"));
   try {
     execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
@@ -488,10 +555,79 @@ export async function startFixtures() {
   }
 }
 
+// A fake SponsorBlock (checks/sponsorblock.mjs): the browser's lookups go to `sponsorApi`
+// (--sponsorblock-api) and the watch pages of `sponsorVideoHost` count as YouTube's
+// (--sponsorblock-video-host); both switches are accepted on throwaway profiles only.
+// The same server serves the API on 127.0.0.1 and, by the Host header, the watch page
+// and its media on the video host. Every API request is logged with its headers.
+export const sponsorVideoHost = "sponsorblock.localhost";
+/** Video ids of the watch pages, their segments and a decoy sharing no prefix. */
+export const sponsorVideos = {
+  sbVideoAAAA: [
+    { segment: [2, 12], UUID: "a-sponsor", category: "sponsor", actionType: "skip", videoDuration: 30 },
+    { segment: [14, 16], UUID: "a-mute", category: "sponsor", actionType: "mute", videoDuration: 30 },
+    { segment: [20, 25], UUID: "a-selfpromo", category: "selfpromo", actionType: "skip", videoDuration: 30 },
+  ],
+  sbVideoBBBB: [{ segment: [3, 15], UUID: "b-sponsor", category: "sponsor", actionType: "skip", videoDuration: 30 }],
+};
+export const sponsorLog = [];
+export let sponsorApi = null;
+export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+/** 30 s of silence, 8 kHz, 8-bit mono WAV: a medium every Chromium build plays and seeks. */
+const sponsorMedia = (() => {
+  const rate = 8000, samples = rate * 30;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + samples, 4); head.write("WAVE", 8);
+  head.write("fmt ", 12); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34);
+  head.write("data", 36); head.writeUInt32LE(samples, 40);
+  return Buffer.concat([head, Buffer.alloc(samples, 128)]);
+})();
+const sponsorServer = createServer((req, res) => {
+  const [path, query = ""] = req.url.split("?");
+  const host = (req.headers.host ?? "").split(":")[0];
+  if (host === sponsorVideoHost) {
+    if (path === "/watch") {
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store", "set-cookie": "yt=secret; Path=/" });
+      res.end(`<!doctype html><title>sponsorblock watch</title><video id="v" src="/media.wav" muted preload="auto"></video>`);
+      return;
+    }
+    if (path === "/media.wav") {
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+      const start = range ? Number(range[1]) : 0;
+      const end = range && range[2] ? Math.min(Number(range[2]), sponsorMedia.length - 1) : sponsorMedia.length - 1;
+      res.writeHead(range ? 206 : 200, {
+        "content-type": "audio/wav", "accept-ranges": "bytes", "content-length": end - start + 1,
+        ...(range ? { "content-range": `bytes ${start}-${end}/${sponsorMedia.length}` } : {}),
+      });
+      res.end(sponsorMedia.subarray(start, end + 1));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+  sponsorLog.push({ host: req.headers.host, path, query, headers: req.headers });
+  const prefix = /^\/api\/skipSegments\/([0-9a-f]+)$/.exec(path)?.[1];
+  const videos = prefix
+    ? Object.entries(sponsorVideos).filter(([id]) => sha256(id).startsWith(prefix))
+    : [];
+  if (!videos.length) {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("Not Found");
+    return;
+  }
+  // Another video sharing the prefix, as the real API answers: never to be skipped.
+  const decoy = { videoID: "decoyDecoy1", segments: [{ segment: [0, 29], UUID: "decoy", category: "sponsor", actionType: "skip", videoDuration: 30 }] };
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify([decoy, ...videos.map(([videoID, segments]) => ({ videoID, segments }))]));
+});
+
 /** Stops the fixture servers and removes the certificate. */
 export function stopFixtures() {
   server.close();
   secureServer?.close();
+  sponsorServer.close();
   if (certDir) rmSync(certDir, { recursive: true, force: true });
 }
 
@@ -503,9 +639,6 @@ export function seedProfile(profile) {
   writeFileSync(join(profile, "settings.json"), JSON.stringify({
     containers: [{ id: 7, name: "Bank", color: "green", keyring: lockedKeyring }],
     deleted_containers: [99],
-    // On by default; off here so that no check sends what it types to a real search
-    // engine. The suggestion check turns them on against its own engine.
-    remote_suggestions: false,
     // Past the first-run flow, which checks/onboarding.mjs walks on profiles of its own.
     onboarded: true,
   }));
@@ -524,4 +657,11 @@ export function seedProfile(profile) {
   writeFileSync(join(profile, "filter-lists", "easylist.txt"), filterList());
   writeFileSync(join(profile, "filter-lists", "easyprivacy.txt"), filterList().replace("end-to-end test list", "second list"));
   writeFileSync(join(profile, "filter-lists", "phishing-filter.txt"), threatList());
+  // uBlock Origin's lists, off until scriptlets are turned on, which turns them on: a
+  // trusted scriptlet from Quick fixes.
+  const ublockList = (title, extra) => [`! Title: ${title}`, ...extra,
+    ...Array.from({ length: 120 }, (_, i) => `||${title.replace(/\W/g, "")}-${i}.invalid^`)].join("\n") + "\n";
+  writeFileSync(join(profile, "filter-lists", "ublock-filters.txt"), ublockList("end-to-end uBlock filters", []));
+  writeFileSync(join(profile, "filter-lists", "ublock-quick-fixes.txt"),
+    ublockList("end-to-end quick fixes", ["127.0.0.1##+js(trusted-e2e-mark, quick)"]));
 }
