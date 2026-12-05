@@ -674,6 +674,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The error page sits on the new tab page's photo, blurred, in a card of the theme's
+  colours with a symbol for what went wrong; Chromium's error name and code are folded
+  under "Details". When an address that cannot be found is one character away from a
+  site in the bookmarks or this session's history, the page asks "Did you mean …?" and
+  links to it.
 - The browser is free software under the GNU GPL, version 3 or later; the plugin and
   theme kit (`ipc`, `package`, `devkit`, `theme`, `host`, the JavaScript SDK) is under
   MIT OR Apache-2.0, so plugins and themes can use any license.
