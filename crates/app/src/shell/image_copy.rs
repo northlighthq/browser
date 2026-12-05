@@ -33,8 +33,9 @@ pub(super) struct ImageCopy {
     image: Vec<u8>,
     /// The message the copy waits for, and its step.
     awaiting: Option<(Step, i32)>,
-    /// Observes the tab's DevTools answers while the copy waits.
-    observer: Option<Registration>,
+    /// Observes the tab's DevTools answers while the copy waits; held only so that
+    /// dropping the copy ends the observation.
+    _observer: Option<Registration>,
 }
 
 /// Copies the image at `url` that the page in `browser` shows; the image is fetched
@@ -102,7 +103,7 @@ fn start(id: u32, tab: TabId, image: Vec<u8>) {
             tab,
             image,
             awaiting: None,
-            observer,
+            _observer: observer,
         })
     });
     drop(replaced);

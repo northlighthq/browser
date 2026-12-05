@@ -54,8 +54,8 @@ pub type Done = Box<dyn FnOnce(Outcome) + Send>;
 /// tabs send, so it does not single the request out), `Accept-Language`,
 /// `Accept-Encoding` and `Sec-Fetch-*`; nothing else is added.
 pub fn get(url: &str, accept: &str, limit: usize, done: Done) -> Result<Urlrequest, String> {
-    let mut context = context().ok_or("cannot create the request context")?;
-    let mut request = request_create().ok_or("cannot create a request")?;
+    let context = context().ok_or("cannot create the request context")?;
+    let request = request_create().ok_or("cannot create a request")?;
     request.set_url(Some(&CefString::from(url)));
     request.set_method(Some(&CefString::from("GET")));
     request.set_referrer(Some(&CefString::from("")), ReferrerPolicy::NO_REFERRER);
@@ -90,7 +90,7 @@ pub fn get_for_page(
     context: RequestContext,
     done: Done,
 ) -> Result<Urlrequest, String> {
-    let mut request = request_create().ok_or("cannot create a request")?;
+    let request = request_create().ok_or("cannot create a request")?;
     request.set_url(Some(&CefString::from(url)));
     request.set_method(Some(&CefString::from("GET")));
     request.set_referrer(
