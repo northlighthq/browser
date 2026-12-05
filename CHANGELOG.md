@@ -1145,6 +1145,10 @@ All notable changes to this project are documented in this file. The format is b
   browser now says so on standard error and in a notice at startup, and disables
   Chromium's `SystemKeyboardLock` feature, meant to keep such a lock from also taking
   the desktop's shortcuts (UNVERIFIED).
+- Pop-up windows take the escape chord (Ctrl+Shift+L) and the Escape that leaves a
+  page's full screen before their page sees them: Escape ends the full screen inside the
+  pop-up, and Ctrl+Shift+L brings the browser's window forward with its lock card. The
+  browser's other shortcuts still go to the pop-up's page.
 - The check for the browser's libcef patches counts an export only if it comes from
   the libcef the browser runs on, not from another loaded library.
 - An expired manifest of reviewed scriptlet releases no longer authorizes anything but

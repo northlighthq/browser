@@ -37,13 +37,9 @@ wrap_keyboard_handler! {
             if event.type_ != KeyEventType::RAWKEYDOWN {
                 return 0;
             }
-            const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);
             // Escape takes the window back from a page in fullscreen, before the page
             // sees the key (see `fullscreen`).
-            if event.windows_key_code == 0x1B
-                && event.modifiers & SHIFT_CONTROL_ALT == 0
-                && escape_leaves_fullscreen(w)
-            {
+            if is_plain_escape(event) && escape_leaves_fullscreen(w) {
                 return 1;
             }
             // The login dropdown's keys, while it is open over a page (see `passwords`).
@@ -105,14 +101,29 @@ wrap_keyboard_handler! {
     }
 }
 
+/// Shift, Control and Alt in a key event's modifiers.
+const SHIFT_CONTROL_ALT: u32 = (1 << 1) | (1 << 2) | (1 << 3);
+
+/// Whether `event` presses Escape without Shift, Control or Alt: the key that takes
+/// the window back from a page in fullscreen.
+pub(in crate::shell) fn is_plain_escape(event: &KeyEvent) -> bool {
+    event.type_ == KeyEventType::RAWKEYDOWN
+        && event.windows_key_code == 0x1B
+        && event.modifiers & SHIFT_CONTROL_ALT == 0
+}
+
+/// Whether `event` presses the escape chord (`keymap::ESCAPE`).
+pub(in crate::shell) fn is_escape_chord(event: &KeyEvent) -> bool {
+    event.type_ == KeyEventType::RAWKEYDOWN
+        && Chord::new(event.windows_key_code, event.modifiers) == keymap::ESCAPE
+}
+
 /// Whether `event` is the escape chord (`keymap::ESCAPE`); if it is, the browser's own
 /// lock card is asked for (`site_cards::escape`). Every keyboard handler of the
 /// browser's views calls this first, so nothing a view or plugin does can take the
 /// chord.
 pub(in crate::shell) fn escape_chord(w: WindowId, event: &KeyEvent) -> bool {
-    if event.type_ != KeyEventType::RAWKEYDOWN
-        || Chord::new(event.windows_key_code, event.modifiers) != keymap::ESCAPE
-    {
+    if !is_escape_chord(event) {
         return false;
     }
     let mut task = EscapeTask::new(w);

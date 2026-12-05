@@ -93,6 +93,7 @@ await runSuite([
   windows.dragBetweenWindows,
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
+  navigation.popupKeys,
   navigation.unreachableShowsErrorPage,
   navigation.reloadRetriesErrorPage,
   // Reads renderer processes from /proc.

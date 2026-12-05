@@ -75,6 +75,9 @@ A fourth libcef patch refuses every keyboard lock request.
   name as `kSystemKeyboardLock`, as it holds `MemoryPurgeInBackground` only as
   `kMemoryPurgeInBackground`, whose parameters the browser sets with a measured effect
   (`results/purge-before-compress-2026-12-02`).
+- Pop-up windows (`shell/popup_windows.rs`) take the escape chord and the Escape that
+  leaves a page's fullscreen like tabs; a pop-up's page leaves fullscreen inside its
+  window, which never becomes fullscreen itself.
 - `BROWSER_E2E_REQUIRE_PATCHED=1` turns the end-to-end checks that need a libcef patch
   from skipped into failed, and fails the run when the browser reports a missing patch,
   for release runs (`docs/libcef-builds.md`).
