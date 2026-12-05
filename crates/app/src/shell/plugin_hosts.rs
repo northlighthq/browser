@@ -801,11 +801,14 @@ pub(super) fn answer_notice(id: u32, command: Option<&str>) -> Result<(), String
 }
 
 /// Asks the UI page to show the plugin's settings category.
-pub(super) fn show_category(plugin: &str) {
-    send_to_ui(&UiShowCategory {
-        kind: "settingsCategory",
-        id: format!("plugin:{plugin}"),
-    });
+pub(super) fn show_category(w: WindowId, plugin: &str) {
+    send_to_ui(
+        w,
+        &UiShowCategory {
+            kind: "settingsCategory",
+            id: format!("plugin:{plugin}"),
+        },
+    );
 }
 
 #[derive(Serialize)]
@@ -1089,7 +1092,9 @@ struct Carried {
 fn carry(carried: Carried) {
     let known = PLUGINS.with(|p| p.borrow().contains_key(&carried.plugin));
     let result = if known {
-        super::dispatch::carry(&carried.plugin, &carried.grants, carried.request)
+        // A plugin's request acts in the window the user last activated.
+        let w = with_shell(|s| s.focused_window()).unwrap_or_default();
+        super::dispatch::carry(w, &carried.plugin, &carried.grants, carried.request)
     } else {
         CallResult::Err(broker::error(ErrorCode::NotFound, "no such plugin"))
     };

@@ -36,15 +36,17 @@ pub(super) fn schedule(mut task: Task, delay_ms: i64) {
 }
 
 /// Executes a command on the UI thread, outside any handler.
-pub(super) fn run(command: Command) {
+pub(super) fn run(w: WindowId, command: Command) {
     let result = match command {
         Command::Subscribe => Ok(()),
-        Command::NewTab => new_blank_tab(Open::Normal, None),
-        Command::NewPrivateTab => new_blank_tab(Open::Private, None),
-        Command::NewPrivateGroup => new_private_group(),
-        Command::NewTabInGroup { group } => new_tab_in_group(group),
-        Command::OpenTab { url } => new_tab(&url, Open::Normal, None),
-        Command::NewContainerTab { container } => new_blank_tab(Open::InContainer(container), None),
+        Command::NewTab => new_blank_tab(w, Open::Normal, None),
+        Command::NewPrivateTab => new_blank_tab(w, Open::Private, None),
+        Command::NewPrivateGroup => new_private_group(w),
+        Command::NewTabInGroup { group } => new_tab_in_group(w, group),
+        Command::OpenTab { url } => new_tab(w, &url, Open::Normal, None),
+        Command::NewContainerTab { container } => {
+            new_blank_tab(w, Open::InContainer(container), None)
+        }
         Command::NewContainer => containers_changed(with_shell(|s| s.containers.add().map(|_| ())))
             .map_err(|e| format!("cannot add a container: {e}")),
         Command::RenameContainer { id, name } => {
@@ -63,51 +65,55 @@ pub(super) fn run(command: Command) {
         Command::SetWorkspaceContainer { id, container } => set_workspace_container(id, container),
         Command::DismissNotice => dismiss_notice(),
         Command::RestoreContainerTabs { container, restore } => {
-            passwords::answer_offer(container, restore)
+            passwords::answer_offer(w, container, restore)
         }
-        Command::RestoreSession { answer } => session_restore::answer(answer),
+        Command::RestoreSession { answer } => session_restore::answer(w, answer),
         Command::SetRestoreMode { mode } => session_restore::set_mode(mode),
         Command::DismissCrashLoop { start_normally } => {
             session_restore::dismiss_crash_loop(start_normally)
         }
-        Command::CloseTab { id: None } => close_selection_or_active(),
+        Command::CloseTab { id: None } => close_selection_or_active(w),
         Command::CloseTab { id } => {
-            close_tab(id);
+            close_tab(w, id);
             Ok(())
         }
-        Command::CloseTabs { ids } => close_tabs(&ids),
-        Command::CloseTabUnprompted => close_card_tab_unprompted(),
+        Command::CloseTabs { ids } => close_tabs(w, &ids),
+        Command::CloseTabUnprompted => close_card_tab_unprompted(w),
         Command::Activate { id, focus } => {
             activate(id, focus);
             Ok(())
         }
-        Command::SetPinned { id, pinned } => set_pinned(id, pinned),
+        Command::SetPinned { id, pinned } => set_pinned(w, id, pinned),
         Command::MoveTabs {
             ids,
             before,
             workspace,
             group,
-        } => place_stack(ids, before, workspace, group),
-        Command::SelectTab { id, mode } => select_tab(id, mode),
-        Command::ClearSelection => clear_selection(),
+        } => place_stack(w, ids, before, workspace, group),
+        Command::NewWindow => open_window(Start::Url(NEW_TAB_URL.to_string()), None).map(drop),
+        Command::MoveTabsToNewWindow { ids, screen } => tabs_to_new_window(w, ids, screen),
+        Command::StartTabDrag { ids } => start_tab_drag(w, ids),
+        Command::EndTabDrag { screen } => end_tab_drag(w, screen),
+        Command::SelectTab { id, mode } => select_tab(w, id, mode),
+        Command::ClearSelection => clear_selection(w),
         Command::MoveTab {
             id,
             before,
             workspace,
             group,
-        } => place_tab(id, before, workspace, group),
-        Command::NextTab => step_tab(1),
-        Command::PreviousTab => step_tab(-1),
-        Command::NewWorkspace => new_workspace(),
+        } => place_tab(w, id, before, workspace, group),
+        Command::NextTab => step_tab(w, 1),
+        Command::PreviousTab => step_tab(w, -1),
+        Command::NewWorkspace => new_workspace(w),
         Command::ToggleBookmark { id } => toggle_bookmark(id),
-        Command::NewContainerWorkspace { container } => new_container_workspace(container),
-        Command::SwitchWorkspace { id, focus } => switch_workspace(id, focus),
-        Command::SwitchWorkspaceAt { index } => switch_workspace_at(index),
+        Command::NewContainerWorkspace { container } => new_container_workspace(w, container),
+        Command::SwitchWorkspace { id, focus } => switch_workspace(w, id, focus),
+        Command::SwitchWorkspaceAt { index } => switch_workspace_at(w, index),
         Command::RenameWorkspace { id, name } => rename_workspace(id, name),
         Command::DeleteWorkspace { id } => delete_workspace(id),
         Command::MoveWorkspace { id, before } => move_workspace(id, before),
         Command::StyleWorkspace { id, icon, color } => style_workspace(id, icon, color),
-        Command::NewGroup { tab } => group_tab(tab),
+        Command::NewGroup { tab } => group_tab(w, tab),
         Command::RenameGroup { id, name } => rename_group(id, name),
         Command::SetGroupColor { id, color } => set_group_color(id, color),
         Command::SetGroupCollapsed { id, collapsed } => set_group_collapsed(id, collapsed),
@@ -115,46 +121,46 @@ pub(super) fn run(command: Command) {
             id,
             before,
             workspace,
-        } => place_group(id, before, workspace),
+        } => place_group(w, id, before, workspace),
         Command::Ungroup { id } => ungroup(id),
-        Command::CloseGroup { id } => close_group(id),
-        Command::SplitWith { id } => split_with(id),
-        Command::DragSplit { screen_x } => resize_split(screen_x),
-        Command::ToggleDevTools => toggle_devtools(),
-        Command::CloseDevTools => devtools_allowed().map(|()| slide_devtools_out()),
-        Command::SetDockSide { side } => devtools_allowed().map(|()| {
-            set_dock_side(side);
+        Command::CloseGroup { id } => close_group(w, id),
+        Command::SplitWith { id } => split_with(w, id),
+        Command::DragSplit { screen_x } => resize_split(w, screen_x),
+        Command::ToggleDevTools => toggle_devtools(w),
+        Command::CloseDevTools => devtools_allowed(w).map(|()| slide_devtools_out(w)),
+        Command::SetDockSide { side } => devtools_allowed(w).map(|()| {
+            set_dock_side(w, side);
             push_state();
             save_settings();
         }),
-        Command::DragDock { screen } => devtools_allowed()
-            .and_then(|()| drag_dock(screen))
-            .map(|()| save_dock_later()),
-        Command::CloseSplit => close_split(),
-        Command::Navigate { input } => navigate(input),
+        Command::DragDock { screen } => devtools_allowed(w)
+            .and_then(|()| drag_dock(w, screen))
+            .map(|()| save_dock_later(w)),
+        Command::CloseSplit => close_split(w),
+        Command::Navigate { input } => navigate(w, input),
         Command::Back => {
-            with_active_browser(|b| b.go_back());
+            with_active_browser(w, |b| b.go_back());
             Ok(())
         }
         Command::Forward => {
-            with_active_browser(|b| b.go_forward());
+            with_active_browser(w, |b| b.go_forward());
             Ok(())
         }
         Command::Reload => {
-            with_active_browser(reload_page);
+            with_active_browser(w, reload_page);
             Ok(())
         }
         Command::ReloadBypassingCache => {
-            with_active_browser(|b| b.reload_ignore_cache());
+            with_active_browser(w, |b| b.reload_ignore_cache());
             Ok(())
         }
         Command::Stop => {
-            with_active_browser(|b| b.stop_load());
+            with_active_browser(w, |b| b.stop_load());
             Ok(())
         }
-        Command::FocusFind => focus_find(),
+        Command::FocusFind => focus_find(w),
         Command::Print => {
-            with_active_browser(|b| {
+            with_active_browser(w, |b| {
                 print_page(b);
             });
             Ok(())
@@ -163,20 +169,21 @@ pub(super) fn run(command: Command) {
             text,
             forward,
             next,
-        } => find(text, forward, next),
-        Command::StopFind => stop_find(),
-        Command::ZoomIn => zoom_active_tab(Some(true)),
-        Command::ZoomOut => zoom_active_tab(Some(false)),
-        Command::ZoomReset => zoom_active_tab(None),
-        Command::ReopenClosedTab => reopen_closed_tab(),
+        } => find(w, text, forward, next),
+        Command::StopFind => stop_find(w),
+        Command::ZoomIn => zoom_active_tab(w, Some(true)),
+        Command::ZoomOut => zoom_active_tab(w, Some(false)),
+        Command::ZoomReset => zoom_active_tab(w, None),
+        Command::ReopenClosedTab => reopen_closed_tab(w),
         Command::SetMuted { id, muted } => set_muted(id, muted),
         Command::SetKeepActive { id, keep } => set_keep_active(id, keep),
-        Command::MinimizeWindow => minimize_window(),
-        Command::ToggleMaximizeWindow => toggle_maximize_window(),
-        Command::CloseWindow => close_window(),
+        Command::MinimizeWindow => minimize_window(w),
+        Command::ToggleMaximizeWindow => toggle_maximize_window(w),
+        Command::CloseWindow => close_window(w),
+        Command::Quit => quit(w),
         Command::SetCompact { compact } => set_compact(compact),
         Command::PeekSidebar { peek } => {
-            peek_sidebar(peek);
+            peek_sidebar(w, peek);
             Ok(())
         }
         Command::SetReplacements { enabled } => set_replacements(enabled),
@@ -196,7 +203,7 @@ pub(super) fn run(command: Command) {
             text,
             remember,
         } => answer_prompt(id, accept, &text, remember),
-        Command::Suggest { input } => update_suggestions(input),
+        Command::Suggest { input } => update_suggestions(w, input),
         Command::SetTheme { light } => set_theme(light),
         Command::ChooseTheme { id } => choose_theme(&id),
         Command::SetThemeOverride {
@@ -209,7 +216,7 @@ pub(super) fn run(command: Command) {
         Command::SetReducedMotion { reduced } => set_reduced_motion(reduced),
         Command::SetFollowSystemTheme { follow } => set_follow_system_theme(follow),
         Command::SetSettingsOpen { open } => {
-            show_settings(open);
+            show_settings(w, open);
             Ok(())
         }
         Command::SetSearchEngine { engine } => set_search_engine(engine),
@@ -231,7 +238,7 @@ pub(super) fn run(command: Command) {
             shield::update_now();
             Ok(())
         }
-        Command::SetSiteAllowed { allowed } => set_site_allowed(allowed),
+        Command::SetSiteAllowed { allowed } => set_site_allowed(w, allowed),
         Command::SetDownloadDir { path } => set_download_dir(path),
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
         Command::SetChromiumOption { id, on } => set_chromium_option(&id, on),
@@ -268,7 +275,7 @@ pub(super) fn run(command: Command) {
             std::env::consts::OS
         )),
         #[cfg(target_os = "linux")]
-        Command::Plugins { action } => plugin_install::run(action),
+        Command::Plugins { action } => plugin_install::run(w, action),
         #[cfg(not(target_os = "linux"))]
         Command::Plugins { .. } => Err(format!(
             "plugins are not supported on {}",
@@ -292,30 +299,32 @@ pub(super) fn run(command: Command) {
             key,
             value,
         } => plugin_widgets::action(instance_key, modal, key, value),
-        Command::LayoutPluginModal { token, height } => plugin_widgets::layout_modal(token, height),
+        Command::LayoutPluginModal { token, height } => {
+            plugin_widgets::layout_modal(w, token, height)
+        }
         Command::ClosePluginModal { token, refocus } => {
-            plugin_widgets::close_modal(token, refocus);
+            plugin_widgets::close_modal(w, token, refocus);
             Ok(())
         }
         Command::OpenPluginMenu {
             token,
             anchor,
             top_bar,
-        } => plugin_widgets::open_menu_at(token, anchor, top_bar),
+        } => plugin_widgets::open_menu_at(w, token, anchor, top_bar),
         Command::CancelDownload { id } => cancel_download(id),
-        Command::OpenDownload { id } => open_download(id),
+        Command::OpenDownload { id } => open_download(w, id),
         Command::DeleteDownload { id } => delete_download(id),
         Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {
             Some(dir) => show_directory(dir),
             None => Err("cannot show downloads: no download directory".to_string()),
         },
-        Command::Home => go_home(),
+        Command::Home => go_home(w),
         Command::FocusAddressBar => {
-            focus_address_bar();
+            focus_address_bar(w);
             Ok(())
         }
-        Command::RunAction { action } => run_action(action),
-        Command::Gesture { gesture, clipboard } => run_gesture(gesture, clipboard),
+        Command::RunAction { action } => run_action(w, action),
+        Command::Gesture { gesture, clipboard } => run_gesture(w, gesture, clipboard),
         Command::RecordShortcut { action } => record_shortcut(action),
         Command::BindShortcut {
             action,
@@ -330,56 +339,58 @@ pub(super) fn run(command: Command) {
             x,
             y,
             top_bar,
-        } => open_ui_menu(target, x, y, top_bar),
-        Command::ChooseMenuItem { menu, item } => choose_menu_item(menu, item),
+        } => open_ui_menu(w, target, x, y, top_bar),
+        Command::ChooseMenuItem { menu, item } => choose_menu_item(w, menu, item),
         Command::CloseMenu { menu, refocus } => {
-            close_menu(menu, refocus);
+            close_menu(w, menu, refocus);
             Ok(())
         }
-        Command::LayoutMenu { menu, root, subs } => layout_menu(menu, root, &subs),
-        Command::MenuPanels { menu, open } => open_menu_panels(menu, &open),
+        Command::LayoutMenu { menu, root, subs } => layout_menu(w, menu, root, &subs),
+        Command::MenuPanels { menu, open } => open_menu_panels(w, menu, &open),
         Command::ShowSurface { token, veil } => {
-            show_surface(token, veil.as_deref());
+            show_surface(w, token, veil.as_deref());
             Ok(())
         }
         Command::UiDrawn => {
-            ui_drawn();
+            ui_drawn(w);
             Ok(())
         }
         Command::SurfaceDrawn { token } => {
-            hide_veil(Some(token));
+            hide_veil(w, Some(token));
             Ok(())
         }
         Command::ReleaseSurface { token } => {
-            release_surface(token);
+            release_surface(w, token);
             Ok(())
         }
-        Command::PlaceDropdown { area } => place_dropdown(area),
+        Command::PlaceDropdown { area } => place_dropdown(w, area),
         Command::OpenSiteCard {
             card,
             anchor,
             field,
             top_bar,
-        } => open_site_card(card, anchor, field, top_bar),
+        } => open_site_card(w, card, anchor, field, top_bar),
         Command::CloseSiteCard { card, refocus } => {
-            close_site_card(card, refocus);
+            close_site_card(w, card, refocus);
             Ok(())
         }
-        Command::LayoutSiteCard { card, size } => layout_site_card(card, size),
-        Command::ClearSiteData { card } => clear_site_data(card),
+        Command::LayoutSiteCard { card, size } => layout_site_card(w, card, size),
+        Command::ClearSiteData { card } => clear_site_data(w, card),
         Command::SiteCardAction {
             card,
             section,
             key,
             on,
-        } => card_action(card, &section, &key, on),
-        Command::DeleteCookie { card, index } => delete_card_cookie(card, index),
-        Command::ForgetPermission { card, permission } => forget_card_permission(card, permission),
-        Command::ClearSiteStorage { card, storage } => clear_card_storage(card, storage),
-        Command::CopyCertificate { card, index } => copy_card_certificate(card, index),
-        Command::PasswordCard { token, action } => passwords::card_action(token, action),
-        Command::LayoutPasswordCard { token, size } => passwords::layout_card(token, size),
-        Command::Passwords { action } => passwords::run_settings(action),
+        } => card_action(w, card, &section, &key, on),
+        Command::DeleteCookie { card, index } => delete_card_cookie(w, card, index),
+        Command::ForgetPermission { card, permission } => {
+            forget_card_permission(w, card, permission)
+        }
+        Command::ClearSiteStorage { card, storage } => clear_card_storage(w, card, storage),
+        Command::CopyCertificate { card, index } => copy_card_certificate(w, card, index),
+        Command::PasswordCard { token, action } => passwords::card_action(w, token, action),
+        Command::LayoutPasswordCard { token, size } => passwords::layout_card(w, token, size),
+        Command::Passwords { action } => passwords::run_settings(w, action),
         #[cfg(target_os = "linux")]
         Command::Import { action } => importer::run(action),
         #[cfg(not(target_os = "linux"))]
@@ -387,16 +398,17 @@ pub(super) fn run(command: Command) {
             "importing from other browsers is not supported on {}",
             std::env::consts::OS
         )),
-        Command::Backups { action } => backups::run(action),
+        Command::Backups { action } => backups::run(w, action),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
     }
 }
 
-/// Posts a command to run as its own UI-thread task.
-pub(super) fn post(command: Command) {
-    let mut task = CommandTask::new(Arc::new(Mutex::new(Some(command))));
+/// Posts a command to run as its own UI-thread task, for window `w` (the window whose
+/// UI page, menu or hotkey gave it).
+pub(super) fn post(w: WindowId, command: Command) {
+    let mut task = CommandTask::new(w, Arc::new(Mutex::new(Some(command))));
     if post_task(ThreadId::UI, Some(&mut task)) != 1 {
         eprintln!("error: cannot post a browser command to the UI thread");
     }
@@ -404,6 +416,7 @@ pub(super) fn post(command: Command) {
 
 wrap_task! {
     struct CommandTask {
+        window: WindowId,
         // Taken when the task runs, so the command (which can carry a password) is moved,
         // never copied.
         command: Arc<Mutex<Option<Command>>>,
@@ -416,7 +429,7 @@ wrap_task! {
                 Err(_) => return eprintln!("error: a browser command's lock is poisoned"),
             };
             match command {
-                Some(command) => run(command),
+                Some(command) => run(self.window, command),
                 None => eprintln!("error: a browser command task ran twice"),
             }
         }

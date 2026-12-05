@@ -81,6 +81,9 @@ pub(in crate::shell) fn on_tab_message(
     let Some(tab) = tab_of(browser) else {
         return true;
     };
+    let Some(w) = with_shell(|s| s.window_of_tab(tab)) else {
+        return true;
+    };
     let (session, top_url) = match with_shell(|s| {
         let entry = s.entries.get(&tab)?;
         Some((
@@ -142,7 +145,7 @@ pub(in crate::shell) fn on_tab_message(
         let action = CefString::from(&args.string(3)).to_string();
         // Refusals (sizes, a navigation in between) are expected and not logged.
         if let Ok(submitted) = capture::submitted(&facts, &claimed, &action, username, password) {
-            submitted_login(tab, top_url.clone(), store, session, submitted);
+            submitted_login(w, tab, top_url.clone(), store, session, submitted);
         }
         return true;
     }
@@ -163,18 +166,19 @@ pub(in crate::shell) fn on_tab_message(
     let ratio = args.double(6);
     let placed = with_shell(|s| {
         let scale = s
+            .win(w)
             .window
             .as_ref()
             .and_then(|w| w.display())
             .map_or(1.0, |d| f64::from(d.device_scale_factor()));
-        let (x, y, w, h) = capture::field_area(rect, ratio, scale)?;
+        let (x, y, width, height) = capture::field_area(rect, ratio, scale)?;
         let view = s.entries.get(&tab)?.view.as_ref()?;
-        let page = area_in_window(s, &View::from(view));
+        let page = area_in_window(s, w, &View::from(view));
         Some(surface::Area {
             x: page.x + x,
             y: page.y + y,
-            width: w,
-            height: h,
+            width,
+            height,
         })
     });
     let Some(area) = placed else {
@@ -190,16 +194,16 @@ pub(in crate::shell) fn on_tab_message(
         store,
     };
     with_shell(|s| s.passwords.field = Some(field.clone()));
-    lookup_field(field);
+    lookup_field(w, field);
     true
 }
 
 /// Asks for the user names of a focused field's origin, or offers to unlock.
-pub(super) fn lookup_field(field: Field) {
+pub(super) fn lookup_field(w: WindowId, field: Field) {
     let Some(store) = field.store else {
         // No Passwords keyring yet: only a new-password field gets the generator.
         if field.kind == FieldKind::NewPassword {
-            open_dropdown(field, vec![Row::Generate]);
+            open_dropdown(w, field, vec![Row::Generate]);
         }
         return;
     };
@@ -216,7 +220,7 @@ pub(super) fn lookup_field(field: Field) {
         if let Err(e) = keys::lookup_hints(op, store.keyring, store.scope, &field.origin) {
             eprintln!("warning: {e}");
             with_shell(|s| s.passwords.afters.remove(&op));
-            show_hint_rows(field, Vec::new());
+            show_hint_rows(w, field, Vec::new());
         }
         return;
     }
@@ -240,13 +244,13 @@ pub(super) fn lookup_field(field: Field) {
         rows.push(Row::Generate);
     }
     if !rows.is_empty() {
-        open_dropdown(field, rows);
+        open_dropdown(w, field, rows);
     }
 }
 
 /// The user-name hints for `field` arrived: the dropdown shows them above its unlock
 /// row, if the field still has the focus and its keyring is still locked.
-pub(super) fn show_hint_rows(field: Field, hints: Vec<(LoginId, String)>) {
+pub(super) fn show_hint_rows(w: WindowId, field: Field, hints: Vec<(LoginId, String)>) {
     let current = with_shell(|s| {
         s.passwords.field.as_ref().is_some_and(|f| {
             f.frame == field.frame && f.origin == field.origin && f.tab == field.tab
@@ -257,7 +261,7 @@ pub(super) fn show_hint_rows(field: Field, hints: Vec<(LoginId, String)>) {
         return;
     }
     if with_shell(|s| is_unlocked(s, store.keyring)) {
-        lookup_field(field);
+        lookup_field(w, field);
         return;
     }
     let mut rows: Vec<Row> = hints
@@ -265,10 +269,10 @@ pub(super) fn show_hint_rows(field: Field, hints: Vec<(LoginId, String)>) {
         .map(|(id, label)| Row::Hint { id, label })
         .collect();
     rows.push(Row::Unlock);
-    open_dropdown(field, rows);
+    open_dropdown(w, field, rows);
 }
 
-pub(super) fn show_dropdown_rows(logins: Vec<(LoginId, String)>) {
+pub(super) fn show_dropdown_rows(w: WindowId, logins: Vec<(LoginId, String)>) {
     let Some(field) = with_shell(|s| s.passwords.field.clone()) else {
         return;
     };
@@ -287,15 +291,15 @@ pub(super) fn show_dropdown_rows(logins: Vec<(LoginId, String)>) {
         close_dropdown();
         return;
     }
-    open_dropdown(field, rows);
+    open_dropdown(w, field, rows);
 }
 
-fn open_dropdown(field: Field, rows: Vec<Row>) {
+fn open_dropdown(w: WindowId, field: Field, rows: Vec<Row>) {
     // Never over another card, menu or the address bar's suggestions.
     let busy = with_shell(|s| {
-        s.menu.as_ref().is_some_and(|m| m.open)
-            || s.card.as_ref().is_some_and(|c| c.open)
-            || s.surface_use.as_ref().is_some_and(|u| u.dropdown)
+        s.win(w).menu.as_ref().is_some_and(|m| m.open)
+            || s.win(w).card.as_ref().is_some_and(|c| c.open)
+            || s.win(w).surface_use.as_ref().is_some_and(|u| u.dropdown)
             || matches!(
                 &s.passwords.card,
                 Some(Card {
@@ -324,7 +328,7 @@ fn open_dropdown(field: Field, rows: Vec<Row>) {
             shown: Some(Instant::now()),
             highlight: None,
             epoch: epoch.wrapping_add(1),
-            armed_at: with_shell(|s| placed_at(s, token)),
+            armed_at: with_shell(|s| placed_at(s, w, token)),
         })
     };
     let token = match existing {
@@ -349,12 +353,13 @@ fn open_dropdown(field: Field, rows: Vec<Row>) {
     with_shell(|s| {
         s.passwords.card = Some(Card {
             token,
+            window: w,
             open: true,
             kind,
             anchor,
         })
     });
-    if existing.is_none() && !begin_card_surface(token, true) {
+    if existing.is_none() && !begin_card_surface(w, token, true) {
         with_shell(|s| s.passwords.card = None);
         return;
     }
@@ -379,7 +384,7 @@ pub(super) fn close_dropdown() {
 /// The dropdown's keys, from the tab's key events (which a page cannot synthesize):
 /// Down and Up move the highlight, Enter fills the highlighted row, Escape closes.
 /// Returns whether the key was used.
-pub(in crate::shell) fn dropdown_key(key: &str) -> bool {
+pub(in crate::shell) fn dropdown_key(w: WindowId, key: &str) -> bool {
     let state = with_shell(|s| match &s.passwords.card {
         Some(Card {
             token,
@@ -415,7 +420,7 @@ pub(in crate::shell) fn dropdown_key(key: &str) -> bool {
         }
         "Enter" => match highlight {
             Some(row) => {
-                if let Err(e) = choose_row(token, row) {
+                if let Err(e) = choose_row(w, token, row) {
                     eprintln!("warning: {e}");
                 }
                 true
@@ -430,7 +435,7 @@ pub(in crate::shell) fn dropdown_key(key: &str) -> bool {
     }
 }
 
-pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
+pub(super) fn choose_row(w: WindowId, token: u32, row: usize) -> Result<(), String> {
     let chosen = with_shell(|s| {
         let card = s
             .passwords
@@ -469,7 +474,7 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
         let keyring = field.store.map(|s| s.keyring);
         let opened = keyring
             .ok_or_else(|| "there are no saved passwords yet".to_string())
-            .and_then(|keyring| open_vault(Goal::Unlock { keyring, then }));
+            .and_then(|keyring| open_vault(w, Goal::Unlock { keyring, then }));
         if let Err(e) = opened {
             return Err(dropdown_failed(format!(
                 "cannot ask to unlock saved passwords: {e}"
@@ -481,7 +486,7 @@ pub(super) fn choose_row(token: u32, row: usize) -> Result<(), String> {
     // A press on the dropdown took the system's focus from the page (see
     // `capture::blur_closes_dropdown`); the page's field gets it back, so that typing
     // goes on there.
-    focus_page(&field);
+    focus_page(w, &field);
     match login {
         Some(id) => {
             used();
@@ -528,7 +533,7 @@ pub(super) fn dropdown_failed(reason: impl Into<String>) -> String {
 /// therefore goes to the UI page's view first and then back to the tab's view, which
 /// hands the system's focus to the page. The page's field gets it back without opening
 /// the dropdown again (the login script treats it as the focus returning).
-pub(super) fn focus_page(field: &Field) {
+pub(super) fn focus_page(w: WindowId, field: &Field) {
     let views = with_shell(|s| {
         let entry = s.entries.get(&field.tab)?;
         entry
@@ -537,7 +542,7 @@ pub(super) fn focus_page(field: &Field) {
             .filter(|b| b.identifier() == field.browser)?;
         Some((
             View::from(entry.view.as_ref()?),
-            View::from(s.ui_view.as_ref()?),
+            View::from(s.win(w).ui_view.as_ref()?),
         ))
     });
     let Some((tab, ui)) = views else { return };

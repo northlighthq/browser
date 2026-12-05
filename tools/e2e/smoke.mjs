@@ -61,6 +61,7 @@ import * as shutdown from "./checks/shutdown.mjs";
 import * as sitecards from "./checks/sitecards.mjs";
 import * as surface from "./checks/surface.mjs";
 import * as tabs from "./checks/tabs.mjs";
+import * as windows from "./checks/windows.mjs";
 import * as workspaces from "./checks/workspaces.mjs";
 
 await runSuite([
@@ -85,6 +86,10 @@ await runSuite([
   tabs.pinAndUnpin,
   tabs.reorderPinnedFirst,
   tabs.closeSelectsNeighbour,
+  windows.ctrlNOpensWindow,
+  windows.menuMovesToNewWindow,
+  windows.tearOffKeepsPage,
+  windows.dragBetweenWindows,
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
   navigation.unreachableShowsErrorPage,
@@ -359,4 +364,5 @@ await runSuite([
   restore.restoredAfterCleanExit,
   restore.restoredAfterKill,
   restore.crashLoopSafeMode,
+  restore.restoredWindows,
 ]);

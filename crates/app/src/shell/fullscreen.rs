@@ -32,8 +32,8 @@ pub(super) struct PageFullscreen {
 }
 
 /// The tab whose page has the window, if any.
-pub(super) fn fullscreen_tab(s: &mut Shell) -> Option<TabId> {
-    s.fullscreen.as_ref().map(|f| f.tab)
+pub(super) fn fullscreen_tab(s: &Shell, w: WindowId) -> Option<TabId> {
+    s.win(w).fullscreen.as_ref().map(|f| f.tab)
 }
 
 wrap_task! {
@@ -47,10 +47,13 @@ wrap_task! {
             let Some(tab) = tab_of(&self.browser) else {
                 return;
             };
+            let Some(w) = with_shell(|s| s.window_of_tab(tab)) else {
+                return;
+            };
             if self.fullscreen {
-                enter(tab, &self.browser);
-            } else if with_shell(fullscreen_tab) == Some(tab) {
-                restore_window();
+                enter(w, tab, &self.browser);
+            } else if with_shell(|s| fullscreen_tab(s, w)) == Some(tab) {
+                restore_window(w);
             }
         }
     }
@@ -71,14 +74,14 @@ pub(super) fn page_fullscreen_changed(browser: &Browser, fullscreen: bool) {
 /// Gives the window to tab `tab`'s page. A page that is not on screen, or whose tab has a
 /// question waiting, or while the settings cover the pages, is sent out of fullscreen
 /// instead: it would otherwise hide what the user must see.
-fn enter(tab: TabId, browser: &Browser) {
+fn enter(w: WindowId, tab: TabId, browser: &Browser) {
     let (refused, already) = with_shell(|s| {
-        let shown = s.tabs.active() == Some(tab) || s.split == Some(tab);
+        let shown = s.win(w).tabs.active() == Some(tab) || s.win(w).split == Some(tab);
         let refused = !shown
-            || s.settings_open
+            || s.win(w).settings_open
             || s.prompts.iter().any(|p| p.tab == tab)
-            || fullscreen_tab(s).is_some_and(|t| t != tab);
-        (refused, fullscreen_tab(s) == Some(tab))
+            || fullscreen_tab(s, w).is_some_and(|t| t != tab);
+        (refused, fullscreen_tab(s, w) == Some(tab))
     });
     if already {
         return;
@@ -90,7 +93,7 @@ fn enter(tab: TabId, browser: &Browser) {
         return;
     }
     let (window, ui_view, room, top_bar, dock, partner, divider) = with_shell(|s| {
-        let partner_tab = [s.tabs.active(), s.split]
+        let partner_tab = [s.win(w).tabs.active(), s.win(w).split]
             .into_iter()
             .flatten()
             .find(|&t| t != tab);
@@ -101,13 +104,13 @@ fn enter(tab: TabId, browser: &Browser) {
                 .map(|v| (t, v))
         });
         (
-            s.window.clone(),
-            s.ui_view.clone(),
-            s.sidebar_room.clone(),
-            s.top_bar.clone(),
-            (s.dock.panel.clone(), s.dock.spacer.clone()),
+            s.win(w).window.clone(),
+            s.win(w).ui_view.clone(),
+            s.win(w).sidebar_room.clone(),
+            s.win(w).top_bar.clone(),
+            (s.win(w).dock.panel.clone(), s.win(w).dock.spacer.clone()),
             partner,
-            s.divider.as_ref().map(|(_, o)| o.clone()),
+            s.win(w).divider.as_ref().map(|(_, o)| o.clone()),
         )
     });
     let Some(window) = window else {
@@ -144,7 +147,7 @@ fn enter(tab: TabId, browser: &Browser) {
     }
     let generation = with_shell(|s| {
         s.fullscreen_generation = s.fullscreen_generation.wrapping_add(1);
-        s.fullscreen = Some(PageFullscreen {
+        s.win_mut(w).fullscreen = Some(PageFullscreen {
             tab,
             window_was_fullscreen,
             dock_shown,
@@ -154,7 +157,7 @@ fn enter(tab: TabId, browser: &Browser) {
         });
         s.fullscreen_generation
     });
-    dismiss_menu();
+    dismiss_menu(w);
     // The page's frame takes no edge either: the page fills the window.
     let page = with_shell(|s| s.entries.get(&tab).and_then(|e| e.view.clone()));
     if let Some(view) = &page {
@@ -165,18 +168,18 @@ fn enter(tab: TabId, browser: &Browser) {
     }
     window.layout();
     // No margins and no corners: the page fills the window.
-    set_page_margins(true);
+    set_page_margins(w, true);
     // The keys go to the page, not to a hidden view.
     if let Some(view) = &page {
         View::from(view).request_focus();
     }
-    show_hint(tab, generation);
+    show_hint(w, tab, generation);
 }
 
 /// Puts back what the page's fullscreen hid and gives the window its size again. Does
 /// nothing when no page has the window.
-fn restore_window() {
-    let Some(was) = with_shell(|s| s.fullscreen.take()) else {
+fn restore_window(w: WindowId) {
+    let Some(was) = with_shell(|s| s.win_mut(w).fullscreen.take()) else {
         return;
     };
     if let Some(hint) = was.hint {
@@ -188,13 +191,13 @@ fn restore_window() {
         let partner_shown = was
             .partner
             .as_ref()
-            .is_some_and(|(t, _)| s.tabs.active() == Some(*t) || s.split == Some(*t));
+            .is_some_and(|(t, _)| s.win(w).tabs.active() == Some(*t) || s.win(w).split == Some(*t));
         (
-            s.window.clone(),
-            s.ui_view.clone(),
-            s.sidebar_room.clone(),
-            s.top_bar.clone(),
-            (s.dock.panel.clone(), s.dock.spacer.clone()),
+            s.win(w).window.clone(),
+            s.win(w).ui_view.clone(),
+            s.win(w).sidebar_room.clone(),
+            s.win(w).top_bar.clone(),
+            (s.win(w).dock.panel.clone(), s.win(w).dock.spacer.clone()),
             partner_shown,
         )
     });
@@ -232,16 +235,19 @@ fn restore_window() {
         window.set_fullscreen(0);
     }
     window.layout();
-    set_page_margins(true);
+    set_page_margins(w, true);
     push_state();
 }
 
 wrap_task! {
-    struct LeaveFullscreenTask {}
+    struct LeaveFullscreenTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            let Some(tab) = with_shell(fullscreen_tab) else {
+            let w = self.window;
+            let Some(tab) = with_shell(|s| fullscreen_tab(s, w)) else {
                 return;
             };
             // The page learns it left before its view grows back; its tab may be
@@ -250,7 +256,7 @@ wrap_task! {
             if let Some(host) = browser.and_then(|b| b.host()) {
                 host.exit_fullscreen(1);
             }
-            restore_window();
+            restore_window(w);
         }
     }
 }
@@ -258,11 +264,11 @@ wrap_task! {
 /// Takes the window back from a page in fullscreen, in a task of its own, because the
 /// browser needs its interface: a question, a warning, another tab, the settings. Does
 /// nothing when no page has the window.
-pub(super) fn leave_fullscreen() {
-    if with_shell(fullscreen_tab).is_none() {
+pub(super) fn leave_fullscreen(w: WindowId) {
+    if with_shell(|s| fullscreen_tab(s, w)).is_none() {
         return;
     }
-    let mut task = LeaveFullscreenTask::new();
+    let mut task = LeaveFullscreenTask::new(w);
     if post_task(ThreadId::UI, Some(&mut task)) != 1 {
         eprintln!("error: cannot post leaving fullscreen; press Escape to leave it");
     }
@@ -271,28 +277,41 @@ pub(super) fn leave_fullscreen() {
 /// Escape pressed in any of the browser's views: leaves fullscreen when a page has the
 /// window (the key is then the browser's, never the page's). The hidden views count too:
 /// the keyboard focus may stay in one of them. Returns whether it did.
-pub(super) fn escape_leaves_fullscreen() -> bool {
-    let leaves = with_shell(fullscreen_tab).is_some();
+/// Leaves the fullscreen of tab `tab`'s page, if it has its window's. Returns whether
+/// it had.
+pub(super) fn leave_tab_fullscreen(tab: TabId) -> bool {
+    let Some(w) = with_shell(|s| {
+        s.window_of_tab(tab)
+            .filter(|&w| fullscreen_tab(s, w) == Some(tab))
+    }) else {
+        return false;
+    };
+    leave_fullscreen(w);
+    true
+}
+
+pub(super) fn escape_leaves_fullscreen(w: WindowId) -> bool {
+    let leaves = with_shell(|s| fullscreen_tab(s, w)).is_some();
     if leaves {
-        leave_fullscreen();
+        leave_fullscreen(w);
     }
     leaves
 }
 
 /// The window's own fullscreen ended (the desktop or the user took it back) while a page
 /// had it: the page leaves too.
-pub(super) fn window_fullscreen_settled(window: &Window) {
+pub(super) fn window_fullscreen_settled(w: WindowId, window: &Window) {
     if window.is_fullscreen() == 0 {
-        leave_fullscreen();
+        leave_fullscreen(w);
     }
 }
 
 /// Shows the hint over tab `tab`'s page for `hint::HINT_SHOWN_FOR`: a label button in an
 /// overlay that cannot take the focus, in the look's surface and text colours.
-fn show_hint(tab: TabId, generation: u64) {
+fn show_hint(w: WindowId, tab: TabId, generation: u64) {
     let (window, url, look) = with_shell(|s| {
         (
-            s.window.clone(),
+            s.win(w).window.clone(),
             s.entries
                 .get(&tab)
                 .map(|e| e.url.clone())
@@ -340,7 +359,7 @@ fn show_hint(tab: TabId, generation: u64) {
         eprintln!("warning: cannot show the fullscreen hint; Escape still leaves fullscreen");
         return;
     };
-    let kept = with_shell(|s| match s.fullscreen.as_mut() {
+    let kept = with_shell(|s| match s.win_mut(w).fullscreen.as_mut() {
         Some(f) if f.generation == generation => {
             f.hint = Some(overlay.clone());
             true
@@ -352,17 +371,19 @@ fn show_hint(tab: TabId, generation: u64) {
         return;
     }
     let delay = i64::try_from(hint::HINT_SHOWN_FOR.as_millis()).unwrap_or(i64::MAX);
-    schedule(HideHintTask::new(generation), delay);
+    schedule(HideHintTask::new(w, generation), delay);
 }
 
 wrap_task! {
     struct HideHintTask {
+        window: WindowId,
         generation: u64,
     }
 
     impl Task {
         fn execute(&self) {
-            let hint = with_shell(|s| match s.fullscreen.as_mut() {
+            let w = self.window;
+            let hint = with_shell(|s| match s.win_mut(w).fullscreen.as_mut() {
                 Some(f) if f.generation == self.generation => f.hint.take(),
                 _ => None,
             });

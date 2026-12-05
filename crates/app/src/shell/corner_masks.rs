@@ -91,7 +91,7 @@ pub(super) fn paint_corner(button: &LabelButton, corner: Corner, framed: bool) {
 /// Covers each page corner with one overlay showing a corner image in the window colour
 /// (see `corners`). A label button is the only CEF view that shows an image. Its
 /// transparent part still takes the clicks on those few page pixels.
-pub(super) fn add_corner_masks(window: &mut Window) -> Result<(), String> {
+pub(super) fn add_corner_masks(w: WindowId, window: &mut Window) -> Result<(), String> {
     let mut masks = Vec::new();
     // One set per page: split view shows two.
     for (page, corner) in (0..2).flat_map(|page| {
@@ -111,20 +111,20 @@ pub(super) fn add_corner_masks(window: &mut Window) -> Result<(), String> {
     }
     // The bottom corners of the dock's DevTools.
     let mut dock_masks = Vec::new();
-    if with_shell(|s| s.dock.panel.is_some()) {
+    if with_shell(|s| s.win(w).dock.panel.is_some()) {
         for corner in [Corner::BottomLeft, Corner::BottomRight] {
             let overlay = add_corner_mask(window, corner, false)?;
             overlay.set_visible(0);
             dock_masks.push((corner, overlay));
         }
     }
-    let content = with_shell(|s| {
-        s.corner_masks = masks;
-        s.dock.masks = dock_masks;
-        s.content.clone()
+    let content = with_window(w, |win| {
+        win.corner_masks = masks;
+        win.dock.masks = dock_masks;
+        win.content.clone()
     });
-    if content.is_some() {
-        place_corner_masks();
+    if content.flatten().is_some() {
+        place_corner_masks(w);
     }
     Ok(())
 }
@@ -158,11 +158,12 @@ fn add_corner_mask(
 /// Moves the corner masks onto the corners of the page. Overlays are positioned in
 /// window coordinates; the content panel's offset in the window is taken from screen
 /// coordinates (`convert_point_to_window` reports (0, 0) for it in CEF 158).
-pub(super) fn place_corner_masks() {
+pub(super) fn place_corner_masks(w: WindowId) {
     let (masks, window, peek) = with_shell(|s| {
+        let win = s.win(w);
         // The corners on the sidebar's side, which the peeking sidebar covers.
-        let peek = (s.peek_shown > 0.0 || s.sidebar_peek).then(|| sidebar_side_shown(s));
-        (s.corner_masks.clone(), s.window.clone(), peek)
+        let peek = (win.peek_shown > 0.0 || win.sidebar_peek).then(|| sidebar_side_shown(s, w));
+        (win.corner_masks.clone(), win.window.clone(), peek)
     });
     let Some(window) = window else {
         return;
@@ -170,8 +171,8 @@ pub(super) fn place_corner_masks() {
     let origin = client_origin(&window);
     // Each visible page, left to right, in window coordinates.
     // A page in fullscreen has square corners (see `fullscreen`).
-    let fullscreen = with_shell(|s| s.fullscreen.is_some());
-    let mut pages: Vec<Rect> = visible_pages()
+    let fullscreen = with_shell(|s| s.win(w).fullscreen.is_some());
+    let mut pages: Vec<Rect> = visible_pages(w)
         .iter()
         .filter(|_| !fullscreen)
         .map(|v| {

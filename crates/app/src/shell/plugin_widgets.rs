@@ -41,6 +41,8 @@ struct Loaded {
 
 /// The plugin modal on screen, as the UI thread knows it.
 struct OpenModal {
+    /// The window whose surface shows it.
+    window: WindowId,
     token: u32,
     plugin: String,
     modal: String,
@@ -416,7 +418,7 @@ fn resolved_tree(copy: &Placed) -> Option<WidgetNode> {
     }
 }
 
-/// Sends copy `instance_key`'s tree to the UI page.
+/// Sends copy `instance_key`'s tree to every window's UI page.
 fn send_tree(instance_key: &str) {
     let copy = PLACED.with(|p| {
         p.borrow()
@@ -428,7 +430,7 @@ fn send_tree(instance_key: &str) {
         return;
     };
     let tree = resolved_tree(&copy);
-    send_to_ui(&UiPluginTree {
+    broadcast(&UiPluginTree {
         kind: "plugin_tree",
         instance_key,
         tree: tree.as_ref(),
@@ -629,13 +631,14 @@ pub(super) fn plugin_unloaded(plugin: &str, kept: bool) {
         }
     });
     DISABLED.with(|d| d.borrow_mut().remove(plugin));
-    let modal_is_its = MODAL.with(|m| {
+    let modal_window = MODAL.with(|m| {
         m.borrow()
             .as_ref()
-            .is_some_and(|m| m.open && m.plugin == plugin)
+            .filter(|m| m.open && m.plugin == plugin)
+            .map(|m| m.window)
     });
-    if modal_is_its {
-        dismiss_modal();
+    if let Some(w) = modal_window {
+        dismiss_modal(w);
     }
     STORED.with(|s| {
         let mut stored = s.borrow_mut();
@@ -661,12 +664,18 @@ pub(super) fn plugin_state(plugin: &str, disabled: Option<String>) {
 #[cfg(target_os = "linux")]
 pub(super) fn modal_changed(action: ModalAction) {
     match action {
+        // On the window the user last activated.
         ModalAction::Open {
             plugin,
             modal,
             size,
             tree,
-        } => open_modal(plugin, modal, size, &tree),
+        } => match with_shell(|s| s.focused_window()) {
+            Some(w) => open_modal(w, plugin, modal, size, &tree),
+            None => {
+                plugin_hosts::send(HostCommand::ModalClosed { plugin, modal });
+            }
+        },
         ModalAction::Update {
             plugin,
             modal,
@@ -676,10 +685,10 @@ pub(super) fn modal_changed(action: ModalAction) {
                 m.borrow()
                     .as_ref()
                     .filter(|m| m.open && m.plugin == plugin && m.modal == modal)
-                    .map(|m| m.token)
+                    .map(|m| (m.window, m.token))
             });
-            if let Some(token) = token {
-                send_modal(token, &tree);
+            if let Some((w, token)) = token {
+                send_modal(w, token, &tree);
             }
         }
         ModalAction::Close { plugin, modal } => {
@@ -687,32 +696,35 @@ pub(super) fn modal_changed(action: ModalAction) {
                 m.borrow()
                     .as_ref()
                     .filter(|m| m.open && m.plugin == plugin && m.modal == modal)
-                    .map(|m| m.token)
+                    .map(|m| (m.window, m.token))
             });
-            if let Some(token) = token {
-                end_modal(token, false);
-                send_to_ui(&serde_json::json!({ "type": "plugin_modal_closed", "token": token }));
+            if let Some((w, token)) = token {
+                end_modal(w, token, false);
+                send_to_ui(
+                    w,
+                    &serde_json::json!({ "type": "plugin_modal_closed", "token": token }),
+                );
             }
         }
     }
 }
 
 #[cfg(target_os = "linux")]
-fn open_modal(plugin: String, modal: String, size: ModalSize, tree: &WidgetNode) {
+fn open_modal(w: WindowId, plugin: String, modal: String, size: ModalSize, tree: &WidgetNode) {
     // An earlier modal was replaced by the supervisor already: taken first, so that
     // the menu, suggestions or card making way do not report it dismissed.
     let old = MODAL.with(|m| m.borrow_mut().take());
     if let Some(old) = old.filter(|m| m.open) {
-        surface_closing(old.token);
+        surface_closing(old.window, old.token);
     }
-    dismiss_menu();
-    dismiss_card();
-    if with_shell(|s| s.surface_use.as_ref().is_some_and(|u| u.dropdown)) {
-        end_surface();
+    dismiss_menu(w);
+    dismiss_card(w);
+    if with_shell(|s| s.win(w).surface_use.as_ref().is_some_and(|u| u.dropdown)) {
+        end_surface(w);
     }
     let found = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
-        Some((s.next_menu, window_size(s)?))
+        Some((s.next_menu, window_size(s, w)?))
     });
     let Some((token, window)) = found else {
         return eprintln!("error: cannot open a plugin modal: the window is not ready");
@@ -723,7 +735,7 @@ fn open_modal(plugin: String, modal: String, size: ModalSize, tree: &WidgetNode)
         width: window.0,
         height: window.1,
     };
-    if !begin_surface(token, false, false, reach) {
+    if !begin_surface(w, token, false, false, reach) {
         eprintln!("error: cannot open the modal of plugin {plugin}: the surface is not available");
         #[cfg(target_os = "linux")]
         plugin_hosts::send(HostCommand::ModalClosed { plugin, modal });
@@ -731,6 +743,7 @@ fn open_modal(plugin: String, modal: String, size: ModalSize, tree: &WidgetNode)
     }
     MODAL.with(|m| {
         *m.borrow_mut() = Some(OpenModal {
+            window: w,
             token,
             plugin,
             modal,
@@ -739,11 +752,11 @@ fn open_modal(plugin: String, modal: String, size: ModalSize, tree: &WidgetNode)
         })
     });
     push_state();
-    send_modal(token, tree);
+    send_modal(w, token, tree);
 }
 
 #[cfg(target_os = "linux")]
-fn send_modal(token: u32, tree: &WidgetNode) {
+fn send_modal(w: WindowId, token: u32, tree: &WidgetNode) {
     let found = MODAL.with(|m| {
         m.borrow()
             .as_ref()
@@ -758,7 +771,7 @@ fn send_modal(token: u32, tree: &WidgetNode) {
             .get(&plugin)
             .map_or((None, false), |p| (Some(p.name.clone()), p.unpacked))
     });
-    let window = with_shell(|s| window_size(s)).unwrap_or_default();
+    let window = with_shell(|s| window_size(s, w)).unwrap_or_default();
     let config = serde_json::json!({});
     let context = Context {
         data: None,
@@ -767,18 +780,21 @@ fn send_modal(token: u32, tree: &WidgetNode) {
         utc_offset_minutes: 0,
     };
     let tree = resolve::resolve(tree, &context);
-    send_to_ui(&UiPluginModal {
-        kind: "plugin_modal",
-        token,
-        plugin: &plugin,
-        plugin_name: name.as_deref().unwrap_or(&plugin),
-        development,
-        width: surface::modal_width(size, window),
-        max_height: surface::modal_bounds(size)
-            .1
-            .min(window.1 - 2 * surface::MODAL_MARGIN),
-        tree: &tree,
-    });
+    send_to_ui(
+        w,
+        &UiPluginModal {
+            kind: "plugin_modal",
+            token,
+            plugin: &plugin,
+            plugin_name: name.as_deref().unwrap_or(&plugin),
+            development,
+            width: surface::modal_width(size, window),
+            max_height: surface::modal_bounds(size)
+                .1
+                .min(window.1 - 2 * surface::MODAL_MARGIN),
+            tree: &tree,
+        },
+    );
 }
 
 /// Whether surface use `token` is the open plugin modal's, which the surface shows once
@@ -792,7 +808,7 @@ pub(super) fn owns_surface(token: u32) -> bool {
 }
 
 /// Places plugin modal `token` from the height the UI page measured.
-pub(super) fn layout_modal(token: u32, height: i32) -> Result<(), String> {
+pub(super) fn layout_modal(w: WindowId, token: u32, height: i32) -> Result<(), String> {
     if !(0..100_000).contains(&height) {
         return Err("modal height out of range".to_string());
     }
@@ -804,7 +820,7 @@ pub(super) fn layout_modal(token: u32, height: i32) -> Result<(), String> {
                 .map(|m| m.size)
         })
         .ok_or_else(|| format!("plugin modal {token} is not open"))?;
-    let window = with_shell(|s| window_size(s)).ok_or("the window is not ready")?;
+    let window = with_shell(|s| window_size(s, w)).ok_or("the window is not ready")?;
     let area = surface::place_modal(size, height, window);
     let panel = UiPanel {
         path: Vec::new(),
@@ -815,14 +831,14 @@ pub(super) fn layout_modal(token: u32, height: i32) -> Result<(), String> {
         from_right: false,
         from_bottom: false,
     };
-    place_surface(token, area, vec![panel]);
+    place_surface(w, token, area, vec![panel]);
     Ok(())
 }
 
 /// The user closed plugin modal `token` (Escape, its close button, a click outside it,
 /// the focus leaving it): the plugin is told it was dismissed.
-pub(super) fn close_modal(token: u32, refocus: bool) {
-    let closed = end_modal(token, refocus);
+pub(super) fn close_modal(w: WindowId, token: u32, refocus: bool) {
+    let closed = end_modal(w, token, refocus);
     #[cfg(target_os = "linux")]
     if let Some((plugin, modal)) = closed {
         plugin_hosts::send(HostCommand::ModalClosed { plugin, modal });
@@ -831,19 +847,51 @@ pub(super) fn close_modal(token: u32, refocus: bool) {
     drop(closed);
 }
 
+/// Window `w` is gone: a plugin modal it showed is closed, and the plugin told.
+pub(super) fn window_gone(w: WindowId) {
+    let gone = MODAL.with(|m| {
+        let mut modal = m.borrow_mut();
+        if modal.as_ref().is_some_and(|m| m.window == w) {
+            modal.take()
+        } else {
+            None
+        }
+    });
+    #[cfg(target_os = "linux")]
+    if let Some(OpenModal {
+        plugin,
+        modal,
+        open: true,
+        ..
+    }) = gone
+    {
+        plugin_hosts::send(HostCommand::ModalClosed { plugin, modal });
+    }
+    #[cfg(not(target_os = "linux"))]
+    drop(gone);
+}
+
 /// Closes the plugin modal on screen, if any, for the reasons a menu closes (a tab
 /// switch, a navigation, the pages moving under the surface) or because another use
 /// takes the surface; the plugin is told it was dismissed.
-pub(super) fn dismiss_modal() {
-    let token = MODAL.with(|m| m.borrow().as_ref().filter(|m| m.open).map(|m| m.token));
+pub(super) fn dismiss_modal(w: WindowId) {
+    let token = MODAL.with(|m| {
+        m.borrow()
+            .as_ref()
+            .filter(|m| m.open && m.window == w)
+            .map(|m| m.token)
+    });
     if let Some(token) = token {
-        close_modal(token, false);
-        send_to_ui(&serde_json::json!({ "type": "plugin_modal_closed", "token": token }));
+        close_modal(w, token, false);
+        send_to_ui(
+            w,
+            &serde_json::json!({ "type": "plugin_modal_closed", "token": token }),
+        );
     }
 }
 
 /// Marks modal `token` closed and puts the surface away after its closing animation.
-fn end_modal(token: u32, refocus: bool) -> Option<(String, String)> {
+fn end_modal(w: WindowId, token: u32, refocus: bool) -> Option<(String, String)> {
     let closed = MODAL.with(|m| {
         let mut modal = m.borrow_mut();
         let open = modal.as_mut().filter(|m| m.open && m.token == token)?;
@@ -851,11 +899,11 @@ fn end_modal(token: u32, refocus: bool) -> Option<(String, String)> {
         Some((open.plugin.clone(), open.modal.clone()))
     })?;
     if refocus {
-        focus_opener(Opener::Ui);
+        focus_opener(w, Opener::Ui);
     } else {
-        surface_closing(token);
+        surface_closing(w, token);
     }
-    schedule(ReleaseSurfaceTask::new(token), SURFACE_RELEASE_MS);
+    schedule(ReleaseSurfaceTask::new(w, token), SURFACE_RELEASE_MS);
     push_state();
     Some(closed)
 }
@@ -869,16 +917,22 @@ pub(super) fn menu_asked(
     anchor: String,
     items: Vec<ipc::request::MenuItem>,
 ) {
-    let token = with_shell(|s| {
+    // The window the user last activated shows the menu; every window shows the copy.
+    let Some((w, token)) = with_shell(|s| {
         s.next_menu = s.next_menu.wrapping_add(1);
-        s.next_menu
-    });
-    send_to_ui(&UiPluginMenu {
-        kind: "plugin_menu",
-        token,
-        instance_key: &instance_key,
-        anchor: &anchor,
-    });
+        Some((s.focused_window()?, s.next_menu))
+    }) else {
+        return;
+    };
+    send_to_ui(
+        w,
+        &UiPluginMenu {
+            kind: "plugin_menu",
+            token,
+            instance_key: &instance_key,
+            anchor: &anchor,
+        },
+    );
     MENU.with(|m| {
         *m.borrow_mut() = Some(PendingMenu {
             token,
@@ -892,6 +946,7 @@ pub(super) fn menu_asked(
 /// The UI page found the control of plugin menu `token` at `anchor` (in its document,
 /// or the top bar's): the menu opens there, headed by the plugin's name.
 pub(super) fn open_menu_at(
+    w: WindowId,
     token: u32,
     anchor: (i32, i32, i32, i32),
     top_bar: bool,
@@ -905,14 +960,15 @@ pub(super) fn open_menu_at(
         .unwrap_or_else(|| menu.plugin.clone());
     let view = with_shell(|s| {
         if top_bar {
-            s.top_bar.clone().map(|v| View::from(&v))
+            s.win(w).top_bar.clone().map(|v| View::from(&v))
         } else {
-            s.ui_view.clone().map(|v| View::from(&v))
+            s.win(w).ui_view.clone().map(|v| View::from(&v))
         }
     })
     .ok_or("cannot open a plugin menu: the interface is not ready")?;
     let built = plugin_menu(&name, &menu.items);
     show_menu(
+        w,
         MenuSubject::Plugin {
             plugin: menu.plugin,
             instance_key: menu.instance_key,

@@ -2330,8 +2330,10 @@ fn one_tab_session(url: &str) -> SavedSession {
             title: String::new(),
             pinned: false,
             group: None,
+            window: 0,
         }],
         active: Some(0),
+        windows: Vec::new(),
     }
 }
 

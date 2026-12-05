@@ -18,14 +18,20 @@ const MIN_SPLIT: f64 = 0.2;
 /// Creates the divider when split view starts and removes it when it ends. It is a
 /// browser (only Views overlays with web content receive mouse input), so it costs a
 /// small renderer while split view is on and nothing otherwise.
-pub(super) fn sync_divider() {
-    let (split, divider, window) =
-        with_shell(|s| (s.split.is_some(), s.divider.is_some(), s.window.clone()));
+pub(super) fn sync_divider(w: WindowId) {
+    let (split, divider, window) = with_shell(|s| {
+        let win = s.win(w);
+        (
+            win.split.is_some(),
+            win.divider.is_some(),
+            win.window.clone(),
+        )
+    });
     if split == divider {
         return;
     }
     if !split {
-        if let Some((_, overlay)) = with_shell(|s| s.divider.take()) {
+        if let Some((_, overlay)) = with_window(w, |win| win.divider.take()).flatten() {
             // Destroying the overlay destroys the view and so closes its browser.
             overlay.destroy();
         }
@@ -39,7 +45,7 @@ pub(super) fn sync_divider() {
         None => return eprintln!("error: cannot create the divider marker"),
     };
     extra.set_bool(Some(&CefString::from(DIVIDER_KEY)), 1);
-    let mut client = DividerClient::new();
+    let mut client = DividerClient::new(w);
     let Some(view) = browser_view_create(
         Some(&mut client),
         Some(&CefString::from(data_url(DIVIDER_HTML).as_str())),
@@ -55,15 +61,15 @@ pub(super) fn sync_divider() {
     else {
         return eprintln!("error: cannot add the split view divider");
     };
-    with_shell(|s| s.divider = Some((view, overlay)));
+    with_window(w, |win| win.divider = Some((view, overlay)));
     // Overlays added later are drawn above: menus go over the divider.
-    restack_surface();
+    restack_surface(w);
 }
 
 /// Moves the split to the pointer's screen position, kept within `MIN_SPLIT` of either
 /// side; `None` puts it back in the middle.
-pub(super) fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
-    let (content, side) = with_shell(|s| (s.content.clone(), sidebar_side_shown(s)));
+pub(super) fn drag_split(w: WindowId, screen_x: Option<i32>) -> Result<(), String> {
+    let (content, side) = with_shell(|s| (s.win(w).content.clone(), sidebar_side_shown(s, w)));
     let content = content.ok_or("the window is not ready")?;
     let area = View::from(&content).bounds_in_screen();
     let usable = (area.width - 2 * PAGE_MARGIN).max(1);
@@ -76,19 +82,21 @@ pub(super) fn drag_split(screen_x: Option<i32>) -> Result<(), String> {
         (f64::from(x - area.x - inset - PAGE_MARGIN) / f64::from(usable))
             .clamp(MIN_SPLIT, 1.0 - MIN_SPLIT)
     });
-    with_shell(|s| s.split_ratio = ratio);
-    layout_pages();
+    with_window(w, |win| win.split_ratio = ratio);
+    layout_pages(w);
     Ok(())
 }
 
 // The split view divider: a page that may only report where it is dragged
 // (`Command::DragSplit`, see `UiQueryHandler`) and opens nothing.
 wrap_client! {
-    pub struct DividerClient;
+    pub struct DividerClient {
+        window: WindowId,
+    }
 
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(DividerLifeSpanHandler::new())
+            Some(DividerLifeSpanHandler::new(self.window))
         }
 
         fn request_handler(&self) -> Option<RequestHandler> {
@@ -96,7 +104,7 @@ wrap_client! {
         }
 
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
-            Some(DividerContextMenuHandler::new())
+            Some(DividerContextMenuHandler::new(self.window))
         }
 
         fn on_process_message_received(
@@ -151,7 +159,9 @@ wrap_request_handler! {
 }
 
 wrap_life_span_handler! {
-    struct DividerLifeSpanHandler;
+    struct DividerLifeSpanHandler {
+        window: WindowId,
+    }
 
     impl LifeSpanHandler {
         fn on_before_popup(
@@ -175,13 +185,13 @@ wrap_life_span_handler! {
 
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
-            with_shell(|s| s.divider_browser = browser.cloned());
+            with_window(self.window, |win| win.divider_browser = browser.cloned());
         }
 
         fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
             // The overlay is destroyed (sync_divider, or with the window); never close the
             // window from here.
-            if let Some((_, overlay)) = with_shell(|s| s.divider.take()) {
+            if let Some((_, overlay)) = with_window(self.window, |win| win.divider.take()).flatten() {
                 overlay.destroy();
             }
             1
@@ -189,7 +199,7 @@ wrap_life_span_handler! {
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             browser_router().on_before_close(browser.cloned());
-            with_shell(|s| s.divider_browser = None);
+            with_window(self.window, |win| win.divider_browser = None);
             browser_closed();
         }
     }

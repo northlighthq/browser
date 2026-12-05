@@ -11,8 +11,8 @@ pub(super) fn dismiss_notice() -> Result<(), String> {
 }
 
 /// Minimizes the window.
-pub(super) fn minimize_window() -> Result<(), String> {
-    match with_shell(|s| s.window.clone()) {
+pub(super) fn minimize_window(w: WindowId) -> Result<(), String> {
+    match with_shell(|s| s.win(w).window.clone()) {
         Some(window) => {
             window.minimize();
             Ok(())
@@ -22,8 +22,8 @@ pub(super) fn minimize_window() -> Result<(), String> {
 }
 
 /// Maximizes the window, or restores a maximized one.
-pub(super) fn toggle_maximize_window() -> Result<(), String> {
-    match with_shell(|s| s.window.clone()) {
+pub(super) fn toggle_maximize_window(w: WindowId) -> Result<(), String> {
+    match with_shell(|s| s.win(w).window.clone()) {
         Some(window) if window.is_maximized() == 1 => {
             window.restore();
             Ok(())
@@ -37,8 +37,8 @@ pub(super) fn toggle_maximize_window() -> Result<(), String> {
 }
 
 /// Closes the window, which closes the browser.
-pub(super) fn close_window() -> Result<(), String> {
-    match with_shell(|s| s.window.clone()) {
+pub(super) fn close_window(w: WindowId) -> Result<(), String> {
+    match with_shell(|s| s.win(w).window.clone()) {
         Some(window) => {
             window.close();
             Ok(())
@@ -47,30 +47,48 @@ pub(super) fn close_window() -> Result<(), String> {
     }
 }
 
+/// Ends the browser: every window closes through window `w`'s full exit, which keeps
+/// the tabs of all of them (see `MainWindowDelegate::can_close`).
+pub(super) fn quit(w: WindowId) -> Result<(), String> {
+    with_shell(|s| s.quitting = true);
+    close_window(w)
+}
+
 /// Shows the sidebar with icons only, or in full.
 pub(super) fn set_compact(compact: bool) -> Result<(), String> {
-    // The sidebar moves from the width it has now, also when it was already moving.
+    // In every window, the sidebar moves from the width it has now, also when it was
+    // already moving.
     let start = with_shell(|s| {
-        let from = sidebar_width(s)
-            .filter(|_| s.window.is_some() && !s.settings_open && s.compact != compact);
+        let changed = s.compact != compact;
         s.compact = compact;
-        // A peek ends with the sidebar's change of width.
-        s.sidebar_peek = false;
-        s.peek_motion = None;
-        s.peek_shown = 0.0;
-        let running = s.sidebar_motion.is_some();
-        if let Some(from) = from {
-            s.sidebar_motion = Some(SidebarMotion {
-                from: f64::from(from),
-                started: Instant::now(),
+        let mut start = Vec::new();
+        for w in s.window_ids() {
+            let from = sidebar_width(s, w).filter(|_| {
+                let win = s.win(w);
+                changed && win.window.is_some() && !win.settings_open
             });
+            let win = s.win_mut(w);
+            // A peek ends with the sidebar's change of width.
+            win.sidebar_peek = false;
+            win.peek_motion = None;
+            win.peek_shown = 0.0;
+            let running = win.sidebar_motion.is_some();
+            if let Some(from) = from {
+                win.sidebar_motion = Some(SidebarMotion {
+                    from: f64::from(from),
+                    started: Instant::now(),
+                });
+                if !running {
+                    start.push(w);
+                }
+            }
         }
-        from.is_some() && !running
+        start
     });
     // The layout in use reads `compact` (the sidebar's width, at least).
-    apply_layout();
-    if start {
-        step_sidebar();
+    apply_layout_everywhere();
+    for w in start {
+        step_sidebar(w);
     }
     push_state();
     save_settings();
@@ -83,15 +101,17 @@ pub(super) fn set_compact(compact: bool) -> Result<(), String> {
 /// Moves the address bar to the sidebar or the top bar.
 pub(super) fn set_address_bar(position: AddressBar) -> Result<(), String> {
     with_shell(|s| s.address_bar = position);
-    ensure_top_bar();
-    apply_layout();
+    for w in with_shell(|s| s.window_ids()) {
+        ensure_top_bar(w);
+    }
+    apply_layout_everywhere();
     settings_changed(Setting::AddressBar)
 }
 
 /// Moves the sidebar to the left or right of the pages.
 pub(super) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
     with_shell(|s| s.sidebar_side = side);
-    apply_layout();
+    apply_layout_everywhere();
     settings_changed(Setting::SidebarSide)
 }
 
@@ -101,26 +121,28 @@ pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), Strin
     settings_changed(Setting::NewTabPosition)
 }
 
-/// Shows the compact sidebar wide over the pages, or compact again: only its overlay
-/// changes, so the pages keep their place and size.
-pub(super) fn peek_sidebar(peek: bool) {
+/// Shows window `w`'s compact sidebar wide over the pages, or compact again: only its
+/// overlay changes, so the pages keep their place and size.
+pub(super) fn peek_sidebar(w: WindowId, peek: bool) {
     let start = with_shell(|s| {
-        let peek = peek && s.compact && !s.settings_open;
-        if std::mem::replace(&mut s.sidebar_peek, peek) == peek {
+        let compact = s.compact;
+        let win = s.win_mut(w);
+        let peek = peek && compact && !win.settings_open;
+        if std::mem::replace(&mut win.sidebar_peek, peek) == peek {
             return false;
         }
-        let running = s.peek_motion.is_some();
-        s.peek_motion = Some(PeekMotion {
-            from: s.peek_shown,
+        let running = win.peek_motion.is_some();
+        win.peek_motion = Some(PeekMotion {
+            from: win.peek_shown,
             started: Instant::now(),
         });
         !running
     });
     if start {
         // The page corners under the wide sidebar would be drawn over it.
-        place_corner_masks();
+        place_corner_masks(w);
         push_state();
-        step_peek();
+        step_peek(w);
     }
 }
 
@@ -131,55 +153,59 @@ pub(in crate::shell) struct PeekMotion {
     started: Instant,
 }
 
-/// One step of the peek's motion: the overlay takes the width it has now, and the next
-/// step is scheduled until the motion is over. Narrowing back, the UI page draws the
-/// sidebar wide until it is compact again.
-fn step_peek() {
+/// One step of the peek's motion in window `w`: the overlay takes the width it has now,
+/// and the next step is scheduled until the motion is over. Narrowing back, the UI page
+/// draws the sidebar wide until it is compact again.
+fn step_peek(w: WindowId) {
     let (more, ended) = with_shell(|s| {
-        let Some(motion) = &s.peek_motion else {
+        let win = s.win_mut(w);
+        let Some(motion) = &win.peek_motion else {
             return (false, false);
         };
-        let to = if s.sidebar_peek { 1.0 } else { 0.0 };
-        let duration = Duration::from_millis(if s.sidebar_peek {
+        let to = if win.sidebar_peek { 1.0 } else { 0.0 };
+        let duration = Duration::from_millis(if win.sidebar_peek {
             dock::OPEN_MS
         } else {
             dock::CLOSE_MS
         });
         let time = motion.started.elapsed().as_secs_f64() / duration.as_secs_f64();
         if time >= 1.0 {
-            s.peek_shown = to;
-            s.peek_motion = None;
+            win.peek_shown = to;
+            win.peek_motion = None;
             return (false, true);
         }
-        s.peek_shown = motion.from + (to - motion.from) * dock::spring(time);
+        win.peek_shown = motion.from + (to - motion.from) * dock::spring(time);
         (true, false)
     });
-    place_sidebar();
+    place_sidebar(w);
     if ended {
-        place_corner_masks();
+        place_corner_masks(w);
         push_state();
     }
     if more {
-        let mut task = PeekStepTask::new();
+        let mut task = PeekStepTask::new(w);
         if post_delayed_task(ThreadId::UI, Some(&mut task), SIDEBAR_STEP_MS) != 1 {
             eprintln!("error: cannot schedule the sidebar's peek; it takes its width at once");
             with_shell(|s| {
-                s.peek_motion = None;
-                s.peek_shown = if s.sidebar_peek { 1.0 } else { 0.0 };
+                let win = s.win_mut(w);
+                win.peek_motion = None;
+                win.peek_shown = if win.sidebar_peek { 1.0 } else { 0.0 };
             });
-            place_sidebar();
-            place_corner_masks();
+            place_sidebar(w);
+            place_corner_masks(w);
             push_state();
         }
     }
 }
 
 wrap_task! {
-    struct PeekStepTask {}
+    struct PeekStepTask {
+        w: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            step_peek();
+            step_peek(self.w);
         }
     }
 }
@@ -197,11 +223,12 @@ pub(in crate::shell) struct SidebarMotion {
     started: Instant,
 }
 
-/// The sidebar's width now, in DIP: the arrangement's, or on its way there while it
-/// moves. `None` before the window is arranged.
-pub(in crate::shell) fn sidebar_width(s: &Shell) -> Option<i32> {
-    let target = f64::from(s.arrangement.as_ref()?.sidebar.size);
-    let Some(motion) = &s.sidebar_motion else {
+/// The width of window `w`'s sidebar now, in DIP: the arrangement's, or on its way
+/// there while it moves. `None` before the window is arranged.
+pub(in crate::shell) fn sidebar_width(s: &Shell, w: WindowId) -> Option<i32> {
+    let win = s.win(w);
+    let target = f64::from(win.arrangement.as_ref()?.sidebar.size);
+    let Some(motion) = &win.sidebar_motion else {
         return Some(target as i32);
     };
     let time = motion.started.elapsed().as_secs_f64() / SIDEBAR_MOTION.as_secs_f64();
@@ -215,41 +242,44 @@ pub(in crate::shell) fn sidebar_width(s: &Shell) -> Option<i32> {
     )
 }
 
-/// One step of the sidebar's motion: the window is laid out with the width it has now,
-/// and the next step is scheduled until the motion is over.
-fn step_sidebar() {
-    let (more, ui_view, window) = with_shell(|s| {
-        let over = s
+/// One step of the sidebar's motion in window `w`: the window is laid out with the
+/// width it has now, and the next step is scheduled until the motion is over.
+fn step_sidebar(w: WindowId) {
+    let (more, room, window) = with_shell(|s| {
+        let win = s.win_mut(w);
+        let over = win
             .sidebar_motion
             .as_ref()
             .is_none_or(|m| m.started.elapsed() >= SIDEBAR_MOTION);
         if over {
-            s.sidebar_motion = None;
+            win.sidebar_motion = None;
         }
-        (!over, s.sidebar_room.clone(), s.window.clone())
+        (!over, win.sidebar_room.clone(), win.window.clone())
     });
-    if let (Some(room), Some(window)) = (ui_view, window) {
+    if let (Some(room), Some(window)) = (room, window) {
         // Its preferred width is `sidebar_width` (see `SidebarRoomDelegate`); the
         // pages and the UI view's overlay follow in the same layout.
         View::from(&room).invalidate_layout();
         window.layout();
     }
     if more {
-        let mut task = SidebarStepTask::new();
+        let mut task = SidebarStepTask::new(w);
         if post_delayed_task(ThreadId::UI, Some(&mut task), SIDEBAR_STEP_MS) != 1 {
             eprintln!("error: cannot schedule the sidebar's motion; it takes its width at once");
-            with_shell(|s| s.sidebar_motion = None);
-            apply_layout();
+            with_shell(|s| s.win_mut(w).sidebar_motion = None);
+            apply_layout(w);
         }
     }
 }
 
 wrap_task! {
-    struct SidebarStepTask {}
+    struct SidebarStepTask {
+        w: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            step_sidebar();
+            step_sidebar(self.w);
         }
     }
 }
@@ -364,7 +394,7 @@ pub(super) fn choose_theme(id: &str) -> Result<(), String> {
     }
     with_shell(|s| s.theme = id.to_string());
     apply_look();
-    rearrange();
+    rearrange_everywhere();
     settings_changed(Setting::Appearance)
 }
 

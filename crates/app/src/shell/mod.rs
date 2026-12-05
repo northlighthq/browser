@@ -93,12 +93,14 @@ mod split_view;
 mod startup_cover;
 mod top_bar;
 mod window;
+mod windows;
 use corner_masks::*;
 use layout::*;
 use split_view::*;
 use startup_cover::*;
 use top_bar::*;
 use window::*;
+use windows::*;
 
 // The UI page: its bridge, its browser, the state pushed to it, and the renderer's side.
 mod renderer;
@@ -273,11 +275,7 @@ pub fn open(
         s.address_colours = prefs.address_colours;
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();
-        // Validated by `Settings::sanitized`.
-        s.dock.setting = prefs.dock_side;
         s.own_layout = Some(own_layout);
-        s.dock.share_right = prefs.dock_width;
-        s.dock.share_bottom = prefs.dock_height;
         s.search = prefs.search;
         s.custom_engines = prefs.custom_engines.clone();
         s.bookmarks = prefs.bookmarks.clone();
@@ -291,7 +289,6 @@ pub fn open(
         s.custom_download_dir = prefs.download_dir.clone();
         s.memory_budget_mb = prefs.memory_budget_mb;
         s.spaces = Spaces::restore(&prefs.workspaces);
-        s.active_workspace = s.spaces.first();
         let (containers, warnings) = Containers::restore(&prefs.containers, reserved_containers);
         for w in warnings {
             eprintln!("warning: {w}");
@@ -316,13 +313,23 @@ pub fn open(
         s.site_permissions = take_loaded_site_permissions();
         s.onboarded = prefs.onboarded;
     });
+    // The first window, showing the first workspace. The dock's side and sizes are
+    // validated by `Settings::sanitized`.
+    let w = with_shell(|s| {
+        let mut win = WindowState::default();
+        win.dock.setting = prefs.dock_side;
+        win.dock.share_right = prefs.dock_width;
+        win.dock.share_bottom = prefs.dock_height;
+        win.active_workspace = s.spaces.first();
+        s.add_window_state(win)
+    });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();
     snap_ground();
-    with_shell(arrange);
+    with_shell(|s| arrange(s, w));
     if prefs.download_dir.is_none() {
         find_default_download_dir();
     }
@@ -350,7 +357,7 @@ pub fn open(
     drop((plugin_dirs, import_home));
     // Before the window, whose first tab reports itself.
     emit(EventKind::BrowserStarted, || Event::BrowserStarted {});
-    let mut delegate = MainWindowDelegate::new(start_url.to_string());
+    let mut delegate = MainWindowDelegate::new(w, Start::Url(start_url.to_string()), None);
     if window_create_top_level(Some(&mut delegate)).is_none() {
         eprintln!("error: CEF failed to create the main window");
         quit_message_loop();

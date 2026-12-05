@@ -9,7 +9,7 @@ use super::*;
 const FAVICON_SIZE: u32 = 32;
 
 wrap_display_handler! {
-    pub(super) struct TabDisplayHandler;
+    pub(super) struct TabDisplayHandler {}
 
     impl DisplayHandler {
         // Alloy style leaves the window to the browser (see `fullscreen`).
@@ -20,6 +20,7 @@ wrap_display_handler! {
         }
 
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
+            let Some(w) = browser.as_deref().and_then(tab_window) else { return };
             let title = title.map(|t| t.to_string()).unwrap_or_default();
             let mut url = String::new();
             let mut session = None;
@@ -33,7 +34,7 @@ wrap_display_handler! {
                 with_shell(|s| history::retitle(&mut s.history, &url, &title));
             }
             if active == Some(true) {
-                set_window_title(&title);
+                set_window_title(w, &title);
             }
         }
 
@@ -88,18 +89,19 @@ wrap_display_handler! {
         // The link target under the pointer, shown at the bottom of the sidebar so the
         // destination is visible before clicking. Only the active tab's counts.
         fn on_status_message(&self, browser: Option<&mut Browser>, value: Option<&CefString>) {
+            let Some(w) = browser.as_deref().and_then(tab_window) else { return };
             let Some(browser_id) = browser.map(|b| b.identifier()) else { return };
             let text = value.map(|v| v.to_string()).unwrap_or_default();
             let changed = with_shell(|s| {
-                let active = s.tabs.active().and_then(|id| s.entries.get(&id))?;
-                if active.browser.as_ref()?.identifier() != browser_id || s.status == text {
+                let active = s.win(w).tabs.active().and_then(|id| s.entries.get(&id))?;
+                if active.browser.as_ref()?.identifier() != browser_id || s.win(w).status == text {
                     return None;
                 }
-                s.status = text;
+                s.win_mut(w).status = text;
                 Some(())
             });
             if changed.is_some() {
-                send_status();
+                send_status(w);
             }
         }
 

@@ -68,9 +68,7 @@ pub(super) fn warn(
     stopped: Option<Stopped>,
 ) {
     // Warnings are shown in the sidebar, which the page's fullscreen hides.
-    if with_shell(fullscreen_tab) == Some(tab) {
-        leave_fullscreen();
-    }
+    leave_tab_fullscreen(tab);
     let added = with_shell(|s| {
         if s.warnings
             .iter()
@@ -159,7 +157,7 @@ pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), Strin
         }
         WarningAnswer::CloseTab => {
             push_state();
-            close_tab(Some(warning.tab));
+            close_tab_id(warning.tab);
         }
         WarningAnswer::GoBack | WarningAnswer::Continue | WarningAnswer::GoTo => {
             push_state();
@@ -181,7 +179,7 @@ pub(super) fn answer_warning(id: u32, answer: WarningAnswer) -> Result<(), Strin
             match answer {
                 WarningAnswer::GoBack if browser.can_go_back() == 1 => browser.go_back(),
                 // Nowhere to go back to (a tab opened for the address): it closes.
-                WarningAnswer::GoBack => close_tab(Some(warning.tab)),
+                WarningAnswer::GoBack => close_tab_id(warning.tab),
                 WarningAnswer::Continue => {
                     with_shell(|s| s.continued.push((warning.tab, warning.site.clone())));
                     load(&stopped.url)?;
@@ -420,7 +418,8 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
-            passwords::clear_clipboard();
+            let w = with_shell(|s| s.focused_window()).unwrap_or_default();
+            passwords::clear_clipboard(w);
         }
     }
 }
@@ -662,9 +661,10 @@ pub(super) fn permission_refused(tab: TabId, origin: &str, what: &str) {
 /// dialog shown or waiting, or more dialogs than the limit; see `flood::Trap`): the
 /// page leaves fullscreen, its waiting dialogs are declined and its later ones are not
 /// shown, whatever the setting. On any other page it changes nothing about dialogs.
-pub(super) fn escape_page() {
+pub(super) fn escape_page(w: WindowId) {
     let Some((tab, browser)) = with_shell(|s| {
-        s.tabs
+        s.win(w)
+            .tabs
             .active()
             .map(|tab| (tab, s.entries.get(&tab).and_then(|e| e.browser.clone())))
     }) else {
@@ -691,9 +691,9 @@ pub(super) fn escape_page() {
         return;
     }
     drop_prompts(|p| p.tab == tab && p.kind != PromptKind::Permission);
-    if with_shell(fullscreen_tab) == Some(tab) {
-        leave_fullscreen();
-    } else if let Some(host) = host.filter(|_| fullscreen) {
+    if !leave_tab_fullscreen(tab)
+        && let Some(host) = host.filter(|_| fullscreen)
+    {
         // A page the browser refused the window to kept its view's size (see
         // `fullscreen`).
         host.exit_fullscreen(0);

@@ -105,9 +105,6 @@ pub(super) struct UiHold {
 /// send it to: the installed plugins load while the page starts, and the page gets the
 /// state when it subscribes (`ui_page`).
 pub(in crate::shell) fn push() {
-    if with_shell(|s| s.subscriber.is_none()) {
-        return;
-    }
     let now = Instant::now();
     let message = with_plugins(|p| UiPlugins {
         kind: "plugins",
@@ -157,7 +154,7 @@ pub(in crate::shell) fn push() {
         undetectable: p.keyring_at_start == Some(false) && passwords_keyring().is_none(),
         marketplaces: market::ui(p),
     });
-    send_to_ui(&message);
+    broadcast(&message);
 }
 
 fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiInstalledPlugin {

@@ -12,11 +12,11 @@ pub(in crate::shell) const DOCK_SPLITTER_NAME: &str = "browser-dock-splitter";
 /// Asks the UI page to open the dock's header and splitter, once, the first time
 /// DevTools open (as for the top bar, see `ensure_top_bar`). Until they arrive the
 /// dock shows DevTools alone.
-pub(super) fn ensure_dock_parts() {
+pub(super) fn ensure_dock_parts(w: WindowId) {
     let (ui, header, splitter) = with_shell(|s| {
-        let d = &s.dock;
+        let d = &s.win(w).dock;
         (
-            s.ui_browser.clone(),
+            s.win(w).ui_browser.clone(),
             d.header.is_none() && d.header_browser.is_none() && d.header_request.is_none(),
             d.splitter.is_none() && d.splitter_browser.is_none() && d.splitter_request.is_none(),
         )
@@ -26,13 +26,13 @@ pub(super) fn ensure_dock_parts() {
     };
     if header {
         match evaluate_as_gesture(&ui, "openDockHeader()") {
-            Ok(id) => with_shell(|s| s.dock.header_request = Some(id)),
+            Ok(id) => with_shell(|s| s.win_mut(w).dock.header_request = Some(id)),
             Err(e) => eprintln!("error: cannot ask the browser UI to open the dock's header: {e}"),
         }
     }
     if splitter {
         match evaluate_as_gesture(&ui, "openDockSplitter()") {
-            Ok(id) => with_shell(|s| s.dock.splitter_request = Some(id)),
+            Ok(id) => with_shell(|s| s.win_mut(w).dock.splitter_request = Some(id)),
             Err(e) => {
                 eprintln!("error: cannot ask the browser UI to open the dock's splitter: {e}")
             }
@@ -43,10 +43,20 @@ pub(super) fn ensure_dock_parts() {
 /// Puts the dock's header (above the tools) or splitter (on the edge facing the pages),
 /// windows the UI page opened, in the dock. As popups of the UI page they share its
 /// renderer and the UI page draws into them, like the top bar.
-pub(in crate::shell) fn adopt_dock_part(popup: &BrowserView, part: Popup) -> Result<(), String> {
+pub(in crate::shell) fn adopt_dock_part(
+    w: WindowId,
+    popup: &BrowserView,
+    part: Popup,
+) -> Result<(), String> {
     let (parent, layout) = with_shell(|s| match part {
-        Popup::DockHeader => (s.dock.column.clone(), s.dock.column_layout.clone()),
-        _ => (s.dock.panel.clone(), s.dock.panel_layout.clone()),
+        Popup::DockHeader => (
+            s.win(w).dock.column.clone(),
+            s.win(w).dock.column_layout.clone(),
+        ),
+        _ => (
+            s.win(w).dock.panel.clone(),
+            s.win(w).dock.panel_layout.clone(),
+        ),
     });
     let (Some(parent), Some(layout)) = (parent, layout) else {
         return Err("the dock is not ready".into());
@@ -60,10 +70,10 @@ pub(in crate::shell) fn adopt_dock_part(popup: &BrowserView, part: Popup) -> Res
     parent.add_child_view_at(Some(&mut view), 0);
     layout.set_flex_for_view(Some(&mut view), 0);
     with_shell(|s| match part {
-        Popup::DockHeader => s.dock.header = Some(popup.clone()),
-        _ => s.dock.splitter = Some(popup.clone()),
+        Popup::DockHeader => s.win_mut(w).dock.header = Some(popup.clone()),
+        _ => s.win_mut(w).dock.splitter = Some(popup.clone()),
     });
-    arrange_dock();
+    arrange_dock(w);
     Ok(())
 }
 
@@ -93,12 +103,13 @@ wrap_browser_view_delegate! {
 // page and open nothing.
 wrap_client! {
     pub struct DockPartClient {
+        window: WindowId,
         header: bool,
     }
 
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(DockPartLifeSpanHandler::new(self.header))
+            Some(DockPartLifeSpanHandler::new(self.window, self.header))
         }
 
         fn request_handler(&self) -> Option<RequestHandler> {
@@ -118,6 +129,7 @@ wrap_client! {
 
 wrap_life_span_handler! {
     struct DockPartLifeSpanHandler {
+        window: WindowId,
         header: bool,
     }
 
@@ -142,21 +154,23 @@ wrap_life_span_handler! {
         }
 
         fn on_after_created(&self, browser: Option<&mut Browser>) {
+            let w = self.window;
             OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
             let browser = browser.cloned();
             with_shell(|s| {
                 if self.header {
-                    s.dock.header_browser = browser;
+                    s.win_mut(w).dock.header_browser = browser;
                 } else {
-                    s.dock.splitter_browser = browser;
+                    s.win_mut(w).dock.splitter_browser = browser;
                 }
             });
         }
 
         fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
+            let w = self.window;
             // It leaves the dock, never closing the window, in a task of its own as for
             // the top bar (`DetachTopBarTask`).
-            let mut task = DetachDockPartTask::new(self.header);
+            let mut task = DetachDockPartTask::new(w, self.header);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot schedule closing a part of the dock");
             }
@@ -164,11 +178,12 @@ wrap_life_span_handler! {
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            let w = self.window;
             with_shell(|s| {
                 if self.header {
-                    s.dock.header_browser = None;
+                    s.win_mut(w).dock.header_browser = None;
                 } else {
-                    s.dock.splitter_browser = None;
+                    s.win_mut(w).dock.splitter_browser = None;
                 }
             });
             browser_closed();
@@ -178,16 +193,18 @@ wrap_life_span_handler! {
 
 wrap_task! {
     struct DetachDockPartTask {
+        window: WindowId,
         header: bool,
     }
 
     impl Task {
         fn execute(&self) {
+            let w = self.window;
             let view = with_shell(|s| {
                 if self.header {
-                    s.dock.header.take()
+                    s.win_mut(w).dock.header.take()
                 } else {
-                    s.dock.splitter.take()
+                    s.win_mut(w).dock.splitter.take()
                 }
             });
             let Some(view) = view else { return };

@@ -304,10 +304,10 @@ fn unlocked_passwords() -> Result<KeyringId, String> {
     })
 }
 
-/// Runs an action of the settings' "Passwords & keys" section. A card it opens asks in a
-/// sheet in the settings' column.
-pub(in crate::shell) fn run_settings(action: PasswordsAction) -> Result<(), String> {
-    let open = open_vault;
+/// Runs an action of the settings' "Passwords & keys" section in window `w`. A card it
+/// opens asks in a sheet in the settings' column.
+pub(in crate::shell) fn run_settings(w: WindowId, action: PasswordsAction) -> Result<(), String> {
+    let open = |goal: Goal| open_vault(w, goal);
     // A new action replaces what the section said; showing the logins is not one (the
     // section asks for them whenever it is drawn).
     if !matches!(action, PasswordsAction::ShowLogins { .. }) {

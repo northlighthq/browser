@@ -295,7 +295,9 @@ wrap_task! {
         fn execute(&self) {
             shield::take_blocked_changes();
             push_state();
-            refresh_shield_card();
+            for w in with_shell(|s| s.window_ids()) {
+                refresh_shield_card(w);
+            }
         }
     }
 }

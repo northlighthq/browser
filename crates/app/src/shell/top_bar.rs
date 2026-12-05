@@ -16,16 +16,19 @@ pub(super) const TOP_BAR_NAME: &str = "browser-top-bar";
 /// also open at startup, when the user did nothing. The request therefore runs as a
 /// gesture through DevTools, which here only the browser process can use; the answer
 /// is checked in `UiDevToolsObserver`.
-pub(super) fn ensure_top_bar() {
+pub(super) fn ensure_top_bar(w: WindowId) {
     let (ui, needed) = with_shell(|s| {
-        let needed = s.top_bar.is_none() && s.top_bar_request.is_none();
-        (s.ui_browser.clone(), needed)
+        let win = s.win(w);
+        let needed = win.top_bar.is_none() && win.top_bar_request.is_none();
+        (win.ui_browser.clone(), needed)
     });
     let Some(ui) = ui.filter(|_| needed) else {
         return;
     };
     match evaluate_as_gesture(&ui, "openTopBar()") {
-        Ok(id) => with_shell(|s| s.top_bar_request = Some(id)),
+        Ok(id) => {
+            with_window(w, |win| win.top_bar_request = Some(id));
+        }
         Err(e) => eprintln!("error: cannot ask the browser UI to open the top bar: {e}"),
     }
 }
@@ -34,19 +37,21 @@ pub(super) fn ensure_top_bar() {
 /// `UiLifeSpanHandler::on_before_popup`) above the pages. As a popup of the UI page it
 /// shares the UI's renderer process instead of starting one, and the UI page draws
 /// into its document directly: one script and one state for both regions.
-pub(super) fn adopt_top_bar(popup: &BrowserView) -> Result<(), String> {
-    let window = with_shell(|s| s.window.clone()).ok_or("the window is not ready")?;
+pub(super) fn adopt_top_bar(w: WindowId, popup: &BrowserView) -> Result<(), String> {
+    let window = with_shell(|s| s.win(w).window.clone()).ok_or("the window is not ready")?;
     let mut view = View::from(popup);
     // Across the whole window above the sidebar and the pages, at its preferred height
     // (flex 0).
     window.add_child_view_at(Some(&mut view), 0);
-    with_shell(|s| s.top_bar = Some(popup.clone()));
-    apply_layout();
+    with_window(w, |win| win.top_bar = Some(popup.clone()));
+    apply_layout(w);
     Ok(())
 }
 
 wrap_browser_view_delegate! {
-    pub(super) struct TopBarViewDelegate {}
+    pub(super) struct TopBarViewDelegate {
+        window: WindowId,
+    }
 
     impl ViewDelegate {
         // Stretched across the window, as high as the arrangement's top bar, including
@@ -54,7 +59,7 @@ wrap_browser_view_delegate! {
         // drawn on the surface over the page (`place_dropdown`). The arrangement exists
         // before the window (see `open`); without one, 0 asks for the view's own size.
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            let height = with_shell(|s| s.arrangement.as_ref().map_or(0, |a| i32::from(a.top_bar.size)));
+            let height = with_shell(|s| s.win(self.window).arrangement.as_ref().map_or(0, |a| i32::from(a.top_bar.size)));
             Size { width: 1, height }
         }
     }
@@ -67,7 +72,9 @@ wrap_browser_view_delegate! {
 }
 
 wrap_drag_handler! {
-    struct TopBarDragHandler {}
+    struct TopBarDragHandler {
+        window: WindowId,
+    }
 
     impl DragHandler {
         // The top bar marks its empty space `app-region: drag`; the window turns those
@@ -80,9 +87,10 @@ wrap_drag_handler! {
             regions: Option<&[DraggableRegion]>,
         ) {
             let window = with_shell(|s| {
-                let bar = s.top_bar_browser.as_ref()?;
+                let win = s.win(self.window);
+                let bar = win.top_bar_browser.as_ref()?;
                 let browser = browser.as_deref()?;
-                (bar.identifier() == browser.identifier()).then(|| s.window.clone())?
+                (bar.identifier() == browser.identifier()).then(|| win.window.clone())?
             });
             if let Some(window) = window {
                 window.set_draggable_regions(regions);
@@ -94,11 +102,13 @@ wrap_drag_handler! {
 // The top bar: a popup of the UI page that the UI page draws into. It runs no script
 // of its own and has no bridge; it may show only its blank page and opens nothing.
 wrap_client! {
-    pub struct TopBarClient;
+    pub struct TopBarClient {
+        window: WindowId,
+    }
 
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
-            Some(TopBarLifeSpanHandler::new())
+            Some(TopBarLifeSpanHandler::new(self.window))
         }
 
         fn request_handler(&self) -> Option<RequestHandler> {
@@ -117,13 +127,15 @@ wrap_client! {
 
         // The top bar is the window's title bar (see `TopBarDragHandler`).
         fn drag_handler(&self) -> Option<DragHandler> {
-            Some(TopBarDragHandler::new())
+            Some(TopBarDragHandler::new(self.window))
         }
     }
 }
 
 wrap_life_span_handler! {
-    struct TopBarLifeSpanHandler;
+    struct TopBarLifeSpanHandler {
+        window: WindowId,
+    }
 
     impl LifeSpanHandler {
         fn on_before_popup(
@@ -148,11 +160,11 @@ wrap_life_span_handler! {
         fn on_after_created(&self, browser: Option<&mut Browser>) {
             OPEN_BROWSERS.fetch_add(1, Ordering::SeqCst);
             let browser = browser.cloned();
-            with_shell(|s| s.top_bar_browser = browser);
+            with_window(self.window, |win| win.top_bar_browser = browser);
         }
 
         fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
-            let mut task = DetachTopBarTask::new();
+            let mut task = DetachTopBarTask::new(self.window);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot schedule closing the top bar");
             }
@@ -160,7 +172,7 @@ wrap_life_span_handler! {
         }
 
         fn on_before_close(&self, _browser: Option<&mut Browser>) {
-            with_shell(|s| s.top_bar_browser = None);
+            with_window(self.window, |win| win.top_bar_browser = None);
             browser_closed();
         }
     }
@@ -190,18 +202,20 @@ wrap_request_handler! {
 }
 
 wrap_task! {
-    struct DetachTopBarTask {}
+    struct DetachTopBarTask {
+        window: WindowId,
+    }
 
     impl Task {
         fn execute(&self) {
-            let Some(view) = with_shell(|s| s.top_bar.take()) else { return };
+            let Some(view) = with_window(self.window, |win| win.top_bar.take()).flatten() else { return };
             let mut view = View::from(&view);
             match view.parent_view().and_then(|p| p.as_panel()) {
                 Some(parent) => parent.remove_child_view(Some(&mut view)),
                 None => eprintln!("error: the top bar has no parent panel to leave"),
             }
-            if !with_shell(|s| s.closing) {
-                apply_layout();
+            if !with_shell(|s| s.closing || s.win(self.window).closing) {
+                apply_layout(self.window);
             }
         }
     }

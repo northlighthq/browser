@@ -241,6 +241,12 @@ export const LinkIcon = () => (
   </Icon>
 );
 
+export const WindowIcon = () => (
+  <Icon size={16}>
+    <path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm0,160H40V56H216V200ZM80,84A12,12,0,1,1,68,72,12,12,0,0,1,80,84Zm40,0a12,12,0,1,1-12-12A12,12,0,0,1,120,84Z" />
+  </Icon>
+);
+
 export const SplitIcon = () => (
   <Icon size={16}>
     <path d="M5 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm6 2H5v14h6zm2 14V5h6v14z" />

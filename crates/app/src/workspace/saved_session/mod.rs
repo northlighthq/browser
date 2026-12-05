@@ -40,10 +40,19 @@
 //!     pinned        1   0 or 1
 //!     group         2   index into the groups (of the tab's workspace), 0xFFFF for none
 //!   active          2   index into the tabs, 0xFFFF for none
+//!   (version 2 only, from here to the padding)
+//!   window count    2   0..=MAX_WINDOWS; 0: one window, its bounds not kept
+//!   window × count
+//!     bounds        1 + 16  0 = not kept (then 16 zero bytes), 1 = x, y, width,
+//!                           height: i32, DIP; sides 1..=MAX_WINDOW_SIDE
+//!     workspace     2   index into the workspaces (the one it showed), 0xFFFF for none
+//!     active        2   index into the tabs (one of its own), 0xFFFF for none
+//!   tab window      1 × tab count   index into the windows (0 without windows)
 //!   padding         4 + n   zero bytes
 //! ```
 //!
-//! All integers are little-endian.
+//! All integers are little-endian. Version 1, written before the browser had more than
+//! one window, is still read: its tabs are those of one window.
 
 pub(crate) mod files;
 pub(crate) mod writer;
@@ -60,7 +69,9 @@ use crate::workspace::session::{ContainerId, Session};
 use crate::workspace::spaces::{COLORS, Color, GroupId, MAX_WORKSPACES, WorkspaceId};
 
 const MAGIC: &[u8; 8] = b"NLSESSN\0";
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
+/// The version without windows, still read.
+const VERSION_ONE_WINDOW: u16 = 1;
 const NONE: u16 = u16::MAX;
 
 /// The plaintext is padded to a multiple of this many bytes.
@@ -76,12 +87,20 @@ pub const MAX_TITLE_LEN: usize = crate::workspace::container_state::MAX_TITLE_LE
 /// Longest workspace name, in bytes: `tabs::MAX_WORKSPACE_NAME` characters of at most
 /// four bytes each.
 pub const MAX_WORKSPACE_NAME_LEN: usize = crate::workspace::tabs::MAX_WORKSPACE_NAME * 4;
+/// Most windows kept; the tabs of more go to the last one kept.
+pub const MAX_WINDOWS: usize = 64;
+/// Longest side of a kept window, in DIP: larger bounds are not a real window's.
+pub const MAX_WINDOW_SIDE: i32 = 100_000;
+/// Farthest a kept window may be from the screen's origin, in DIP.
+pub const MAX_WINDOW_OFFSET: i32 = 1_000_000;
 /// Largest plaintext accepted, in bytes; the largest session the bounds allow fits.
 pub const MAX_PLAINTEXT_LEN: usize = crate::passwords::logins::record::MAX_PLAINTEXT_LEN;
 const _: () = assert!(
     MAX_TABS * (2 + 5 + 2 + MAX_URL_LEN + 2 + MAX_TITLE_LEN + 1 + 2)
         + MAX_GROUPS * (2 + 2 + MAX_TITLE_LEN + 2)
         + MAX_WORKSPACES * (2 + MAX_WORKSPACE_NAME_LEN)
+        + MAX_WINDOWS * (1 + 16 + 2 + 2)
+        + MAX_TABS
         + 64
         + BUCKET
         <= MAX_PLAINTEXT_LEN
@@ -112,6 +131,27 @@ pub struct SavedTab {
     pub pinned: bool,
     /// Index into [`SavedSession::groups`]; the group belongs to the tab's workspace.
     pub group: Option<usize>,
+    /// Index into [`SavedSession::windows`]; 0 when there are none.
+    pub window: usize,
+}
+
+/// A window as kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedWindow {
+    /// Where it was on the screen: x, y, width, height in DIP; `None`: not kept.
+    pub bounds: Option<(i32, i32, i32, i32)>,
+    /// Index into [`SavedSession::workspaces`] of the workspace it showed.
+    pub workspace: Option<usize>,
+    /// Index into [`SavedSession::tabs`] of the tab it showed, one of its own.
+    pub active: Option<usize>,
+}
+
+/// Whether `bounds` can be a window's on a screen.
+fn bounds_fit((x, y, width, height): (i32, i32, i32, i32)) -> bool {
+    (1..=MAX_WINDOW_SIDE).contains(&width)
+        && (1..=MAX_WINDOW_SIDE).contains(&height)
+        && (-MAX_WINDOW_OFFSET..=MAX_WINDOW_OFFSET).contains(&x)
+        && (-MAX_WINDOW_OFFSET..=MAX_WINDOW_OFFSET).contains(&y)
 }
 
 impl std::fmt::Debug for SavedTab {
@@ -130,18 +170,22 @@ pub struct SavedSession {
     pub groups: Vec<SavedGroup>,
     /// In the tab list's order.
     pub tabs: Vec<SavedTab>,
-    /// Index into `tabs` of the tab that was shown.
+    /// Index into `tabs` of the tab that was shown in the window the user last
+    /// activated.
     pub active: Option<usize>,
+    /// The windows its tabs were in; none: one window whose bounds were not kept.
+    pub windows: Vec<SavedWindow>,
 }
 
 impl std::fmt::Debug for SavedSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "SavedSession({} workspaces, {} groups, {} tabs)",
+            "SavedSession({} workspaces, {} groups, {} tabs, {} windows)",
             self.workspaces.len(),
             self.groups.len(),
-            self.tabs.len()
+            self.tabs.len(),
+            self.windows.len()
         )
     }
 }
@@ -202,6 +246,26 @@ impl SavedSession {
         if self.active.is_some_and(|a| a >= self.tabs.len()) {
             return Err("the shown tab is not kept".into());
         }
+        if self.windows.len() > MAX_WINDOWS {
+            return Err(format!("more than {MAX_WINDOWS} windows"));
+        }
+        let windows = self.windows.len().max(1);
+        if self.tabs.iter().any(|t| t.window >= windows) {
+            return Err("a tab names a window that is not kept".into());
+        }
+        for (i, window) in self.windows.iter().enumerate() {
+            if window.bounds.is_some_and(|b| !bounds_fit(b)) {
+                return Err("a window's bounds are not a window's".into());
+            }
+            if window.workspace.is_some_and(|w| w >= self.workspaces.len()) {
+                return Err("a window names a workspace that is not kept".into());
+            }
+            if let Some(a) = window.active
+                && self.tabs.get(a).is_none_or(|t| t.window != i)
+            {
+                return Err("a window's shown tab is not one of its tabs".into());
+            }
+        }
         Ok(())
     }
 
@@ -242,6 +306,22 @@ impl SavedSession {
             out.extend_from_slice(&t.group.map_or(NONE, |g| g as u16).to_le_bytes());
         }
         out.extend_from_slice(&self.active.map_or(NONE, |a| a as u16).to_le_bytes());
+        out.extend_from_slice(&(self.windows.len() as u16).to_le_bytes());
+        for window in &self.windows {
+            match window.bounds {
+                None => out.extend_from_slice(&[0; 17]),
+                Some((x, y, width, height)) => {
+                    out.push(1);
+                    for v in [x, y, width, height] {
+                        out.extend_from_slice(&v.to_le_bytes());
+                    }
+                }
+            }
+            out.extend_from_slice(&window.workspace.map_or(NONE, |w| w as u16).to_le_bytes());
+            out.extend_from_slice(&window.active.map_or(NONE, |a| a as u16).to_le_bytes());
+        }
+        // Checked above: below MAX_WINDOWS, which fits a byte.
+        out.extend(self.tabs.iter().map(|t| t.window as u8));
         let unpadded = out.len() + 4;
         let padding = unpadded.div_ceil(BUCKET) * BUCKET - unpadded;
         out.extend_from_slice(&(padding as u32).to_le_bytes());
@@ -275,7 +355,7 @@ impl SavedSession {
             return Err("the session does not start with its magic".into());
         }
         let version = r.u16("version")?;
-        if version != VERSION {
+        if version != VERSION && version != VERSION_ONE_WINDOW {
             return Err(format!(
                 "the session has format version {version}, which this build does not read"
             ));
@@ -338,10 +418,40 @@ impl SavedSession {
                 title,
                 pinned,
                 group: (group != NONE).then_some(group as usize),
+                window: 0,
             });
         }
         let active = r.u16("shown tab")?;
         session.active = (active != NONE).then_some(active as usize);
+        if version == VERSION {
+            let count = r.u16("window count")? as usize;
+            if count > MAX_WINDOWS {
+                return Err(format!("{count} windows, more than {MAX_WINDOWS}"));
+            }
+            for _ in 0..count {
+                let kind = r.take(1, "window bounds")?[0];
+                let mut v = [0i32; 4];
+                for value in &mut v {
+                    *value = r.i32("window bounds")?;
+                }
+                let bounds = match kind {
+                    0 if v == [0; 4] => None,
+                    1 => Some((v[0], v[1], v[2], v[3])),
+                    _ => return Err("a window's bounds are neither kept nor left out".into()),
+                };
+                let workspace = r.u16("window workspace")?;
+                let active = r.u16("window's shown tab")?;
+                session.windows.push(SavedWindow {
+                    bounds,
+                    workspace: (workspace != NONE).then_some(workspace as usize),
+                    active: (active != NONE).then_some(active as usize),
+                });
+            }
+            let windows = r.take(session.tabs.len(), "tab windows")?;
+            for (tab, &window) in session.tabs.iter_mut().zip(windows) {
+                tab.window = window as usize;
+            }
+        }
         let padding = r.u32("padding length")? as usize;
         let zeros = r.take(padding, "padding")?;
         if zeros.iter().any(|&b| b != 0) {
@@ -380,6 +490,11 @@ impl<'a> Reader<'a> {
     fn u16(&mut self, field: &str) -> Result<u16, String> {
         let b = self.take(2, field)?;
         Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    fn i32(&mut self, field: &str) -> Result<i32, String> {
+        let b = self.take(4, field)?;
+        Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
     fn u32(&mut self, field: &str) -> Result<u32, String> {
@@ -439,8 +554,21 @@ pub struct TabFacts {
     pub title: String,
     pub pinned: bool,
     pub group: Option<GroupId>,
-    /// It is the tab on screen.
+    /// It is the tab its window shows.
     pub active: bool,
+    /// Index into the windows given to [`capture`].
+    pub window: usize,
+}
+
+/// A window as the browser has it.
+#[derive(Debug, Clone)]
+pub struct WindowFacts {
+    /// Where it is on the screen: x, y, width, height in DIP, if known.
+    pub bounds: Option<(i32, i32, i32, i32)>,
+    /// The workspace it shows.
+    pub workspace: WorkspaceId,
+    /// The user activated it last.
+    pub focused: bool,
 }
 
 /// What a session left out, for the settings.
@@ -450,11 +578,13 @@ pub struct LeftOut {
     pub tabs: usize,
 }
 
-/// The session to keep of the window's tabs taken at `now` (see the module
-/// documentation for what is never kept). Workspaces, and groups, are kept only when a
-/// kept tab is in them; titles and names longer than the format holds are cut.
+/// The session to keep of the tabs of `windows` taken at `now` (see the module
+/// documentation for what is never kept). Workspaces, groups and windows are kept only
+/// when a kept tab is in them; titles and names longer than the format holds are cut.
+/// The shown tab is the one of the window the user activated last, if it is kept.
 pub fn capture(
     now: i64,
+    windows: &[WindowFacts],
     workspaces: &[WorkspaceFacts],
     groups: &[GroupFacts],
     tabs: &[TabFacts],
@@ -466,6 +596,8 @@ pub fn capture(
     let mut left_out = LeftOut::default();
     let mut workspace_index: HashMap<WorkspaceId, usize> = HashMap::new();
     let mut group_index: HashMap<GroupId, usize> = HashMap::new();
+    // Facts index -> kept index.
+    let mut window_index: HashMap<usize, usize> = HashMap::new();
     for tab in tabs {
         let container = match tab.session {
             Session::Private { .. } => continue,
@@ -517,8 +649,25 @@ pub fn capture(
             group_index.insert(facts.id, session.groups.len() - 1);
             Some(session.groups.len() - 1)
         });
+        let facts = windows.get(tab.window);
+        let window = *window_index.entry(tab.window).or_insert_with(|| {
+            if session.windows.len() >= MAX_WINDOWS {
+                return MAX_WINDOWS - 1;
+            }
+            session.windows.push(SavedWindow {
+                bounds: facts.and_then(|f| f.bounds).filter(|&b| bounds_fit(b)),
+                workspace: None,
+                active: None,
+            });
+            session.windows.len() - 1
+        });
         if tab.active {
-            session.active = Some(session.tabs.len());
+            let at = session.tabs.len();
+            let kept = &mut session.windows[window];
+            kept.active.get_or_insert(at);
+            if facts.is_some_and(|f| f.focused) || session.active.is_none() {
+                session.active = Some(at);
+            }
         }
         session.tabs.push(SavedTab {
             workspace,
@@ -527,7 +676,16 @@ pub fn capture(
             title: cut(&tab.title, MAX_TITLE_LEN),
             pinned: tab.pinned,
             group,
+            window,
         });
+    }
+    for (i, f) in windows.iter().enumerate() {
+        if let Some(&kept) = window_index.get(&i)
+            && let Some(window) = session.windows.get_mut(kept)
+            && window.workspace.is_none()
+        {
+            window.workspace = workspace_index.get(&f.workspace).copied();
+        }
     }
     (session, left_out)
 }
@@ -538,8 +696,9 @@ pub fn capture(
 
 /// One session made of `sessions` (each run whose session was never restored leaves
 /// one): the newest first, then the tabs of older ones that it does not have (same
-/// workspace name, session and address), each with its group. The shown tab is the
-/// newest session's.
+/// workspace name, session and address), each with its group, in the window of the
+/// same place in the newest session's (windows it lacks are added). The shown tab is
+/// the newest session's.
 pub fn merge(mut sessions: Vec<SavedSession>) -> SavedSession {
     sessions.sort_by_key(|s| std::cmp::Reverse(s.saved_at));
     let mut sessions = sessions.into_iter();
@@ -559,6 +718,7 @@ pub fn merge(mut sessions: Vec<SavedSession>) -> SavedSession {
         .collect();
     for older in sessions {
         let mut group_map: HashMap<usize, Option<usize>> = HashMap::new();
+        let mut window_map: HashMap<usize, usize> = HashMap::new();
         for tab in &older.tabs {
             let name = &older.workspaces[tab.workspace];
             let key = (name.clone(), tab.container, tab.url.clone());
@@ -585,13 +745,48 @@ pub fn merge(mut sessions: Vec<SavedSession>) -> SavedSession {
                     Some(merged.groups.len() - 1)
                 })
             });
+            let window = *window_map
+                .entry(tab.window)
+                .or_insert_with(|| merged_window(&mut merged, &older, tab.window));
             let mut tab = tab.clone();
             tab.workspace = workspace;
             tab.group = group;
+            tab.window = window;
             merged.tabs.push(tab);
         }
     }
     merged
+}
+
+/// The window of `merged` that the tabs of `older`'s window `window` join: the one at
+/// the same place, else a new one with its bounds (the last one past `MAX_WINDOWS`).
+fn merged_window(merged: &mut SavedSession, older: &SavedSession, window: usize) -> usize {
+    // Without windows of its own, a session's tabs are in one window, the first.
+    let have = merged
+        .windows
+        .len()
+        .max(usize::from(!merged.tabs.is_empty()));
+    if window < have {
+        return window;
+    }
+    if merged.windows.is_empty() && !merged.tabs.is_empty() {
+        // The window its tabs are in, made explicit before another joins it.
+        merged.windows.push(SavedWindow {
+            bounds: None,
+            workspace: None,
+            active: merged.active,
+        });
+    }
+    if merged.windows.len() >= MAX_WINDOWS {
+        return MAX_WINDOWS - 1;
+    }
+    let bounds = older.windows.get(window).and_then(|w| w.bounds);
+    merged.windows.push(SavedWindow {
+        bounds,
+        workspace: None,
+        active: None,
+    });
+    merged.windows.len() - 1
 }
 
 // ---------------------------------------------------------------------------
@@ -617,6 +812,19 @@ pub struct PlannedTab {
     pub pinned: bool,
     /// Index into [`Plan::groups`].
     pub group: Option<usize>,
+    /// Index into [`Plan::windows`]; 0 when there are none.
+    pub window: usize,
+}
+
+/// A window to open when a session is restored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlannedWindow {
+    /// Where it was: x, y, width, height in DIP, if kept.
+    pub bounds: Option<(i32, i32, i32, i32)>,
+    /// The workspace it showed, if it still exists.
+    pub workspace: Option<WorkspaceId>,
+    /// Index into [`Plan::tabs`] of the tab it showed.
+    pub active: Option<usize>,
 }
 
 impl std::fmt::Debug for PlannedTab {
@@ -630,17 +838,60 @@ impl std::fmt::Debug for PlannedTab {
 pub struct Plan {
     pub groups: Vec<PlannedGroup>,
     pub tabs: Vec<PlannedTab>,
-    /// Index into `tabs` of the tab to show (the only one loaded).
+    /// Index into `tabs` of the tab to show in the window the user last activated.
     pub active: Option<usize>,
     /// Tabs left out because their container no longer exists or is protected now.
     pub dropped: usize,
+    /// The windows the tabs go to, each holding at least one; none: one window.
+    pub windows: Vec<PlannedWindow>,
 }
 
-/// How `session` comes back into the window: each tab goes to the workspace of the same
-/// name (the first one if several have it), else to `fallback`; a tab of a container
-/// that `container_open` refuses (deleted, or protected since: its keyring keeps its
-/// own tabs) is dropped, never moved to the default session. Groups whose tabs all
-/// went are not created.
+impl Plan {
+    /// What window `window` of the plan gets: its tabs, their groups and the tab it
+    /// shows (loaded); `windows` and `dropped` are left empty.
+    pub fn part(&self, window: usize) -> Plan {
+        let mut out = Plan::default();
+        let mut group_map: HashMap<usize, usize> = HashMap::new();
+        let active = match self.windows.get(window) {
+            Some(w) => w.active,
+            None => self.active,
+        };
+        for (i, tab) in self.tabs.iter().enumerate() {
+            if tab.window != window {
+                continue;
+            }
+            let group = tab.group.map(|g| {
+                *group_map.entry(g).or_insert_with(|| {
+                    out.groups.push(self.groups[g].clone());
+                    out.groups.len() - 1
+                })
+            });
+            if active == Some(i) {
+                out.active = Some(out.tabs.len());
+            }
+            out.tabs.push(PlannedTab {
+                group,
+                window: 0,
+                ..tab.clone()
+            });
+        }
+        out
+    }
+
+    /// The window of the plan that goes into the window the user last activated: the
+    /// one holding the tab to show, else the first.
+    pub fn main_window(&self) -> usize {
+        self.active
+            .and_then(|a| self.tabs.get(a))
+            .map_or(0, |t| t.window)
+    }
+}
+
+/// How `session` comes back: each tab goes to the workspace of the same name (the first
+/// one if several have it), else to `fallback`; a tab of a container that
+/// `container_open` refuses (deleted, or protected since: its keyring keeps its own
+/// tabs) is dropped, never moved to the default session. Groups and windows whose tabs
+/// all went are not created.
 pub fn plan(
     session: &SavedSession,
     workspaces: &[WorkspaceFacts],
@@ -649,6 +900,8 @@ pub fn plan(
 ) -> Plan {
     let mut out = Plan::default();
     let mut group_map: HashMap<usize, usize> = HashMap::new();
+    // Saved index -> planned index of the tabs kept.
+    let mut planned_tab: Vec<(usize, usize)> = Vec::new();
     for (i, tab) in session.tabs.iter().enumerate() {
         let target = match tab.container {
             None => Session::Default,
@@ -685,7 +938,34 @@ pub fn plan(
             title: tab.title.clone(),
             pinned: tab.pinned,
             group,
+            window: tab.window,
         });
+        planned_tab.push((i, out.tabs.len() - 1));
+    }
+    // Windows that kept a tab, in order; their tabs renumbered.
+    let mut window_map: HashMap<usize, usize> = HashMap::new();
+    for (i, saved) in session.windows.iter().enumerate() {
+        if !out.tabs.iter().any(|t| t.window == i) {
+            continue;
+        }
+        window_map.insert(i, out.windows.len());
+        let active = saved.active.and_then(|a| {
+            planned_tab
+                .iter()
+                .find(|&&(from, _)| from == a)
+                .map(|&(_, to)| to)
+        });
+        out.windows.push(PlannedWindow {
+            bounds: saved.bounds,
+            workspace: saved.workspace.and_then(|w| {
+                let name = &session.workspaces[w];
+                workspaces.iter().find(|f| &f.name == name).map(|f| f.id)
+            }),
+            active,
+        });
+    }
+    for tab in &mut out.tabs {
+        tab.window = window_map.get(&tab.window).copied().unwrap_or(0);
     }
     out
 }

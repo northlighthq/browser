@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     NewTab,
+    /// Opens a new window with a new tab.
+    NewWindow,
+    /// Closes every window and ends the browser.
+    Quit,
     /// Opens a tab in a new private session (see `session`).
     NewPrivateTab,
     CloseTab,
@@ -71,7 +75,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 35] = [
+    pub const ALL: [Action; 37] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -107,6 +111,8 @@ impl Action {
         Action::NewContainerTab,
         Action::LockEverything,
         Action::Print,
+        Action::NewWindow,
+        Action::Quit,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -117,6 +123,8 @@ impl Action {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         match self {
             Action::NewTab => Some(Command::NewTab),
+            Action::NewWindow => Some(Command::NewWindow),
+            Action::Quit => Some(Command::Quit),
             Action::NewPrivateTab => Some(Command::NewPrivateTab),
             Action::CloseTab => Some(Command::CloseTab { id: None }),
             Action::ReopenClosedTab => Some(Command::ReopenClosedTab),

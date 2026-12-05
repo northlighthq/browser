@@ -48,7 +48,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       staging and applying at the next start (tested)
   src/shell/          the browser window: mod.rs holds the module tree and `open`; the
                       submodules share one namespace (each starts with `use super::*`).
-                      state.rs (thread-local `Shell`, `with_shell`), dispatch/ (the
+                      state.rs (thread-local `Shell` with one `WindowState` per
+                      window, `with_shell`), windows.rs (more windows: opening,
+                      moving tabs between them, tab drags across windows, closing
+                      one), dispatch/ (the
                       `Command` routing table in mod.rs, one file of handlers per domain),
                       event_bus.rs; window.rs, layout.rs, split_view.rs, top_bar.rs,
                       corner_masks.rs, startup_cover.rs (the window's cover until the
@@ -982,7 +985,7 @@ let a human decide (for example a separate `style:` commit).
   surface instead: showing an overlay that can take the focus takes it (the address
   field lost it to its suggestions), and a click on one that cannot leaves the window
   without keyboard focus on X11.
-- **The UI view is an overlay** (ADR 0040): the row holds the sidebar's room, and the
+- **The UI view is an overlay** (ADR 0050): the row holds the sidebar's room, and the
   UI view's overlay is placed over it (`place_sidebar`), wider while the compact
   sidebar peeks. Overlays are stacked in the order they are added: one that must stay
   below the sidebar is added before `adopt_sidebar`. Closing the UI browser destroys
