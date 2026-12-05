@@ -171,13 +171,27 @@ const strokeMs = (length: number) => Math.max((length / PEN_SPEED) * 1000, 60);
 /** The pause while the pen is lifted and moved to where the next stroke starts. */
 const LIFT_MS = 45;
 
-/** How long writing `word` takes, in milliseconds. */
-const writingMs = (word: string) =>
+/**
+ * The longest a word takes to write, in milliseconds: a long word ("passwords") is
+ * written faster than the hand's pace, so a step's heading is never still moving well
+ * after the step is ready to be used.
+ */
+const MAX_WRITING_MS = 2400;
+
+/** How long writing `word` takes at the hand's pace, in milliseconds. */
+const handMs = (word: string) =>
   HANDWRITING[word]!.strokes.reduce((ms, s) => ms + (s.lift ? LIFT_MS : 0) + strokeMs(s.length), 0);
+
+/** The factor `word`'s pauses and strokes are scaled by: at most 1, to fit `MAX_WRITING_MS`. */
+const pace = (word: string) => Math.min(1, MAX_WRITING_MS / handMs(word));
+
+/** How long writing `word` takes, in milliseconds. */
+const writingMs = (word: string) => handMs(word) * pace(word);
 
 /**
  * A word written by hand (handwriting.ts): its outline is uncovered along the pen's
- * strokes, one after the other, at the speed of a hand. The strokes are animated
+ * strokes, one after the other, at the speed of a hand (faster for a long word, see
+ * `MAX_WRITING_MS`). The strokes are animated
  * through the Web Animations API, which needs no style attribute; when the last one
  * ends the mask goes, so whatever the strokes missed shows too. With reduced motion
  * the word is simply there.
@@ -191,9 +205,10 @@ function Written(props: { word: string; class?: string; delay?: number }) {
   onMount(() => {
     if (still) return;
     let delay = props.delay ?? 0;
+    const scale = pace(props.word);
     hand.strokes.forEach((stroke, i) => {
-      if (stroke.lift) delay += LIFT_MS;
-      const duration = strokeMs(stroke.length);
+      if (stroke.lift) delay += LIFT_MS * scale;
+      const duration = strokeMs(stroke.length) * scale;
       // An even pace along the stroke, as a hand keeps; only the word's first stroke
       // starts gently and its last one comes to rest.
       const easing = i === 0 ? "ease-in" : i === hand.strokes.length - 1 ? "ease-out" : "linear";
