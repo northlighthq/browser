@@ -55,11 +55,13 @@ export function PasswordSheet(props: { token: number; body: SheetCard }) {
       }}
     >
       <span class="grabber" aria-hidden="true" />
-      <Switch>
-        <Match when={props.body.card === "vault" && props.body}>{(b) => <VaultBody token={props.token} body={b()} />}</Match>
-        <Match when={props.body.card === "save" && props.body}>{(b) => <SaveBody token={props.token} body={b()} />}</Match>
-        <Match when={props.body.card === "saved" && props.body}>{(b) => <SavedBody token={props.token} body={b()} />}</Match>
-      </Switch>
+      <div class="password-sheet-body">
+        <Switch>
+          <Match when={props.body.card === "vault" && props.body}>{(b) => <VaultBody token={props.token} body={b()} />}</Match>
+          <Match when={props.body.card === "save" && props.body}>{(b) => <SaveBody token={props.token} body={b()} />}</Match>
+          <Match when={props.body.card === "saved" && props.body}>{(b) => <SavedBody token={props.token} body={b()} />}</Match>
+        </Switch>
+      </div>
     </section>
   );
 }
