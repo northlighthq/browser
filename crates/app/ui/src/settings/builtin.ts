@@ -2,12 +2,11 @@
 // orders them by their `order`.
 
 import "./appearance";
-import "./startup";
+import "./general";
 import "./search";
-import "./downloads";
 import "./privacy";
+import "./blocking";
+import "./security";
 import "./containers";
-import "./memory";
-import "./import";
 import "./chromium";
 import "./backups";

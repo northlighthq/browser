@@ -465,6 +465,65 @@ label.setting:hover {
   box-shadow: inset 0 0 0 5px var(--ui-accent);
 }
 
+/* A list of choices under the question it answers (`ChoiceItem`): the rows reach the
+   card's edges as the other rows do, so their dots line up with the question's text. */
+.choice-setting > .choices {
+  margin: 0 -10px;
+}
+
+/* The question before an action that removes something (`ConfirmRow`): it opens under
+   the control that asked, across the whole row. */
+.confirm-row {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 2px 0 4px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bad-wash);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
+  animation: confirm-in 220ms var(--ease-out);
+}
+
+.confirm-text {
+  flex: 1 1 240px;
+  color: var(--text);
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+@keyframes confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* The option that waits for the question's answer. */
+.choice.asking .choice-dot {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+
+/* A section's small print (`SettingsSection::footer`). */
+.settings-footer {
+  margin: 8px 12px 0;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confirm-row {
+    animation: none;
+  }
+}
+
 .range {
   flex: 1;
   accent-color: var(--ui-accent);

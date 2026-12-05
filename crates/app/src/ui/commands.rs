@@ -604,7 +604,7 @@ pub enum Command {
         id: u32,
         answer: crate::security::scam::WarningAnswer,
     },
-    /// Replaces the scam-protection choices (Settings, Privacy); they apply at once.
+    /// Replaces the scam-protection choices (Settings, Security); they apply at once.
     SetScamProtection {
         scam: crate::security::scam::Choices,
     },

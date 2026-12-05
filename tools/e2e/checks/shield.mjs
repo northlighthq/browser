@@ -254,9 +254,9 @@ export const scriptletsRefuseWrongHash = check("a scriptlet file that is not the
   await command({ cmd: "set_settings_open", open: true });
   try {
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.includes("Privacy")).click()`);
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.includes("Ad blocking")).click()`);
     const shown = await waitFor("the scriptlet status", () =>
-      ui.eval(`document.querySelector("[data-setting='privacy/scriptlets-status']")?.innerText ?? ""`));
+      ui.eval(`document.querySelector("[data-setting='blocking/scriptlets-status']")?.innerText ?? ""`));
     if (!shown.includes("Not in use") || !shown.includes("does not match the reviewed")) throw new Error(`the settings show ${JSON.stringify(shown)}`);
   } finally {
     await command({ cmd: "set_settings_open", open: false });

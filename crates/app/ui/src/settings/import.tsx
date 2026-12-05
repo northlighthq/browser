@@ -1,5 +1,5 @@
-// Import: bookmarks, passwords, open tabs, cookies and settings from another browser on
-// this computer. The browser decides everything (`shell::importer`): this page lists
+// Import, the first section of "Import & backups" (backups.tsx): bookmarks, passwords,
+// open tabs, cookies and settings from another browser on this computer. The browser decides everything (`shell::importer`): this page lists
 // what it was sent and reports what the user chose. Nothing is read before the user
 // reviewed what will be read and pressed "Import".
 
@@ -8,8 +8,7 @@ import type { ImportAction } from "../bindings/ImportAction";
 import type { UiImport } from "../bindings/UiImport";
 import type { UiImportProfile } from "../bindings/UiImportProfile";
 import { ask } from "../app/bridge";
-import { FolderOpenIcon } from "../components/icons";
-import { registerCategory, type SettingsSection } from "./registry";
+import type { SettingsSection } from "./registry";
 
 const [state, setState] = createSignal<UiImport | null>(null);
 /** A command the browser could not take; its refusal also comes with the next state. */
@@ -330,15 +329,16 @@ function ImportCategory() {
 
 // Read no state: the settings view draws a category's items again whenever what its
 // `sections` read changes, which would lose what is typed.
-const SECTIONS: SettingsSection[] = [
-  { items: [{ kind: "custom", id: "import", label: "Import", render: () => <ImportCategory /> }] },
-];
-
-registerCategory({
-  id: "import",
-  title: "Import",
-  description: "Bring bookmarks, passwords, tabs, cookies and settings from another browser.",
-  icon: FolderOpenIcon,
-  order: 58,
-  sections: () => SECTIONS,
-});
+/** Importing from another browser, as a section of its own. */
+export const IMPORT_SECTION: SettingsSection = {
+  title: "From another browser",
+  items: [
+    {
+      kind: "custom",
+      id: "import",
+      label: "Import from another browser",
+      keywords: "chrome chromium brave edge vivaldi opera firefox librewolf zen floorp bookmarks passwords cookies tabs",
+      render: () => <ImportCategory />,
+    },
+  ],
+};

@@ -184,7 +184,7 @@ const STEPS: Step[] = [
     title: "Blocked by default",
     lead:
       "What the browser does for you without asking, and one choice that downloads code from another project. Each " +
-      "of these can be changed in Settings, Privacy.",
+      "of these can be changed in the settings.",
     body: () => (
       <>
         <Summary />

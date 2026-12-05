@@ -30,6 +30,122 @@ function ItemText(props: { item: Base }) {
   );
 }
 
+/**
+ * Options as a list, one row each with its note. An option with `confirm` is chosen
+ * only after the user confirms, in a row that opens under it and says what choosing it
+ * removes; Escape or Cancel keeps the current choice.
+ */
+export function ChoiceList(props: {
+  label: string;
+  options: { value: string; label: string; note?: string | undefined; confirm?: string | undefined }[];
+  value: string;
+  set: (value: string) => void;
+}) {
+  const [asking, setAsking] = createSignal<string | null>(null);
+  const choose = (o: { value: string; confirm?: string | undefined }) => {
+    if (o.value === props.value) return setAsking(null);
+    if (o.confirm) return setAsking(o.value);
+    setAsking(null);
+    props.set(o.value);
+  };
+  return (
+    <div class="choices" role="radiogroup" aria-label={props.label}>
+      <For each={props.options}>
+        {(o) => (
+          <>
+            <button
+              type="button"
+              class="choice"
+              classList={{ selected: props.value === o.value, asking: asking() === o.value }}
+              role="radio"
+              aria-checked={props.value === o.value}
+              onClick={() => choose(o)}
+            >
+              <span class="choice-dot" />
+              <span class="setting-text">
+                <span class="setting-label">{o.label}</span>
+                <Show when={o.note}>
+                  <span class="setting-note">{o.note}</span>
+                </Show>
+              </span>
+            </button>
+            <Show when={asking() === o.value && o.confirm}>
+              {(question) => (
+                <ConfirmRow
+                  text={question()}
+                  action={o.label}
+                  onConfirm={() => {
+                    setAsking(null);
+                    props.set(o.value);
+                  }}
+                  onCancel={() => setAsking(null)}
+                />
+              )}
+            </Show>
+          </>
+        )}
+      </For>
+    </div>
+  );
+}
+
+/**
+ * The question before an action that removes something: what goes, then Cancel and the
+ * action. It takes the keyboard on Cancel, so that Enter right after the click that
+ * opened it does not confirm; Escape cancels.
+ */
+export function ConfirmRow(props: { text: string; action: string; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <div
+      class="confirm-row"
+      role="alertdialog"
+      aria-label={props.text}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        props.onCancel();
+      }}
+    >
+      <span class="confirm-text">{props.text}</span>
+      <span class="confirm-actions">
+        <button type="button" class="button" ref={(el) => queueMicrotask(() => el.focus({ preventScroll: true }))} onClick={() => props.onCancel()}>
+          Cancel
+        </button>
+        <button type="button" class="button danger" onClick={() => props.onConfirm()}>
+          {props.action}
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A button for an action that removes or resets something: the first click asks in a
+ * row under it (`ConfirmRow`), the action runs only once confirmed.
+ */
+export function ConfirmButton(props: { label: string; question: string; disabled?: boolean; onConfirm: () => void }) {
+  const [asking, setAsking] = createSignal(false);
+  return (
+    <>
+      <button type="button" class="button" disabled={props.disabled} aria-expanded={asking()} onClick={() => setAsking(!asking())}>
+        {props.label}
+      </button>
+      <Show when={asking()}>
+        <ConfirmRow
+          text={props.question}
+          action={props.label}
+          onConfirm={() => {
+            setAsking(false);
+            props.onConfirm();
+          }}
+          onCancel={() => setAsking(false)}
+        />
+      </Show>
+    </>
+  );
+}
+
 function ChoiceItem(props: { item: Extract<SettingItem, { kind: "choice" }> }) {
   return (
     <Show
@@ -55,26 +171,11 @@ function ChoiceItem(props: { item: Extract<SettingItem, { kind: "choice" }> }) {
         </div>
       }
     >
-      <div class="choices" role="radiogroup" aria-label={props.item.label}>
-        <For each={props.item.options}>
-          {(o) => (
-            <button
-              class="choice"
-              classList={{ selected: props.item.value() === o.value }}
-              role="radio"
-              aria-checked={props.item.value() === o.value}
-              onClick={() => props.item.set(o.value)}
-            >
-              <span class="choice-dot" />
-              <span class="setting-text">
-                <span class="setting-label">{o.label}</span>
-                <Show when={o.note}>
-                  <span class="setting-note">{o.note}</span>
-                </Show>
-              </span>
-            </button>
-          )}
-        </For>
+      {/* The question the options answer, then the options: a list without its label
+          read as several settings. */}
+      <div class="setting column choice-setting">
+        <ItemText item={props.item} />
+        <ChoiceList label={props.item.label} options={props.item.options} value={props.item.value()} set={(v) => props.item.set(v)} />
       </div>
     </Show>
   );
