@@ -38,7 +38,7 @@ pub(super) fn offer(
         });
         if let Some(name) = refused {
             with_shell(|s| {
-                s.notice = Some(format!(
+                s.notices.push(Level::Error, Topic::Passwords, format!(
                     "The password was not saved: logins of the container “{name}” are kept in its own keyring, which is locked."
                 ))
             });
@@ -261,7 +261,13 @@ fn ask_first(w: WindowId, token: u32, goal: Goal) {
     if let Err(e) = open_vault_at(w, goal, Opening::Turn(token)) {
         eprintln!("warning: saved passwords: {e}");
         close_card(token);
-        with_shell(|s| s.notice = Some(capitalized(&format!("the password was not saved: {e}"))));
+        with_shell(|s| {
+            s.notices.push(
+                Level::Error,
+                Topic::Passwords,
+                capitalized(&format!("the password was not saved: {e}")),
+            )
+        });
         push_state();
     }
 }

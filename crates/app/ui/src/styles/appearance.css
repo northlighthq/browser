@@ -52,6 +52,10 @@ body[data-radius-l] .sheet {
   border-radius: var(--radius-l) var(--radius-l) 0 0;
 }
 
+body[data-radius-l] :is(.notice, .notice-page .password-sheet) {
+  border-radius: var(--radius-l);
+}
+
 /* No blur turns the glass off: floating surfaces are opaque. */
 body[data-glass="off"] :is(.suggestions, .site-card, .password-card) {
   background: var(--surface);

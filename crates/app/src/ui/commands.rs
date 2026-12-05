@@ -89,8 +89,12 @@ pub enum Command {
         id: WorkspaceId,
         container: Option<ContainerId>,
     },
-    /// Hides the message the UI shows (see `UiState::notice`).
-    DismissNotice,
+    /// Removes one of the browser's messages (see `UiState::notices`): `id`, or the one
+    /// shown first when it is absent.
+    DismissNotice {
+        #[serde(default)]
+        id: Option<u32>,
+    },
     /// Answers the offer to bring back the tabs a protected container had open when it
     /// was last locked or the browser closed: `restore` opens them; otherwise they stay
     /// sealed and are offered again at the next unlock.
@@ -1160,7 +1164,7 @@ pub fn announced(command: &Command) -> Announced {
             "containers are not in the event catalog: which identities the user keeps apart is not passed on",
         ),
         Command::DeleteContainer { .. } => Emits(&[K::TabClosed]),
-        Command::DismissNotice | Command::DismissUpdateNotice => {
+        Command::DismissNotice { .. } | Command::DismissUpdateNotice => {
             Silent("hides a message in the UI page; nothing in the browser changes")
         }
         Command::RestoreContainerTabs { .. } => Emits(&[K::TabCreated, K::TabActivated]),
@@ -1938,7 +1942,7 @@ mod tests {
                 id: 1,
                 container: None,
             },
-            Command::DismissNotice,
+            Command::DismissNotice { id: Some(1) },
             Command::RestoreContainerTabs {
                 container: 1,
                 restore: true,

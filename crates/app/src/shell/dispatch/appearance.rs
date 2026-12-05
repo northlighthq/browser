@@ -3,9 +3,14 @@
 
 use super::*;
 
-/// Hides the notice the UI shows until it is dismissed.
-pub(super) fn dismiss_notice() -> Result<(), String> {
-    with_shell(|s| s.notice = None);
+/// Removes the browser's message `id`, or the one shown first without an id.
+pub(super) fn dismiss_notice(id: Option<u32>) -> Result<(), String> {
+    if !with_shell(|s| s.notices.dismiss(id)) {
+        return Err(match id {
+            Some(id) => format!("no notice {id}"),
+            None => "no notice to dismiss".to_string(),
+        });
+    }
     push_state();
     Ok(())
 }

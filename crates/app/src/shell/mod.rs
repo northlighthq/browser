@@ -53,6 +53,7 @@ use crate::system::scope;
 use crate::ui::commands::{self, Command};
 use crate::ui::corners::{self, Corner};
 use crate::ui::icon;
+use crate::ui::notices::{self, Level, Topic};
 use crate::ui::surface;
 use crate::ui::theme::{self as looks, Accent, Choice, Corners, Density, Overrides};
 use crate::workspace::session::{

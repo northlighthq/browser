@@ -1,0 +1,448 @@
+/* Notices (notices/host.tsx): the page card under the address bar, the tray stack above
+   the footer and the toast. They float over the tab list, so nothing moves under them,
+   and animate only transform and opacity. */
+
+.notice-region {
+  position: fixed;
+  right: 6px;
+  left: 6px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.notice-region > * {
+  pointer-events: auto;
+}
+
+/* Hangs from the address bar, over the tabs; from the top of the sidebar when the
+   address bar is in the top bar. Above the sheets: it is about the page in view. */
+.notice-page {
+  top: 8px;
+  z-index: 12;
+}
+
+.notice-page.anchored {
+  top: calc(var(--notice-top, 0px) + 8px);
+}
+
+/* Above the footer; under the downloads and workspaces sheets, which the user opened. */
+.notice-tray {
+  bottom: calc(var(--notice-bottom, 0px) + 6px);
+  z-index: 9;
+  flex-direction: column-reverse;
+  gap: 8px;
+}
+
+.notice-frame,
+.notice-stack {
+  position: relative;
+}
+
+/* The card. */
+.notice {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  outline: none;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    inset 0 1px 0 var(--edge-highlight),
+    0 2px 6px var(--shadow-float),
+    0 14px 32px var(--shadow-float);
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+}
+
+.notice.danger {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent),
+    inset 0 1px 0 var(--edge-highlight),
+    0 2px 6px var(--shadow-float),
+    0 14px 32px var(--shadow-float);
+}
+
+/* The page card points at the site it is about: a notch under the address bar's lock. */
+.notice-page.anchored .notice-frame > .notice::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 16px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px 0 0;
+  background: var(--surface);
+  box-shadow:
+    inset 1px 1px 0 var(--hairline),
+    inset 0 1px 0 var(--edge-highlight);
+  transform: rotate(45deg);
+}
+
+.notice-page.anchored .notice-frame > .notice.danger::before {
+  box-shadow: inset 1px 1px 0 color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.notice-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.notice-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--neutral-wash);
+  color: var(--text);
+}
+
+.notice-icon.accent {
+  background: color-mix(in srgb, var(--ui-accent) 18%, transparent);
+  color: var(--ui-accent);
+}
+
+.notice-icon.danger {
+  background: var(--bad-wash);
+  color: var(--danger);
+}
+
+.notice-heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 28px;
+}
+
+.notice-title {
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.notice-sub {
+  color: var(--text-2);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.notice-close {
+  flex: none;
+  margin: -2px -4px 0 0;
+}
+
+.notice-text {
+  margin: 0;
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text-2);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.notice-text.error {
+  color: var(--error);
+}
+
+.notice-remember {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.notice-input {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.notice-input:focus {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* How many wait behind: at the start of the buttons' row. */
+.notice-more {
+  margin-right: auto;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+/* A stopped address offers its ways on one per line, the way back first; going on to
+   the address anyway is a quiet link under them. */
+.notice-actions.stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.notice-actions.stacked .button {
+  overflow-wrap: anywhere;
+}
+
+/* An answer that throws something away, beside the others, says so quietly. */
+.notice .button.notice-quiet {
+  margin-right: auto;
+  background: none;
+  color: var(--text-3);
+}
+
+.notice .button.notice-quiet:hover {
+  color: var(--danger);
+}
+
+.notice-anyway {
+  align-self: center;
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: calc(11.5px * var(--ui-scale));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.notice-anyway:hover {
+  color: var(--text);
+}
+
+/* What a warning is about, as written: a command a page copied. */
+.warning-detail {
+  display: block;
+  max-height: 6em;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bad-wash);
+  color: var(--text);
+  font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The tray's stack: edges of the notices waiting behind the first one peek above it. */
+.notice-stack {
+  isolation: isolate;
+}
+
+.notice-stack.behind-1::before,
+.notice-stack.behind-2::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  left: 10px;
+  z-index: 0;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 2px 6px var(--shadow-float);
+  pointer-events: none;
+}
+
+.notice-stack.behind-1::before {
+  top: -6px;
+  opacity: 0.85;
+  transform: scaleX(0.96);
+}
+
+.notice-stack.behind-2::after {
+  top: -11px;
+  opacity: 0.6;
+  transform: scaleX(0.9);
+}
+
+/* The toast: one line with its action, until the browser takes it away. */
+.notice-toast {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 4px 4px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 6px 16px var(--shadow-status);
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.notice-toast-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notice-toast .button {
+  flex: none;
+}
+
+/* The compact sidebar shows a page or tray notice once it peeks wide (sidebar/peek.ts),
+   never squeezed into its icons' width; it has room for the toast's action only, whose
+   title says the rest. */
+body.compact .notice-page,
+body.compact .notice-stack {
+  visibility: hidden;
+}
+
+body.compact .notice-toast {
+  padding: 4px;
+}
+
+body.compact .notice-toast-text {
+  display: none;
+}
+
+/* A password card in the page's place: the card's own body, at the sidebar's width. */
+.notice-page .password-sheet {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  min-height: 0;
+  max-height: calc(100vh - var(--notice-top, 0px) - 24px);
+  padding: 12px;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    inset 0 1px 0 var(--edge-highlight),
+    0 2px 6px var(--shadow-float),
+    0 14px 32px var(--shadow-float);
+  animation: notice-drop 260ms var(--ease-out) both;
+  transition: none;
+}
+
+.notice-page .password-sheet::after,
+.notice-page .password-sheet > .grabber {
+  display: none;
+}
+
+.notice-page .password-sheet.closing {
+  animation: notice-lift 150ms ease-in forwards;
+}
+
+/* Motion: the page card drops from the address bar, a tray card rises from the footer
+   and the card that replaces a dismissed one comes forward from behind it. A copy of
+   a card that went fades on its own (`leaveWithGhost`), so these never wait. */
+.notice-frame {
+  transform-origin: 21px 0;
+  animation: notice-drop 260ms var(--ease-out) both;
+}
+
+.notice-stack {
+  transform-origin: 50% 0;
+  animation: notice-rise 300ms var(--ease-out) both;
+}
+
+.notice-stack.promoted {
+  animation-name: notice-forward;
+}
+
+.notice-toast {
+  animation: notice-rise 220ms var(--ease-out) both;
+}
+
+.leaving {
+  animation: none !important;
+  pointer-events: none;
+}
+
+.notice-tray > .leaving {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.notice-page > .leaving {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+}
+
+@keyframes notice-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+}
+
+@keyframes notice-lift {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes notice-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+
+@keyframes notice-forward {
+  from {
+    opacity: 0.6;
+    transform: translateY(-9px) scale(0.95);
+  }
+}
+
+@keyframes notice-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-frame,
+  .notice-stack,
+  .notice-stack.promoted,
+  .notice-toast,
+  .notice-page .password-sheet {
+    animation-name: notice-fade;
+    animation-duration: 120ms;
+  }
+}

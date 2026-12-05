@@ -6,7 +6,7 @@
 import { Match, Show, Switch } from "solid-js";
 import type { UiCard } from "../../bindings/UiCard";
 import { CheckIcon, LockIcon, WarningIcon } from "../../components/icons";
-import { SheetHead } from "../../sheets/prompt";
+import { NoticeHead as SheetHead } from "../../notices/card";
 import { act } from "./state";
 
 /** The browser's reason, which starts in lower case, as a sentence. */

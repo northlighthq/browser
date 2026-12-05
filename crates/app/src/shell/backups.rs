@@ -165,7 +165,10 @@ pub(super) fn start(root: std::path::PathBuf, at_start: Vec<String>) {
             1 => String::new(),
             n => format!(" Settings, Backups lists {} more.", n - 1),
         };
-        with_shell(|s| s.notice = Some(format!("{first}.{more}")));
+        with_shell(|s| {
+            s.notices
+                .push(Level::Error, Topic::Backups, format!("{first}.{more}"))
+        });
     }
     with_shell(|s| s.backups.at_start = at_start);
     let (sender, receiver) = mpsc::channel::<Job>();

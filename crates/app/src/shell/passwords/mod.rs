@@ -408,7 +408,7 @@ fn auto_lock() {
             s.passwords.message = Some(text.into());
             // Tabs that vanish from the window need a reason the user sees there.
             if closes_tabs {
-                s.notice = Some(text.into());
+                s.notices.push(Level::Info, Topic::Passwords, text);
             }
         });
         lock_keyrings(None);
@@ -506,7 +506,11 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
             eprintln!("warning: {text}");
             with_shell(|s| {
                 s.passwords.message = Some(text.clone());
-                s.notice = Some(capitalized(text.trim_end_matches('.')));
+                s.notices.push(
+                    Level::Error,
+                    Topic::Passwords,
+                    capitalized(text.trim_end_matches('.')),
+                );
             });
             push_state();
         }
