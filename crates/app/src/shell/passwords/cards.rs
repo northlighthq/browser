@@ -146,11 +146,13 @@ pub(in crate::shell) fn card_action(
     token: u32,
     action: CardAction,
 ) -> Result<(), String> {
+    // Tokens are shared by every window: a card takes actions only from the page of the
+    // window that shows it.
     let acting = with_shell(|s| {
         s.passwords
             .card
             .as_ref()
-            .filter(|c| c.token == token && c.open)
+            .filter(|c| c.token == token && c.open && c.window == w)
             .map(|c| match &c.kind {
                 CardKind::Vault(v) => {
                     Acting::Vault(v.step, v.op, matches!(v.goal, Goal::Create { .. }))
@@ -527,7 +529,7 @@ pub(in crate::shell) fn layout_card(
             .passwords
             .card
             .as_ref()
-            .filter(|c| c.token == token && c.open)?;
+            .filter(|c| c.token == token && c.open && c.window == w)?;
         // A sheet is drawn in the sidebar; the UI page never asks to place it.
         let CardAnchor::Field(f) = card.anchor else {
             return None;

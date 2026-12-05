@@ -1130,6 +1130,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Password cards stay in their window: a card takes answers only from the window that
+  shows it, a save offered in another window's tab gets a card of its own there instead
+  of taking over the open one, and a revealed or copied password goes only to the
+  window that asked for it, not to the one that has the focus. If that window closed,
+  the password is dropped and the settings say so.
 - Closing a window while its card waits for a security key's or the TPM's PIN (or for
   a touch, or for the system's access dialog) stops that step. Before, the key vault
   kept waiting for it: keyrings no longer locked, logins were neither filled nor saved

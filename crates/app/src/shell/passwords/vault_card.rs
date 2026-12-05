@@ -691,7 +691,12 @@ pub(super) fn finish_vault_card(w: WindowId) {
         Then::Reveal(id) | Then::Copy(id) => {
             let copy = matches!(then, Then::Copy(_));
             if let Ok(store) = login_store(id) {
-                let op = next_op(if copy { After::Copy } else { After::Reveal(id) });
+                // The answer goes to this card's window, whichever window has the focus then.
+                let op = next_op(if copy {
+                    After::Copy(w)
+                } else {
+                    After::Reveal(id, w)
+                });
                 submit(Job::Logins {
                     op,
                     store,
