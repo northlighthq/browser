@@ -664,6 +664,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- On Linux the `browser` executable finds `libcef.so` in its own directory, so a build
+  starts without `LD_LIBRARY_PATH`.
 - The browser is free software under the GNU GPL, version 3 or later; the plugin and
   theme kit (`ipc`, `package`, `devkit`, `theme`, `host`, the JavaScript SDK) is under
   MIT OR Apache-2.0, so plugins and themes can use any license.
