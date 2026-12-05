@@ -232,7 +232,6 @@ struct SubmitCheck {
     submitted: capture::Submitted,
 }
 
-/// What a card on the surface shows.
 /// Window `w` is gone: a card it showed goes with it.
 pub(super) fn window_gone(s: &mut Shell, w: WindowId) {
     if s.passwords.card.as_ref().is_some_and(|c| c.window == w) {
@@ -249,6 +248,7 @@ pub(super) fn card_window(s: &mut Shell) -> WindowId {
     }
 }
 
+/// What a card on the surface shows.
 struct Card {
     token: u32,
     // The window whose surface shows the card.
