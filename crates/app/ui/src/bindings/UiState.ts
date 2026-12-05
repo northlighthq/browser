@@ -26,10 +26,10 @@ import type { UiShortcutNotice } from "./UiShortcutNotice";
 import type { UiSkipNotice } from "./UiSkipNotice";
 import type { UiSuggestion } from "./UiSuggestion";
 import type { UiTab } from "./UiTab";
-import type { UiUpdateNotice } from "./UiUpdateNotice";
-import type { UiUpdateStale } from "./UiUpdateStale";
 import type { UiTheme } from "./UiTheme";
 import type { UiThemes } from "./UiThemes";
+import type { UiUpdateNotice } from "./UiUpdateNotice";
+import type { UiUpdateStale } from "./UiUpdateStale";
 import type { UiWarning } from "./UiWarning";
 import type { Workspace } from "./Workspace";
 
@@ -73,7 +73,8 @@ skipNotice: UiSkipNotice | null,
 /**
  * This window's "Clear" closed tabs a moment ago; its Undo reopens them.
  */
-clearNotice: UiClearNotice | null, /**
+clearNotice: UiClearNotice | null, 
+/**
  * A newer release exists (see `update_check`).
  */
 update: UiUpdateNotice | null, 
