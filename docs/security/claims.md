@@ -416,6 +416,25 @@ Every protection decides from data in the browser process; none sends anything.
 | Checking an address against the threat lists sends nothing. | Verified by construction (the check reads the stored copy in memory; no code path sends the address) | `shield::threat_of`; the idle check covers the default profile, where the phishing list's own download is the only threat-list request (UNVERIFIED: not run since it became a default) |
 | The removal happens before the user can paste. | Not claimed | The clipboard is emptied as soon as the report arrives and again 500 ms later; a paste in between still gets the command. Clipboard history managers may keep a copy. |
 
+## Scriptlets (`docs/adr/0054-scriptlets-downloaded-on-request.md`)
+
+Scriptlets run code from uBlock Origin's release in the main world of the sites its lists
+name. These claims are about which code runs, from where and with what arguments; the
+code itself is uBlock Origin's, reviewed by hand before it is pinned or signed, and no
+test proves it harmless.
+
+| Claim | Status | Tests |
+|---|---|---|
+| Nothing is downloaded and no scriptlet runs before the user turns scriptlets on; with the default settings the browser makes no request to uBlock Origin's repository. | Verified | `scriptlets::tests::nothing_is_fetched_while_the_feature_is_off`; "scriptlet code is not downloaded before scriptlets are turned on, and none runs"; `tools/privacy/idle-check.mjs` allows only the catalog's list hosts |
+| Scriptlet code is used only if every file's SHA-256 is the reviewed one (built in for uBlock Origin 1.77.4, or listed by a manifest signed with the project's key); one wrong file refuses the whole set, keeps the previous set and is shown in the settings; stored files are checked again each time they are read. | Verified | `scriptlets::tests::files_are_accepted_only_with_their_reviewed_hash`, `a_download_with_one_wrong_file_stores_nothing_and_keeps_the_previous_set`, `stored_files_are_checked_again_when_read`, `a_refused_download_is_shown_and_leaves_scriptlets_off`; "a scriptlet file that is not the reviewed one is refused, and the settings say why" |
+| Files are fetched by commit, over HTTPS, from uBlock Origin's repository only; the end-to-end test's other source is refused on the real profile. | Verified | `scriptlets::tests::the_pinned_release_lists_every_file_once_with_a_hash`, `the_test_source_replaces_the_pinned_release`; `guard::tests::refuses_every_dangerous_switch_on_real_profile` (`--test-scriptlet-resources`) |
+| A manifest of reviewed releases is accepted only with a valid signature by the key built into the browser, with strictly parsed fields, unexpired, and never older than one accepted before; none is fetched while no key is configured. | Verified (no key is configured in this build) | `package::resources::tests::a_signed_manifest_opens_with_the_project_key_only`, `refuses_hostile_fields`, `freshness_refuses_expired_and_rolled_back_manifests`; `scriptlets::tests::manifest::*` |
+| Scriptlets that uBlock Origin marks as needing trust (and any named `trusted-`) run only from rules in uBlock Origin's own lists (uBlock filters, Quick fixes), never from another list. | Verified | `scriptlets::tests::trusted_scriptlets_run_only_from_ublock_origins_own_lists`; the end-to-end fixture's EasyList rule for a trusted scriptlet does not run |
+| A filter rule's arguments reach the scriptlet as string values only, whatever quotes, backslashes, backticks, script tags or line separators they contain. | Verified | `scriptlets::tests::hostile_arguments_stay_strings`; `modules::tests::refuses_a_scriptlet_that_is_not_a_plain_function` (the engine's escaping applies only to plain functions, so nothing else is accepted) |
+| Scriptlets run only in frames of the sites their rules name, never when blocking is off or the site is allowed, never in the UI page, DevTools or the browser's own pages, and leave none of their functions or variables in the page's global scope. | Verified | `scriptlets::tests::scriptlets_are_selected_per_site`; "scriptlets run in the page's world, before its first script while its renderer stays and late in a new one, only on the site their rules name", "allowing a site or turning scriptlets off stops them from the next page" |
+| Scriptlets run before the page's first script. | Verified only when the page's renderer already showed the site (links within a site, reloads); not claimed for the first page of a site reached from another site or opened in a new tab, where they run late (ADR 0054) | "scriptlets run in the page's world, before its first script while its renderer stays and late in a new one, only on the site their rules name" |
+| Scriptlets remove YouTube's video ads. | Not claimed | No repeatable test: the end-to-end test uses fixture scriptlets; the late case above applies to the first YouTube page opened from another site |
+
 ## Importing from other browsers (`crates/import`, `docs/adr/0046-importing-from-other-browsers.md`)
 
 Settings › Import (Linux). Unit tests: `cargo test -p import`, `cargo test -p app --lib

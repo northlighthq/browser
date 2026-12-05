@@ -86,13 +86,20 @@ Chrome's or Google's user interface.
   rules that refuse unreadable values, and exportable as `theme.json`
   (`docs/themes.md`). Web pages are never themed.
 - Ad and tracker blocking with Brave's adblock engine: network requests are blocked and
-  matched page elements are hidden (cosmetic filtering; scriptlets are not supported).
-  EasyList and EasyPrivacy are on by default; uBlock filters and regional lists can be
-  turned on in the settings. Lists are downloaded over HTTPS on first start, checked,
-  kept in the profile and refreshed daily; no list ships with the browser, so a first
-  start without network blocks nothing until a download succeeds. The shield in the
-  address bar counts blocked requests and allows ads on a site for the session. See
+  matched page elements are hidden (cosmetic filtering). EasyList and EasyPrivacy are on
+  by default; uBlock filters, Quick fixes and regional lists can be turned on in the
+  settings. Lists are downloaded over HTTPS on first start, checked, kept in the profile
+  and refreshed daily; no list ships with the browser, so a first start without network
+  blocks nothing until a download succeeds. The shield in the address bar counts blocked
+  requests and allows ads on a site for the session. See
   `docs/adr/0011-cosmetic-filtering-and-filter-list-updates.md`.
+- Scriptlets (`##+js(...)` rules, which remove YouTube's video ads in uBlock Origin), off
+  by default: when turned on in the first-run flow or in Settings › Privacy, the browser
+  downloads uBlock Origin's scriptlets (GPLv3, by the uBlock Origin authors) from its
+  GitHub repository at one reviewed commit and uses them only if every file's SHA-256 is
+  the reviewed one. They run before the page's scripts when its renderer already showed
+  the site, and late on the first page of a site reached from another site or in a new
+  tab. See `docs/adr/0054-scriptlets-downloaded-on-request.md`.
 
 - Permission requests (camera, microphone, screen, notifications, clipboard, multiple
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once

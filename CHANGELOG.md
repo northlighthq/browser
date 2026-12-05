@@ -7,6 +7,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
+  to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
+  GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
+  lists name in those sites' pages, for example to remove the ads in YouTube's videos.
+  Turning them on also turns on the uBlock filters and Quick fixes lists; turning them
+  off deletes the downloaded code. They run before the page's own scripts when the tab
+  already showed the site, and later, once the page has started, on the first page of a
+  site reached from another site or opened in a new tab. Scriptlets that need an
+  isolated world, and `$redirect` rules' surrogates, are not supported.
+- "uBlock filters – Quick fixes" in the filter lists, off by default.
+- `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
+  browser will accept scriptlet updates from once the project configures a key.
+
 - More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
   menus, opens a window with its own sidebar, tabs and layout. Each window shows one
   workspace of its own; workspaces, groups and containers are shared by all windows.
@@ -1110,6 +1123,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Scriptlet code is accepted only if the SHA-256 of every file matches the reviewed
+  uBlock Origin release built into the browser (1.77.4); a file that does not match is
+  refused with a message in the settings, and the stored files are checked again each
+  time they are read. Scriptlets that uBlock Origin marks as needing trust run only
+  from uBlock Origin's own lists, and filter arguments reach scriptlets only as strings.
 - With a libcef built with the browser's keyboard lock patch, no page can lock the
   keyboard (`navigator.keyboard.lock()` is refused), so the browser's shortcuts and
   Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
