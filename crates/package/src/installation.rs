@@ -1,14 +1,15 @@
-//! The installation's root-owned configuration and state: the update mode the user
-//! chose (`/etc/<name>/update.conf`) and what the updater keeps between runs
-//! (`/var/lib/<name>/state.json`): the installed version, the last accepted release
-//! manifest's serials, and the last check's time and outcome.
+//! The formats of an AppImage installation's root-owned configuration and state: the
+//! update mode the user chose (`/etc/<name>/update.conf`) and what the root-owned
+//! updater keeps between runs (`/var/lib/<name>/state.json`): the installed version,
+//! the last accepted release manifest's serials, and the last check's time and outcome
+//! (`docs/adr/0058-*`).
 //!
-//! Both files are written by root only and readable by everyone, so the browser can
-//! show them (Settings, Privacy). The state file is also the mark that the updater made
-//! the installation: without it, the updater refuses to touch `/opt/<name>`, which a
-//! package manager may own.
+//! Both files are written by root only and readable by everyone. The updater writes
+//! them and the browser reads them (Settings), with this one parser. The state file is
+//! also the mark that the updater made the installation: without it, the updater
+//! refuses to touch `/opt/<name>`, which a package manager may own.
 
-use package::releases::Seen;
+use crate::releases::Seen;
 use serde::{Deserialize, Serialize};
 
 /// How releases reach this installation.
@@ -50,9 +51,8 @@ pub const MAX_FILE: usize = 16 * 1024;
 /// The configuration file's contents for `mode`.
 pub fn config_text(mode: Mode) -> String {
     format!(
-        "# Written by {name}'s updater; change it in the browser's settings.\nmode = {}\n",
-        mode.name(),
-        name = crate::NAME
+        "# Written by the browser's updater; change it in the browser's settings.\nmode = {}\n",
+        mode.name()
     )
 }
 
@@ -68,19 +68,19 @@ pub fn parse_config(text: &str) -> Result<Mode, String> {
         let Some((key, value)) = line.split_once('=') else {
             return Err(format!(
                 "the update configuration has the line {}",
-                crate::quoted(line)
+                quoted(line)
             ));
         };
         if key.trim() != "mode" {
             return Err(format!(
                 "the update configuration has the unknown key {}",
-                crate::quoted(key.trim())
+                quoted(key.trim())
             ));
         }
         let parsed = Mode::from_name(value.trim()).ok_or_else(|| {
             format!(
                 "the update configuration's mode {} is not silent, ask or notify",
-                crate::quoted(value.trim())
+                quoted(value.trim())
             )
         })?;
         if mode.replace(parsed).is_some() {
@@ -88,6 +88,12 @@ pub fn parse_config(text: &str) -> Result<Mode, String> {
         }
     }
     mode.ok_or_else(|| "the update configuration names no mode".to_string())
+}
+
+/// `text` quoted for an error message, cut short and with control characters escaped.
+fn quoted(text: &str) -> String {
+    let short: String = text.chars().take(100).collect();
+    format!("{short:?}")
 }
 
 /// What the updater keeps between runs.

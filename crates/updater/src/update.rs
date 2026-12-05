@@ -24,7 +24,7 @@ use crate::install::{self, Host, Staging};
 use crate::net::Net;
 use crate::source::Source;
 use crate::squashfs::{FileSource, Source as _};
-use crate::state::{Mode, State};
+use package::installation::{Mode, State};
 use package::key::SIGNATURE_LEN;
 use package::releases::{
     self, Kind, MAX_ARTIFACT_SIZE, MAX_DELEGATION_LIFETIME, MAX_EMBEDDED_TRAILER, MAX_MANIFEST,

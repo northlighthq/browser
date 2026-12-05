@@ -9,10 +9,10 @@
 //! updater uninstall                     remove the installation
 //! ```
 
+use package::installation::Mode;
 use std::process::ExitCode;
 use updater::install::{self, Host, Layout};
 use updater::net::Http;
-use updater::state::Mode;
 use updater::update::{self, Outcome};
 
 const USAGE: &str = "usage: updater install <silent|ask|notify> < AppImage

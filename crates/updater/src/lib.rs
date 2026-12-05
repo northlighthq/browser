@@ -29,7 +29,6 @@ pub mod install;
 pub mod net;
 pub mod source;
 pub mod squashfs;
-pub mod state;
 pub mod update;
 
 /// The product's name: the install directory `/opt/<NAME>`, the command, the desktop

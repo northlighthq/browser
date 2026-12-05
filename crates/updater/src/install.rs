@@ -14,8 +14,8 @@
 //! mode and its own state, each by writing a new file and renaming it over the old.
 
 use crate::appimage::{self, MANIFEST, Unpacked};
-use crate::state::{self, Mode, State};
 use crate::{DISPLAY_NAME, NAME};
+use package::installation::{self as state, Mode, State};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
