@@ -1,4 +1,4 @@
-//! The browser's side of SponsorBlock (`docs/adr/0053-sponsorblock.md`): which video a
+//! The browser's side of SponsorBlock (`docs/adr/0055-sponsorblock.md`): which video a
 //! tab shows, the lookups and their answers, the segments each tab's renderer was sent,
 //! and the notice with its Undo after a skip.
 //!

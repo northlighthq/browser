@@ -1,4 +1,4 @@
-# 0053. Skipping SponsorBlock segments on YouTube
+# 0055. Skipping SponsorBlock segments on YouTube
 
 Status: Proposed
 Date: 2026-12-05
@@ -119,8 +119,9 @@ and make its host count as YouTube's (over http too).
   commercially with it on, needs the SponsorBlock author's permission ("contact me with
   your reason", `https://sponsor.ajay.app/database`). The settings show the attribution
   "Segment data from SponsorBlock, sponsor.ajay.app, CC BY-NC-SA 4.0". The browser does
-  not redistribute the data: answers live in memory only. Revisit before any commercial
-  distribution.
+  not redistribute the data: answers live in memory only. The browser's own licence
+  (GPL-3.0-or-later, ADR 0053) covers the code, not the data, and changes none of these
+  terms. Revisit before any commercial distribution.
 - sponsor.ajay.app learns, while the feature is on, that this IP address watches one of
   about seven videos sharing a 5-character prefix, when, and a fixed `ureq` User-Agent.
   It never learns the address, the account or cookies. A network observer sees a

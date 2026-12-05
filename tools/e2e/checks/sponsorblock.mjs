@@ -1,4 +1,4 @@
-// SponsorBlock (docs/adr/0053-sponsorblock.md): skipping marked segments of videos on
+// SponsorBlock (docs/adr/0055-sponsorblock.md): skipping marked segments of videos on
 // watch pages, against the fake API and watch pages of lib/fixtures.mjs. Every launch
 // passes --sponsorblock-api and --sponsorblock-video-host, so lookups reach the fake
 // server only and its host counts as YouTube's.

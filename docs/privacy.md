@@ -33,7 +33,7 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | `easylist.to` | Our own filter-list download (ADR 0011), outside Chromium's network stack: invisible in the NetLog, seen in `strace` | First start, then daily | Settings, Privacy, filter lists | Ours |
 | `malware-filter.gitlab.io` | Our own threat-list download (ADR 0033), like the filter lists: the Phishing URL Blocklist, on by default since 2026-12-02, after these runs | First start, then daily | Settings, Privacy, threat lists | Ours (UNVERIFIED in a run: the idle check allows it as a catalog host) |
 | `cdn.jsdelivr.net`, and `malware-filter.gitlab.io` for the Malicious URL Blocklist | The other threat lists' downloads, off by default | Daily, only once the user turns one on | Settings, Privacy, threat lists | Ours |
-| `sponsor.ajay.app` | Our own SponsorBlock lookup (ADR 0053), off by default, outside Chromium's network stack like the filter lists: `GET /api/skipSegments/<5 hex characters of SHA-256(video id)>?categories=[...]`, no cookie, `Referer` or `Origin` | Only once the user turns it on: when a tab's main frame shows a YouTube watch page whose video was not looked up in the last 30 minutes (60 s after a failure), and for open watch pages when it is turned on | Settings, Privacy, "Sponsored segments on YouTube" | Ours (added after these runs) |
+| `sponsor.ajay.app` | Our own SponsorBlock lookup (ADR 0055), off by default, outside Chromium's network stack like the filter lists: `GET /api/skipSegments/<5 hex characters of SHA-256(video id)>?categories=[...]`, no cookie, `Referer` or `Origin` | Only once the user turns it on: when a tab's main frame shows a YouTube watch page whose video was not looked up in the last 30 minutes (60 s after a failure), and for open watch pages when it is turned on | Settings, Privacy, "Sponsored segments on YouTube" | Ours (added after these runs) |
 
 Not observed in these runs, with their control (from Chromium's source at the 158 tag;
 see section 3): variations seed (off in unbranded builds unless
@@ -355,7 +355,7 @@ note, then default). Notes are kept to one line, so each switch stays beside its
 - A line without a switch: "Safe Browsing is not available — Google refuses its updates
   in this browser. The filter lists block some malicious sites".
 
-**Sponsored segments on YouTube** (ADR 0053; last)
+**Sponsored segments on YouTube** (ADR 0055; last)
 
 - *Skip segments marked on SponsorBlock* — "While a YouTube video is open, sends
   sponsor.ajay.app 5 characters of a hash of its id; never the address or cookies".

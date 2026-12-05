@@ -1,5 +1,5 @@
 //! SponsorBlock: which parts of a YouTube video to skip, from the segments its community
-//! marked (`docs/adr/0053-sponsorblock.md`).
+//! marked (`docs/adr/0055-sponsorblock.md`).
 //!
 //! Everything here is pure: recognising a watch page and its video id, the privacy-
 //! preserving lookup address (a short prefix of the SHA-256 of the video id, never the
