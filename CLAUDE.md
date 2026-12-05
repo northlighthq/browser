@@ -316,6 +316,13 @@ patches/cef/          patches to CEF for the browser's libcef (ADR 0037) and the
 ci/libcef/            scheduled patched-libcef builds on the build node: Jenkins
                       configuration, jobs, build script and images (ADR 0044,
                       docs/libcef-builds.md)
+packaging/            Linux install tree and packages (ADR 0056, packaging/README.md):
+                      name.env (product name and application ID), build.sh (release
+                      build in a Debian 12 container), stage.sh (the tree and its
+                      tarball), deb/, rpm/, aur/ (each format built in its
+                      distribution's container), linux/ and icons/ (desktop file,
+                      AppStream, icons), test/ (install, sandbox and uninstall tests
+                      in containers)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
@@ -357,6 +364,7 @@ cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real securi
 cargo run -p sealer --example tpm_check [-- --wrong-pin]   # manual: this machine's TPM
 cargo run -p sealer --example tpm_check -- --swtpm         # manual: two swtpm simulators
 target/debug/examples/cgroup_check                 # manual: a plugin host starts in its cgroup (build it with `cargo build -p host -p plugins --examples`; run from a delegated cgroup)
+packaging/build.sh && packaging/stage.sh --libcef <dir> --cef-dist <dir>   # Linux install tree; then packaging/{deb,rpm}/build.sh, packaging/test/run.sh <distro> (packaging/README.md)
 ```
 
 Building the workspace needs tpm2-tss (headers and `.pc` files; the Arch package has
