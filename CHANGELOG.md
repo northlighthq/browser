@@ -688,6 +688,22 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Notices share one card and each kind has its place. A message about what was just
+  done in the page (a refused address, a file chooser) hangs under the address bar; a
+  page's question comes first there, and such a message waits behind it. The browser's
+  own messages (security warnings, updates, a crash loop, tabs to restore, locked
+  containers, failures, backups, plugin notices) wait in a tray above the sidebar's
+  footer, the most important in front with the next ones' edges and "N more" behind.
+  Messages never take the keyboard; questions do. Notices queue instead of replacing
+  each other, the same message is shown once, and with reduced motion they only fade.
+- The settings are grouped by what people look for: General (startup, downloads, the
+  memory budget), Ad blocking (the switch, scriptlets, filter lists), Security (threat
+  lists, Safe Browsing, scam protection), Privacy (cookies and tracking, signals to
+  sites, WebRTC, the browser's own connections, SponsorBlock) and Import & backups.
+  Notes are one line, with sources and licences below their section; the search
+  matches every word typed in labels, notes, choices and related words. Choosing to
+  keep no tabs and resetting the Chromium options ask first. `settings.json` is
+  unchanged.
 - On Linux the `browser` executable finds `libcef.so` in its own directory, so a build
   starts without `LD_LIBRARY_PATH`.
 - The browser is free software under the GNU GPL, version 3 or later; the plugin and
@@ -967,6 +983,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The protection of an exported backup is chosen in a list like the other settings;
+  its two radio buttons were drawn as large circles.
 - A window cannot be made smaller than 468 by 348, and a restored window comes back at
   least that large and on a display (the primary one when its own is gone), whatever
   size and position its saved session holds. Before, a saved session could bring a
