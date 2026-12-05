@@ -48,6 +48,7 @@ const VK_I: i32 = 0x49;
 const VK_L: i32 = 0x4C;
 const VK_E: i32 = 0x45;
 const VK_N: i32 = 0x4E;
+const VK_H: i32 = 0x48;
 const VK_P: i32 = 0x50;
 const VK_R: i32 = 0x52;
 const VK_S: i32 = 0x53;
@@ -309,7 +310,10 @@ impl std::str::FromStr for Chord {
 /// Defaults added after users could save their own bindings. A saved file may already
 /// give one of these chords to another action; the user's binding keeps it and the
 /// newer default's action goes without it, instead of the user's binding being dropped.
-const LATER_DEFAULTS: &[(Action, i32, u32)] = &[(Action::NewWindow, VK_N, CONTROL)];
+const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
+    (Action::NewWindow, VK_N, CONTROL),
+    (Action::ShowHistory, VK_H, CONTROL),
+];
 
 /// Built-in bindings, unchanged from the browser's original fixed shortcuts.
 const DEFAULTS: &[(Action, i32, u32)] = &[
@@ -320,6 +324,8 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FocusAddressBar, VK_L, CONTROL),
     (Action::FocusFind, VK_F, CONTROL),
     (Action::Print, VK_P, CONTROL),
+    // Added after users could save bindings: see `LATER_DEFAULTS`.
+    (Action::ShowHistory, VK_H, CONTROL),
     (Action::ReopenClosedTab, VK_T, CONTROL | SHIFT),
     (Action::NewPrivateTab, VK_N, CONTROL | SHIFT),
     (Action::NewContainerTab, VK_E, CONTROL | SHIFT),

@@ -385,6 +385,17 @@ pub enum Command {
     Suggest {
         input: String,
     },
+    /// Sends the UI page this session's history matching `query` (every page for an
+    /// empty one), most recent first, for the history sheet.
+    ListHistory {
+        query: String,
+    },
+    /// Forgets the visit to `url` in this session's history.
+    ForgetVisit {
+        url: String,
+    },
+    /// Forgets this session's whole history.
+    ClearHistory,
     /// Switches between the dark and the light theme.
     SetTheme {
         light: bool,
@@ -1267,6 +1278,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::Suggest { .. } => {
             Silent("address-bar input is typed text, which never produces events")
         }
+        Command::ListHistory { .. } | Command::ForgetVisit { .. } | Command::ClearHistory => {
+            Silent("the pages the user visited are not in the event catalog")
+        }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
         Command::SetReducedMotion { .. } => {
             Silent("a system preference the UI page reports; no setting changes")
@@ -2084,6 +2098,11 @@ mod tests {
             Command::CloseWindow,
             Command::Quit,
             Command::Suggest { input: "a".into() },
+            Command::ListHistory { query: "a".into() },
+            Command::ForgetVisit {
+                url: "https://a.test/".into(),
+            },
+            Command::ClearHistory,
             Command::SetTheme { light: true },
             Command::ChooseTheme { id: "a.b".into() },
             Command::SetThemeOverride {
@@ -2381,6 +2400,9 @@ mod tests {
             },
             Command::Suggest {
                 input: "secret".into(),
+            },
+            Command::ListHistory {
+                query: "secret".into(),
             },
             Command::AnswerPrompt {
                 id: 1,

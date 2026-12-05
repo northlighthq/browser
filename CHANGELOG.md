@@ -7,6 +7,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A history sheet, opened from a button beside the downloads, the profile menu or
+  Ctrl+H: this session's pages by day with the time of the last visit, a search, and
+  removing one page or all of them. History is still kept in memory only and ends
+  when the browser closes.
 - A line between the pinned tabs and the others, with "Clear", which closes the
   workspace's unpinned tabs. A notice in the sidebar offers Undo for a few seconds,
   which reopens them in their order; private tabs cannot be reopened. When no pinned

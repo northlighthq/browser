@@ -303,6 +303,7 @@ pub(super) fn perform(
         | MenuAction::WorkspaceRename
         | MenuAction::WorkspaceManage
         | MenuAction::ContainerPicker
+        | MenuAction::HistoryShow
         | MenuAction::WidgetsArrange
         | MenuAction::WorkspaceDelete
         | MenuAction::SettingToggle

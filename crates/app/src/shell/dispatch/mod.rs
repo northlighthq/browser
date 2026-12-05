@@ -44,6 +44,9 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::NewPrivateGroup => new_private_group(w),
         Command::NewTabInGroup { group } => new_tab_in_group(w, group),
         Command::OpenTab { url } => new_tab(w, &url, Open::Normal, None),
+        Command::ListHistory { query } => list_history(w, &query),
+        Command::ForgetVisit { url } => forget_visit(&url),
+        Command::ClearHistory => clear_history(),
         Command::NewContainerTab { container } => {
             new_blank_tab(w, Open::InContainer(container), None)
         }

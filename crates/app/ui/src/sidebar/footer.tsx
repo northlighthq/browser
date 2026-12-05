@@ -1,8 +1,9 @@
-// The sidebar's footer: the profile menu, the workspace switcher and the downloads,
-// each where the layout in use places it (`footer`, `workspaces`, `downloads`).
+// The sidebar's footer: the profile menu, the workspace switcher, the history and the
+// downloads, each where the layout in use places it (`footer`, `workspaces`,
+// `downloads`, which places the history button too).
 
 import { createEffect, Show } from "solid-js";
-import { DownloadIcon, UserIcon } from "../components/icons";
+import { DownloadIcon, RestoreIcon, UserIcon } from "../components/icons";
 import type { SheetState } from "../sheets/sheet";
 import { Switcher } from "./spaces";
 import { placed, ui } from "../app/store";
@@ -19,6 +20,9 @@ export function Footer(props: {
   showDownloads: () => void;
   downloadsRef: (el: HTMLButtonElement) => void;
   spacesRef: (el: HTMLButtonElement) => void;
+  history: SheetState;
+  showHistory: () => void;
+  historyRef: (el: HTMLButtonElement) => void;
 }) {
   const downloading = () => ui.downloads.some((d) => d.state === "running");
   // How far the running downloads are together, in percent; unknown sizes count as
@@ -55,6 +59,18 @@ export function Footer(props: {
           <Switcher manageOpen={props.spaces.open()} manageRef={props.spacesRef} onManage={() => (props.spaces.open() ? props.spaces.hide() : props.showSpaces())} />
         </Show>
         <Show when={placed("sidebar", "downloads")}>
+          {/* History sits beside the downloads: both list what this session left behind. */}
+          <button
+            ref={props.historyRef}
+            class="icon"
+            classList={{ open: props.history.open() }}
+            title="History"
+            aria-label="History"
+            aria-expanded={props.history.open()}
+            onClick={() => (props.history.open() ? props.history.hide() : props.showHistory())}
+          >
+            <RestoreIcon />
+          </button>
           <button
             ref={props.downloadsRef}
             class="icon"

@@ -50,6 +50,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   open_tab_from_clipboard: "Open the copied address",
   toggle_dev_tools: "Developer tools on or off",
   new_container_tab: "New tab in a container",
+  show_history: "Show history",
   lock_everything: "Lock everything",
   print: "Print (saves a PDF)",
 };
@@ -57,7 +58,7 @@ export const ACTION_LABELS: Record<Action, string> = {
 /** Shortcut groups; `folded` actions are alike and shown behind one row. */
 const GROUPS: { title: string; actions: Action[]; folded?: { label: string; actions: Action[] } }[] = [
   { title: "Tabs", actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "close_split"] },
-  { title: "Navigation", actions: ["back", "forward", "reload", "reload_bypassing_cache", "stop", "home", "focus_address_bar", "focus_find", "print"] },
+  { title: "Navigation", actions: ["back", "forward", "reload", "reload_bypassing_cache", "stop", "home", "focus_address_bar", "focus_find", "print", "show_history"] },
   { title: "Zoom", actions: ["zoom_in", "zoom_out", "zoom_reset"] },
   {
     title: "Workspaces",

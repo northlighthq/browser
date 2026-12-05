@@ -549,6 +549,7 @@ pub enum MenuIcon {
     Bolt,
     Print,
     Window,
+    History,
 }
 
 impl From<Icon> for MenuIcon {
@@ -1142,6 +1143,7 @@ const ENTRIES: &[Entry] = &[
     submenu(C::Sidebar, 1, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Sidebar, 1, A::SettingsOpen, "Settings").icon(I::Gear),
     item(C::Profile, 0, A::SettingsOpen, "Settings").icon(I::Gear),
+    item(C::Profile, 0, A::HistoryShow, "History").icon(I::History),
     submenu(C::Profile, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
     // Here too: the footer shows no workspace switcher while there is one workspace.
     item(C::Profile, 0, A::WorkspaceNew, "New workspace").icon(I::Workspace),
@@ -2224,12 +2226,14 @@ mod tests {
     }
 
     #[test]
-    fn profile_menu_offers_settings_a_workspace_theme_compact_sidebar_lock_everything_and_quit() {
+    fn profile_menu_offers_settings_history_a_workspace_theme_compact_sidebar_lock_everything_and_quit()
+     {
         let menu = build(&[C::Profile], &Facts::default(), &MenuData::default());
         assert_eq!(
             labels(&menu.items),
             [
                 "Settings",
+                "History",
                 "New workspace",
                 ">Theme",
                 "Compact sidebar",

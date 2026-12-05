@@ -13,6 +13,7 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
+import { HistorySheet } from "../sheets/history";
 import {
   CrashLoopSheet,
   LockedSavesSheet,
@@ -131,19 +132,31 @@ export function Sidebar() {
   const spaces = createSheet();
   let spacesPanel: HTMLElement | undefined;
   let spacesButton: HTMLButtonElement | undefined;
+  const history = createSheet();
+  let historyPanel: HTMLElement | undefined;
+  let historyButton: HTMLButtonElement | undefined;
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
+    history.hide();
   };
   const showSpaces = () => {
     if (ui.compact) setCompact(false);
     downloads.hide();
+    history.hide();
     spaces.show();
   };
   const showDownloads = () => {
     if (ui.compact) setCompact(false);
     spaces.hide();
+    history.hide();
     downloads.show();
+  };
+  const showHistory = () => {
+    if (ui.compact) setCompact(false);
+    spaces.hide();
+    downloads.hide();
+    history.show();
   };
   // A download the browser warns about opens the sheet, once for each download.
   const warned = new Set<number>();
@@ -154,6 +167,7 @@ export function Sidebar() {
   });
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
+  onPerform("history.show", showHistory);
   onPerform("widgets.arrange", () => setLayoutMode(true));
   onPerform("workspace.rename", (target) => {
     showSpaces();
@@ -170,6 +184,7 @@ export function Sidebar() {
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
     if (!(downloads.held() || panel?.contains(target) || downloadsButton?.contains(target))) downloads.hide();
+    if (!(history.held() || historyPanel?.contains(target) || historyButton?.contains(target) || target.closest(".menu"))) history.hide();
     // A choice in a menu can open the workspaces sheet: the click that made it does
     // not count as a click outside.
     if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
@@ -184,6 +199,7 @@ export function Sidebar() {
     if (menuOpen()) return;
     if (!downloads.held()) downloads.hide();
     if (!spaces.held()) spaces.hide();
+    if (!history.held()) history.hide();
   };
   window.addEventListener("blur", onBlur);
   onCleanup(() => {
@@ -244,6 +260,7 @@ export function Sidebar() {
         />
       </div>
       <DownloadsSheet sheet={downloads} ref={(el) => (panel = el)} />
+      <HistorySheet sheet={history} ref={(el) => (historyPanel = el)} />
       <WorkspacesSheet sheet={spaces} ref={(el) => (spacesPanel = el)} />
       <Show when={ui.prompt} keyed>
         {(prompt) => <PromptSheet prompt={prompt} />}
@@ -317,6 +334,9 @@ export function Sidebar() {
         showSpaces={showSpaces}
         showDownloads={showDownloads}
         downloadsRef={(el) => (downloadsButton = el)}
+        history={history}
+        showHistory={showHistory}
+        historyRef={(el) => (historyButton = el)}
         spacesRef={(el) => (spacesButton = el)}
       />
     </>

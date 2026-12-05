@@ -71,11 +71,13 @@ pub enum Action {
     LockEverything,
     /// Prints the active tab's page: saves it as a PDF in the download folder.
     Print,
+    /// Opens the history sheet in the sidebar.
+    ShowHistory,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 37] = [
+    pub const ALL: [Action; 38] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -113,12 +115,14 @@ impl Action {
         Action::Print,
         Action::NewWindow,
         Action::Quit,
+        Action::ShowHistory,
     ];
 
     /// The command that performs this action, when one command does it alone.
     /// `None` for actions that depend on state (`ToggleCompact`), on data only a
     /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
-    /// shows a picker beside the new tab row); the browser performs those itself.
+    /// shows a picker beside the new tab row, `ShowHistory` a sheet); the browser
+    /// performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         match self {
@@ -158,7 +162,10 @@ impl Action {
             Action::LockEverything => Some(Command::Passwords {
                 action: crate::ui::commands::PasswordsAction::Lock,
             }),
-            Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
+            Action::ToggleCompact
+            | Action::OpenTabFromClipboard
+            | Action::NewContainerTab
+            | Action::ShowHistory => None,
         }
     }
 
@@ -207,7 +214,10 @@ mod tests {
         for action in Action::ALL {
             let expected = !matches!(
                 action,
-                Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab
+                Action::ToggleCompact
+                    | Action::OpenTabFromClipboard
+                    | Action::NewContainerTab
+                    | Action::ShowHistory
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

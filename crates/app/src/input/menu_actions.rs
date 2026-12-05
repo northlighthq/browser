@@ -106,6 +106,8 @@ actions! {
     DownloadCancel = "download.cancel",
     DownloadCopyName = "download.copy_name",
     DownloadsShowFolder = "downloads.show_folder",
+    /// Opens the history sheet in the sidebar (carried out by the UI page).
+    HistoryShow = "history.show",
     SplitCenter = "split.center",
     SplitClose = "split.close",
     NavBack = "nav.back",
@@ -233,6 +235,7 @@ impl MenuAction {
             MenuAction::SettingsOpen => Action::OpenSettings,
             MenuAction::KeyringsLockAll => Action::LockEverything,
             MenuAction::PagePrint => Action::Print,
+            MenuAction::HistoryShow => Action::ShowHistory,
             _ => return None,
         })
     }
