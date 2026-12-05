@@ -11,6 +11,9 @@
 //    the browser downloads itself, outside Chromium's network stack (on a fresh profile,
 //    the default ad, tracker and phishing lists; every host in the catalog is allowed).
 // The raw capture holds the machine's addresses and is deleted unless --keep is given.
+// It sees only the browser's own process tree: the root-owned updater of a copy
+// installed from the AppImage runs from a systemd timer (ADR 0058), and its requests
+// are listed in docs/privacy.md instead.
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";

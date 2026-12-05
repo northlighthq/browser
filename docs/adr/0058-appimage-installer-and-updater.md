@@ -18,9 +18,9 @@ manifest itself. Building it raised questions ADR 0056 leaves open:
   read.
 - **A copy that cannot start.** Where unprivileged user namespaces are unavailable
   (Ubuntu 24.04 and later, through AppArmor), CEF does not start at all from a
-  user-owned file, so the browser cannot show an install card in its window.
-  Measured in a container whose seccomp profile forbids user namespaces
-  (`packaging/test/appimage.sh`). Under AppArmor's restriction, creating a user
+  user-owned file (ADR 0056: Chromium needs the setuid helper or user namespaces, and
+  the browser never runs without its sandbox), so the browser cannot show an install
+  card in its window. Under AppArmor's restriction, creating a user
   namespace succeeds but gives no capabilities, so a probe alone would report a
   sandbox that does not work (kernel `apparmor_restrict_unprivileged_userns`).
 - **The running browser during an update.** Renderers and helpers start from the
