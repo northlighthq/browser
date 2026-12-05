@@ -454,7 +454,7 @@ pub fn read_mode(layout: &Layout) -> Result<Mode, String> {
 pub fn write_state(host: &Host<'_>, state: &State) -> Result<(), String> {
     write_file(
         &host.layout.state(),
-        &state::state_bytes(state),
+        &state::state_bytes(state)?,
         0o644,
         host.as_root,
     )
@@ -516,8 +516,10 @@ pub fn place(
     let layout = &host.layout;
     let opt = layout.opt();
     let new_tree = staging.tree().join(format!("opt/{NAME}"));
+    // Unreadable, the previous release's files outside /opt that the new one lacks stay
+    // (reported as a warning); the install itself does not depend on them.
     let old_shared = match previous {
-        Some(_) => shared_files(&opt).unwrap_or_default(),
+        Some(_) => shared_files(&opt),
         None => {
             if fs::symlink_metadata(&opt).is_ok() {
                 return Err(format!(
@@ -526,7 +528,7 @@ pub fn place(
                     opt.display()
                 ));
             }
-            Vec::new()
+            Ok(Vec::new())
         }
     };
     if previous.is_none() && mode.is_none() {
@@ -567,10 +569,18 @@ pub fn place(
                 .map_err(|e| format!("cannot read the new {file}: {e}"))?;
             write_file(&layout.path(file), &bytes, 0o644, host.as_root)?;
         }
-        for file in old_shared.iter().filter(|f| !unpacked.files.contains(f)) {
-            if let Err(e) = remove_file(&layout.path(file)) {
-                warnings.push(e);
+        match &old_shared {
+            Ok(old) => {
+                for file in old.iter().filter(|f| !unpacked.files.contains(f)) {
+                    if let Err(e) = remove_file(&layout.path(file)) {
+                        warnings.push(e);
+                    }
+                }
             }
+            Err(e) => warnings.push(format!(
+                "{e}; files of the previous release outside {} were not removed",
+                opt.display()
+            )),
         }
         write_symlink(
             &layout.command(),

@@ -239,7 +239,7 @@ fn an_installation_is_read_from_its_state_and_mode() {
         error: Some("cannot download".into()),
         newest: Some("1.2.4".into()),
     };
-    write(&layout.state(), &installation::state_bytes(&state));
+    write(&layout.state(), &installation::state_bytes(&state).unwrap());
     // A state without its mode is reported, not defaulted.
     assert!(read_installation(&layout).unwrap_err().contains("missing"));
     write(
