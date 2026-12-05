@@ -205,6 +205,7 @@ await runSuite([
   workspaces.deleteWorkspace,
   sessions.privateTabCookies,
   sessions.privateGroup,
+  sessions.privateGroupTabToWindow,
   sessions.linkMenusKeepSession,
   sessions.deletedContainerData,
   sessions.containerCookies,

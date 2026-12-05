@@ -72,6 +72,7 @@ keyrings". Design and threat model: `docs/adr/0008-vault.md`. Tests are in `crat
 | Tabs of a private group share one session; a standalone private tab and normal tabs do not see it. | "a private group shares one session that other tabs do not see" |
 | Pages opened from a private tab stay in its session and group. | same check |
 | A tab of another session cannot join a private group. | same check; `spaces::tests::private_groups_take_only_tabs_of_their_session`, `session::tests::private_groups_hold_only_their_own_session` |
+| A tab of a private group moved to another window keeps the group's session and arrives there in a private group of that session, never as a lone tab that looks like a session of its own. | "a tab of a private group moved to another window arrives in a private group of the same session" |
 | Dragging a private or container tab hands no address to what it is dropped on (another window's page, another application); a default tab's address goes along. | "dragging a private or container tab hands no address to where it is dropped; a default tab's address goes along" |
 | Nothing a private tab saw (URL, cookie, title, web storage, IndexedDB, Cache API, HTTP cache) is found in the profile after the browser exits. Not covered: swap, core dumps, files outside the profile, a crash mid-session. | "nothing a private tab saw was written to the profile" |
 | Containers do not share cookies with each other or with the default session. | "containers keep separate cookies, reopen in place and are kept in the profile" |

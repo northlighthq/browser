@@ -156,6 +156,8 @@ pub(super) fn move_tabs_to_window(
     let mut left: Vec<WindowId> = Vec::new();
     let mut moved: Vec<TabId> = Vec::new();
     let mut split_closed = false;
+    // The private groups made in `to` for the tabs of each private group that arrive.
+    let mut arrived: HashMap<GroupId, GroupId> = HashMap::new();
     for &id in ids {
         let Some(from) = with_shell(|s| s.window_of_tab(id)) else {
             return Err(format!("no tab {id}"));
@@ -170,6 +172,8 @@ pub(super) fn move_tabs_to_window(
             leave_fullscreen(from);
         }
         close_devtools(id);
+        let joins = with_shell(|s| arrival_group(s, id, workspace, &mut arrived))
+            .map_err(|e| format!("cannot move tab {id} to another window: {e}"))?;
         let taken = with_shell(|s| {
             let was_active = s.win(from).tabs.active() == Some(id);
             let (old_workspace, pinned) = s.entries.get(&id).map(|e| (e.workspace, e.pinned))?;
@@ -194,23 +198,28 @@ pub(super) fn move_tabs_to_window(
                     next = Some(first);
                 }
             }
-            // Pinned tabs stay first: a pinned tab lands before the first unpinned one.
-            let before = pinned
-                .then(|| {
-                    s.win(to)
-                        .tabs
-                        .ids()
-                        .iter()
-                        .copied()
-                        .find(|t| s.entries.get(t).is_some_and(|e| !e.pinned))
-                })
-                .flatten();
+            // Pinned tabs stay first: a pinned tab lands before the first unpinned one. A
+            // tab joining a group that arrived before it lands after that group's tabs.
+            let before = match joins {
+                Some(group) => after_group(s, to, group),
+                None => pinned
+                    .then(|| {
+                        s.win(to)
+                            .tabs
+                            .ids()
+                            .iter()
+                            .copied()
+                            .find(|t| s.entries.get(t).is_some_and(|e| !e.pinned))
+                    })
+                    .flatten(),
+            };
             let target = s.win_mut(to);
             target.tabs.add(id);
             target.tabs.move_before(id, before);
             let entry = s.entries.get_mut(&id)?;
-            // Groups are laid out per window; a tab arrives in none.
-            entry.group = None;
+            // Groups are laid out per window; a tab arrives in none, unless it shares a
+            // private group's session (see `arrival_group`).
+            entry.group = joins;
             if let Some(workspace) = workspace {
                 entry.workspace = workspace;
             }
@@ -271,11 +280,12 @@ pub(super) fn move_tabs_to_window(
             let at = ids.iter().position(|t| *t == tab)?;
             Some((s.entries.get(&tab)?.workspace, ids.get(at + 1).copied()))
         }) {
+            let group = with_shell(|s| s.entries.get(&tab).and_then(|e| e.group));
             emit(EventKind::TabMoved, || Event::TabMoved {
                 tab,
                 before,
                 workspace,
-                group: None,
+                group,
             });
         }
     }
@@ -284,6 +294,43 @@ pub(super) fn move_tabs_to_window(
     }
     push_state();
     Ok(())
+}
+
+/// The group tab `id` joins in the window it moves to: none, unless it is a tab of a
+/// private group. Such a tab keeps the group's private session (its cookies and storage
+/// live in it), so it arrives in a private group of that session, made for the first tab
+/// of its group that arrives (`arrived` maps the old group to the new one), in the
+/// workspace it moves to: a lone tab would look like a private tab of its own session.
+fn arrival_group(
+    s: &mut Shell,
+    id: TabId,
+    workspace: Option<WorkspaceId>,
+    arrived: &mut HashMap<GroupId, GroupId>,
+) -> Result<Option<GroupId>, String> {
+    let entry = s.entries.get(&id).ok_or(format!("no tab {id}"))?;
+    let (Some(old), Some(private)) = (entry.group, entry.session.private_id()) else {
+        return Ok(None);
+    };
+    if s.spaces.group(old).and_then(|g| g.private) != Some(private) {
+        return Ok(None);
+    }
+    if let Some(&group) = arrived.get(&old) {
+        return Ok(Some(group));
+    }
+    let group = s
+        .spaces
+        .add_group(workspace.unwrap_or(entry.workspace), Some(private))?;
+    arrived.insert(old, group);
+    Ok(Some(group))
+}
+
+/// The tab of window `w` after the last tab of `group` in its list (`None`: the end).
+fn after_group(s: &Shell, w: WindowId, group: GroupId) -> Option<TabId> {
+    let ids = s.win(w).tabs.ids();
+    let last = ids
+        .iter()
+        .rposition(|t| s.entries.get(t).is_some_and(|e| e.group == Some(group)))?;
+    ids.get(last + 1).copied()
 }
 
 /// Moves tabs `ids` of window `w` (at most `tabs::MAX_STACK`), in that order, into a new

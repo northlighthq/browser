@@ -42,8 +42,10 @@ All notable changes to this project are documented in this file. The format is b
   window's sidebar, which shows where they will land as within a window. A window
   keeps at least one tab of its own when tabs are dragged out. Tabs dropped on another
   application give it their addresses (only tabs of the default session) and also
-  move to a new window. On Wayland, where the window cannot tell where the pointer is
-  on the screen, dragging out is untested.
+  move to a new window. Tabs of a private group arrive in another window in a private
+  group of the same session, whose header shows that they still share it. On Wayland,
+  where the window cannot tell where the pointer is on the screen, dragging out is
+  untested.
 - Restored sessions bring back every window, with its place on the screen, the
   workspace it showed and the tab it showed; sessions saved by earlier versions come
   back in one window as before.
