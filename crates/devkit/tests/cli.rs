@@ -1079,3 +1079,158 @@ fn marketplace_command_line_mistakes_are_usage_errors() {
         assert!(error.contains("usage:"), "{args:?}: {error}");
     }
 }
+
+/// Runs `git` in `dir`, failing the test with git's message.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        // Fails with the OS error (NotFound) where git is missing: these tests need it.
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+/// A checkout in uBlock Origin's layout with hand-written modules (no uBlock Origin
+/// code), committed; returns its directory and commit.
+fn resource_checkout(dir: &Scratch) -> (PathBuf, String) {
+    dir.write(
+        "checkout/src/js/resources/base.js",
+        b"export const registerScriptlet = () => {};\n",
+    );
+    dir.write(
+        "checkout/src/js/resources/mark.js",
+        b"import { registerScriptlet } from './base.js';\nimport { parse } from '../parser.js';\nfunction mark() { parse(); }\nregisterScriptlet(mark, { name: 'mark.js' });\n",
+    );
+    dir.write("checkout/src/js/parser.js", b"export function parse() {}\n");
+    dir.write(
+        "checkout/src/js/unrelated.js",
+        b"export const notDownloaded = 1;\n",
+    );
+    let checkout = dir.path("checkout");
+    git(&checkout, &["init", "-q"]);
+    git(&checkout, &["add", "."]);
+    git(&checkout, &["commit", "-q", "-m", "one"]);
+    let commit = git(&checkout, &["rev-parse", "HEAD"]);
+    (checkout, commit)
+}
+
+fn sha256_of(path: &Path) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(fs::read(path).unwrap()).into()
+}
+
+fn opened_manifest(dir: &Scratch, key: &Path) -> package::resources::Manifest {
+    let bytes = fs::read(dir.path("out/scriptlets-manifest.json")).unwrap();
+    let signature = fs::read(dir.path("out/scriptlets-manifest.json.sig")).unwrap();
+    package::resources::open(&bytes, &signature, &public_key(key)).unwrap()
+}
+
+#[test]
+fn scriptlets_add_signs_a_manifest_of_a_clean_checkout() {
+    let dir = Scratch::new("scriptlets");
+    let key = new_key(&dir, "project.key");
+    let (checkout, first) = resource_checkout(&dir);
+    let passphrase = dir.path("passphrase");
+    let add = |version: &str, commit: &str| {
+        devkit(
+            &dir,
+            &[
+                "scriptlets",
+                "add",
+                "out",
+                checkout.to_str().unwrap(),
+                "--version",
+                version,
+                "--commit",
+                commit,
+                "--key",
+                "project.key",
+                "--passphrase-file",
+                passphrase.to_str().unwrap(),
+            ],
+        )
+    };
+    ok(add("1.0.0", &first));
+    let manifest = opened_manifest(&dir, &key);
+    assert_eq!(manifest.serial, 1);
+    assert_eq!(manifest.releases.len(), 1);
+    let release = &manifest.releases[0];
+    assert_eq!(
+        (release.version.as_str(), release.commit.as_str()),
+        ("1.0.0", first.as_str())
+    );
+    // The resource modules and what they import, never the rest of the repository.
+    let expected: Vec<(String, [u8; 32])> = [
+        "src/js/parser.js",
+        "src/js/resources/base.js",
+        "src/js/resources/mark.js",
+    ]
+    .iter()
+    .map(|p| (p.to_string(), sha256_of(&checkout.join(p))))
+    .collect();
+    assert_eq!(release.files, expected);
+
+    // A checkout that is not at the named commit, or not clean, is refused.
+    let wrong = "0".repeat(40);
+    assert!(failed(add("1.0.1", &wrong), 1).contains("not the reviewed commit"));
+    fs::write(
+        checkout.join("src/js/parser.js"),
+        "export function parse() { evil(); }\n",
+    )
+    .unwrap();
+    assert!(failed(add("1.0.1", &first), 1).contains("has changes in src/js"));
+    git(&checkout, &["commit", "-q", "-am", "two"]);
+    let second = git(&checkout, &["rev-parse", "HEAD"]);
+    assert_eq!(
+        opened_manifest(&dir, &key).serial,
+        1,
+        "a refused run changed the manifest"
+    );
+
+    // A new release goes first, the serial rises, the old release stays.
+    ok(add("1.0.1", &second));
+    let manifest = opened_manifest(&dir, &key);
+    assert_eq!(manifest.serial, 2);
+    let commits: Vec<&str> = manifest
+        .releases
+        .iter()
+        .map(|r| r.commit.as_str())
+        .collect();
+    assert_eq!(commits, [second.as_str(), first.as_str()]);
+
+    // Another key cannot add to a manifest signed with the project's.
+    new_key(&dir, "other.key");
+    let other = devkit(
+        &dir,
+        &[
+            "scriptlets",
+            "add",
+            "out",
+            checkout.to_str().unwrap(),
+            "--version",
+            "1.0.2",
+            "--commit",
+            &second,
+            "--key",
+            "other.key",
+            "--passphrase-file",
+            passphrase.to_str().unwrap(),
+        ],
+    );
+    assert!(failed(other, 1).contains("signature"));
+}
