@@ -1,0 +1,32 @@
+# Installs the release tarball of the install tree (packaging/stage.sh, ADR 0056).
+# _version, pkgver, depends and sha256sums are written by packaging/aur/update.sh from
+# a staged release; edit the rest here.
+pkgname=northlight-browser-bin
+_name=northlight-browser
+_version=0.0.1+git202612051922.g74706b626.dirty
+pkgver=0.0.1.git202612051922.g74706b626.dirty
+pkgrel=1
+pkgdesc='Web browser for many open tabs (development snapshot)'
+arch=('x86_64')
+url='https://github.com/northlighthq/browser'
+license=('GPL-3.0-or-later' 'MIT OR Apache-2.0' 'BSD-3-Clause')
+depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'expat' 'glib2' 'glibc' 'libcups' 'libgcc' 'libx11' 'libxcb' 'libxcomposite' 'libxdamage' 'libxext' 'libxfixes' 'libxkbcommon' 'libxrandr' 'mesa' 'nspr' 'nss' 'pango' 'systemd-libs' 'tpm2-tss')
+optdepends=('libfido2: unlocking saved passwords with a security key'
+            'libpulse: audio through PulseAudio or PipeWire'
+            'libglvnd: hardware-accelerated OpenGL'
+            'ttf-liberation: a font for pages that name none')
+provides=("$_name")
+conflicts=("$_name")
+# The tree holds release builds and libcef as they are tested.
+options=('!strip' '!debug')
+source=("$url/releases/download/v$_version/$_name-$_version-x86_64.tar.zst")
+sha256sums=('303fdbb326798098e21206289aa2a0526d9165fa1c6ee660e0de3712b881af62')
+
+package() {
+  cd "$srcdir/$_name-$_version-x86_64"
+  # Modes as stage.sh fixed them; makepkg's fakeroot makes every file root's.
+  cp -R --preserve=mode,timestamps opt usr "$pkgdir/"
+  # Chromium's setuid sandbox; makepkg runs this under fakeroot, so the package owns
+  # it as root.
+  chmod 4755 "$pkgdir/opt/$_name/chrome-sandbox"
+}
