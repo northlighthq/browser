@@ -134,7 +134,6 @@ export function Sidebar() {
   let spacesButton: HTMLButtonElement | undefined;
   const history = createSheet();
   let historyPanel: HTMLElement | undefined;
-  let historyButton: HTMLButtonElement | undefined;
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
@@ -184,7 +183,7 @@ export function Sidebar() {
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
     if (!(downloads.held() || panel?.contains(target) || downloadsButton?.contains(target))) downloads.hide();
-    if (!(history.held() || historyPanel?.contains(target) || historyButton?.contains(target) || target.closest(".menu"))) history.hide();
+    if (!(history.held() || historyPanel?.contains(target) || target.closest(".menu"))) history.hide();
     // A choice in a menu can open the workspaces sheet: the click that made it does
     // not count as a click outside.
     if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
@@ -334,9 +333,6 @@ export function Sidebar() {
         showSpaces={showSpaces}
         showDownloads={showDownloads}
         downloadsRef={(el) => (downloadsButton = el)}
-        history={history}
-        showHistory={showHistory}
-        historyRef={(el) => (historyButton = el)}
         spacesRef={(el) => (spacesButton = el)}
       />
     </>

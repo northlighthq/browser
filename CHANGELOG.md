@@ -7,7 +7,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- A history sheet, opened from a button beside the downloads, the profile menu or
+- A history sheet, opened from a button beside the home button, the profile menu or
   Ctrl+H: this session's pages by day with the time of the last visit, a search, and
   removing one page or all of them. History is still kept in memory only and ends
   when the browser closes.
