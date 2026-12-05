@@ -28,8 +28,11 @@ import { itemByKey, type SettingItem } from "./registry";
 /** Ends the flow, finished or skipped alike: the browser shows the pages again. */
 const finish = () => send({ cmd: "set_settings_open", open: false });
 
-/** The settings items registered under `keys` (`category/item`) that exist now. */
-function Items(props: { keys: string[] }) {
+/**
+ * The settings items registered under `keys` (`category/item`) that exist now, in a card,
+ * or `bare` straight on the photo.
+ */
+function Items(props: { keys: string[]; bare?: boolean }) {
   const items = createMemo(() =>
     props.keys.flatMap((key) => {
       const item = itemByKey(key);
@@ -37,7 +40,7 @@ function Items(props: { keys: string[] }) {
     }),
   );
   return (
-    <div class="settings-card">
+    <div class={props.bare ? "onboarding-bare" : "settings-card"}>
       <For each={items()}>
         {(entry: { key: string; item: SettingItem }) => (
           // The same box as in the settings, so an item's context menu works here too.
@@ -165,8 +168,12 @@ let writtenCount = 0;
 /** How long the pen takes over a stroke of `length` font units, in milliseconds. */
 const strokeMs = (length: number) => Math.max((length / PEN_SPEED) * 1000, 60);
 
+/** The pause while the pen is lifted and moved to where the next stroke starts. */
+const LIFT_MS = 45;
+
 /** How long writing `word` takes, in milliseconds. */
-const writingMs = (word: string) => HANDWRITING[word]!.strokes.reduce((ms, s) => ms + strokeMs(s.length), 0);
+const writingMs = (word: string) =>
+  HANDWRITING[word]!.strokes.reduce((ms, s) => ms + (s.lift ? LIFT_MS : 0) + strokeMs(s.length), 0);
 
 /**
  * A word written by hand (handwriting.ts): its outline is uncovered along the pen's
@@ -185,12 +192,16 @@ function Written(props: { word: string; class?: string; delay?: number }) {
     if (still) return;
     let delay = props.delay ?? 0;
     hand.strokes.forEach((stroke, i) => {
+      if (stroke.lift) delay += LIFT_MS;
       const duration = strokeMs(stroke.length);
+      // An even pace along the stroke, as a hand keeps; only the word's first stroke
+      // starts gently and its last one comes to rest.
+      const easing = i === 0 ? "ease-in" : i === hand.strokes.length - 1 ? "ease-out" : "linear";
       pens[i]!.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
         duration,
         delay,
         fill: "forwards",
-        easing: "ease-in-out",
+        easing,
       });
       delay += duration;
     });
@@ -284,16 +295,14 @@ const STEPS: Step[] = [
     title: "Theme and layout",
     heading: () => <Written word="look" class="step" />,
     lead: "Every choice applies as you make it.",
+    // The themes stand on the photo, large; the choices that refine them share a card.
     body: () => (
-      <Items
-        keys={[
-          "appearance/themes",
-          "appearance/theme",
-          "appearance/accent",
-          "appearance/address-bar",
-          "appearance/sidebar-side",
-        ]}
-      />
+      <>
+        <div class="onboarding-gallery">
+          <Items keys={["appearance/themes"]} bare />
+        </div>
+        <Items keys={["appearance/theme", "appearance/accent", "appearance/address-bar", "appearance/sidebar-side"]} />
+      </>
     ),
   },
   {

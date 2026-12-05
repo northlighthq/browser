@@ -34,6 +34,9 @@ SPUR_PX = 10
 # Strokes shorter than this (px) are dropped unless they stand alone; the page shows the
 # whole word at the end.
 MIN_STROKE_PX = 6
+# A stroke starting farther than this (font units) from where the last one ended needs
+# the pen lifted and moved.
+LIFT_UNITS = 120
 # The pen's width in font units, as the page draws it (.onboarding-pen).
 PEN_UNITS = 150
 # Skeleton pieces with fewer pixels than this, standing alone, are dots.
@@ -218,6 +221,8 @@ def simplify(points, epsilon=1.2):
 
 
 def main():
+    # The generated file is committed with LF line ends on every system.
+    sys.stdout.reconfigure(newline="\n")
     source = TTFont(sys.argv[1])
     source.flavor = None
     buffer = io.BytesIO()
@@ -233,7 +238,8 @@ def main():
     print("export interface Handwriting {")
     print("  viewBox: string;")
     print("  outline: string;")
-    print("  strokes: { d: string; length: number }[];")
+    print("  /** `lift`: the pen leaves the paper before this stroke, away from where the last ended. */")
+    print("  strokes: { d: string; length: number; lift?: boolean }[];")
     print("}")
     print("")
     # Every word shares one top, so the page can size them all alike from their heights;
@@ -286,8 +292,13 @@ def main():
         print(f'    viewBox: "{x0} {round(top)} {round(right) + INK_MARGIN - x0} {round(bottom - top)}",')
         print(f'    outline: "{path}",')
         print("    strokes: [")
+        end = None
         for d, length in strokes:
-            print(f'      {{ d: "{d}", length: {round(length)} }},')
+            pts = [tuple(map(float, p.split())) for p in d[1:].split(" L")]
+            lift = end is not None and math.dist(end, pts[0]) > LIFT_UNITS
+            end = pts[-1]
+            extra = ", lift: true" if lift else ""
+            print(f'      {{ d: "{d}", length: {round(length)}{extra} }},')
         print("    ],")
         print("  },")
     print("};")
