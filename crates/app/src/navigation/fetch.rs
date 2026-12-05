@@ -1,5 +1,6 @@
 //! One-shot GET requests the browser makes for the user that keep nothing: search
-//! suggestions (`suggest`) and plugin marketplaces (`shell::plugin_install`).
+//! suggestions (`suggest`) and plugin marketplaces (`shell::plugin_install`); and, apart
+//! from them, an image the user copies from a page (`get_for_page`).
 //!
 //! They go through a request context of their own, separate from the tabs', so they
 //! share no cookies, connections or TLS sessions with any page and cannot be tied to
@@ -74,6 +75,44 @@ pub fn get(url: &str, accept: &str, limit: usize, done: Done) -> Result<Urlreque
         Some(&CefString::from(accept)),
         1,
     );
+    start(request, context, limit, done)
+}
+
+/// Starts a GET request for `url` as the page at `referrer` would make it, in that
+/// tab's request context `context`: with its cookies, cache and connections, following
+/// redirects, like Chromium's own "Download image". For what the user asked the browser
+/// to fetch from a page, never for requests of the browser's own. Otherwise as [`get`]:
+/// a body over `limit` bytes is refused, and `done` runs once on the CEF UI thread.
+pub fn get_for_page(
+    url: &str,
+    referrer: &str,
+    limit: usize,
+    context: RequestContext,
+    done: Done,
+) -> Result<Urlrequest, String> {
+    let mut request = request_create().ok_or("cannot create a request")?;
+    request.set_url(Some(&CefString::from(url)));
+    request.set_method(Some(&CefString::from("GET")));
+    request.set_referrer(
+        Some(&CefString::from(referrer)),
+        // Chromium's default policy for pages (strict-origin-when-cross-origin).
+        ReferrerPolicy::REDUCE_REFERRER_GRANULARITY_ON_TRANSITION_CROSS_ORIGIN,
+    );
+    let flags = sys::cef_urlrequest_flags_t::UR_FLAG_ALLOW_STORED_CREDENTIALS
+        | sys::cef_urlrequest_flags_t::UR_FLAG_NO_RETRY_ON_5XX;
+    // As in `get`: the cast does nothing on Windows.
+    #[allow(clippy::unnecessary_cast)]
+    let flags = flags.0 as i32;
+    request.set_flags(flags);
+    start(request, context, limit, done)
+}
+
+fn start(
+    mut request: Request,
+    mut context: RequestContext,
+    limit: usize,
+    done: Done,
+) -> Result<Urlrequest, String> {
     let mut client = OneShot::new(
         Arc::new(Mutex::new(Some(Vec::new()))),
         limit,

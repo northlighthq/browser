@@ -201,6 +201,12 @@ pub(super) struct Shell {
     pub(super) next_menu: u32,
     /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
     pub(super) next_probe_message: i32,
+    /// The image being copied from a page, and the ids of the copies and of their
+    /// DevTools messages (see `image_copy`).
+    pub(super) image_copy: Option<ImageCopy>,
+    pub(super) next_image_copy: u32,
+    pub(super) latest_image_copy: u32,
+    pub(super) next_image_message: i32,
     /// Id of the next DevTools message that styles a PDF viewer (see `pdf_viewer`).
     pub(super) next_viewer_message: i32,
     /// Print jobs whose PDF is being copied to the download folder, by download id,

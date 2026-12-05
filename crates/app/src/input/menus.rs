@@ -126,6 +126,7 @@ pub const FACT_KEYS: &[&str] = &[
     "image",
     "image.web",
     "image.has_address",
+    "image.copyable",
     "media",
     "media.web",
     "media.has_address",
@@ -1043,6 +1044,7 @@ const ENTRIES: &[Entry] = &[
     // Images.
     item(C::Image, 0, A::ImageOpenInNewTab, "Open image in new tab").when("image.web").icon(I::Plus),
     item(C::Image, 0, A::ImageDownload, "Download image").when("image.web").icon(I::Download),
+    item(C::Image, 0, A::ImageCopy, "Copy image").when("image.copyable").icon(I::Copy),
     item(C::Image, 0, A::ImageCopyAddress, "Copy image address").when("image.has_address").icon(I::Link),
     // Video and audio.
     item(C::Media, 0, A::MediaOpenInNewTab, "Open {media.noun} in new tab").when("media.web").icon(I::Plus),

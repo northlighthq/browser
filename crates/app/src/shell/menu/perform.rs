@@ -488,6 +488,10 @@ pub(super) fn perform(
         MenuAction::ImageDownload | MenuAction::MediaDownload => host()?.start_download(Some(
             &CefString::from(page.map_or("", |p| p.source.as_str())),
         )),
+        MenuAction::ImageCopy => {
+            let page = page.ok_or_else(|| need("an image"))?;
+            copy_image(&page.browser, &page.source)?;
+        }
         MenuAction::ImageCopyAddress | MenuAction::MediaCopyAddress => {
             copy_text(w, &page.ok_or_else(|| need("an image or video"))?.source)
         }

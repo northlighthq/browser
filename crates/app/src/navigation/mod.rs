@@ -1,6 +1,7 @@
 //! Address bar, search, history, bookmarks, browser pages and downloads.
 
 pub(crate) mod bookmarks;
+pub(crate) mod copied_image;
 pub(crate) mod downloads;
 pub(crate) mod error_page;
 pub(crate) mod external;

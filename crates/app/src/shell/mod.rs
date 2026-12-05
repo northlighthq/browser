@@ -113,6 +113,7 @@ use ui_state::*;
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
 mod fullscreen;
 mod handlers;
+mod image_copy;
 mod lock_probe;
 mod pdf_viewer;
 mod popup_blocker;
@@ -122,6 +123,7 @@ mod tab_views;
 mod workspaces;
 use fullscreen::*;
 use handlers::*;
+use image_copy::*;
 use lock_probe::*;
 use pdf_viewer::*;
 use popup_blocker::*;

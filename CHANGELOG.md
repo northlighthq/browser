@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- "Copy image" in an image's context menu puts the image on the clipboard, from pages
+  served over HTTPS; a copy that fails says why in the sidebar.
 - Downloads can be paused and resumed from the downloads sheet; a download the
   connection interrupted shows as interrupted and can be resumed too.
 - F3 and Ctrl+G show the next match of the find bar, Shift+F3 and Ctrl+Shift+G the
