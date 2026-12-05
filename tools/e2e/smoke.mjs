@@ -59,6 +59,7 @@ import * as settings from "./checks/settings.mjs";
 import * as shield from "./checks/shield.mjs";
 import * as shutdown from "./checks/shutdown.mjs";
 import * as sitecards from "./checks/sitecards.mjs";
+import * as sponsorblock from "./checks/sponsorblock.mjs";
 import * as surface from "./checks/surface.mjs";
 import * as tabs from "./checks/tabs.mjs";
 import * as windows from "./checks/windows.mjs";
@@ -154,6 +155,9 @@ await runSuite([
   privacy.privacySettingsPage,
   privacy.thirdPartyCookiesBlocked,
   privacy.trackingParametersStripped,
+  sponsorblock.sponsorBlockOffSendsNothing,
+  sponsorblock.sponsorBlockSkipsAndUndoes,
+  sponsorblock.sponsorBlockFollowsSpaNavigation,
   layout.compactSidebar,
   layout.compactShortcutGlides,
   layout.compactSidebarPeeks,

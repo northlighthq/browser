@@ -6,6 +6,7 @@ import { Show } from "solid-js";
 import type { Choices } from "../bindings/Choices";
 import type { FilterList } from "../bindings/FilterList";
 import type { ScamChoices } from "../bindings/ScamChoices";
+import type { SponsorBlockChoices } from "../bindings/SponsorBlockChoices";
 import type { WebRtc } from "../bindings/WebRtc";
 import { send } from "../app/bridge";
 import { LockIcon } from "../components/icons";
@@ -80,6 +81,21 @@ const setPrivacy = (change: Partial<Choices>) => send({ cmd: "set_privacy", priv
 const privacy = () => ui.settings.privacy;
 /** Changes one scam protection; the browser gets them all at once. */
 const setScam = (change: Partial<ScamChoices>) => send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, ...change } });
+const sponsorblock = () => ui.settings.sponsorblock;
+/** Changes some SponsorBlock choices; the browser gets them all at once. */
+const setSponsorBlock = (change: Partial<SponsorBlockChoices>) =>
+  send({ cmd: "set_sponsor_block", sponsorblock: { ...ui.settings.sponsorblock, ...change } });
+/** The segment categories SponsorBlock skips when chosen: setting key, label, note. */
+const SPONSOR_CATEGORIES: [Exclude<keyof SponsorBlockChoices, "enabled">, string, string][] = [
+  ["sponsor", "Sponsors", "Paid promotions and paid referrals"],
+  ["selfpromo", "Unpaid self-promotion", "Merchandise, donations and the creator's other channels"],
+  ["interaction", "Interaction reminders", "Asking to like, subscribe or follow"],
+  ["intro", "Intros", "Intro animations and pauses without content"],
+  ["outro", "Endcards and credits", "Credits and end screens"],
+  ["preview", "Previews and recaps", "Clips of what is coming or was already shown"],
+  ["music_offtopic", "Non-music sections", "Talk and other parts of music videos that are not music"],
+  ["filler", "Filler and tangents", "Asides and jokes not needed to follow the video"],
+];
 
 registerCategory({
   id: "privacy",
@@ -279,6 +295,42 @@ registerCategory({
           note: "Downloads a dictionary for each language from Google",
           value: () => privacy().spellcheck,
           set: (spellcheck) => setPrivacy({ spellcheck }),
+        },
+      ],
+    },
+    {
+      title: "Sponsored segments on YouTube",
+      items: [
+        {
+          kind: "toggle",
+          id: "sponsorblock",
+          label: "Skip segments marked on SponsorBlock",
+          note: "While a YouTube video is open, sends sponsor.ajay.app 5 characters of a hash of its id; never the address or cookies",
+          value: () => sponsorblock().enabled,
+          set: (enabled) => setSponsorBlock({ enabled }),
+        },
+        ...SPONSOR_CATEGORIES.map(
+          ([key, label, note]): SettingItem => ({
+            kind: "toggle",
+            id: `sponsorblock-${key}`,
+            label,
+            note: () => (sponsorblock().enabled ? note : "Only while segments are skipped"),
+            value: () => sponsorblock()[key],
+            set: (on) => setSponsorBlock({ [key]: on }),
+          }),
+        ),
+        {
+          kind: "custom",
+          id: "sponsorblock-attribution",
+          label: "SponsorBlock data licence",
+          render: () => (
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">Segment data from SponsorBlock, sponsor.ajay.app, CC BY-NC-SA 4.0</span>
+                <span class="setting-note">Marked by its community. This browser only reads it: it never submits or votes</span>
+              </span>
+            </div>
+          ),
         },
       ],
     },

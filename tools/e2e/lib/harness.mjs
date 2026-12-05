@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { origin, scriptletSource, seedProfile, spki, startFixtures, stopFixtures } from "./fixtures.mjs";
+import { origin, scriptletSource, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures } from "./fixtures.mjs";
 import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 
 export const binary = resolve(process.argv[2] ?? "target/debug/browser");
@@ -130,6 +130,10 @@ function spawnBrowser(url, extra = []) {
       // File choosers ask the portal on a bus of the test's own, never the desktop's
       // (lib/portal.mjs); Linux only.
       ...(windows ? [] : [`--portal-bus=${portalBus}`]),
+      // SponsorBlock asks the fake server and treats its host as YouTube
+      // (checks/sponsorblock.mjs); never the real API.
+      `--sponsorblock-api=${sponsorApi}`,
+      `--sponsorblock-video-host=${sponsorVideoHost}`,
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       // Scriptlets come from the fixture server, never uBlock Origin's repository
       // (checks/shield.mjs); downloaded only once they are turned on.

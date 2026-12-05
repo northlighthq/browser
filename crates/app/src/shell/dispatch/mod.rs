@@ -232,6 +232,10 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::SetAdBlocking { enabled } => set_ad_blocking(enabled),
         Command::SetPrivacy { privacy } => set_privacy(privacy),
         Command::SetScamProtection { scam } => set_scam_protection(scam),
+        Command::SetSponsorBlock {
+            sponsorblock: choices,
+        } => sponsorblock::set_sponsorblock(choices),
+        Command::UndoSkip { notice } => sponsorblock::undo_skip(notice),
         Command::AnswerWarning { id, answer } => answer_warning(id, answer),
         Command::SetFilterList { list, enabled } => set_filter_list(list, enabled),
         Command::SetScriptlets { enabled } => set_scriptlets(enabled),

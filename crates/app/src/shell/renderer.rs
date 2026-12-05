@@ -1,6 +1,7 @@
 //! The renderer process's side of the shell. The main frame of the UI page (and of the
 //! divider) gets the message router's renderer half, its bridge to the browser; web
-//! content gets the login script and asks for its cosmetic rules instead.
+//! content gets the login script and asks for its cosmetic rules instead, and a tab's
+//! main frame gets the SponsorBlock skip script once the browser sends it segments.
 //!
 //! Which browsers are interface pages is read from `extra_info`, which the browser
 //! process sets when it creates them; a page can never claim it.
@@ -97,6 +98,9 @@ wrap_render_process_handler! {
                 && !browser.as_deref().is_some_and(renderer_is_ui)
             {
                 crate::passwords::logins::inject::forget(frame);
+                if let Some(context) = context.as_deref() {
+                    crate::media::skipper::forget(frame, context);
+                }
             }
         }
 
@@ -110,7 +114,8 @@ wrap_render_process_handler! {
             if let Some(message) = message.as_deref()
                 && !browser.as_deref().is_some_and(renderer_is_ui)
                 && (inject::on_renderer_message(browser.as_deref(), frame.as_deref(), message)
-                    || crate::passwords::logins::inject::on_renderer_message(frame.as_deref(), message))
+                    || crate::passwords::logins::inject::on_renderer_message(frame.as_deref(), message)
+                    || crate::media::skipper::on_renderer_message(frame.as_deref(), message))
             {
                 return 1;
             }

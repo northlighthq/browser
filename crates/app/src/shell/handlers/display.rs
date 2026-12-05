@@ -81,6 +81,8 @@ wrap_display_handler! {
                             tab,
                             location: Location::of_tab(&committed, "", private),
                         });
+                        // YouTube changes videos without loading a page.
+                        sponsorblock::page_changed(tab);
                     }
                 }
             }

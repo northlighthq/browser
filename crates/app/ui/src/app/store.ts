@@ -26,6 +26,7 @@ export const [ui, setUi] = createStore<UiState>({
   replacements: true,
   prompt: null,
   warning: null,
+  skipNotice: null,
   light: false,
   theme: { id: "builtin.default", properties: [], density: "regular", glass: true },
   suggestions: [],
@@ -51,6 +52,18 @@ export const [ui, setUi] = createStore<UiState>({
     },
     // The defaults of `scam::Choices`.
     scam: { password_reuse: true, clipboard_commands: true, lookalikes: true, dialog_floods: true, disguised_downloads: true },
+    // The defaults of `sponsorblock::Choices`: off.
+    sponsorblock: {
+      enabled: false,
+      sponsor: true,
+      selfpromo: false,
+      interaction: false,
+      intro: false,
+      outro: false,
+      preview: false,
+      music_offtopic: false,
+      filler: false,
+    },
     filters: {
       lists: [],
       updating: false,

@@ -46,6 +46,8 @@ struct UiState<'a> {
     prompt: Option<UiPrompt<'a>>,
     /// The oldest scam warning about the active tab's page.
     warning: Option<UiWarning<'a>>,
+    /// The active tab skipped a SponsorBlock segment a moment ago.
+    skip_notice: Option<sponsorblock::UiSkipNotice>,
     light: bool,
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
@@ -132,6 +134,8 @@ struct UiSettings<'a> {
     privacy: crate::security::privacy::Choices,
     /// Which scam protections are on.
     scam: crate::security::scam::Choices,
+    /// Whether SponsorBlock is on and which segments it skips.
+    sponsorblock: crate::media::sponsorblock::Choices,
     /// The filter lists and their state.
     filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -570,6 +574,7 @@ fn send_state(w: WindowId) {
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
                 scam: s.scam,
+                sponsorblock: s.sponsorblock.choices,
                 filters: &s.filters,
                 download_dir: s
                     .download_dir
@@ -663,6 +668,7 @@ fn send_state(w: WindowId) {
                     card: c.kind,
                 }),
             warning: ui_warning(s, active),
+            skip_notice: s.sponsorblock.notice_for(active),
             prompt: s
                 .prompts
                 .iter()

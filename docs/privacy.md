@@ -35,6 +35,7 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | `cdn.jsdelivr.net`, and `malware-filter.gitlab.io` for the Malicious URL Blocklist | The other threat lists' downloads, off by default | Daily, only once the user turns one on | Settings, Privacy, threat lists | Ours |
 | `raw.githubusercontent.com` | Scriptlets (ADR 0054): uBlock Origin's resource files at one reviewed commit (`/gorhill/uBlock/<commit>/src/js/...`, 35 files), off by default, outside Chromium's network stack | When the user turns scriptlets on, then only when a newer reviewed release is accepted (never while the pinned one is in use) | Settings, Privacy, "Remove video ads and anti-blocker walls with scriptlets"; also the first-run flow's last step | Ours (not in the idle runs: off by default) |
 | `ublockorigin.github.io` | uBlock filters and Quick fixes lists, off by default; turning scriptlets on turns both on | Daily, once on | Settings, Privacy, filter lists | Ours |
+| `sponsor.ajay.app` | Our own SponsorBlock lookup (ADR 0055), off by default, outside Chromium's network stack like the filter lists: `GET /api/skipSegments/<5 hex characters of SHA-256(video id)>?categories=[...]`, no cookie, `Referer` or `Origin` | Only once the user turns it on: when a tab's main frame shows a YouTube watch page whose video was not looked up in the last 30 minutes (60 s after a failure), and for open watch pages when it is turned on | Settings, Privacy, "Sponsored segments on YouTube" | Ours (added after these runs) |
 
 Not observed in these runs, with their control (from Chromium's source at the 158 tag;
 see section 3): variations seed (off in unbranded builds unless
@@ -377,6 +378,26 @@ note, then default). Notes are kept to one line, so each switch stays beside its
 - *Check spelling* — "Downloads a dictionary for each language from Google". Off.
 - A line without a switch: "Safe Browsing is not available — Google refuses its updates
   in this browser. The filter lists block some malicious sites".
+
+**Sponsored segments on YouTube** (ADR 0055; last)
+
+- *Skip segments marked on SponsorBlock* — "While a YouTube video is open, sends
+  sponsor.ajay.app 5 characters of a hash of its id; never the address or cookies".
+  Off. While it is on, the browser process looks up the video of a tab whose main
+  frame shows `youtube.com/watch?v=<id>` (`www.`, `m.`; not Shorts or embedded players)
+  with the first 5 hex characters of the SHA-256 of the id; the server answers with
+  every video sharing them (about seven, observed) and the browser keeps the one it
+  asked for. Every lookup asks for all eight categories, so it tells nothing about the
+  choices below. Answers stay in memory for 30 minutes (failures 60 seconds), at most
+  512 videos, never on disk; private tabs and containers look up too. The request
+  shows in `strace`, not in the NetLog, and Chromium's proxy settings do not apply to
+  it. A script is installed in a YouTube page only once there are segments to skip.
+- One switch per category, each "Only while segments are skipped" while the feature is
+  off: *Sponsors* (on), *Unpaid self-promotion*, *Interaction reminders*, *Intros*,
+  *Endcards and credits*, *Previews and recaps*, *Non-music sections*, *Filler and
+  tangents* (off).
+- A line without a switch: "Segment data from SponsorBlock, sponsor.ajay.app, CC BY-NC-SA
+  4.0 — Marked by its community. This browser only reads it: it never submits or votes".
 
 Component updates are a switch, read at start; the other settings apply at once in
 every session.

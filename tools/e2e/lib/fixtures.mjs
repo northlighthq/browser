@@ -493,6 +493,8 @@ export async function startFixtures() {
   cardOrigin = `http://localhost:${server.address().port}`;
   loginUrl = `${origin}/login.html`;
   scriptletSource = `${origin}/scriptlets|${scriptletPath}=${createHash("sha256").update(scriptletModule).digest("hex")}`;
+  await new Promise((r) => sponsorServer.listen(0, "127.0.0.1", r));
+  sponsorApi = `http://127.0.0.1:${sponsorServer.address().port}`;
   certDir = mkdtempSync(join(tmpdir(), "browser-e2e-cert-"));
   try {
     execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
@@ -553,10 +555,79 @@ export async function startFixtures() {
   }
 }
 
+// A fake SponsorBlock (checks/sponsorblock.mjs): the browser's lookups go to `sponsorApi`
+// (--sponsorblock-api) and the watch pages of `sponsorVideoHost` count as YouTube's
+// (--sponsorblock-video-host); both switches are accepted on throwaway profiles only.
+// The same server serves the API on 127.0.0.1 and, by the Host header, the watch page
+// and its media on the video host. Every API request is logged with its headers.
+export const sponsorVideoHost = "sponsorblock.localhost";
+/** Video ids of the watch pages, their segments and a decoy sharing no prefix. */
+export const sponsorVideos = {
+  sbVideoAAAA: [
+    { segment: [2, 12], UUID: "a-sponsor", category: "sponsor", actionType: "skip", videoDuration: 30 },
+    { segment: [14, 16], UUID: "a-mute", category: "sponsor", actionType: "mute", videoDuration: 30 },
+    { segment: [20, 25], UUID: "a-selfpromo", category: "selfpromo", actionType: "skip", videoDuration: 30 },
+  ],
+  sbVideoBBBB: [{ segment: [3, 15], UUID: "b-sponsor", category: "sponsor", actionType: "skip", videoDuration: 30 }],
+};
+export const sponsorLog = [];
+export let sponsorApi = null;
+export const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+/** 30 s of silence, 8 kHz, 8-bit mono WAV: a medium every Chromium build plays and seeks. */
+const sponsorMedia = (() => {
+  const rate = 8000, samples = rate * 30;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + samples, 4); head.write("WAVE", 8);
+  head.write("fmt ", 12); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34);
+  head.write("data", 36); head.writeUInt32LE(samples, 40);
+  return Buffer.concat([head, Buffer.alloc(samples, 128)]);
+})();
+const sponsorServer = createServer((req, res) => {
+  const [path, query = ""] = req.url.split("?");
+  const host = (req.headers.host ?? "").split(":")[0];
+  if (host === sponsorVideoHost) {
+    if (path === "/watch") {
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store", "set-cookie": "yt=secret; Path=/" });
+      res.end(`<!doctype html><title>sponsorblock watch</title><video id="v" src="/media.wav" muted preload="auto"></video>`);
+      return;
+    }
+    if (path === "/media.wav") {
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+      const start = range ? Number(range[1]) : 0;
+      const end = range && range[2] ? Math.min(Number(range[2]), sponsorMedia.length - 1) : sponsorMedia.length - 1;
+      res.writeHead(range ? 206 : 200, {
+        "content-type": "audio/wav", "accept-ranges": "bytes", "content-length": end - start + 1,
+        ...(range ? { "content-range": `bytes ${start}-${end}/${sponsorMedia.length}` } : {}),
+      });
+      res.end(sponsorMedia.subarray(start, end + 1));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+  sponsorLog.push({ host: req.headers.host, path, query, headers: req.headers });
+  const prefix = /^\/api\/skipSegments\/([0-9a-f]+)$/.exec(path)?.[1];
+  const videos = prefix
+    ? Object.entries(sponsorVideos).filter(([id]) => sha256(id).startsWith(prefix))
+    : [];
+  if (!videos.length) {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("Not Found");
+    return;
+  }
+  // Another video sharing the prefix, as the real API answers: never to be skipped.
+  const decoy = { videoID: "decoyDecoy1", segments: [{ segment: [0, 29], UUID: "decoy", category: "sponsor", actionType: "skip", videoDuration: 30 }] };
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify([decoy, ...videos.map(([videoID, segments]) => ({ videoID, segments }))]));
+});
+
 /** Stops the fixture servers and removes the certificate. */
 export function stopFixtures() {
   server.close();
   secureServer?.close();
+  sponsorServer.close();
   if (certDir) rmSync(certDir, { recursive: true, force: true });
 }
 

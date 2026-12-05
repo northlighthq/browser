@@ -73,6 +73,12 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // URL and hashes of the caller's choice (`shield::scriptlets::Source::test`), which
     // the browser would then run in the pages of every site its lists name.
     "test-scriptlet-resources",
+    // Test double: SponsorBlock lookups go to a server of the caller's choice, over
+    // plain http too, and the watch pages of a host of its choice count as YouTube's
+    // (`media::sponsorblock::test_endpoint`). That server would learn which videos the
+    // user watches and choose where they seek to.
+    "sponsorblock-api",
+    "sponsorblock-video-host",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:

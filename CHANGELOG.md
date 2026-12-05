@@ -19,7 +19,14 @@ All notable changes to this project are documented in this file. The format is b
 - "uBlock filters – Quick fixes" in the filter lists, off by default.
 - `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
   browser will accept scriptlet updates from once the project configures a key.
-
+- Skipping sponsored segments on YouTube with SponsorBlock, off by default (Settings,
+  Privacy, "Sponsored segments on YouTube"). While it is on, a YouTube watch page's
+  sponsor segments, as the SponsorBlock community marked them, are skipped, and a
+  notice in the sidebar offers Undo for a few seconds; other kinds of segments
+  (self-promotion, intros, endcards and more) can be chosen one by one. Each new video
+  is looked up at sponsor.ajay.app with only 5 characters of a hash of its id, without
+  cookies or the page's address. The segment data is SponsorBlock's, under CC BY-NC-SA
+  4.0. Shorts and players embedded in other sites are not covered.
 - More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
   menus, opens a window with its own sidebar, tabs and layout. Each window shows one
   workspace of its own; workspaces, groups and containers are shared by all windows.
