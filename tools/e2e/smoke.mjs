@@ -94,6 +94,7 @@ await runSuite([
   windows.dragBetweenWindows,
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
+  navigation.popupKeys,
   navigation.unreachableShowsErrorPage,
   navigation.reloadRetriesErrorPage,
   // Reads renderer processes from /proc.
@@ -159,6 +160,7 @@ await runSuite([
   sponsorblock.sponsorBlockOffSendsNothing,
   sponsorblock.sponsorBlockSkipsAndUndoes,
   sponsorblock.sponsorBlockFollowsSpaNavigation,
+  sponsorblock.sponsorBlockSessionsApart,
   layout.compactSidebar,
   layout.compactShortcutGlides,
   layout.compactSidebarPeeks,
@@ -180,6 +182,7 @@ await runSuite([
   menus.addressBarMenu,
   layout.splitView,
   layout.pageFullscreen,
+  layout.keyboardLockSaid,
   layout.keyboardLockRefused,
   search.historySuggestions,
   settings.lightTheme,

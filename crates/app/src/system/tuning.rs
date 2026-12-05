@@ -40,6 +40,13 @@ pub const DISABLED_FEATURES: &[&str] = &[
     // Federated sign-in (FedCM) shows a Chrome dialog that the Alloy runtime does not
     // provide; a site calling the API crashed the browser in IdentityDialogController.
     "FedCm",
+    // The platform keyboard grab behind a page's `navigator.keyboard.lock()`
+    // (`ui/aura/window_tree_host.cc`): with it, a page in fullscreen that a stock
+    // libcef lets lock the keyboard also takes the desktop's own shortcuts. It does not
+    // stop the lock inside the browser, which only the libcef patch refuses (ADR 0052);
+    // a second layer for a stock libcef. Chromium 158 names the feature after its
+    // identifier (`kSystemKeyboardLock`), so `strings libcef.so` shows it with a `k`.
+    "SystemKeyboardLock",
 ];
 
 /// Chromium features disabled by the browser process on this platform only.
@@ -116,7 +123,7 @@ mod tests {
     fn adds_features_to_empty_value() {
         assert_eq!(
             merge_features("", DISABLED_FEATURES),
-            "SpareRendererForSitePerProcess,BackForwardCache,FedCm"
+            "SpareRendererForSitePerProcess,BackForwardCache,FedCm,SystemKeyboardLock"
         );
     }
 
@@ -124,7 +131,7 @@ mod tests {
     fn keeps_existing_features_and_avoids_duplicates() {
         assert_eq!(
             merge_features("Foo, BackForwardCache", DISABLED_FEATURES),
-            "Foo,BackForwardCache,SpareRendererForSitePerProcess,FedCm"
+            "Foo,BackForwardCache,SpareRendererForSitePerProcess,FedCm,SystemKeyboardLock"
         );
     }
 

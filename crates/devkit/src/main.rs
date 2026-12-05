@@ -55,6 +55,8 @@ usage:
   devkit marketplace check <dir> [--fingerprint <fingerprint>]
   devkit scriptlets add <dir> <ublock-origin-checkout> --version <version> --commit <commit>
                         --key <key-file> [--days <n>] [--passphrase-file <file>]
+  devkit scriptlets remove <dir> --commit <commit> --key <key-file> [--days <n>]
+                           [--passphrase-file <file>]
   devkit release delegate <dir> --root <key-file> --to <key-file> [--days <n>]
                           [--passphrase-file <file>]
   devkit release add <dir> <release-file>... --version <version> --date <YYYY-MM-DD>
@@ -67,7 +69,8 @@ earlier build there. A passphrase file holds the passphrase, optionally followed
 one, the passphrase is asked for on the terminal. A marketplace's index is signed with
 its own key (made with `key new`) and is valid for --days days (default 90, at most
 180) after signing. `scriptlets add` adds a reviewed uBlock Origin commit, checked out
-clean, to the browser's manifest in <dir> and signs it with the project's key.
+clean, to the browser's manifest in <dir> and signs it with the project's key;
+`scriptlets remove` drops a release from it and signs it again.
 `release delegate` signs with the offline root key (--root) a delegation letting the
 release key (--to; only its public half is read) sign the release manifest in <dir> for
 --days days (default 365, at most 400); a delegation to a new key revokes the old one.
@@ -224,6 +227,20 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 Path::new(&args.positional[1]),
                 args.value("--version")
                     .ok_or_else(|| missing("--version"))?,
+                args.value("--commit").ok_or_else(|| missing("--commit"))?,
+                &args.required("--key")?,
+                scriptlets::days(args.value("--days"))?,
+                args.path("--passphrase-file"),
+            )
+        }
+        ["scriptlets", "remove", rest @ ..] => {
+            let args = Args::parse(
+                rest,
+                &["--commit", "--key", "--days", "--passphrase-file"],
+                1,
+            )?;
+            scriptlets::remove(
+                Path::new(&args.positional[0]),
                 args.value("--commit").ok_or_else(|| missing("--commit"))?,
                 &args.required("--key")?,
                 scriptlets::days(args.value("--days"))?,

@@ -156,6 +156,29 @@ async function connect() {
   // The surface menus are drawn on: opened once, when the UI page is ready.
   const surfaceTarget = await waitFor("surface target", async () => (await targets()).find((t) => t.title === "Browser surface"));
   surf = new Session(surfaceTarget.webSocketDebuggerUrl);
+  await dismissKeyboardLockNotice();
+}
+
+/**
+ * The notice a stock libcef shows at every start (`shell::fullscreen`), as the first
+ * start showed it; `null` with the patched libcef or before the first start.
+ */
+export let keyboardLockNotice = null;
+
+/**
+ * With a stock libcef, waits for the window's notice that pages can lock the keyboard
+ * and dismisses it when it stands alone, so that checks waiting for a notice of their
+ * own do not take it for theirs. Joined to a notice of the profile's, it stays for the
+ * check that relaunched the browser to read.
+ */
+async function dismissKeyboardLockNotice() {
+  if (!stderr.includes(STOCK_LIBCEF.keyboardLock)) return;
+  const notice = await waitFor("the keyboard lock notice", async () => {
+    const n = (await uiState()).notice;
+    return n?.includes("lock the keyboard") ? n : null;
+  });
+  keyboardLockNotice ??= notice;
+  if (notice.startsWith("This libcef lets pages lock the keyboard")) await command({ cmd: "dismiss_notice" });
 }
 
 /**
@@ -323,6 +346,32 @@ export function check(name, fn, timeout = CHECK_TIMEOUT_MS) {
 export class Skipped extends Error {}
 
 /**
+ * BROWSER_E2E_REQUIRE_PATCHED=1, for release runs: the libcef must carry every patch in
+ * `patches/cef/` (docs/libcef-builds.md). A check that would be skipped for a stock
+ * libcef fails instead, and the run fails if the browser says on standard error that
+ * its libcef lacks a patch (`STOCK_LIBCEF`).
+ */
+export const requirePatched = process.env.BROWSER_E2E_REQUIRE_PATCHED === "1";
+
+/**
+ * What the browser says on standard error, once per start, for each libcef patch it
+ * does not find: the keyboard lock patch (ADR 0052), the pop-up patch (ADR 0040), and
+ * discarding in place with audibility (ADR 0037).
+ */
+export const STOCK_LIBCEF = {
+  keyboardLock: "this libcef lets pages lock the keyboard",
+  blockedPopups: "this libcef cannot report blocked pop-ups",
+  discardInPlace: "this libcef lacks the browser's patch",
+};
+
+/**
+ * What a check whose subject needs a libcef patch throws on a stock libcef: a `Skipped`
+ * with `reason`, or under BROWSER_E2E_REQUIRE_PATCHED=1 an error that fails the check.
+ */
+export const needsPatch = (reason) =>
+  requirePatched ? new Error(`${reason} (BROWSER_E2E_REQUIRE_PATCHED=1 makes this a failure)`) : new Skipped(reason);
+
+/**
  * Something done at its place in the run that is not a check: it is run whatever
  * BROWSER_E2E_ONLY selects, and a failure ends the run as a harness failure.
  */
@@ -407,6 +456,11 @@ export async function runSuite(plan) {
     }
   }
 
+  if (requirePatched) {
+    const missing = Object.values(STOCK_LIBCEF).filter((line) => stderr.includes(line));
+    results.push(["the libcef carries every patch (BROWSER_E2E_REQUIRE_PATCHED=1)",
+      missing.length ? `FAIL: the browser said: ${missing.join("; ")}` : "PASS"]);
+  }
   let failed = 0;
   let skipped = 0;
   for (const [name, status] of results) {

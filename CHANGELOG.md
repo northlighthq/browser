@@ -23,7 +23,8 @@ All notable changes to this project are documented in this file. The format is b
   isolated world, and `$redirect` rules' surrogates, are not supported.
 - "uBlock filters – Quick fixes" in the filter lists, off by default.
 - `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
-  browser will accept scriptlet updates from once the project configures a key.
+  browser will accept scriptlet updates from once the project configures a key, and
+  `devkit scriptlets remove` takes a release out of it again and signs the rest.
 - Update check, on by default once the project publishes its release manifest (no
   request is made before that, nor in a developer build): once a day the browser
   fetches the signed list of releases and, when a newer one exists, shows a notice in
@@ -44,7 +45,9 @@ All notable changes to this project are documented in this file. The format is b
   notice in the sidebar offers Undo for a few seconds; other kinds of segments
   (self-promotion, intros, endcards and more) can be chosen one by one. Each new video
   is looked up at sponsor.ajay.app with only 5 characters of a hash of its id, without
-  cookies or the page's address. The segment data is SponsorBlock's, under CC BY-NC-SA
+  cookies or the page's address. Answers are kept in memory for each session apart
+  (private tabs and each container their own, gone when the session ends), and at most
+  two lookups run at once. The segment data is SponsorBlock's, under CC BY-NC-SA
   4.0. Shorts and players embedded in other sites are not covered.
 - More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
   menus, opens a window with its own sidebar, tabs and layout. Each window shows one
@@ -1181,7 +1184,19 @@ All notable changes to this project are documented in this file. The format is b
   keyboard (`navigator.keyboard.lock()` is refused), so the browser's shortcuts and
   Ctrl+Shift+L always reach the browser, also from a page that went full screen. With
   a stock libcef such a page could keep them until it unlocked or was left; the
-  browser now says so on standard error at startup.
+  browser now says so on standard error and in a notice at startup, and disables
+  Chromium's `SystemKeyboardLock` feature, meant to keep such a lock from also taking
+  the desktop's shortcuts (UNVERIFIED).
+- Pop-up windows take the escape chord (Ctrl+Shift+L) and the Escape that leaves a
+  page's full screen before their page sees them: Escape ends the full screen inside the
+  pop-up, and Ctrl+Shift+L brings the browser's window forward with its lock card. The
+  browser's other shortcuts still go to the pop-up's page.
+- The check for the browser's libcef patches counts an export only if it comes from
+  the libcef the browser runs on, not from another loaded library.
+- An expired manifest of reviewed scriptlet releases no longer authorizes anything but
+  the release built into the browser, a release a newer manifest drops is unloaded at
+  once, and a clock set before 1970 is reported instead of counting as 1970 (which made
+  every manifest look current). The settings say why.
 - Choices made in chrome://flags and stored in the profile's `Local State` file no
   longer reach Chromium. Any program that could write that file could turn off site
   isolation, treat a plain-HTTP site as secure or ignore the GPU blocklist on the real
@@ -1218,7 +1233,9 @@ All notable changes to this project are documented in this file. The format is b
 - Remote debugging is disabled. Switches that open debugging channels, load extensions,
   weaken site isolation or TLS are refused unless the browser runs on a throwaway profile
   (`--user-data-dir` outside the real profile).
-- A warning is printed when `LD_PRELOAD` or `LD_AUDIT` is set.
+- A warning is printed when `LD_PRELOAD` or `LD_AUDIT` is set. On the real profile it
+  is also shown in the window, and also covers `LD_LIBRARY_PATH` entries that a program
+  running as the user could change.
 - Filter lists come only from a fixed catalog of HTTPS addresses; `settings.json` can
   name lists but not addresses. Element-hiding rules are parsed as CSS when lists are
   compiled and inserted one rule at a time, so a rule from a list cannot add other CSS

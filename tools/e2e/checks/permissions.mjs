@@ -20,7 +20,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin, server, privateToken } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, Skipped, check, step, ui, surf, uiState, command, profile, sleep, stderr } from "../lib/harness.mjs";
+import { targets, waitFor, Session, check, step, ui, surf, uiState, command, profile, sleep, stderr, STOCK_LIBCEF, needsPatch } from "../lib/harness.mjs";
 import { centerOf, leftClick, press } from "../lib/input.mjs";
 import { drawnCard, cardClosed } from "../lib/surface.mjs";
 import { clickInPasswordCard, drawnPassword, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
@@ -227,10 +227,10 @@ export const blockedPopups = check("a pop-up opened without a click is blocked, 
   const host = new URL(target).host;
   const asker = await openPage(`${site("popup-ask")}/one.html`);
   if (await openUnasked(asker, target)) throw new Error("the page got a window without a click");
-  if (stderr.includes("cannot report blocked pop-ups")) {
+  if (stderr.includes(STOCK_LIBCEF.blockedPopups)) {
     await noPrompt("a pop-up without the pop-up patch");
     asker.close();
-    throw new Skipped("the notice needs the libcef pop-up patch (docs/adr/0040-blocked-popup-notice.md); the pop-up stayed blocked");
+    throw needsPatch("the notice needs the libcef pop-up patch (docs/adr/0040-blocked-popup-notice.md); the pop-up stayed blocked");
   }
   const first = await popupNotice(`tried to open a pop-up to ${host} without a click. It was blocked.`);
   if (first.remember !== "site") throw new Error(`the notice offers to remember ${first.remember}`);

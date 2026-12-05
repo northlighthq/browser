@@ -385,6 +385,10 @@ wrap_client! {
             Some(PopupDisplayHandler::new())
         }
 
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(PopupKeyHandler::new())
+        }
+
         fn permission_handler(&self) -> Option<PermissionHandler> {
             // Asks only for tabs; a pop-up's requests are denied.
             Some(PromptPermissionHandler::new())
@@ -413,6 +417,72 @@ wrap_client! {
                 }
                 _ => 0,
             }
+        }
+    }
+}
+
+// A pop-up's keys: the escape chord and Escape out of fullscreen, as in tabs (see
+// `handlers::keyboard`), before the page sees them. The other shortcuts act on a
+// window's tabs (Ctrl+W would close the active tab of another window, not the pop-up),
+// and a pop-up is no tab, so their keys stay the page's.
+wrap_keyboard_handler! {
+    struct PopupKeyHandler;
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(
+            &self,
+            browser: Option<&mut Browser>,
+            event: Option<&KeyEvent>,
+            _os_event: Option<&mut OsEvent>,
+            _is_keyboard_shortcut: Option<&mut i32>,
+        ) -> i32 {
+            let (Some(browser), Some(event)) = (browser, event) else {
+                return 0;
+            };
+            let chord = is_escape_chord(event);
+            // Escape is taken only from a page in fullscreen; otherwise it is the page's.
+            let leaves = is_plain_escape(event)
+                && browser.host().is_some_and(|h| h.is_fullscreen() == 1);
+            if !chord && !leaves {
+                return 0;
+            }
+            let mut task = PopupEscapeTask::new(browser.clone(), chord);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post a pop-up's escape key to the UI thread");
+            }
+            1
+        }
+    }
+}
+
+wrap_task! {
+    struct PopupEscapeTask {
+        browser: Browser,
+        chord: bool,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            // The page leaves fullscreen inside its window, which never becomes
+            // fullscreen itself, so the host line stays in view.
+            if let Some(host) = self.browser.host()
+                && host.is_fullscreen() == 1
+            {
+                host.exit_fullscreen(0);
+            }
+            if !self.chord {
+                return;
+            }
+            // The escape chord also brings the window the user last used to the front,
+            // with the browser's own lock card for its active tab: a pop-up has no
+            // address bar of its own to show it under.
+            let Some(w) = with_shell(|s| s.focused_window()) else {
+                return;
+            };
+            if let Some(window) = with_shell(|s| s.win(w).window.clone()) {
+                window.activate();
+            }
+            escape(w);
         }
     }
 }
