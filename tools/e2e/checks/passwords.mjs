@@ -962,6 +962,7 @@ export const tpmAccess = check("picking the TPM without access explains it, and 
 });
 
 export const protectedContainerOpens = check("a protected container opens once its keyring is unlocked", async () => {
+  const startTab = (await uiState()).active;
   const before = (await uiState()).containers.map((c) => c.id);
   await command({ cmd: "passwords", action: { do: "new_protected_container" } });
   await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
@@ -994,6 +995,11 @@ export const protectedContainerOpens = check("a protected container opens once i
   const tab = (await uiState()).tabs.find((t) => t.session.kind === "container" && t.session.id === added.id);
   await command({ cmd: "close_tab", id: tab.id });
   await command({ cmd: "delete_container", id: added.id });
+  // Closing the active tab shows its right-hand neighbour, which can be a tab of another
+  // container (from the session checks): the tab shown before comes back, as the checks
+  // after this one save and fill logins in the default session.
+  await command({ cmd: "activate", id: startTab, focus: true });
+  await waitFor("the tab shown before", async () => (await uiState()).active === startTab);
   // The checks after this one use the Passwords keyring.
   await command({ cmd: "passwords", action: { do: "unlock", keyring: (await passwordsKeyring()).id } });
   await waitFor("password prompt", async () => (await drawnPassword())?.text.includes("Use a recovery code instead"));

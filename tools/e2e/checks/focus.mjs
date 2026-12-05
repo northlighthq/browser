@@ -4,8 +4,9 @@
 // document that had the focus before, not get lost.
 //
 // Order: after the password checks, which leave the Passwords keyring unlocked with one
-// saved login; these checks leave it so, with the settings closed and no tab added. They
-// need the isolated display and xdotool (lib/keyboard.mjs).
+// saved login and a tab of the default session active; these checks leave it so, with
+// the settings closed and no tab added. They need the isolated display and xdotool
+// (lib/keyboard.mjs).
 
 import { loginUser, origin, vaultPassword } from "../lib/fixtures.mjs";
 import { sleep, targets, waitFor, Session, check, ui, surf, uiState, command, activeTitle } from "../lib/harness.mjs";
@@ -25,6 +26,21 @@ const buttonIn = (text) => waitFor(`"${text}" button`, () => ui.call((text) => {
   b.scrollIntoView({ block: "nearest" });
   const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
 }, text));
+
+/**
+ * Opens the login page in the active tab, which must be in the default session: the saved
+ * login is there, and a container's tab offers none of its logins.
+ */
+const openDefaultLogin = async () => {
+  const page = await openLogin();
+  const s = await uiState();
+  const session = s.tabs.find((t) => t.id === s.active)?.session;
+  if (session?.kind !== "default") {
+    page.close();
+    throw new Error(`the active tab is in a ${session?.kind ?? "missing"} session, not the default one with the saved login`);
+  }
+  return page;
+};
 
 /**
  * Gives the active tab's page the keyboard focus, as a click in it would, and waits until
@@ -142,7 +158,7 @@ export const afterSiteCard = focusReturns("the lock card is closed with Escape",
 
 export const afterSaveCard = focusReturns("the save card is answered with Not now", "page", {
   prepare: async () => {
-    const page = await openLogin();
+    const page = await openDefaultLogin();
     await focusPage(page);
     return page;
   },
@@ -160,7 +176,7 @@ export const afterSaveCard = focusReturns("the save card is answered with Not no
 
 export const afterDropdown = focusReturns("a login is chosen in the dropdown with a click", "page", {
   prepare: async () => {
-    const page = await openLogin();
+    const page = await openDefaultLogin();
     await focusPage(page);
     return page;
   },
@@ -230,7 +246,7 @@ export const afterTpmCard = focusReturns("the TPM access card is closed", "ui", 
 
 export const afterCardOverLoginField = focusReturns("a card over a focused login field is cancelled", "page", {
   prepare: async () => {
-    const page = await openLogin();
+    const page = await openDefaultLogin();
     await focusPage(page);
     return page;
   },
