@@ -7,6 +7,7 @@ import type { Group } from "./Group";
 import type { UiBackups } from "./UiBackups";
 import type { UiCardRef } from "./UiCardRef";
 import type { UiChromium } from "./UiChromium";
+import type { UiClearNotice } from "./UiClearNotice";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiLockedSaves } from "./UiLockedSaves";
@@ -66,7 +67,11 @@ warning: UiWarning | null,
 /**
  * The active tab skipped a SponsorBlock segment a moment ago.
  */
-skipNotice: UiSkipNotice | null, light: boolean, 
+skipNotice: UiSkipNotice | null, 
+/**
+ * This window's "Clear" closed tabs a moment ago; its Undo reopens them.
+ */
+clearNotice: UiClearNotice | null, light: boolean, 
 /**
  * The resolved look of the current variant.
  */

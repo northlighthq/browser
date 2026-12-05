@@ -100,13 +100,19 @@ export const keyboard = check("the first-run flow keeps the keyboard and answers
   // Tab walks into the step, then to its buttons.
   keys.press("Tab");
   await waitFor("the step's first control focused", () => ui.eval(`document.activeElement?.classList.contains("passwords-create") === true`));
-  keys.press("Tab");
-  keys.press("Tab");
-  await waitFor("the forward button focused", () => ui.eval(`document.activeElement?.id === "onboarding-next"`));
+  // The bar under the step comes next, in its order: Skip, the steps, Back, Next.
+  const walked = [];
+  for (let n = 0; n < 9; n++) {
+    keys.press("Tab");
+    await sleep(80);
+    walked.push(await ui.eval(`document.activeElement?.id || document.activeElement?.dataset.step || ""`));
+  }
+  const expected = ["onboarding-skip", "welcome", "passwords", "import", "look", "session", "protections", "onboarding-back", "onboarding-next"];
+  if (walked.join() !== expected.join()) throw new Error(`Tab walked ${walked.join(", ")}`);
   keys.press("shift+Tab");
   keys.press("Return");
   await waitFor("back at the welcome", async () => (await shownStep()) === "welcome");
-  // Back, which had the keyboard, is now disabled: the welcome's button takes it.
+  // Back, which had the keyboard, is not shown on the welcome: its button takes it.
   await waitFor("the forward button focused", () => ui.eval(`document.activeElement?.id === "onboarding-next"`));
   keys.press("Return");
   await waitFor("the keyring step again", async () => (await shownStep()) === "passwords");

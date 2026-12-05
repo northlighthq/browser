@@ -49,7 +49,13 @@ pub(super) fn sync_divider(w: WindowId) {
     let Some(view) = browser_view_create(
         Some(&mut client),
         Some(&CefString::from(data_url(DIVIDER_HTML).as_str())),
-        Some(&BrowserSettings::default()),
+        // A browser view cannot be transparent: CEF fills what the page leaves
+        // transparent with this colour, white unless set, which showed as a white strip
+        // between the pages. The window's ground makes the divider look like the gap.
+        Some(&BrowserSettings {
+            background_color: background(),
+            ..Default::default()
+        }),
         Some(&mut extra),
         None,
         Some(&mut DividerViewDelegate::new()),
@@ -64,6 +70,19 @@ pub(super) fn sync_divider(w: WindowId) {
     with_window(w, |win| win.divider = Some((view, overlay)));
     // Overlays added later are drawn above: menus go over the divider.
     restack_surface(w);
+}
+
+/// Gives window `w`'s divider page the window's ground (`background`), which changes
+/// with the theme after the divider's browser took its colour.
+pub(super) fn repaint_divider(w: WindowId) {
+    let Some(frame) = with_shell(|s| s.win(w).divider_browser.clone()).and_then(|b| b.main_frame())
+    else {
+        return;
+    };
+    // Opaque ARGB; the page gets the RGB part.
+    let rgb = background() & 0x00FF_FFFF;
+    let code = format!("document.documentElement.style.background = '#{rgb:06x}';");
+    frame.execute_java_script(Some(&CefString::from(code.as_str())), None, 0);
 }
 
 /// Moves the split to the pointer's screen position, kept within `MIN_SPLIT` of either

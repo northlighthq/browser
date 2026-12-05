@@ -17,6 +17,8 @@ import {
   FileZipIcon,
   FolderIcon,
   OpenIcon,
+  PauseIcon,
+  PlayIcon,
   TrashIcon,
 } from "../components/icons";
 import { ui } from "../app/store";
@@ -39,6 +41,8 @@ const fileIcon = (name: string) => (FILE_TYPES.find(([type]) => type.test(name.t
 
 function Download(props: { item: DownloadEntry }) {
   const [confirming, setConfirming] = createSignal(false);
+  // Paused by the user or interrupted: either way it waits to be resumed.
+  const stopped = () => props.item.paused || props.item.interrupted;
   const percent = () => (props.item.total > 0 ? Math.round((props.item.received / props.item.total) * 100) : null);
   const size = () =>
     props.item.total > 0
@@ -55,12 +59,13 @@ function Download(props: { item: DownloadEntry }) {
           <Match when={props.item.state === "running"}>
             <div
               class="download-bar"
-              classList={{ unknown: percent() === null }}
+              classList={{ unknown: percent() === null, stopped: stopped() }}
               ref={(el) => createEffect(() => el.style.setProperty("--p", `${percent() ?? 30}%`))}
             >
               <span />
             </div>
             <span class="meta">
+              {props.item.interrupted ? "Interrupted · " : props.item.paused ? "Paused · " : ""}
               {percent() !== null ? `${percent()}% · ` : ""}
               {size()}
             </span>
@@ -76,6 +81,16 @@ function Download(props: { item: DownloadEntry }) {
       </div>
       <div class="download-actions">
         <Show when={props.item.state === "running"}>
+          <button
+            class="icon small"
+            title={stopped() ? "Resume download" : "Pause download"}
+            aria-label={`${stopped() ? "Resume" : "Pause"} downloading ${props.item.name}`}
+            onClick={() => send({ cmd: "pause_download", id: props.item.id, pause: !stopped() })}
+          >
+            <Show when={stopped()} fallback={<PauseIcon />}>
+              <PlayIcon />
+            </Show>
+          </button>
           <button
             class="icon small"
             title="Cancel download"

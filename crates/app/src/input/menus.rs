@@ -126,6 +126,7 @@ pub const FACT_KEYS: &[&str] = &[
     "image",
     "image.web",
     "image.has_address",
+    "image.copyable",
     "media",
     "media.web",
     "media.has_address",
@@ -549,6 +550,7 @@ pub enum MenuIcon {
     Bolt,
     Print,
     Window,
+    History,
 }
 
 impl From<Icon> for MenuIcon {
@@ -1042,6 +1044,7 @@ const ENTRIES: &[Entry] = &[
     // Images.
     item(C::Image, 0, A::ImageOpenInNewTab, "Open image in new tab").when("image.web").icon(I::Plus),
     item(C::Image, 0, A::ImageDownload, "Download image").when("image.web").icon(I::Download),
+    item(C::Image, 0, A::ImageCopy, "Copy image").when("image.copyable").icon(I::Copy),
     item(C::Image, 0, A::ImageCopyAddress, "Copy image address").when("image.has_address").icon(I::Link),
     // Video and audio.
     item(C::Media, 0, A::MediaOpenInNewTab, "Open {media.noun} in new tab").when("media.web").icon(I::Plus),
@@ -1069,6 +1072,7 @@ const ENTRIES: &[Entry] = &[
     item(C::Page, 0, A::NavStop, "Stop").when("loading").icon(I::Close),
     item(C::Page, 1, A::PageCopyAddress, "Copy page address").when("page.has_address").icon(I::Link),
     item(C::Page, 1, A::PageViewSource, "View page source").when("page.has_source").icon(I::Code),
+    item(C::Page, 1, A::PageSave, "Save page").when("page.has_source").icon(I::Download),
     item(C::Page, 1, A::PagePrint, "Print…").icon(I::Print),
     // Zoom acts on the active page, which a split view's other page is not.
     inline(C::Page, 2, Generator::Zoom).when("page.active"),
@@ -1142,6 +1146,7 @@ const ENTRIES: &[Entry] = &[
     submenu(C::Sidebar, 1, "Theme", Generator::Theme).icon(I::Sun),
     item(C::Sidebar, 1, A::SettingsOpen, "Settings").icon(I::Gear),
     item(C::Profile, 0, A::SettingsOpen, "Settings").icon(I::Gear),
+    item(C::Profile, 0, A::HistoryShow, "History").icon(I::History),
     submenu(C::Profile, 0, "New tab in container", Generator::NewTabInContainer).when("containers").icon(I::Container),
     // Here too: the footer shows no workspace switcher while there is one workspace.
     item(C::Profile, 0, A::WorkspaceNew, "New workspace").icon(I::Workspace),
@@ -2224,12 +2229,14 @@ mod tests {
     }
 
     #[test]
-    fn profile_menu_offers_settings_a_workspace_theme_compact_sidebar_lock_everything_and_quit() {
+    fn profile_menu_offers_settings_history_a_workspace_theme_compact_sidebar_lock_everything_and_quit()
+     {
         let menu = build(&[C::Profile], &Facts::default(), &MenuData::default());
         assert_eq!(
             labels(&menu.items),
             [
                 "Settings",
+                "History",
                 "New workspace",
                 ">Theme",
                 "Compact sidebar",

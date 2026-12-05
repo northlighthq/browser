@@ -185,6 +185,9 @@ pub enum Command {
     CloseTabs {
         ids: Vec<TabId>,
     },
+    /// Closes the unpinned tabs of the workspace on screen ("Clear" under the pinned
+    /// tabs); a notice offers to reopen them for a few seconds.
+    ClearTabs,
     /// Pins a tab (listed above the other tabs) or unpins it.
     SetPinned {
         id: TabId,
@@ -212,6 +215,11 @@ pub enum Command {
     /// Switches to the workspace at `index` (0-based, in creation order), if it exists.
     SwitchWorkspaceAt {
         index: usize,
+    },
+    /// Shows the tab at `index` (0-based) of the workspace on screen in the sidebar's
+    /// order, pinned tabs first; `None` shows the last one. Nothing if there is none.
+    ActivateTabAt {
+        index: Option<usize>,
     },
     RenameWorkspace {
         id: u32,
@@ -382,6 +390,17 @@ pub enum Command {
     Suggest {
         input: String,
     },
+    /// Sends the UI page this session's history matching `query` (every page for an
+    /// empty one), most recent first, for the history sheet.
+    ListHistory {
+        query: String,
+    },
+    /// Forgets the visit to `url` in this session's history.
+    ForgetVisit {
+        url: String,
+    },
+    /// Forgets this session's whole history.
+    ClearHistory,
     /// Switches between the dark and the light theme.
     SetTheme {
         light: bool,
@@ -574,6 +593,11 @@ pub enum Command {
     CancelDownload {
         id: u32,
     },
+    /// Pauses a running download (`pause`), or resumes a paused or interrupted one.
+    PauseDownload {
+        id: u32,
+        pause: bool,
+    },
     /// Opens the download directory in the file manager.
     ShowDownloads,
     /// Opens a finished download in a new tab (never with another program: nothing
@@ -610,6 +634,10 @@ pub enum Command {
     },
     /// Plays the segment a skip notice is about after all (its Undo).
     UndoSkip {
+        notice: u32,
+    },
+    /// Reopens the tabs a "Clear" closed (its notice's Undo).
+    UndoClear {
         notice: u32,
     },
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
@@ -1171,6 +1199,8 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
         Command::CloseTabs { .. } => Emits(&[K::TabClosed, K::TabActivated]),
+        Command::ClearTabs => Emits(&[K::TabClosed, K::TabCreated, K::TabActivated]),
+        Command::UndoClear { .. } => Emits(&[K::TabCreated, K::TabActivated]),
         Command::Activate { .. } | Command::NextTab | Command::PreviousTab => {
             Emits(&[K::TabActivated, K::WorkspaceSwitched, K::SplitClosed])
         }
@@ -1200,6 +1230,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::NewWorkspace | Command::NewContainerWorkspace { .. } => {
             Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched])
         }
+        Command::ActivateTabAt { .. } => Emits(&[K::TabActivated]),
         Command::SwitchWorkspace { .. } | Command::SwitchWorkspaceAt { .. } => {
             Emits(&[K::WorkspaceSwitched])
         }
@@ -1257,6 +1288,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::Quit => Silent("the browser ends: there is no plugin left to tell"),
         Command::Suggest { .. } => {
             Silent("address-bar input is typed text, which never produces events")
+        }
+        Command::ListHistory { .. } | Command::ForgetVisit { .. } | Command::ClearHistory => {
+            Silent("the pages the user visited are not in the event catalog")
         }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
         Command::SetReducedMotion { .. } => {
@@ -1335,6 +1369,7 @@ pub fn announced(command: &Command) -> Announced {
             "which sites the user allows ads on is not in the event catalog; the reload reports itself",
         ),
         Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
+        Command::PauseDownload { .. } => Emits(&[K::DownloadProgressed]),
         Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
         Command::OpenDownload { .. } => Silent("opens a tab, which reports itself (tab.created)"),
         Command::DeleteDownload { .. } => {
@@ -2005,6 +2040,7 @@ mod tests {
             Command::ToggleBookmark { id: 1 },
             Command::SwitchWorkspace { id: 1, focus: true },
             Command::SwitchWorkspaceAt { index: 0 },
+            Command::ActivateTabAt { index: None },
             Command::RenameWorkspace {
                 id: 1,
                 name: "a".into(),
@@ -2075,6 +2111,11 @@ mod tests {
             Command::CloseWindow,
             Command::Quit,
             Command::Suggest { input: "a".into() },
+            Command::ListHistory { query: "a".into() },
+            Command::ForgetVisit {
+                url: "https://a.test/".into(),
+            },
+            Command::ClearHistory,
             Command::SetTheme { light: true },
             Command::ChooseTheme { id: "a.b".into() },
             Command::SetThemeOverride {
@@ -2114,6 +2155,7 @@ mod tests {
                 action: PluginAction::Refresh,
             },
             Command::CancelDownload { id: 1 },
+            Command::PauseDownload { id: 1, pause: true },
             Command::ShowDownloads,
             Command::OpenDownload { id: 1 },
             Command::DeleteDownload { id: 1 },
@@ -2134,6 +2176,8 @@ mod tests {
                 sponsorblock: crate::media::sponsorblock::Choices::default(),
             },
             Command::UndoSkip { notice: 1 },
+            Command::ClearTabs,
+            Command::UndoClear { notice: 1 },
             Command::RunAction {
                 action: Action::Reload,
             },
@@ -2370,6 +2414,9 @@ mod tests {
             },
             Command::Suggest {
                 input: "secret".into(),
+            },
+            Command::ListHistory {
+                query: "secret".into(),
             },
             Command::AnswerPrompt {
                 id: 1,

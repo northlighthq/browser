@@ -43,6 +43,7 @@ import { renameGroup } from "./sidebar/tablist/rows";
 import { TopBar } from "./layout/titlebar";
 import { mountTopBar, topBarDoc, topBarShown } from "./layout/topbar";
 import { watchPeek } from "./sidebar/peek";
+import { onHistory } from "./sheets/history";
 
 declare global {
   // The latest state, read by the end-to-end tests through DevTools. The UI page is
@@ -112,6 +113,8 @@ subscribe((message) => {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {
     copyText(message.text);
+  } else if (message.type === "history") {
+    onHistory(message);
   } else if (message.type === "foreign_drag") {
     onForeignDrag(message.ids);
   } else if (message.type === "settingsCategory") {

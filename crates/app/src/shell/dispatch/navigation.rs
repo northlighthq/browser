@@ -170,6 +170,74 @@ pub(super) fn update_suggestions(w: WindowId, input: String) -> Result<(), Strin
     Ok(())
 }
 
+/// Most pages one history list sends; the sheet asks again with words to find older ones.
+const MAX_HISTORY_LISTED: usize = 200;
+
+/// This session's history as the history sheet shows it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiHistory<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"history\""))]
+    kind: &'static str,
+    /// The words the list was asked for, so that an answer to an older question is
+    /// told apart.
+    query: &'a str,
+    visits: Vec<UiVisit>,
+    /// More pages matched than were sent.
+    more: bool,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiVisit {
+    url: String,
+    title: String,
+    /// Seconds since the Unix epoch.
+    #[cfg_attr(test, ts(type = "number"))]
+    at: i64,
+}
+
+/// Sends the UI page of window `w` the history matching `query`.
+pub(super) fn list_history(w: WindowId, query: &str) -> Result<(), String> {
+    let (visits, more) = with_shell(|s| {
+        let found = history::search(&s.history, query);
+        let more = found.len() > MAX_HISTORY_LISTED;
+        let visits = found
+            .into_iter()
+            .take(MAX_HISTORY_LISTED)
+            .map(|v| UiVisit {
+                url: v.url.clone(),
+                title: v.title.clone(),
+                at: v.at,
+            })
+            .collect();
+        (visits, more)
+    });
+    send_to_ui(
+        w,
+        &UiHistory {
+            kind: "history",
+            query,
+            visits,
+            more,
+        },
+    );
+    Ok(())
+}
+
+/// Forgets the visit to `url`; the history sheet asks for its list again.
+pub(super) fn forget_visit(url: &str) -> Result<(), String> {
+    with_shell(|s| history::forget(&mut s.history, url));
+    Ok(())
+}
+
+/// Forgets the session's whole history; the history sheet asks for its list again.
+pub(super) fn clear_history() -> Result<(), String> {
+    with_shell(|s| s.history.clear());
+    Ok(())
+}
+
 /// Opens the default search engine's start page in the active tab.
 pub(super) fn go_home(w: WindowId) -> Result<(), String> {
     with_shell(|s| match s.search {

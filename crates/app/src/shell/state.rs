@@ -28,6 +28,20 @@ pub(super) struct TabDrag {
     pub(super) serial: u64,
 }
 
+/// Tabs closed together by "Clear" under the pinned tabs (`dispatch::tab::clear_tabs`).
+pub(super) struct Cleared {
+    pub(super) id: u32,
+    pub(super) window: WindowId,
+    /// How many tabs it closed, private ones included.
+    pub(super) count: usize,
+    /// The URL and session of each tab its Undo reopens, in list order; private tabs are
+    /// not among them, since their session ends with them.
+    pub(super) tabs: Vec<(String, Session)>,
+    /// The new tab it opened because nothing else was left; its Undo closes it again
+    /// while it still shows the new tab page.
+    pub(super) placeholder: Option<TabId>,
+}
+
 #[derive(Default)]
 pub(super) struct Shell {
     /// The browser's windows, in the order they opened (see `WindowState`).
@@ -113,6 +127,9 @@ pub(super) struct Shell {
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
     pub(super) closed: Vec<(String, Session)>,
+    /// The tabs the last "Clear" closed, while its notice can still bring them back.
+    pub(super) cleared: Option<Cleared>,
+    pub(super) next_cleared: u32,
     /// Questions waiting for the user, oldest first.
     pub(super) prompts: Vec<Prompt>,
     pub(super) next_prompt: u32,
@@ -184,6 +201,15 @@ pub(super) struct Shell {
     pub(super) next_menu: u32,
     /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
     pub(super) next_probe_message: i32,
+    /// The image being copied from a page, and the ids of the copies and of their
+    /// DevTools messages (see `image_copy`).
+    pub(super) image_copy: Option<ImageCopy>,
+    pub(super) next_image_copy: u32,
+    pub(super) latest_image_copy: u32,
+    pub(super) next_image_message: i32,
+    /// The page being saved, and the id of the next snapshot message (see `page_save`).
+    pub(super) page_save: Option<PageSave>,
+    pub(super) next_save_message: i32,
     /// Id of the next DevTools message that styles a PDF viewer (see `pdf_viewer`).
     pub(super) next_viewer_message: i32,
     /// Print jobs whose PDF is being copied to the download folder, by download id,

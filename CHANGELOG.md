@@ -7,6 +7,31 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Ctrl+S saves the page and Ctrl+D bookmarks it, or removes its bookmark. A page that
+  handles either key itself, as web editors do with Ctrl+S, keeps it.
+- "Save page" in a page's context menu saves the page, with its images and styles, as
+  one MHTML file in the download folder, where it shows in the downloads sheet.
+- "Copy image" in an image's context menu puts the image on the clipboard, from pages
+  served over HTTPS; a copy that fails says why in the sidebar.
+- Downloads can be paused and resumed from the downloads sheet; a download the
+  connection interrupted shows as interrupted and can be resumed too.
+- F3 and Ctrl+G show the next match of the find bar, Shift+F3 and Ctrl+Shift+G the
+  previous one; with the find bar closed they open it. Escape stops a page that is
+  still loading, and the page still gets the key.
+- The shortcuts of other browsers: Ctrl+1 to Ctrl+8 show the tab at that place in the
+  sidebar and Ctrl+9 the last one, Ctrl+Page Down and Ctrl+Page Up the next and
+  previous tab, Ctrl+J the downloads, Alt+Home the home page and F6 the address bar.
+  Settings › Shortcuts lists them and lets them be changed; shortcuts a user already
+  set keep their chords.
+- A history sheet, opened from a button beside the home button, the profile menu or
+  Ctrl+H: this session's pages by day with the time of the last visit, a search, and
+  removing one page or all of them. History is still kept in memory only and ends
+  when the browser closes.
+- A line between the pinned tabs and the others, with "Clear", which closes the
+  workspace's unpinned tabs. A notice in the sidebar offers Undo for a few seconds,
+  which reopens them in their order; private tabs cannot be reopened. When no pinned
+  tab is left, a new tab takes their place. The first-run flow's Look step also offers
+  the new tab button's place, above the tabs or after them.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
@@ -48,7 +73,8 @@ All notable changes to this project are documented in this file. The format is b
   workspace it showed and the tab it showed; sessions saved by earlier versions come
   back in one window as before.
 
-- A first-run flow on a new profile: a short welcome, then one screen each for
+- A first-run flow on a new profile, on the new tab page's photo blurred: a short
+  welcome with the word written out by hand, then one screen each for
   setting up saved passwords (with its recovery code; "Not now" postpones it), so that
   passwords imported next are saved at once, importing from another browser, the
   theme and layout with the window drawn in the choice at once, which tabs come back
@@ -664,6 +690,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- From the compact sidebar, the history, downloads and workspaces sheets wait for the
+  sidebar to widen before they rise, and when the last of them goes down the sidebar
+  becomes compact again, unless it was changed meanwhile.
+- The error page sits on the new tab page's photo, blurred, in a card of the theme's
+  colours with a symbol for what went wrong; Chromium's error name and code are folded
+  under "Details". When an address that cannot be found is one character away from a
+  site in the bookmarks or this session's history, the page asks "Did you mean …?" and
+  links to it.
 - The browser is free software under the GNU GPL, version 3 or later; the plugin and
   theme kit (`ipc`, `package`, `devkit`, `theme`, `host`, the JavaScript SDK) is under
   MIT OR Apache-2.0, so plugins and themes can use any license.
@@ -941,6 +975,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- In split view the gap between the pages no longer shows a white strip: the divider
+  takes the window's colour and follows theme changes, and it no longer hides the inner
+  edges of both pages' frames.
+- Clicking a `mailto:`, `tel:` or other link to another program no longer replaces
+  the page with an error page, losing what was typed into it. The tab asks whether to
+  open the link in the desktop's program for it. A page cannot open one without a
+  click, and links to schemes whose programs have been used to run code from a link
+  (`ms-msdt:`, `search-ms:` and a few others) are never opened.
 - Importing from Firefox reads its bookmarks and cookies again: databases Firefox
   keeps in write-ahead-log mode (all of its own) failed with "not a readable
   database: unable to open database file".

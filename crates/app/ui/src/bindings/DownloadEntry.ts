@@ -14,6 +14,15 @@ name: string, received: number,
  */
 total: number, state: DownloadState, 
 /**
+ * A running download the user paused.
+ */
+paused: boolean, 
+/**
+ * A running download that stopped on its own (the connection or the disk failed);
+ * it can be resumed like a paused one.
+ */
+interrupted: boolean, 
+/**
  * Why the file looks like a program in disguise (see `disguise`); the file is
  * saved all the same and never opened.
  */

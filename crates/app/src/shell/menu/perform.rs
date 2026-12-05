@@ -303,6 +303,10 @@ pub(super) fn perform(
         | MenuAction::WorkspaceRename
         | MenuAction::WorkspaceManage
         | MenuAction::ContainerPicker
+        | MenuAction::HistoryShow
+        | MenuAction::DownloadsShow
+        | MenuAction::FindNext
+        | MenuAction::FindPrevious
         | MenuAction::WidgetsArrange
         | MenuAction::WorkspaceDelete
         | MenuAction::SettingToggle
@@ -452,6 +456,9 @@ pub(super) fn perform(
                 .ok_or_else(|| "this page has no source to show".to_string())?;
             return open_from_source(&source);
         }
+        MenuAction::PageSave => {
+            save_page(&page.ok_or_else(|| need("a page"))?.browser)?;
+        }
         MenuAction::PagePrint => {
             let page = page.ok_or_else(|| need("a page"))?;
             if !print_page(&page.browser) {
@@ -484,6 +491,10 @@ pub(super) fn perform(
         MenuAction::ImageDownload | MenuAction::MediaDownload => host()?.start_download(Some(
             &CefString::from(page.map_or("", |p| p.source.as_str())),
         )),
+        MenuAction::ImageCopy => {
+            let page = page.ok_or_else(|| need("an image"))?;
+            copy_image(&page.browser, &page.source)?;
+        }
         MenuAction::ImageCopyAddress | MenuAction::MediaCopyAddress => {
             copy_text(w, &page.ok_or_else(|| need("an image or video"))?.source)
         }

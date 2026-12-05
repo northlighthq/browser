@@ -22,13 +22,26 @@ wrap_request_handler! {
             browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
-            _user_gesture: i32,
+            user_gesture: i32,
             _is_redirect: i32,
         ) -> i32 {
             let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else {
                 return 0;
             };
             let url = CefString::from(&request.url()).to_string();
+            // A link to another program: Chromium would replace the page with an error
+            // document, so the navigation never starts and the tab asks instead.
+            if crate::navigation::external::external_scheme(&url).is_some() {
+                if let Some(tab) = tab_of(browser) {
+                    let page = browser
+                        .main_frame()
+                        .map(|f| CefString::from(&f.url()).to_string())
+                        .unwrap_or_default();
+                    let origin = governor::origin(&page).unwrap_or(&page).to_string();
+                    external_link(tab, origin, &url, user_gesture == 1);
+                }
+                return 1;
+            }
             let cancel = threat_navigation(browser, frame, &url) || lookalike_navigation(browser, frame, &url);
             if !cancel {
                 // The site's scriptlets go ahead to the frame when its renderer will
