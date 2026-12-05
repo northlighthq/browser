@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Linux packages can be built from a release: a `.deb` (Debian 13, Ubuntu 24.04 and
+  later), an `.rpm` (Fedora), an AUR `-bin` package and a tarball, all installing the
+  browser with the project's patched libcef into `/opt/northlight-browser`, owned by
+  root, with Chromium's setuid sandbox, a menu entry and icons (`packaging/`). None are
+  published yet.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
@@ -55,7 +60,9 @@ All notable changes to this project are documented in this file. The format is b
   which opens a new window where they are let go, and dragging them onto another
   window's sidebar, which shows where they will land as within a window. A window
   keeps at least one tab of its own when tabs are dragged out. Tabs dropped on another
-  application give it their addresses and also move to a new window. On Wayland,
+  application give it their addresses (only tabs of the default session) and also
+  move to a new window. Tabs of a private group arrive in another window in a private
+  group of the same session, whose header shows that they still share it. On Wayland,
   where the window cannot tell where the pointer is on the screen, dragging out is
   untested.
 - Restored sessions bring back every window, with its place on the screen, the
@@ -678,6 +685,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- On Linux the `browser` executable finds `libcef.so` in its own directory, so a build
+  starts without `LD_LIBRARY_PATH`.
 - The browser is free software under the GNU GPL, version 3 or later; the plugin and
   theme kit (`ipc`, `package`, `devkit`, `theme`, `host`, the JavaScript SDK) is under
   MIT OR Apache-2.0, so plugins and themes can use any license.
@@ -955,6 +964,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- A window cannot be made smaller than 468 by 348, and a restored window comes back at
+  least that large and on a display (the primary one when its own is gone), whatever
+  size and position its saved session holds. Before, a saved session could bring a
+  window back 1 by 1 or off every display.
 - Importing from Firefox reads its bookmarks and cookies again: databases Firefox
   keeps in write-ahead-log mode (all of its own) failed with "not a readable
   database: unable to open database file".
@@ -1144,6 +1157,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Dragging a private or container tab no longer hands its address to what it is
+  dropped on (another window's page, a text field, another application); tabs of the
+  default session still give theirs.
+- A copied password or recovery code is cleared from the clipboard after 30 s also when
+  the window it was copied in closed before: another window clears it, and if none
+  can, the window says so.
+- Password cards stay in their window: a card takes answers only from the window that
+  shows it, a save offered in another window's tab gets a card of its own there instead
+  of taking over the open one, and a revealed or copied password goes only to the
+  window that asked for it, not to the one that has the focus. If that window closed,
+  the password is dropped and the settings say so.
+- Closing a window while its card waits for a security key's or the TPM's PIN (or for
+  a touch, or for the system's access dialog) stops that step. Before, the key vault
+  kept waiting for it: keyrings no longer locked, logins were neither filled nor saved
+  and protected containers were not sealed until the browser was restarted.
 - Scriptlet code is accepted only if the SHA-256 of every file matches the reviewed
   uBlock Origin release built into the browser (1.77.4); a file that does not match is
   refused with a message in the settings, and the stored files are checked again each

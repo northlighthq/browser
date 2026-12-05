@@ -470,7 +470,7 @@ fn sessions_opened(result: Result<passwords::Opened, crate::passwords::keys::Fai
             plan: part,
             workspace: window.workspace,
         };
-        match open_window(start, window.bounds.map(on_display)) {
+        match open_window(start, window.bounds.and_then(on_display)) {
             Ok(_) => restored += count,
             Err(e) => eprintln!("warning: a window of the restored session did not open: {e}"),
         }

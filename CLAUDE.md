@@ -325,6 +325,13 @@ patches/cef/          patches to CEF for the browser's libcef (ADR 0037) and the
 ci/libcef/            scheduled patched-libcef builds on the build node: Jenkins
                       configuration, jobs, build script and images (ADR 0044,
                       docs/libcef-builds.md)
+packaging/            Linux install tree and packages (ADR 0056, packaging/README.md):
+                      name.env (product name and application ID), build.sh (release
+                      build in a Debian 12 container), stage.sh (the tree and its
+                      tarball), deb/, rpm/, aur/ (each format built in its
+                      distribution's container), linux/ and icons/ (desktop file,
+                      AppStream, icons), test/ (install, sandbox and uninstall tests
+                      in containers)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
@@ -366,6 +373,7 @@ cargo run -p vault --example fido2_check [-- --two-keys]   # manual: real securi
 cargo run -p sealer --example tpm_check [-- --wrong-pin]   # manual: this machine's TPM
 cargo run -p sealer --example tpm_check -- --swtpm         # manual: two swtpm simulators
 target/debug/examples/cgroup_check                 # manual: a plugin host starts in its cgroup (build it with `cargo build -p host -p plugins --examples`; run from a delegated cgroup)
+packaging/build.sh && packaging/stage.sh --libcef <dir> --cef-dist <dir>   # Linux install tree; then packaging/{deb,rpm}/build.sh, packaging/test/run.sh <distro> (packaging/README.md)
 ```
 
 Building the workspace needs tpm2-tss (headers and `.pc` files; the Arch package has
@@ -418,11 +426,14 @@ Run the browser on a throwaway profile (never on your real profile while develop
 
 ```sh
 cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" https://example.org
-LD_LIBRARY_PATH=target/debug ./target/debug/browser --user-data-dir=/tmp/browser-dev-1 https://example.org
+./target/debug/browser --user-data-dir=/tmp/browser-dev-1 https://example.org
 ```
 
-- `cargo run` adds `target/debug` to the library search path. The build script sets no
-  rpath, so launching the binary directly needs `LD_LIBRARY_PATH` to find `libcef.so`.
+- On Linux the build script gives the `browser` executable a `RUNPATH` of `$ORIGIN`
+  (every profile), so it finds `libcef.so` in its own directory without
+  `LD_LIBRARY_PATH`; `cargo run` and the end-to-end harness still set `LD_LIBRARY_PATH`,
+  which takes precedence over `RUNPATH`. Installed copies rely on the install directory
+  being root-owned (ADR 0056).
 
 - The first positional argument is the start URL; without one the browser opens `about:blank`.
 - Without `--user-data-dir` the browser uses the real profile:
@@ -442,8 +453,8 @@ CEF binaries (from the `cef-dll-sys` build script):
 - On Linux the build script copies the CEF runtime files (`libcef.so`, `*.pak`,
   `icudtl.dat`, `v8_context_snapshot.bin`, SwiftShader/Vulkan libraries, `chrome-sandbox`,
   `locales/`) next to the executable in `target/<profile>/`, and links `libcef` dynamically.
-  If you run the binary from elsewhere, keep those files next to it and make `libcef.so`
-  findable (library path or rpath), or CEF fails at startup.
+  If you run the binary from elsewhere, keep those files next to it (the `RUNPATH`
+  finds `libcef.so` there), or CEF fails at startup.
 - `chrome-sandbox` is copied as an ordinary user-owned file, not setuid root. Whether the
   sandbox then starts depends on unprivileged user namespaces being available on the machine.
   If the sandbox fails to start, stop and report it; never work around it (see Security).

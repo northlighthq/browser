@@ -21,8 +21,8 @@ pub(super) struct Offer {
     check: Option<u32>,
 }
 
+/// Offers to save the login `tab` submitted, in the save card of the tab's window.
 pub(super) fn offer(
-    w: WindowId,
     tab: TabId,
     store: Option<StoreRef>,
     session: Session,
@@ -90,7 +90,7 @@ pub(super) fn offer(
                 submit(Job::Logins { op, store, job });
             }
         }
-        None => show_save_card(w),
+        None => show_save_card(),
     }
 }
 
@@ -98,7 +98,7 @@ pub(super) fn offer(
 /// offer it was asked for: that offer may be gone (answered, or its tab closed) or
 /// replaced by a newer one, and a save card opened without an offer would show nothing
 /// while keeping the login dropdown from opening.
-pub(super) fn offer_checked(w: WindowId, op: u32, outcome: CheckOutcome) {
+pub(super) fn offer_checked(op: u32, outcome: CheckOutcome) {
     let current = with_shell(|s| {
         s.passwords
             .offer
@@ -115,36 +115,75 @@ pub(super) fn offer_checked(w: WindowId, op: u32, outcome: CheckOutcome) {
                     o.update = outcome == CheckOutcome::Update;
                 }
             });
-            show_save_card(w);
+            show_save_card();
         }
         CheckOutcome::Saved | CheckOutcome::Never => with_shell(|s| s.passwords.offer = None),
     }
 }
 
-fn show_save_card(w: WindowId) {
-    // A vault card in progress is not interrupted; the offer waits.
-    let busy = with_shell(|s| {
-        matches!(
-            &s.passwords.card,
-            Some(Card {
-                kind: CardKind::Vault(_),
-                ..
-            })
-        ) || s.win(w).menu.as_ref().is_some_and(|m| m.open)
-            || s.win(w).card.as_ref().is_some_and(|c| c.open)
-    });
+/// Where the save card for an offer in window `w` goes, given the card open now.
+#[derive(Debug, PartialEq, Eq)]
+enum SaveSlot {
+    /// A vault card in progress is not interrupted; the offer waits.
+    Busy,
+    /// The save card already open in `w` shows the new offer, in place.
+    Reuse(u32),
+    /// A new save card, after closing card `close` of another window (its page is told).
+    New { close: Option<u32> },
+}
+
+fn save_slot(card: Option<&Card>, w: WindowId) -> SaveSlot {
+    match card {
+        Some(Card {
+            kind: CardKind::Vault(_),
+            ..
+        }) => SaveSlot::Busy,
+        Some(Card {
+            token,
+            window,
+            kind: CardKind::Save,
+            ..
+        }) if *window == w => SaveSlot::Reuse(*token),
+        Some(Card {
+            token,
+            window,
+            kind: CardKind::Save | CardKind::Saved(..),
+            ..
+        }) if *window != w => SaveSlot::New {
+            close: Some(*token),
+        },
+        _ => SaveSlot::New { close: None },
+    }
+}
+
+/// Shows the save card for the offer, in the window of the tab that submitted it.
+fn show_save_card() {
+    let Some(w) = with_shell(|s| {
+        s.passwords
+            .offer
+            .as_ref()
+            .and_then(|o| s.window_of_tab(o.tab))
+    }) else {
+        return;
+    };
+    let slot = with_shell(|s| save_slot(s.passwords.card.as_ref(), w));
+    let busy = slot == SaveSlot::Busy
+        || with_shell(|s| {
+            s.win(w).menu.as_ref().is_some_and(|m| m.open)
+                || s.win(w).card.as_ref().is_some_and(|c| c.open)
+        });
     if busy {
         return;
     }
     close_dropdown();
-    let existing = with_shell(|s| match &s.passwords.card {
-        Some(Card {
-            token,
-            kind: CardKind::Save,
-            ..
-        }) => Some(*token),
+    let existing = match slot {
+        SaveSlot::Reuse(token) => Some(token),
+        SaveSlot::New { close: Some(token) } => {
+            close_card(token);
+            None
+        }
         _ => None,
-    });
+    };
     let token = existing.unwrap_or_else(new_card_token);
     with_shell(|s| {
         s.passwords.card = Some(Card {
@@ -350,4 +389,43 @@ pub(super) fn never_offer(w: WindowId, token: u32) {
             origin: offer.origin,
         },
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(token: u32, window: WindowId, kind: CardKind) -> Card {
+        Card {
+            token,
+            window,
+            open: true,
+            kind,
+            anchor: CardAnchor::Sheet,
+        }
+    }
+
+    #[test]
+    fn a_save_offer_in_another_window_takes_a_card_of_its_own() {
+        assert_eq!(save_slot(None, 1), SaveSlot::New { close: None });
+        // The save card of the same window shows the new offer in place.
+        assert_eq!(
+            save_slot(Some(&card(5, 1, CardKind::Save)), 1),
+            SaveSlot::Reuse(5)
+        );
+        // Another window's save card, or its confirmation, closes there (its page is
+        // told), and the offer gets a new token: actions sent with the old one from that
+        // window act on nothing.
+        assert_eq!(
+            save_slot(Some(&card(5, 2, CardKind::Save)), 1),
+            SaveSlot::New { close: Some(5) }
+        );
+        assert_eq!(
+            save_slot(
+                Some(&card(5, 2, CardKind::Saved("a.test".into(), Saved::Saving))),
+                1
+            ),
+            SaveSlot::New { close: Some(5) }
+        );
+    }
 }

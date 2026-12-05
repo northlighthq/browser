@@ -1,4 +1,5 @@
-//! Refuses to embed a missing or stale UI page.
+//! Refuses to embed a missing or stale UI page, and lets the Linux executable find
+//! `libcef.so` beside itself.
 //!
 //! The UI page is built by Vite from `ui/` into `ui/dist/index.html`, which `shell.rs`
 //! embeds. Vite also writes `ui/dist/inputs.hash`, a fingerprint of the page's sources;
@@ -22,6 +23,16 @@ const BUILD_HINT: &str =
     "build it with: npm --prefix crates/app/ui ci && npm --prefix crates/app/ui run build";
 
 fn main() {
+    // The browser executable looks for `libcef.so` in its own directory: CEF's runtime
+    // files are installed beside it (`/opt/northlight-browser` in packages, `target/<profile>`
+    // in development), so no launcher script or LD_LIBRARY_PATH is needed. `$ORIGIN` is
+    // the directory of the executable's real path (a symlink to it does not change it).
+    // `--enable-new-dtags` makes it a RUNPATH, which applies to the executable's own
+    // NEEDED entries only and which LD_LIBRARY_PATH still overrides, rather than an
+    // RPATH, which would also apply to every library's dependencies.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo::rustc-link-arg-bin=browser=-Wl,--enable-new-dtags,-rpath,$ORIGIN");
+    }
     let ui = Path::new(UI_DIR);
     for input in UI_INPUTS.iter().chain(&[
         "src",

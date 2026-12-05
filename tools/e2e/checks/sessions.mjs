@@ -4,7 +4,10 @@
 // (7) and the two it makes, so "menus open links in the page's session" must delete
 // the one it made. Its first container is kept in `work` for "a workspace can open its
 // new tabs in a container" and "deleting a container". The private token these checks
-// load is what shutdown.mjs searches the profile for after exit.
+// load is what shutdown.mjs searches the profile for after exit. "a tab of a private
+// group moved to another window" opens a window and a private group and closes both;
+// the drag check opens and closes its tabs and a container of its own. Both show the
+// tab shown before again.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,6 +15,7 @@ import { origin, privateToken, lockedKeyring, containerToken } from "../lib/fixt
 import { sleep, profile, targets, waitFor, Session, check, ui, uiState, command } from "../lib/harness.mjs";
 import { centerOf, rightClick } from "../lib/input.mjs";
 import { openMenu, chooseItem } from "../lib/surface.mjs";
+import { uiTargets, newWindowUi, stateOf, closeWindow } from "./windows.mjs";
 
 // Sessions. Cookie jars are read through /echo titles in the UI state, which works
 // whatever DevTools lists for other request contexts.
@@ -124,6 +128,43 @@ export const privateGroup = check("a private group shares one session that other
   await closeAndWait((await activeTab()).id);
   await command({ cmd: "close_group", id: group.id });
   await waitFor("group closed", async () => !(await uiState()).groups.some((g) => g.id === group.id));
+});
+
+export const privateGroupTabToWindow = check("a tab of a private group moved to another window arrives in a private group of the same session", async () => {
+  const start = (await uiState()).active;
+  await command({ cmd: "new_private_group" });
+  const first = await waitFor("private group tab", async () => {
+    const t = await activeTab();
+    return t?.session.kind === "private" && t.group !== null && t;
+  });
+  await command({ cmd: "new_tab_in_group", group: first.group });
+  const second = await waitFor("second group tab", async () => {
+    const t = await activeTab();
+    return t?.id !== first.id && t?.group === first.group && t;
+  });
+  const before = await uiTargets();
+  await command({ cmd: "move_tabs_to_new_window", ids: [second.id], screen: null });
+  const win = await newWindowUi(before);
+  try {
+    const st = await waitFor("the tab in the new window", async () => {
+      const s = await stateOf(win.session);
+      return s.tabs.some((t) => t.id === second.id) && s;
+    });
+    const moved = st.tabs.find((t) => t.id === second.id);
+    if (moved.session.kind !== "private" || moved.session.id !== first.session.id) throw new Error(`the moved tab is in ${JSON.stringify(moved.session)}`);
+    // Still sharing the group's session, it says so with a private group's header.
+    const group = st.groups.find((g) => g.id === moved.group);
+    if (!group || group.private !== first.session.id) throw new Error(`the moved tab arrived in group ${JSON.stringify(group ?? moved.group)}`);
+    if (group.id === first.group) throw new Error("the moved tab is still in the first window's group");
+    await waitFor("glyph in its group header", () =>
+      win.session.eval(`!!document.querySelector('.group-header[data-group="${group.id}"] .group-glyph')`));
+  } finally {
+    await closeWindow(win);
+  }
+  await command({ cmd: "close_group", id: first.group });
+  await waitFor("group closed", async () => !(await uiState()).groups.some((g) => g.id === first.group));
+  await command({ cmd: "activate", id: start, focus: true });
+  await waitFor("the tab shown before", async () => (await uiState()).active === start);
 });
 
 export const linkMenusKeepSession = check("menus open links in the page's session, a private tab or a container", async () => {
@@ -307,6 +348,63 @@ export const shieldInSessions = check("ad blocking and cosmetic rules apply in p
   await probe("container");
   await command({ cmd: "delete_container", id: box.id });
   await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
+});
+
+/**
+ * What a drag of tab `id`'s row hands to whatever it is dropped on (another window's
+ * page, another application): its text types, and whether it carries the sidebar's own
+ * payload. A synthetic `dragstart` with a writable `DataTransfer` runs the row's own
+ * handler; the `dragend` after it, inside the window, ends the drag as a cancel.
+ */
+const dragData = (id) => ui.eval(`(() => {
+  const row = document.querySelector('.tab[data-id="${id}"]');
+  if (!row) return null;
+  const dt = new DataTransfer();
+  row.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: 10, clientY: 10 }));
+  const out = { uris: dt.getData("text/uri-list"), text: dt.getData("text/plain"), tabs: dt.getData("application/x-northlight-tabs") !== "" };
+  row.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt, screenX: screenX + 20, screenY: screenY + 20 }));
+  return out; })()`);
+
+export const dragsKeepSessionAddresses = check("dragging a private or container tab hands no address to where it is dropped; a default tab's address goes along", async () => {
+  const start = (await uiState()).active;
+  const dragOf = async (label, url) => {
+    const tab = await waitFor(`${label} tab at its page`, async () => { const t = await activeTab(); return t?.url.startsWith(url) && t; });
+    const data = await waitFor(`${label} row`, () => dragData(tab.id));
+    if (!data.tabs) throw new Error(`the ${label} row's drag did not start: ${JSON.stringify(data)}`);
+    return { tab, data };
+  };
+  const defaultUrl = `${origin}/one.html?drag-default`;
+  await command({ cmd: "open_tab", url: defaultUrl });
+  const plain = await dragOf("default", defaultUrl);
+  // Wanted for default tabs (ADR 0002): text fields and other applications take them.
+  if (plain.data.uris !== defaultUrl || plain.data.text !== defaultUrl) throw new Error(`a default tab's drag carries ${JSON.stringify(plain.data)}`);
+  await closeAndWait(plain.tab.id);
+
+  const privateUrl = `${origin}/one.html?drag-private`;
+  await command({ cmd: "new_private_tab" });
+  await waitFor("private tab", async () => (await activeTab())?.session.kind === "private");
+  await command({ cmd: "navigate", input: privateUrl });
+  const priv = await dragOf("private", privateUrl);
+  if (priv.data.uris || priv.data.text) throw new Error(`a private tab's drag hands out ${JSON.stringify(priv.data)}`);
+  await closeAndWait(priv.tab.id);
+
+  const known = new Set((await uiState()).containers.map((c) => c.id));
+  await command({ cmd: "new_container" });
+  const box = await waitFor("a new container", async () => (await uiState()).containers.find((c) => !known.has(c.id)));
+  try {
+    const boxUrl = `${origin}/one.html?drag-container`;
+    await command({ cmd: "new_container_tab", container: box.id });
+    await waitFor("container tab", async () => (await activeTab())?.session.id === box.id);
+    await command({ cmd: "navigate", input: boxUrl });
+    const inBox = await dragOf("container", boxUrl);
+    if (inBox.data.uris || inBox.data.text) throw new Error(`a container tab's drag hands out ${JSON.stringify(inBox.data)}`);
+  } finally {
+    await command({ cmd: "delete_container", id: box.id });
+    await waitFor("container deleted", async () => !(await uiState()).containers.some((c) => c.id === box.id));
+  }
+  // Closing the active tab showed a neighbour: the tab shown before comes back.
+  await command({ cmd: "activate", id: start, focus: true });
+  await waitFor("the tab shown before", async () => (await uiState()).active === start);
 });
 
 // After shutdown.restart: the browser runs again on the same profile.

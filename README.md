@@ -146,7 +146,9 @@ printer is not supported: printing saves a PDF in the download folder.
 
 ## Requirements
 
-- Linux with unprivileged user namespaces enabled (needed by Chromium's sandbox).
+- Linux with unprivileged user namespaces enabled (needed by Chromium's sandbox when
+  the browser runs from a build directory; installed packages use the setuid
+  `chrome-sandbox` instead).
 - For memory compression: cgroup v2 and zram as the only swap; otherwise tabs are only
   frozen and discarded. A systemd user session (`busctl`) lets the browser run in a
   delegated scope with one cgroup per renderer, so that only background tabs are
@@ -185,6 +187,14 @@ To try it without touching that profile:
 ```sh
 cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
 ```
+
+## Packaging
+
+`packaging/` builds Linux packages (`.deb`, `.rpm`, an AUR `-bin` PKGBUILD and a tarball)
+from one install tree in `/opt/northlight-browser`, with the project's patched libcef and
+a root-owned setuid `chrome-sandbox`; see `packaging/README.md` and ADR 0056. The
+release build, the packaging and the package tests run in podman containers. No
+packages are published yet.
 
 ## Tests
 
