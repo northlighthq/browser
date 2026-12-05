@@ -44,7 +44,11 @@ attributes (ACLs, file capabilities).
 What root ownership does and does not protect: it keeps the installed files from
 being changed by the user's programs (the installation at rest) and makes the setuid
 sandbox possible. It does not stop malware running as the user from starting a
-modified copy of the browser of its own against the user's profile.
+modified copy of the browser of its own against the user's profile. Nor does it fix
+which libcef the installed browser loads: the dynamic loader searches
+`LD_LIBRARY_PATH` before `RUNPATH`, and the browser does not refuse that variable, so
+a program running as the user can start the installed executable with a libcef of its
+own.
 
 ## Building
 
