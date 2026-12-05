@@ -158,12 +158,14 @@ wrap_client! {
             message: Option<&mut ProcessMessage>,
         ) -> i32 {
             // Tabs have no UI bridge; their renderers only ask for cosmetic rules,
-            // report login forms and report what pages put on the clipboard.
+            // report login forms, report what pages put on the clipboard and report
+            // SponsorBlock skips.
             match (browser, frame, message) {
                 (Some(browser), Some(frame), Some(message)) => i32::from(
                     passwords::on_tab_message(browser, frame, message)
                         || inject::on_browser_message(browser, frame, message)
-                        || clipboard_written(browser, frame, message),
+                        || clipboard_written(browser, frame, message)
+                        || sponsorblock::on_tab_message(browser, frame, message),
                 ),
                 _ => 0,
             }

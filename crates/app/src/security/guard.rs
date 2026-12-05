@@ -69,6 +69,12 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // Test double: sends file chooser requests to another D-Bus bus (`system::portal`),
     // whose owner then decides which files pages are given.
     "portal-bus",
+    // Test double: SponsorBlock lookups go to a server of the caller's choice, over
+    // plain http too, and the watch pages of a host of its choice count as YouTube's
+    // (`media::sponsorblock::test_endpoint`). That server would learn which videos the
+    // user watches and choose where they seek to.
+    "sponsorblock-api",
+    "sponsorblock-video-host",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
