@@ -40,9 +40,11 @@ fn tab(workspace: usize, url: &str) -> SavedTab {
         title: String::new(),
         pinned: false,
         group: None,
+        window: 0,
     }
 }
 
+/// A session saved before windows were kept: its tabs are those of one window.
 fn sample() -> SavedSession {
     SavedSession {
         saved_at: 1_744_155_648,
@@ -67,15 +69,68 @@ fn sample() -> SavedSession {
             },
         ],
         active: Some(1),
+        windows: Vec::new(),
     }
 }
 
-/// The plaintext of `sample()` written byte by byte from the format description in the
-/// module documentation.
+/// `sample()` in two windows: the first placed, the second with its bounds not kept.
+fn sample_windows() -> SavedSession {
+    let mut s = sample();
+    s.tabs[1].window = 1;
+    s.windows = vec![
+        SavedWindow {
+            bounds: Some((10, 20, 1280, 800)),
+            workspace: Some(0),
+            active: Some(0),
+        },
+        SavedWindow {
+            bounds: None,
+            workspace: Some(1),
+            active: Some(1),
+        },
+    ];
+    s
+}
+
+/// Pads a plaintext as the format says.
+fn padded(mut b: Vec<u8>) -> Vec<u8> {
+    let padding = BUCKET - b.len() - 4;
+    b.extend((padding as u32).to_le_bytes());
+    b.resize(BUCKET, 0);
+    b
+}
+
+/// The plaintext of `sample()` in format version 1, written byte by byte from the format
+/// description in the module documentation.
+fn golden_plain_v1() -> Vec<u8> {
+    padded(golden_body(1))
+}
+
+/// Where the window section starts in `golden_plain()`.
+fn window_section() -> usize {
+    golden_body(2).len()
+}
+
+/// The plaintext of `sample_windows()`, written byte by byte from the format description
+/// in the module documentation.
 fn golden_plain() -> Vec<u8> {
+    let mut b = golden_body(2);
+    b.extend([2, 0]); // two windows
+    b.extend([
+        1, 10, 0, 0, 0, 20, 0, 0, 0, 0x00, 0x05, 0, 0, 0x20, 0x03, 0, 0,
+    ]); // 10, 20, 1280 x 800
+    b.extend([0, 0, 0, 0]); // workspace 0, shows tab 0
+    b.extend([0; 17]); // bounds not kept
+    b.extend([1, 0, 1, 0]); // workspace 1, shows tab 1
+    b.extend([0, 1]); // the tabs' windows
+    padded(b)
+}
+
+/// What every version has, up to the shown tab.
+fn golden_body(version: u8) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend(b"NLSESSN\0");
-    b.extend([1, 0]);
+    b.extend([version, 0]);
     b.extend([0x00, 0xb4, 0xf5, 0x67, 0, 0, 0, 0]);
     b.extend([2, 0, 4, 0]);
     b.extend(b"Main");
@@ -98,17 +153,14 @@ fn golden_plain() -> Vec<u8> {
     b.extend("Spec \u{e9}".as_bytes());
     b.extend([0, 0, 0]); // not pinned, group 0
     b.extend([1, 0]); // active tab 1
-    let padding = BUCKET - b.len() - 4;
-    b.extend((padding as u32).to_le_bytes());
-    b.resize(BUCKET, 0);
     b
 }
 
 #[test]
 fn the_format_is_written_as_documented_and_read_back() {
-    let plain = sample().encode().unwrap();
+    let plain = sample_windows().encode().unwrap();
     assert_eq!(plain.as_slice(), golden_plain().as_slice());
-    assert_eq!(SavedSession::decode(&plain).unwrap(), sample());
+    assert_eq!(SavedSession::decode(&plain).unwrap(), sample_windows());
     assert_eq!(
         SavedSession::decode(&SavedSession::default().encode().unwrap()).unwrap(),
         SavedSession::default()
@@ -116,8 +168,20 @@ fn the_format_is_written_as_documented_and_read_back() {
 }
 
 #[test]
+fn a_session_saved_before_windows_were_kept_opens_as_one_window() {
+    let old = SavedSession::decode(&golden_plain_v1()).unwrap();
+    assert_eq!(old, sample());
+    assert!(old.windows.is_empty());
+    assert!(old.tabs.iter().all(|t| t.window == 0));
+    // Saved again, it is written in the current version and reads back the same.
+    let again = old.encode().unwrap();
+    assert_eq!(again[8..10], [2, 0]);
+    assert_eq!(SavedSession::decode(&again).unwrap(), sample());
+}
+
+#[test]
 fn every_truncation_and_trailing_byte_is_refused() {
-    let plain = sample().encode().unwrap();
+    let plain = sample_windows().encode().unwrap();
     for len in 0..plain.len() {
         assert!(SavedSession::decode(&plain[..len]).is_err(), "{len}");
     }
@@ -128,15 +192,22 @@ fn every_truncation_and_trailing_byte_is_refused() {
 
 #[test]
 fn damaged_or_hostile_plaintexts_are_refused() {
-    let plain = golden_plain();
+    let plain = golden_plain_v1();
     let patch = |at: usize, bytes: &[u8]| {
         let mut p = plain.clone();
         p[at..at + bytes.len()].copy_from_slice(bytes);
         p
     };
+    let windows = golden_plain();
+    let w = window_section();
+    let patch_windows = |at: usize, bytes: &[u8]| {
+        let mut p = windows.clone();
+        p[w + at..w + at + bytes.len()].copy_from_slice(bytes);
+        p
+    };
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("magic", patch(0, b"NLCSTATE")),
-        ("version 2", patch(8, &[2, 0])),
+        ("version 3", patch(8, &[3, 0])),
         ("version 0", patch(8, &[0, 0])),
         ("33 workspaces", patch(18, &[33, 0])),
         ("a group in workspace 2", patch(34, &[2, 0])),
@@ -146,6 +217,17 @@ fn damaged_or_hostile_plaintexts_are_refused() {
         ("session kind 2", patch(48, &[2])),
         ("default session with an id", patch(49, &[1])),
         ("pinned 2", patch(79, &[2])),
+        ("65 windows", patch_windows(0, &[65, 0])),
+        ("bounds kind 2", patch_windows(2, &[2])),
+        ("bounds left out but not zero", patch_windows(24, &[1])),
+        ("a window 0 wide", patch_windows(11, &[0, 0, 0, 0])),
+        (
+            "a window too tall",
+            patch_windows(15, &[0xff, 0xff, 0xff, 0x7f]),
+        ),
+        ("a window in workspace 2", patch_windows(19, &[2, 0])),
+        ("a window showing another's tab", patch_windows(21, &[1, 0])),
+        ("a tab in window 2", patch_windows(44, &[2])),
         ("padding not zero", {
             let mut p = plain.clone();
             *p.last_mut().unwrap() = 1;
@@ -171,6 +253,20 @@ fn damaged_or_hostile_plaintexts_are_refused() {
         ("active out of range", bad(|s| s.active = Some(2))),
         ("empty address", bad(|s| s.tabs[0].url.clear())),
         ("empty workspace name", bad(|s| s.workspaces[0].clear())),
+        ("a tab in a window not kept", bad(|s| s.tabs[0].window = 1)),
+        (
+            "too many windows",
+            bad(|s| {
+                s.windows = vec![
+                    SavedWindow {
+                        bounds: None,
+                        workspace: None,
+                        active: None,
+                    };
+                    MAX_WINDOWS + 1
+                ]
+            }),
+        ),
         (
             "address too long",
             bad(|s| s.tabs[0].url = "x".repeat(MAX_URL_LEN + 1)),
@@ -220,6 +316,21 @@ fn unchecked_encode<'a>(session: &SavedSession, out: &'a mut Zeroizing<Vec<u8>>)
         out.extend_from_slice(&t.group.map_or(NONE, |g| g as u16).to_le_bytes());
     }
     out.extend_from_slice(&session.active.map_or(NONE, |a| a as u16).to_le_bytes());
+    out.extend_from_slice(&(session.windows.len() as u16).to_le_bytes());
+    for window in &session.windows {
+        match window.bounds {
+            None => out.extend_from_slice(&[0; 17]),
+            Some((x, y, width, height)) => {
+                out.push(1);
+                for v in [x, y, width, height] {
+                    out.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+        out.extend_from_slice(&window.workspace.map_or(NONE, |w| w as u16).to_le_bytes());
+        out.extend_from_slice(&window.active.map_or(NONE, |a| a as u16).to_le_bytes());
+    }
+    out.extend(session.tabs.iter().map(|t| t.window as u8));
     let unpadded = out.len() + 4;
     let padding = unpadded.div_ceil(BUCKET) * BUCKET - unpadded;
     out.extend_from_slice(&(padding as u32).to_le_bytes());
@@ -260,7 +371,17 @@ fn facts(workspace: WorkspaceId, session: Session, url: &str) -> TabFacts {
         pinned: false,
         group: None,
         active: false,
+        window: 0,
     }
+}
+
+/// One window, focused, showing workspace 1, its bounds unknown.
+fn one_window() -> Vec<WindowFacts> {
+    vec![WindowFacts {
+        bounds: None,
+        workspace: 1,
+        focused: true,
+    }]
 }
 
 fn workspaces() -> Vec<WorkspaceFacts> {
@@ -319,7 +440,7 @@ fn private_protected_and_blank_tabs_are_never_kept() {
             ..facts(1, Session::Default, "https://pinned.test/")
         },
     ];
-    let (session, left_out) = capture(9, &workspaces(), &groups, &tabs);
+    let (session, left_out) = capture(9, &one_window(), &workspaces(), &groups, &tabs);
     let urls: Vec<&str> = session.tabs.iter().map(|t| t.url.as_str()).collect();
     assert_eq!(
         urls,
@@ -350,7 +471,7 @@ fn too_many_or_too_long_tabs_are_counted_not_kept() {
         .collect();
     tabs.insert(0, facts(1, Session::Default, &"x".repeat(MAX_URL_LEN + 1)));
     tabs.insert(1, facts(99, Session::Default, "https://no-workspace.test/"));
-    let (session, left_out) = capture(0, &workspaces(), &[], &tabs);
+    let (session, left_out) = capture(0, &one_window(), &workspaces(), &[], &tabs);
     assert_eq!(session.tabs.len(), MAX_TABS);
     assert_eq!(left_out.tabs, 5);
     assert!(session.encode().is_ok());
@@ -363,9 +484,133 @@ fn long_titles_and_names_are_cut_on_a_character() {
         title: long.clone(),
         ..facts(1, Session::Default, "https://a.test/")
     }];
-    let (session, _) = capture(0, &workspaces(), &[], &tabs);
+    let (session, _) = capture(0, &one_window(), &workspaces(), &[], &tabs);
     assert!(session.tabs[0].title.len() <= MAX_TITLE_LEN);
     assert!(long.starts_with(&session.tabs[0].title));
+    assert!(session.encode().is_ok());
+}
+
+#[test]
+fn each_window_is_kept_with_its_bounds_workspace_and_shown_tab() {
+    let windows = vec![
+        WindowFacts {
+            bounds: Some((0, 0, 1280, 800)),
+            workspace: 1,
+            focused: false,
+        },
+        // Only private tabs: not kept, and the windows after it move up.
+        WindowFacts {
+            bounds: Some((50, 50, 900, 700)),
+            workspace: 1,
+            focused: false,
+        },
+        WindowFacts {
+            bounds: Some((1300, 10, 640, 480)),
+            workspace: 4,
+            focused: true,
+        },
+        // Bounds no window has: kept without them.
+        WindowFacts {
+            bounds: Some((0, 0, 0, 0)),
+            workspace: 1,
+            focused: false,
+        },
+    ];
+    let tabs = vec![
+        TabFacts {
+            active: true,
+            ..facts(1, Session::Default, "https://one.test/")
+        },
+        TabFacts {
+            window: 1,
+            active: true,
+            ..facts(1, Session::Private { id: 2 }, "https://private.test/")
+        },
+        TabFacts {
+            window: 2,
+            ..facts(1, Session::Default, "https://three-a.test/")
+        },
+        TabFacts {
+            window: 2,
+            active: true,
+            ..facts(4, Session::Default, "https://three-b.test/")
+        },
+        TabFacts {
+            window: 3,
+            ..facts(1, Session::Default, "https://four.test/")
+        },
+    ];
+    let (session, _) = capture(0, &windows, &workspaces(), &[], &tabs);
+    let placed: Vec<(&str, usize)> = session
+        .tabs
+        .iter()
+        .map(|t| (t.url.as_str(), t.window))
+        .collect();
+    assert_eq!(
+        placed,
+        [
+            ("https://one.test/", 0),
+            ("https://three-a.test/", 1),
+            ("https://three-b.test/", 1),
+            ("https://four.test/", 2),
+        ]
+    );
+    assert_eq!(
+        session.windows,
+        [
+            SavedWindow {
+                bounds: Some((0, 0, 1280, 800)),
+                workspace: Some(0),
+                active: Some(0),
+            },
+            SavedWindow {
+                bounds: Some((1300, 10, 640, 480)),
+                workspace: Some(1),
+                active: Some(2),
+            },
+            SavedWindow {
+                bounds: None,
+                workspace: Some(0),
+                active: None,
+            },
+        ]
+    );
+    assert_eq!(session.workspaces, ["Main", "Work"]);
+    // The focused window's shown tab, though another window's comes first.
+    assert_eq!(session.active, Some(2));
+    let read = SavedSession::decode(&session.encode().unwrap()).unwrap();
+    assert_eq!(read, session);
+}
+
+#[test]
+fn tabs_of_windows_past_the_limit_join_the_last_kept_window() {
+    let windows: Vec<WindowFacts> = (0..MAX_WINDOWS + 2)
+        .map(|i| WindowFacts {
+            bounds: Some((i as i32, 0, 800, 600)),
+            workspace: 1,
+            focused: false,
+        })
+        .collect();
+    let tabs: Vec<TabFacts> = (0..MAX_WINDOWS + 2)
+        .map(|i| TabFacts {
+            window: i,
+            active: true,
+            ..facts(1, Session::Default, &format!("https://w{i}.test/"))
+        })
+        .collect();
+    let (session, _) = capture(0, &windows, &workspaces(), &[], &tabs);
+    assert_eq!(session.windows.len(), MAX_WINDOWS);
+    assert_eq!(session.tabs.len(), MAX_WINDOWS + 2);
+    assert!(
+        session.tabs[MAX_WINDOWS..]
+            .iter()
+            .all(|t| t.window == MAX_WINDOWS - 1)
+    );
+    // The last kept window shows its own tab, not one that joined it.
+    assert_eq!(
+        session.windows[MAX_WINDOWS - 1].active,
+        Some(MAX_WINDOWS - 1)
+    );
     assert!(session.encode().is_ok());
 }
 
@@ -400,6 +645,7 @@ fn merging_keeps_the_newest_first_and_adds_what_older_ones_lack() {
             tab(0, "https://a.test/"),
         ],
         active: Some(0),
+        windows: Vec::new(),
     };
     let merged = merge(vec![older, newer]);
     let urls: Vec<(&str, &str)> = merged
@@ -451,6 +697,7 @@ fn restoring_maps_workspaces_by_name_and_drops_closed_containers() {
             },
         ],
         active: Some(3),
+        windows: Vec::new(),
     };
     let plan = plan(&session, &workspaces(), 1, |id| id == 5);
     let placed: Vec<(WorkspaceId, Session, &str)> = plan
@@ -482,6 +729,181 @@ fn restoring_maps_workspaces_by_name_and_drops_closed_containers() {
         }]
     );
     assert_eq!(plan.tabs[1].group, Some(0));
+}
+
+#[test]
+fn merging_puts_older_tabs_in_the_window_at_their_place() {
+    let window = |x: i32, active: Option<usize>| SavedWindow {
+        bounds: Some((x, 0, 800, 600)),
+        workspace: Some(0),
+        active,
+    };
+    let newer = SavedSession {
+        saved_at: 20,
+        workspaces: vec!["Main".into()],
+        tabs: vec![tab(0, "https://a.test/")],
+        active: Some(0),
+        windows: vec![window(0, Some(0))],
+        ..SavedSession::default()
+    };
+    let older = SavedSession {
+        saved_at: 10,
+        workspaces: vec!["Main".into()],
+        tabs: vec![
+            tab(0, "https://b.test/"),
+            SavedTab {
+                window: 1,
+                ..tab(0, "https://c.test/")
+            },
+            SavedTab {
+                window: 2,
+                ..tab(0, "https://d.test/")
+            },
+        ],
+        active: Some(1),
+        windows: vec![window(0, None), window(900, Some(1)), window(1800, Some(2))],
+        ..SavedSession::default()
+    };
+    let merged = merge(vec![older.clone(), newer.clone()]);
+    let placed: Vec<(&str, usize)> = merged
+        .tabs
+        .iter()
+        .map(|t| (t.url.as_str(), t.window))
+        .collect();
+    assert_eq!(
+        placed,
+        [
+            ("https://a.test/", 0),
+            ("https://b.test/", 0),
+            ("https://c.test/", 1),
+            ("https://d.test/", 2),
+        ]
+    );
+    // Windows the newest lacks come with their bounds and show nothing yet.
+    assert_eq!(merged.windows.len(), 3);
+    assert_eq!(merged.windows[1].bounds, Some((900, 0, 800, 600)));
+    assert_eq!(merged.windows[1].active, None);
+    assert_eq!(merged.active, Some(0));
+    assert!(merged.encode().is_ok());
+
+    // The newest saved before windows were kept: its window is made explicit first.
+    let one = SavedSession {
+        windows: Vec::new(),
+        ..newer
+    };
+    let merged = merge(vec![older, one]);
+    assert_eq!(merged.windows.len(), 3);
+    assert_eq!(merged.windows[0].active, Some(0));
+    assert_eq!(merged.windows[0].bounds, None);
+    assert!(merged.encode().is_ok());
+}
+
+#[test]
+fn restoring_opens_each_window_that_kept_a_tab() {
+    let session = SavedSession {
+        saved_at: 0,
+        workspaces: vec!["Work".into(), "Gone".into()],
+        groups: vec![SavedGroup {
+            workspace: 0,
+            name: "G".into(),
+            color: Color::Red,
+            collapsed: false,
+        }],
+        tabs: vec![
+            SavedTab {
+                group: Some(0),
+                ..tab(0, "https://one-a.test/")
+            },
+            SavedTab {
+                window: 1,
+                container: Some(6),
+                ..tab(0, "https://deleted-container.test/")
+            },
+            SavedTab {
+                window: 2,
+                ..tab(1, "https://three.test/")
+            },
+            SavedTab {
+                window: 2,
+                group: Some(0),
+                ..tab(0, "https://three-grouped.test/")
+            },
+        ],
+        active: Some(2),
+        windows: vec![
+            SavedWindow {
+                bounds: Some((0, 0, 1000, 700)),
+                workspace: Some(0),
+                active: Some(0),
+            },
+            SavedWindow {
+                bounds: Some((5, 5, 500, 500)),
+                workspace: Some(0),
+                active: Some(1),
+            },
+            SavedWindow {
+                bounds: None,
+                workspace: Some(1),
+                active: Some(2),
+            },
+        ],
+    };
+    let plan = plan(&session, &workspaces(), 1, |_| false);
+    // The second window kept only a tab of a deleted container: it is not opened.
+    assert_eq!(
+        plan.windows,
+        [
+            PlannedWindow {
+                bounds: Some((0, 0, 1000, 700)),
+                workspace: Some(4),
+                active: Some(0),
+            },
+            PlannedWindow {
+                bounds: None,
+                workspace: None,
+                active: Some(1),
+            },
+        ]
+    );
+    let windows: Vec<usize> = plan.tabs.iter().map(|t| t.window).collect();
+    assert_eq!(windows, [0, 1, 1]);
+    assert_eq!(
+        plan.main_window(),
+        1,
+        "the window that showed the shown tab"
+    );
+    let first = plan.part(0);
+    assert_eq!(first.tabs.len(), 1);
+    assert_eq!(first.active, Some(0));
+    assert_eq!(first.groups.len(), 1);
+    let third = plan.part(1);
+    let urls: Vec<&str> = third.tabs.iter().map(|t| t.url.as_str()).collect();
+    assert_eq!(urls, ["https://three.test/", "https://three-grouped.test/"]);
+    assert_eq!(third.active, Some(0));
+    // Each part creates the groups its own tabs are in.
+    assert_eq!(third.groups.len(), 1);
+    assert_eq!(third.tabs[1].group, Some(0));
+    assert_eq!(third.tabs[0].group, None);
+    assert!(third.tabs.iter().all(|t| t.window == 0));
+
+    // Without windows, everything is one window, shown as before.
+    let one = SavedSession {
+        windows: Vec::new(),
+        tabs: session
+            .tabs
+            .iter()
+            .map(|t| SavedTab {
+                window: 0,
+                ..t.clone()
+            })
+            .collect(),
+        ..session
+    };
+    let plan = super::plan(&one, &workspaces(), 1, |_| false);
+    assert!(plan.windows.is_empty());
+    assert_eq!(plan.main_window(), 0);
+    assert_eq!(plan.part(0).tabs.len(), 3);
+    assert_eq!(plan.part(0).active, plan.active);
 }
 
 // ---------------------------------------------------------------------------

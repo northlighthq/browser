@@ -19,7 +19,7 @@ use crate::ui::commands::SessionAnswer;
 use crate::workspace::saved_session::files::RestoreMode;
 use crate::workspace::saved_session::writer::{self, Message, Status};
 use crate::workspace::saved_session::{
-    self, GroupFacts, LeftOut, Plan, SavedSession, TabFacts, WorkspaceFacts,
+    self, GroupFacts, LeftOut, Plan, SavedSession, TabFacts, WindowFacts, WorkspaceFacts,
 };
 
 /// How long after a change the session is written, in ms: a page that loads changes the
@@ -206,6 +206,11 @@ wrap_task! {
 /// Captures the window's tabs and hands them to the session's thread if they changed.
 fn save() {
     let keyring = passwords::passwords_keyring().map(|(id, _)| id);
+    // Asked of CEF before the state is borrowed.
+    let bounds: HashMap<WindowId, (i32, i32, i32, i32)> = with_shell(|s| s.window_ids())
+        .into_iter()
+        .filter_map(|w| Some((w, window_bounds(w)?)))
+        .collect();
     let message = with_shell(|s| {
         let st = &s.session_restore;
         if !st.running || st.finished || st.mode == RestoreMode::Never {
@@ -214,7 +219,7 @@ fn save() {
         // Fail closed: without a keyring there is no key to seal to, and nothing is
         // written (the settings say why).
         let keyring = keyring?;
-        let (mut session, left_out) = capture(s);
+        let (mut session, left_out) = capture(s, &bounds);
         s.session_restore.left_out = left_out;
         let saved_at = std::mem::take(&mut session.saved_at);
         if s.session_restore.last.as_ref() == Some(&session) {
@@ -244,8 +249,18 @@ fn send(message: Message) {
     }
 }
 
-/// The window's tabs as the session keeps them.
-fn capture(s: &Shell) -> (SavedSession, LeftOut) {
+/// The windows' tabs as the session keeps them; `bounds` are the windows' on the screen.
+fn capture(s: &Shell, bounds: &HashMap<WindowId, (i32, i32, i32, i32)>) -> (SavedSession, LeftOut) {
+    let ids = s.window_ids();
+    let focused = s.focused_window();
+    let windows: Vec<WindowFacts> = ids
+        .iter()
+        .map(|w| WindowFacts {
+            bounds: bounds.get(w).copied(),
+            workspace: s.win(*w).active_workspace,
+            focused: Some(*w) == focused,
+        })
+        .collect();
     let workspaces: Vec<WorkspaceFacts> = s
         .spaces
         .workspaces()
@@ -268,11 +283,13 @@ fn capture(s: &Shell) -> (SavedSession, LeftOut) {
             private: g.private.is_some(),
         })
         .collect();
-    let tabs: Vec<TabFacts> = s
-        .all_tabs()
+    // Window by window, each in its list's order.
+    let tabs: Vec<TabFacts> = ids
         .iter()
-        .filter_map(|id| {
-            let e = s.entries.get(id)?;
+        .enumerate()
+        .flat_map(|(i, w)| s.win(*w).tabs.ids().iter().map(move |id| (i, *w, *id)))
+        .filter_map(|(window, w, id)| {
+            let e = s.entries.get(&id)?;
             Some(TabFacts {
                 workspace: e.workspace,
                 session: e.session,
@@ -287,11 +304,12 @@ fn capture(s: &Shell) -> (SavedSession, LeftOut) {
                 title: e.title.clone(),
                 pinned: e.pinned,
                 group: e.group,
-                active: s.windows.values().any(|win| win.tabs.active() == Some(*id)),
+                active: s.win(w).tabs.active() == Some(id),
+                window,
             })
         })
         .collect();
-    saved_session::capture(exits::now(), &workspaces, &groups, &tabs)
+    saved_session::capture(exits::now(), &windows, &workspaces, &groups, &tabs)
 }
 
 /// The window is closing: its last session is handed over now, while every tab still
@@ -440,7 +458,23 @@ fn sessions_opened(result: Result<passwords::Opened, crate::passwords::keys::Fai
         })
     });
     let dropped = plan.dropped;
-    let restored = insert(w, plan);
+    // The window that showed the shown tab comes back into this one; the others open
+    // where they were.
+    let main = plan.main_window();
+    let mut restored = insert(w, plan.part(main));
+    for i in (0..plan.windows.len()).filter(|&i| i != main) {
+        let part = plan.part(i);
+        let count = part.tabs.len();
+        let window = plan.windows[i];
+        let start = Start::Restored {
+            plan: part,
+            workspace: window.workspace,
+        };
+        match open_window(start, window.bounds.map(on_display)) {
+            Ok(_) => restored += count,
+            Err(e) => eprintln!("warning: a window of the restored session did not open: {e}"),
+        }
+    }
     for (path, why) in &failed {
         eprintln!(
             "warning: the saved session {} could not be opened: {why}",
@@ -473,8 +507,8 @@ fn sessions_opened(result: Result<passwords::Opened, crate::passwords::keys::Fai
 }
 
 /// Adds the planned tabs to the window, asleep, after the open ones; shows the one that
-/// was shown. Returns how many were added.
-fn insert(w: WindowId, plan: Plan) -> usize {
+/// was shown (in a window that shows none yet, the first). Returns how many were added.
+pub(super) fn insert(w: WindowId, plan: Plan) -> usize {
     let lone_blank = with_shell(|s| {
         let ids = s.win(w).tabs.ids();
         match ids {
@@ -546,6 +580,10 @@ fn insert(w: WindowId, plan: Plan) -> usize {
         if let Some(blank) = lone_blank {
             close_tab_unprompted(blank);
         }
+    } else if let Some(&(first, _, _)) = added.first()
+        && with_shell(|s| s.win(w).tabs.active().is_none())
+    {
+        activate(first, true);
     }
     push_state();
     added.len()

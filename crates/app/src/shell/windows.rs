@@ -14,6 +14,7 @@
 //! starts can carry the sidebar's media type, so the ids never come from the drag.
 
 use super::*;
+use crate::workspace::saved_session;
 
 /// What a new window shows first.
 #[derive(Debug, Clone)]
@@ -22,6 +23,11 @@ pub(super) enum Start {
     Url(String),
     /// Tabs moved from other windows, in this order; the first is shown.
     Tabs(Vec<TabId>),
+    /// A window of a restored session: its tabs, showing `workspace` if it still exists.
+    Restored {
+        plan: saved_session::Plan,
+        workspace: Option<WorkspaceId>,
+    },
 }
 
 /// How long a closing window waits for its browsers to close before it goes anyway, in
@@ -45,6 +51,12 @@ pub(super) fn open_window(
                 .and_then(|id| s.entries.get(id))
                 .map(|e| e.workspace),
             Start::Url(_) => None,
+            // The shown tab's, which showing it switches to anyway.
+            Start::Restored { plan, workspace } => plan
+                .active
+                .and_then(|a| plan.tabs.get(a))
+                .map(|t| t.workspace)
+                .or(*workspace),
         }
         .unwrap_or(like.active_workspace);
         let mut win = WindowState {
@@ -100,6 +112,14 @@ pub(super) fn fit_into(
         y = y.clamp(wy, wy.saturating_add(wh - height));
     }
     (x, y, width, height)
+}
+
+/// `bounds` kept on the display nearest to their centre: a window restored on a screen
+/// that is gone or smaller comes back where it can be seen.
+pub(super) fn on_display(bounds: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let (x, y, width, height) = bounds;
+    let centre = (x.saturating_add(width / 2), y.saturating_add(height / 2));
+    fit_into(bounds, work_area_near(centre))
 }
 
 /// The work area (DIP) of the display nearest to `point` on the screen.

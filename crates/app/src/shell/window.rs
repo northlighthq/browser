@@ -334,6 +334,13 @@ fn build_window(w: WindowId, window: &mut Window, start: &Start) -> Result<(), S
     match start {
         Start::Url(url) => new_tab(w, url, Open::Normal, None),
         Start::Tabs(ids) => move_tabs_to_window(w, ids, None),
+        Start::Restored { plan, .. } => {
+            if session_restore::insert(w, plan.clone()) == 0 {
+                new_tab(w, NEW_TAB_URL, Open::Normal, None)
+            } else {
+                Ok(())
+            }
+        }
     }
 }
 

@@ -363,4 +363,5 @@ await runSuite([
   restore.restoredAfterCleanExit,
   restore.restoredAfterKill,
   restore.crashLoopSafeMode,
+  restore.restoredWindows,
 ]);
