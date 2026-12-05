@@ -136,6 +136,12 @@
   animation: download-sweep 1.2s ease-in-out infinite;
 }
 
+/* Paused or interrupted: the bar keeps its length, greyed, and stops sweeping. */
+.download-bar.stopped span {
+  background: var(--text-4);
+  animation: none;
+}
+
 @keyframes download-sweep {
   from {
     transform: translateX(-100%);

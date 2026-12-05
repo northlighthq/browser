@@ -7,6 +7,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Downloads can be paused and resumed from the downloads sheet; a download the
+  connection interrupted shows as interrupted and can be resumed too.
 - F3 and Ctrl+G show the next match of the find bar, Shift+F3 and Ctrl+Shift+G the
   previous one; with the find bar closed they open it. Escape stops a page that is
   still loading, and the page still gets the key.

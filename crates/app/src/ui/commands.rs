@@ -593,6 +593,11 @@ pub enum Command {
     CancelDownload {
         id: u32,
     },
+    /// Pauses a running download (`pause`), or resumes a paused or interrupted one.
+    PauseDownload {
+        id: u32,
+        pause: bool,
+    },
     /// Opens the download directory in the file manager.
     ShowDownloads,
     /// Opens a finished download in a new tab (never with another program: nothing
@@ -1364,6 +1369,7 @@ pub fn announced(command: &Command) -> Announced {
             "which sites the user allows ads on is not in the event catalog; the reload reports itself",
         ),
         Command::CancelDownload { .. } => Emits(&[K::DownloadCanceled]),
+        Command::PauseDownload { .. } => Emits(&[K::DownloadProgressed]),
         Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
         Command::OpenDownload { .. } => Silent("opens a tab, which reports itself (tab.created)"),
         Command::DeleteDownload { .. } => {
@@ -2149,6 +2155,7 @@ mod tests {
                 action: PluginAction::Refresh,
             },
             Command::CancelDownload { id: 1 },
+            Command::PauseDownload { id: 1, pause: true },
             Command::ShowDownloads,
             Command::OpenDownload { id: 1 },
             Command::DeleteDownload { id: 1 },

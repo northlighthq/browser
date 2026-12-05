@@ -21,11 +21,17 @@ pub(in crate::shell) struct DownloadEntry {
     #[cfg_attr(test, ts(type = "number"))]
     total: i64,
     pub(in crate::shell) state: DownloadState,
+    /// A running download the user paused.
+    pub(in crate::shell) paused: bool,
+    /// A running download that stopped on its own (the connection or the disk failed);
+    /// it can be resumed like a paused one.
+    pub(in crate::shell) interrupted: bool,
     /// Why the file looks like a program in disguise (see `disguise`); the file is
     /// saved all the same and never opened.
     pub(in crate::shell) warning: Option<String>,
+    /// Kept while the download runs: how it is canceled, paused and resumed.
     #[serde(skip)]
-    pub(in crate::shell) cancel: Option<DownloadItemCallback>,
+    pub(in crate::shell) control: Option<DownloadItemCallback>,
     /// Where the file is on disk, as CEF reports it.
     #[serde(skip)]
     pub(in crate::shell) path: std::path::PathBuf,
@@ -388,8 +394,10 @@ wrap_task! {
                         received: size,
                         total: size,
                         state: DownloadState::Done,
+                        paused: false,
+                        interrupted: false,
                         warning: None,
-                        cancel: None,
+                        control: None,
                         path: path.clone(),
                     };
                     with_shell(|s| s.downloads.push(entry));
@@ -541,9 +549,10 @@ wrap_download_handler! {
                 received: item.received_bytes(),
                 total: item.total_bytes(),
                 state,
+                paused: state == DownloadState::Running && item.is_paused() == 1,
+                interrupted: state == DownloadState::Running && item.is_interrupted() == 1,
                 warning: None,
-                // Kept only while running: it is how the download is canceled.
-                cancel: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
+                control: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
                 path: full,
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);

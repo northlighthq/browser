@@ -323,6 +323,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             top_bar,
         } => plugin_widgets::open_menu_at(w, token, anchor, top_bar),
         Command::CancelDownload { id } => cancel_download(id),
+        Command::PauseDownload { id, pause } => pause_download(id, pause),
         Command::OpenDownload { id } => open_download(w, id),
         Command::DeleteDownload { id } => delete_download(id),
         Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {
