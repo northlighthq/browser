@@ -180,11 +180,26 @@ async function dismissKeyboardLockNotice() {
 }
 
 /**
- * The text of the browser's message the window shows first (`UiState::notices`, most
- * serious first, then oldest), or `null` when there is none.
+ * Whether queued browser message `n` (`UiState::notices`) matches `match`: text it
+ * includes, a regular expression its text matches, or `{ topic }`.
  */
-export async function noticeText() {
-  return (await uiState()).notices[0]?.text ?? null;
+const noticeMatches = (n, match) =>
+  typeof match === "string" ? n.text.includes(match) : match instanceof RegExp ? match.test(n.text) : n.topic === match.topic;
+
+/**
+ * The browser's queued message that matches `match` (see `noticeMatches`), or `null`.
+ * Messages queue until dismissed, so a check looks for its own instead of reading
+ * whichever is shown first, and dismisses it by id.
+ */
+export async function noticeMatching(match) {
+  return (await uiState()).notices.find((n) => noticeMatches(n, match)) ?? null;
+}
+
+/** Dismisses every queued browser message that matches `match`. */
+export async function dismissNotices(match) {
+  for (const n of (await uiState()).notices) {
+    if (noticeMatches(n, match)) await command({ cmd: "dismiss_notice", id: n.id });
+  }
 }
 
 /**

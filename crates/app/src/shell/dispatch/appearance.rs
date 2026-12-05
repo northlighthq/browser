@@ -3,13 +3,11 @@
 
 use super::*;
 
-/// Removes the browser's message `id`, or the one shown first without an id.
+/// Removes the browser's message `id`, or the one shown first without an id. A message
+/// already gone (dismissed in another window, or twice in a row) is not an error.
 pub(super) fn dismiss_notice(id: Option<u32>) -> Result<(), String> {
     if !with_shell(|s| s.notices.dismiss(id)) {
-        return Err(match id {
-            Some(id) => format!("no notice {id}"),
-            None => "no notice to dismiss".to_string(),
-        });
+        return Ok(());
     }
     push_state();
     Ok(())

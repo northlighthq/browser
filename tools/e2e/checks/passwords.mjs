@@ -17,7 +17,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { origin, cardOrigin, loginUrl, loginPassword, vaultPassword, loginUser, lockedPassword, lockedUser, sealedToken, sealedPage, sealedPassphrase, siteDataHosts, siteDataMarkers, siteDataExitMarker, siteDataBigMarker, siteDataPassphrase, siteDataReports, internalRequests, connections } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child, noticeText } from "../lib/harness.mjs";
+import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child, noticeMatching, dismissNotices } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 import { uiTargets, newWindowUi, stateOf, commandIn, closeWindow } from "./windows.mjs";
@@ -466,11 +466,10 @@ export const fillFailureShown = check("a chosen login that cannot be filled says
     await sleep(400);
     await clickInPasswordCard(".login-row", other);
     await passwordCardGone();
-    const notice = await waitFor("notice", noticeText);
-    if (!notice.includes("could not be filled")) throw new Error(`notice: ${notice}`);
+    const notice = await waitFor("notice", () => noticeMatching("could not be filled"));
     const values = await again.eval(`[user.value, pass.value]`);
     if (values.join("") !== "") throw new Error(`filled: ${values}`);
-    await command({ cmd: "dismiss_notice" });
+    await command({ cmd: "dismiss_notice", id: notice.id });
   } finally {
     again.close();
     await command({ cmd: "passwords", action: { do: "show_logins", open: false } });
@@ -1349,8 +1348,8 @@ export const everythingSealsSiteData = check("a protected container at level \"e
     const s = await uiState();
     return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === siteBox.keyring && !k.unlocked);
   }, 15000);
-  const notice = await noticeText();
-  if (notice?.includes("site data")) throw new Error(`the lock says: ${notice}`);
+  const notice = await noticeMatching("site data");
+  if (notice) throw new Error(`the lock says: ${notice.text}`);
   // The internal documents never left the browser, and nothing connected ahead.
   if (internalRequests.length) throw new Error(`the server was asked for ${internalRequests.join(", ")}`);
   const idle = connections.slice(connectionsBefore).filter((c) => c.requests === 0);
@@ -1394,14 +1393,14 @@ export const tooMuchSiteDataKeepsThePrevious = check("a container whose sites st
     const s = await uiState();
     return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === siteBox.keyring && !k.unlocked);
   }, 15000);
-  const notice = (await noticeText()) ?? "";
-  if (!notice.includes("not its site data") || !notice.includes("64 MiB")) throw new Error(`the lock says: "${notice}"`);
+  const notice = await noticeMatching("not its site data");
+  if (!notice?.text.includes("64 MiB")) throw new Error(`the lock says: "${notice?.text}"`);
   // Its cookies and tabs were sealed again; its site data is exactly what it was.
   if (sealed("state").equals(stateBefore)) throw new Error("the cookies and tabs were not sealed again");
   if (!sealed("sitedata").equals(siteBefore)) throw new Error("the site data sealed before was replaced");
   const hits = siteDataHits();
   if (hits.length) throw new Error(`found in ${hits.join(", ")} while locked`);
-  await command({ cmd: "dismiss_notice" });
+  await command({ cmd: "dismiss_notice", id: notice.id });
   // The site data sealed before comes back.
   const from = siteDataReports.length;
   await unlockSiteBox();
@@ -1433,8 +1432,8 @@ export const cookiesContainerMovesToEverything = check("a protected container at
     const s = await uiState();
     return !(await inBox()).length && s.passwords.keyrings.some((k) => k.id === sealedBox.keyring && !k.unlocked);
   }, 15000);
-  const notice = await noticeText();
-  if (notice?.includes("site data")) throw new Error(`the lock says: ${notice}`);
+  const notice = await noticeMatching("site data");
+  if (notice) throw new Error(`the lock says: ${notice.text}`);
   if (!existsSync(file)) throw new Error("no site data was sealed at the lock after the change");
 });
 
