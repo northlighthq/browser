@@ -228,12 +228,14 @@ export const clicksAfterMenuCloses = check("the sidebar and the top bar take cli
 export const compactMenusOverPage = check("menus in the compact sidebar are drawn over the page, so nothing cuts them off", async () => {
   await command({ cmd: "set_compact", compact: true });
   await waitFor("compact", async () => (await uiState()).compact && (await ui.eval("innerWidth")) < 100);
+  // The page starts where the compact sidebar ends; read before the pointer rests on the
+  // sidebar, which then peeks wide over the page.
+  const sidebarWidth = await ui.eval("innerWidth");
   const id = (await uiState()).active;
   await rightClick(ui, await centerOf(ui, `.tab[data-id="${id}"]`));
   const menu = await openMenu("tab");
   if (menu.native) throw new Error("the compact sidebar's menu is native");
   const drawn = await waitFor("drawn", () => drawnMenu());
-  const sidebarWidth = await ui.eval("innerWidth");
   if (!insideWindow(drawn) || drawn.right <= sidebarWidth) throw new Error(`not over the page: ${JSON.stringify(drawn)}, sidebar ${sidebarWidth}`);
   if (!(await ui.eval(`document.querySelector('.tab[data-id="${id}"]').classList.contains("menu-target")`))) throw new Error("its tab is not marked");
   if (!(await clickRow("Pin tab"))) throw new Error("no Pin tab row");
