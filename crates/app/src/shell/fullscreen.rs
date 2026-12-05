@@ -31,6 +31,17 @@ pub(super) struct PageFullscreen {
     generation: u64,
 }
 
+/// Says once on standard error when this libcef lets pages lock the keyboard: without
+/// the keyboard lock patch (ADR 0052), a page that was fullscreen and called
+/// `navigator.keyboard.lock()` receives every key but Escape before the browser.
+pub(super) fn report_keyboard_lock() {
+    if !contents::refuses_keyboard_lock() {
+        eprintln!(
+            "warning: this libcef lets pages lock the keyboard; a page that was fullscreen can then keep the browser's shortcuts and Ctrl+Shift+L until it unlocks or is left"
+        );
+    }
+}
+
 /// The tab whose page has the window, if any.
 pub(super) fn fullscreen_tab(s: &Shell, w: WindowId) -> Option<TabId> {
     s.win(w).fullscreen.as_ref().map(|f| f.tab)
