@@ -242,6 +242,8 @@ pub(super) fn run(w: WindowId, command: Command) {
             sponsorblock: choices,
         } => sponsorblock::set_sponsorblock(choices),
         Command::UndoSkip { notice } => sponsorblock::undo_skip(notice),
+        Command::SetUpdateCheck { enabled } => update_check::set_update_check(enabled),
+        Command::DismissUpdateNotice => update_check::dismiss_update_notice(),
         Command::AnswerWarning { id, answer } => answer_warning(id, answer),
         Command::SetFilterList { list, enabled } => set_filter_list(list, enabled),
         Command::SetScriptlets { enabled } => set_scriptlets(enabled),

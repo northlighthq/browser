@@ -109,6 +109,11 @@ Chrome's or Google's user interface.
   sponsor.ajay.app by the browser process with 5 characters of a hash of its id, never
   the id or cookies. The segment data is CC BY-NC-SA 4.0. See
   `docs/adr/0055-sponsorblock.md`.
+- Update check (Settings › Privacy, "Check for updates"): once the project publishes a
+  signed release manifest, the browser fetches it once a day and says when a newer
+  release exists, and how to update this copy (system package, AppImage); it never
+  downloads or runs a release. Off in this build, which has no release root key
+  configured, and in developer builds. See `docs/adr/0056-distribution-and-updates.md`.
 
 - Permission requests (camera, microphone, screen, notifications, clipboard, multiple
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once
@@ -144,7 +149,9 @@ printer is not supported: printing saves a PDF in the download folder.
 
 ## Requirements
 
-- Linux with unprivileged user namespaces enabled (needed by Chromium's sandbox).
+- Linux with unprivileged user namespaces enabled (needed by Chromium's sandbox when
+  the browser runs from a build directory; installed packages use the setuid
+  `chrome-sandbox` instead).
 - For memory compression: cgroup v2 and zram as the only swap; otherwise tabs are only
   frozen and discarded. A systemd user session (`busctl`) lets the browser run in a
   delegated scope with one cgroup per renderer, so that only background tabs are
@@ -183,6 +190,14 @@ To try it without touching that profile:
 ```sh
 cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
 ```
+
+## Packaging
+
+`packaging/` builds Linux packages (`.deb`, `.rpm`, an AUR `-bin` PKGBUILD and a tarball)
+from one install tree in `/opt/northlight-browser`, with the project's patched libcef and
+a root-owned setuid `chrome-sandbox`; see `packaging/README.md` and ADR 0056. The
+release build, the packaging and the package tests run in podman containers. No
+packages are published yet.
 
 ## Tests
 

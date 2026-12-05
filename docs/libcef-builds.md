@@ -51,6 +51,16 @@ Replace the runtime files together: `*.pak`, `icudtl.dat` and the V8 snapshot mu
 from the same build as `libcef.so`. Check `manifest.json` against `patches/cef/` before
 measuring with a build.
 
+For a release, run the end-to-end test against the release's libcef with
+`BROWSER_E2E_REQUIRE_PATCHED=1`: a check that would be skipped on a stock libcef (the
+keyboard lock, the blocked pop-up notice) then fails, and the run fails if the browser
+says on standard error that its libcef lacks any patch. Without it, a run on a stock
+libcef passes with those checks skipped.
+
+```sh
+BROWSER_E2E_REQUIRE_PATCHED=1 node tools/e2e/smoke.mjs
+```
+
 ## On the node
 
 - `/services/browser-build`: the Chromium checkout (`cef/chromium/src`), depot_tools and

@@ -18,6 +18,7 @@ mod settings;
 mod shell;
 mod system;
 mod ui;
+mod updates;
 mod workspace;
 
 use cef::{args::Args, *};
@@ -55,16 +56,16 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
 
     // Resolve the profile and run startup checks before CEF touches anything.
-    let (paths, throwaway) = if is_browser_process {
+    let (paths, throwaway, injection) = if is_browser_process {
         match browser_process_preflight(&switches) {
-            Ok((paths, throwaway)) => (Some(paths), throwaway),
+            Ok((paths, throwaway, injection)) => (Some(paths), throwaway, injection),
             Err(message) => {
                 eprintln!("{message}");
                 return FAILURE;
             }
         }
     } else {
-        (None, false)
+        (None, false, None)
     };
     // Refused on the real profile by the preflight's switch check.
     let plugin_dirs = if is_browser_process {
@@ -137,6 +138,26 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             return FAILURE;
         }
     }
+    // Refused on the real profile by `security::guard::check_switches`.
+    if is_browser_process
+        && let Some(switch) = switches
+            .iter()
+            .rev()
+            .find(|s| s.name == "test-update-check")
+    {
+        let value = switch.value.as_deref().unwrap_or_default();
+        if let Err(message) = updates::use_test_source(value) {
+            eprintln!("error: {message}");
+            return FAILURE;
+        }
+    }
+    // Before CEF starts, in the browser process: how this copy was installed decides
+    // what an update notice says (`updates::install_kind`).
+    let install_kind = if is_browser_process {
+        updates::detect_install_kind()
+    } else {
+        updates::InstallKind::Other
+    };
     // Refused on the real profile by `security::guard::check_switches`.
     #[cfg(target_os = "linux")]
     if is_browser_process
@@ -319,8 +340,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         plugin_dirs,
         import_home,
         sponsorblock,
+        install_kind,
         last_run,
         profile_notices,
+        injection,
     };
     if launch.safe_mode {
         eprintln!(
@@ -525,10 +548,11 @@ fn unpacked_plugin_dirs(
 }
 
 /// Profile resolution and startup checks for the browser process.
-/// Returns the profile paths and whether the profile is a throwaway one.
+/// Returns the profile paths, whether the profile is a throwaway one, and on the real
+/// profile the warning about code another program may inject, for the window.
 fn browser_process_preflight(
     switches: &[security::guard::Switch],
-) -> Result<(system::profile::ProfilePaths, bool), String> {
+) -> Result<(system::profile::ProfilePaths, bool, Option<String>), String> {
     let env = |k: &str| std::env::var(k).ok();
     let real = system::profile::resolve(env).map_err(|e| format!("error: {e}"))?;
     security::guard::check_switches(switches, &real.root).map_err(|e| format!("error: {e}"))?;
@@ -550,13 +574,43 @@ fn browser_process_preflight(
         None => real,
     };
 
+    // A warning, not a refusal: code preloaded this way has run before `main`, so a
+    // refusal would only be a tripwire for malware that sets the variable, and it would
+    // break legitimate preloads. Malware running as the user can start a modified browser
+    // anyway (docs/security/threat-model.md, "Not covered"). On the real profile, where
+    // the vault's secrets are, the window says it too.
     let injected = security::guard::injection_env_vars(env);
+    let mut causes: Vec<String> = Vec::new();
     if !injected.is_empty() {
-        // No secrets store exists yet, so this is a loud warning rather than a reduced mode.
-        eprintln!(
-            "warning: {} is set; another program may be injecting code into the browser",
-            injected.join(", ")
+        causes.push(format!("{} is set", injected.join(", ")));
+    }
+    // Library directories a program running as the user could fill, on the real profile
+    // only: `cargo run`, the end-to-end test and launches from a build directory set
+    // `LD_LIBRARY_PATH` to one, always with a throwaway profile.
+    if cfg!(unix)
+        && !throwaway
+        && let Some(value) = env("LD_LIBRARY_PATH")
+    {
+        let dirs = security::guard::writable_library_dirs(
+            &value,
+            |p| std::fs::canonicalize(p).ok(),
+            library_dir_owner,
         );
+        if !dirs.is_empty() {
+            causes.push(format!(
+                "LD_LIBRARY_PATH names {}, which programs running as you can change",
+                dirs.join(", ")
+            ));
+        }
+    }
+    let injection = (!causes.is_empty()).then(|| {
+        format!(
+            "{}; another program may be injecting code into the browser",
+            causes.join(", and ")
+        )
+    });
+    if let Some(warning) = &injection {
+        eprintln!("warning: {warning}");
     }
     std::fs::create_dir_all(&paths.cache).map_err(|e| {
         format!(
@@ -564,7 +618,22 @@ fn browser_process_preflight(
             paths.cache.display()
         )
     })?;
-    Ok((paths, throwaway))
+    Ok((paths, throwaway, injection.filter(|_| !throwaway)))
+}
+
+/// The owner and mode bits of `path`, without following a final symbolic link.
+#[cfg(unix)]
+fn library_dir_owner(path: &std::path::Path) -> Option<(u32, u32)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path)
+        .ok()
+        .map(|m| (m.uid(), m.mode()))
+}
+
+/// Other platforms have no `LD_LIBRARY_PATH`; never called there.
+#[cfg(not(unix))]
+fn library_dir_owner(_path: &std::path::Path) -> Option<(u32, u32)> {
+    None
 }
 
 /// Tab governor policy, with the memory budget from `--memory-budget-mb=<MiB>` and when

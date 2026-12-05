@@ -52,10 +52,12 @@ pub(in crate::shell) fn clear_clipboard(w: WindowId) {
 /// Puts `text` on the clipboard from the UI page, as a user gesture: Chromium lets a
 /// page write the clipboard only during one, and the click that asked for the copy was
 /// on the surface, a document of its own. The text crosses in the evaluated expression,
-/// in this process's DevTools channel to the UI page, which nothing logs.
-fn copy_secret(w: WindowId, text: &str) {
+/// in this process's DevTools channel to the UI page, which nothing logs. Returns false
+/// when the UI page could not be asked (said on stderr).
+fn copy_secret(w: WindowId, text: &str) -> bool {
     let Some(ui) = with_shell(|s| s.win(w).ui_browser.clone()) else {
-        return eprintln!("error: the UI page is not there to copy a password");
+        eprintln!("error: the UI page is not there to copy a password");
+        return false;
     };
     let expression = Zeroizing::new(format!(
         "copySecret({})",
@@ -63,7 +65,9 @@ fn copy_secret(w: WindowId, text: &str) {
     ));
     if let Err(e) = evaluate_as_gesture(&ui, &expression) {
         eprintln!("warning: cannot copy the password: {e}");
+        return false;
     }
+    true
 }
 
 /// How long after the confirming card closes the password is copied, in ms.
@@ -78,6 +82,16 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             let w = self.window;
+            // The window that asked closed meanwhile: the password goes with this task
+            // (zeroed) instead of to another window.
+            if !with_shell(|s| s.windows.contains_key(&w)) {
+                with_shell(|s| {
+                    s.passwords.message =
+                        Some("The password was not copied: its window closed.".into());
+                });
+                push_state();
+                return;
+            }
             // The settings asked for it: the UI page takes the focus back from the card.
             focus_opener(w, Opener::Ui);
             copy_secret(w, &self.text);
@@ -93,21 +107,64 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
-            let w = self.window;
             // Cleared only if no later copy of a saved password replaced it. Whatever
             // the user copied since in another program is cleared too: the browser
             // cannot read the clipboard without the user's input to compare.
             let last = with_shell(|s| {
                 s.passwords
                     .clipboard
-                    .take_if(|c| c.token == self.token)
-                    .is_some()
+                    .as_ref()
+                    .is_some_and(|c| c.token == self.token)
             });
-            if last {
-                copy_secret(w, "");
-                with_shell(|s| s.passwords.message = None);
-                push_state();
+            if !last {
+                return;
             }
+            // The window that copied may have closed since: another one clears it.
+            let Some(w) = with_shell(|s| clearing_window(s, self.window)) else {
+                return eprintln!(
+                    "error: a copied password could not be cleared from the clipboard: no window is open"
+                );
+            };
+            with_shell(|s| s.passwords.clipboard = None);
+            if copy_secret(w, "") {
+                with_shell(|s| s.passwords.message = None);
+            } else {
+                let text = "The copied password could not be cleared from the clipboard; copy something else to replace it.";
+                with_shell(|s| {
+                    s.passwords.message = Some(text.into());
+                    s.notice = Some(text.into());
+                });
+            }
+            push_state();
         }
+    }
+}
+
+/// The window whose UI page clears what window `copied_in` copied: that window while it
+/// is open, else the one the user last activated; `None` when no window is open.
+fn clearing_window(s: &Shell, copied_in: WindowId) -> Option<WindowId> {
+    if s.windows.contains_key(&copied_in) {
+        Some(copied_in)
+    } else {
+        s.focused_window()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_closed_leaves_the_clearing_to_another() {
+        let mut s = Shell::default();
+        let first = s.add_window_state(WindowState::default());
+        let second = s.add_window_state(WindowState::default());
+        assert_eq!(clearing_window(&s, first), Some(first));
+        assert_eq!(clearing_window(&s, second), Some(second));
+        s.windows.remove(&second);
+        // The copy came from the window that closed; the one left clears it.
+        assert_eq!(clearing_window(&s, second), Some(first));
+        s.windows.remove(&first);
+        assert_eq!(clearing_window(&s, second), None);
     }
 }

@@ -26,6 +26,8 @@ import type { UiShortcutNotice } from "./UiShortcutNotice";
 import type { UiSkipNotice } from "./UiSkipNotice";
 import type { UiSuggestion } from "./UiSuggestion";
 import type { UiTab } from "./UiTab";
+import type { UiUpdateNotice } from "./UiUpdateNotice";
+import type { UiUpdateStale } from "./UiUpdateStale";
 import type { UiTheme } from "./UiTheme";
 import type { UiThemes } from "./UiThemes";
 import type { UiWarning } from "./UiWarning";
@@ -71,7 +73,14 @@ skipNotice: UiSkipNotice | null,
 /**
  * This window's "Clear" closed tabs a moment ago; its Undo reopens them.
  */
-clearNotice: UiClearNotice | null, light: boolean, 
+clearNotice: UiClearNotice | null, /**
+ * A newer release exists (see `update_check`).
+ */
+update: UiUpdateNotice | null, 
+/**
+ * No current release manifest could be had for too long (see `update_check`).
+ */
+updateStale: UiUpdateStale | null, light: boolean, 
 /**
  * The resolved look of the current variant.
  */

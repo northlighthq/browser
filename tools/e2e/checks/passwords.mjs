@@ -9,7 +9,8 @@
 // That check, and "a saved password typed or sent on another site" after it, rely on
 // the password check being on, as it is by default. "a login
 // saved while locked" adds a second login on the fixture's site, which "with hints on"
-// fills from a hint.
+// fills from a hint. "a password card in another window" and "a password copied in a
+// window that closes" open a second window, use the saved login there and close it.
 // shutdown.mjs searches the profile for the passwords after exit.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -19,6 +20,7 @@ import { origin, cardOrigin, loginUrl, loginPassword, vaultPassword, loginUser, 
 import { sleep, profile, windows, stderr, shownTarget, waitFor, check, ui, surf, uiState, command, atRest, activeTitle, display, child } from "../lib/harness.mjs";
 import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
+import { uiTargets, newWindowUi, stateOf, commandIn, closeWindow } from "./windows.mjs";
 import { keyReaches, nativeClickWindow, nativeKeyboard, nativePressAway } from "../lib/keyboard.mjs";
 
 // A file the running browser deletes between listing and reading (Chromium rotates its
@@ -1047,6 +1049,79 @@ export const revealAndCopy = check("revealing and copying a saved password ask a
   const hidden = await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`);
   if (hidden !== null) throw new Error("the revealed password is still shown");
   await command({ cmd: "set_settings_open", open: false });
+}, 90000);
+
+/** Opens a second window and shows its settings at "Passwords & keys", with the saved logins listed. */
+const secondWindowAtPasswords = async () => {
+  const before = await uiTargets();
+  await command({ cmd: "new_window" });
+  const second = await newWindowUi(before);
+  await commandIn(second.session, { cmd: "set_settings_open", open: true });
+  await waitFor("its settings shown", () => second.session.eval("!!document.querySelector('.settings')"));
+  await second.session.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
+  const logins = await waitFor("logins listed there", async () => {
+    const list = (await stateOf(second.session)).passwords.logins;
+    return list?.length ? list : null;
+  });
+  return { second, alice: logins.find((l) => l.username === loginUser) };
+};
+
+/** The password card in the sheet of the window whose UI page is `session`: its text and token. */
+const sheetIn = (session) => session.eval(`(() => {
+  const c = document.querySelector(".password-sheet:not(.closing)");
+  return c && { text: c.innerText, token: globalThis.passwordCard?.token ?? null }; })()`);
+
+/** Waits for the vault card asking to confirm in window `session` and answers it from that window's page. */
+const confirmIn = async (session) => {
+  const card = await waitFor("confirmation asked there", async () => {
+    const c = await sheetIn(session);
+    return c?.text.includes("Confirm it is you") && c.token !== null && c;
+  });
+  const answer = await commandIn(session, { cmd: "password_card", token: card.token, action: { do: "secret", text: vaultPassword } });
+  if (typeof answer === "string" && answer.startsWith("ERR")) throw new Error(`the card refused the password: ${answer}`);
+};
+
+export const cardsStayInTheirWindow = check("a password card in another window takes actions only from there, and a password it reveals shows there", async () => {
+  const { second, alice } = await secondWindowAtPasswords();
+  try {
+    await commandIn(second.session, { cmd: "passwords", action: { do: "reveal", id: alice.id } });
+    const card = await waitFor("confirmation asked there", async () => {
+      const c = await sheetIn(second.session);
+      return c?.text.includes("Confirm it is you") && c.token !== null && c;
+    });
+    // Tokens are shared by every window: the first window's page sending this one acts
+    // on nothing.
+    const logged = stderr.length;
+    await command({ cmd: "password_card", token: card.token, action: { do: "cancel" } });
+    await waitFor("the refusal logged", () => stderr.slice(logged).includes("error: that card is no longer open"));
+    if (!(await sheetIn(second.session))) throw new Error("the first window's page canceled the second window's card");
+    // The first window has the focus when the vault answers: the password still goes
+    // to the window that asked for it.
+    await command({ cmd: "focus_address_bar" });
+    await waitFor("the first window focused", () => ui.eval("document.hasFocus()"));
+    await confirmIn(second.session);
+    await waitFor("revealed in the second window", async () =>
+      (await second.session.eval(`document.querySelector(".login-revealed")?.textContent ?? null`)) === loginPassword);
+    if ((await ui.eval(`document.querySelector(".login-revealed")?.textContent ?? null`)) !== null) throw new Error("the first window shows the password too");
+  } finally {
+    await closeWindow(second);
+  }
+});
+
+export const clipboardClearedAfterItsWindow = check("a password copied in a window that closes still leaves the clipboard after 30 s", async () => {
+  const { second, alice } = await secondWindowAtPasswords();
+  let copied;
+  try {
+    await commandIn(second.session, { cmd: "passwords", action: { do: "copy", id: alice.id } });
+    await confirmIn(second.session);
+    copied = Date.now();
+    await waitFor("copied", async () => (await clipboardText()) === loginPassword);
+  } finally {
+    await closeWindow(second);
+  }
+  await sleep(Math.max(0, copied + 31000 - Date.now()));
+  const after = await clipboardText();
+  if (after === loginPassword) throw new Error("the password is still on the clipboard 30 s after its window closed");
 }, 90000);
 
 export const settingsCardsInTheirColumn = check("a card from Passwords & keys rises as a sheet in the settings' column, not over the page", async () => {

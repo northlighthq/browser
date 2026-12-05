@@ -124,6 +124,11 @@ release build. In order of work:
      root-owned code (the package manager, or the updater above), keeps the last
      accepted serial in a root-owned place (`/var/lib/northlight-browser`) and refuses
      a version older than the installed one.
+   - Limits: a manifest is valid for at most 14 days and a delegation for at most 400;
+     each architecture has its own manifest and URL; the browser says it cannot check
+     after 14 days without an accepted manifest.
+   - The first step only notifies, for every install kind; downloading and installing
+     (the user's choice at install time, silent by default) come with the updater.
    - The release key, the repository key and the hosting are the maintainers'
      decisions; until they exist the code and tests use throwaway keys and the update
      check is off.

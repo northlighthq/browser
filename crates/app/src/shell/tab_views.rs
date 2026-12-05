@@ -602,6 +602,7 @@ pub(super) fn context_failed(session: Session, why: &str) {
             "Cannot open the tabs of {name}: its cookies and site data could not be opened ({why})."
         ));
         s.zoom_watches.remove(&session);
+        s.sponsorblock.session_ended(session);
         (s.contexts.remove(&session), waiting)
     });
     drop(context);
@@ -1058,6 +1059,7 @@ fn remove_tab(id: TabId) {
             s.visit_answers
                 .retain(|(session, _, _)| *session != entry.session);
             s.site_permissions.forget_session(entry.session);
+            s.sponsorblock.session_ended(entry.session);
         }
         if s.win(w).split == Some(id) {
             s.win_mut(w).split = None;

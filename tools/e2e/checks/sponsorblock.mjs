@@ -5,7 +5,8 @@
 //
 // Order: anywhere after the first tab loads, in the order listed here: the first check
 // opens the watch page with the feature off, the next turn it on and use that tab. The
-// last one puts the default choices back (off) and closes the tab.
+// third one puts the default choices back (off) and closes the tab; the last one turns
+// the feature on and off again in tabs of its own.
 
 import { check, command, shownTarget, sleep, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { sha256, sponsorApi, sponsorLog, sponsorVideoHost, sponsorVideos } from "../lib/fixtures.mjs";
@@ -123,5 +124,39 @@ export const sponsorBlockFollowsSpaNavigation = check("SponsorBlock follows a wa
     page = null;
     const tab = (await uiState()).tabs.find((t) => t.url.includes(sponsorVideoHost));
     if (tab) await command({ cmd: "close_tab", id: tab.id });
+  }
+});
+
+// Answers are kept per session: video A, answered for the default session by the checks
+// above (and still fresh there), is looked up again for a private tab, and again for
+// the next private session once the first ended with its tab. Turns the feature on and
+// off again, and closes its tabs.
+export const sponsorBlockSessionsApart = check("SponsorBlock answers of one session never serve another: a private tab looks the video up itself", async () => {
+  const defaults = (await uiState()).settings.sponsorblock;
+  const before = (await uiState()).active;
+  const prefix = `/api/skipSegments/${sha256(A).slice(0, 5)}`;
+  const lookupsOfA = () => apiRequests().filter((r) => r.path === prefix).length;
+  const opened = [];
+  try {
+    await command({ cmd: "set_sponsor_block", sponsorblock: { ...defaults, enabled: true } });
+    const start = lookupsOfA();
+    if (start < 1) throw new Error("relies on the checks above looking A up in the default session");
+    // The default session still has its answer: no request.
+    await command({ cmd: "open_tab", url: watchUrl(A) });
+    opened.push(await waitFor("the default tab", async () => { const x = await uiState(); return x.tabs.find((t) => t.id === x.active && t.url === watchUrl(A) && !x.loading)?.id; }));
+    await sleep(1000);
+    if (lookupsOfA() !== start) throw new Error("the default session looked A up again within its answer's lifetime");
+    for (const n of [1, 2]) {
+      await command({ cmd: "new_private_tab" });
+      const priv = await waitFor("a private tab", async () => { const x = await uiState(); const t = x.tabs.find((t) => t.id === x.active); return t?.session.kind === "private" && t; });
+      await command({ cmd: "navigate", input: watchUrl(A) });
+      await waitFor(`private session ${n}'s own lookup`, () => lookupsOfA() === start + n, 10000);
+      await command({ cmd: "close_tab", id: priv.id });
+      await waitFor("the private tab closed", async () => !(await uiState()).tabs.some((t) => t.id === priv.id));
+    }
+  } finally {
+    await command({ cmd: "set_sponsor_block", sponsorblock: { ...defaults, enabled: false } });
+    for (const id of opened) if ((await uiState()).tabs.some((t) => t.id === id)) await command({ cmd: "close_tab", id });
+    await command({ cmd: "activate", id: before, focus: true });
   }
 });

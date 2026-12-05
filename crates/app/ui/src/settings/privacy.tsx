@@ -1,10 +1,11 @@
 // Privacy: ad and tracker blocking, the filter lists, the signals sent to sites,
 // cookies and tracking parameters, WebRTC, and the connections the browser makes on its
-// own (see docs/privacy.md).
+// own, the update check among them (see docs/privacy.md).
 
 import { Show } from "solid-js";
 import type { Choices } from "../bindings/Choices";
 import type { FilterList } from "../bindings/FilterList";
+import type { InstallKind } from "../bindings/InstallKind";
 import type { ScamChoices } from "../bindings/ScamChoices";
 import type { SponsorBlockChoices } from "../bindings/SponsorBlockChoices";
 import type { WebRtc } from "../bindings/WebRtc";
@@ -50,6 +51,46 @@ function ListsUpdate() {
       <button class="button" disabled={ui.settings.filters.updating} onClick={() => send({ cmd: "update_filter_lists" })}>
         Update now
       </button>
+    </div>
+  );
+}
+
+const updates = () => ui.settings.updates;
+/** How each kind of installation is described next to the version. */
+const INSTALL_KINDS: Record<InstallKind, string> = {
+  system: "installed by a package",
+  app_image: "an AppImage",
+  developer: "a developer build",
+  other: "not installed by a package",
+};
+
+/** What the update check says it does, or why it does not run. */
+function updateCheckNote(): string {
+  const u = updates();
+  if (!u.available) return u.off ?? "Off";
+  return `Once a day, asks ${u.host} for the list of releases: two plain requests that carry nothing about you. It never downloads a release`;
+}
+
+/** This copy's version, and what the last check found. */
+function UpdateStatus() {
+  const u = () => updates();
+  const kind = () => (u().kind ? `, ${INSTALL_KINDS[u().kind as InstallKind]}` : "");
+  const found = () => {
+    const { newest, checked } = u();
+    if (newest === null) return u().available && u().enabled ? "Not checked yet" : null;
+    return `Newest release: ${newest}${checked === null ? "" : `, checked ${ago(checked)}`}`;
+  };
+  return (
+    <div class="setting">
+      <span class="setting-text">
+        <span class="setting-label">
+          This copy: {u().version}
+          {kind()}
+        </span>
+        <Show when={u().error} fallback={<Show when={found()}>{(text) => <span class="setting-note">{text()}</span>}</Show>}>
+          {(error) => <span class="setting-error">The last check failed: {error()}</span>}
+        </Show>
+      </span>
     </div>
   );
 }
@@ -296,6 +337,15 @@ registerCategory({
           value: () => privacy().spellcheck,
           set: (spellcheck) => setPrivacy({ spellcheck }),
         },
+        {
+          kind: "toggle",
+          id: "update-check",
+          label: "Check for updates",
+          note: updateCheckNote,
+          value: () => updates().enabled,
+          set: (enabled) => send({ cmd: "set_update_check", enabled }),
+        },
+        { kind: "custom", id: "update-status", label: "Version", render: () => <UpdateStatus /> },
       ],
     },
     {
