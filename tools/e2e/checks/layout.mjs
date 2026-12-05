@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, Skipped, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, profile, windows, child, display, stderr, findProgram, targets, waitFor, Session, check, Skipped, ui, surf, uiState, command, STOCK_LIBCEF, needsPatch } from "../lib/harness.mjs";
 import { beforeSafeMode } from "./shutdown.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { openMenu, drawnMenu, insideWindow, surfaceAway, chooseItem } from "../lib/surface.mjs";
@@ -432,7 +432,7 @@ export const splitView = check("split view shows a second tab and can be closed"
 });
 
 // What the browser says on standard error when its libcef lacks the keyboard lock patch.
-const STOCK_KEYBOARD_LOCK = "this libcef lets pages lock the keyboard";
+const STOCK_KEYBOARD_LOCK = STOCK_LIBCEF.keyboardLock;
 
 // A page in fullscreen (ADR 0047) has the whole window: the sidebar, the top bar and
 // the other page of split view are hidden, and the browser draws a hint naming the site
@@ -552,7 +552,7 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
 // one Ctrl+T opens, and closes both.
 export const keyboardLockRefused = check("a page that went fullscreen and asked for the keyboard lock keeps neither Ctrl+Shift+L nor Ctrl+T from the browser", async () => {
   if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
-    throw new Skipped("needs the libcef keyboard lock patch (patches/cef/keyboard-lock.patch, docs/adr/0052-libcef-refuses-keyboard-lock.md); a stock libcef lets such a page keep the browser's shortcuts");
+    throw needsPatch("needs the libcef keyboard lock patch (patches/cef/keyboard-lock.patch, docs/adr/0052-libcef-refuses-keyboard-lock.md); a stock libcef lets such a page keep the browser's shortcuts");
   }
   if (!display || !findProgram("xdotool")) throw new Skipped("needs the isolated display and xdotool: only real key presses are held by a keyboard lock");
   const url = `${origin}/one.html?keyboard-lock`;

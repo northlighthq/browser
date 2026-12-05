@@ -347,6 +347,7 @@ node tools/e2e/smoke.mjs                      # end-to-end test (Node >= 22; on 
 BROWSER_E2E_DISPLAY=shared node tools/e2e/smoke.mjs   # the same on the desktop's display
 BROWSER_E2E_ONLY='<regex>' node tools/e2e/smoke.mjs   # only the checks whose name matches
 BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run order
+BROWSER_E2E_REQUIRE_PATCHED=1 node tools/e2e/smoke.mjs   # release runs: a check that needs a libcef patch fails instead of skipping
 BROWSER_E2E_PORTAL=1 node tools/e2e/smoke.mjs # fail, not skip, without dbus-daemon or python-gobject
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
 node tools/privacy/idle-check.mjs             # no request the user did not cause (~3 min; strace)
