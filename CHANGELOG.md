@@ -19,6 +19,15 @@ All notable changes to this project are documented in this file. The format is b
 - "uBlock filters – Quick fixes" in the filter lists, off by default.
 - `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
   browser will accept scriptlet updates from once the project configures a key.
+- Update check, on by default once the project publishes its release manifest (no
+  request is made before that, nor in a developer build): once a day the browser
+  fetches the signed list of releases and, when a newer one exists, shows a notice in
+  the sidebar with how to update this copy (with the system's updater for a package,
+  by downloading the new AppImage for an AppImage). An update that fixes a security
+  problem in this copy is shown after every check and at every start, and when no
+  current list could be had for 14 days the browser says so once. Settings › Privacy,
+  "Check for updates", turns it off and shows this copy's version and what the last
+  check found. Nothing is downloaded or installed by the browser.
 - `devkit release delegate`, `devkit release add` and `devkit release sign` write and
   sign the manifest of the browser's releases, one per architecture, from the built
   files (their sizes and SHA-256 are computed): an offline root key delegates to an

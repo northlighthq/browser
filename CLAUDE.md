@@ -67,7 +67,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       pdf_viewer.rs (Chromium's PDF viewer in the theme, ADR 0042),
                       fullscreen.rs (a page's fullscreen takes the window, ADR 0047),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs,
-                      backups.rs (Settings › Backups and its worker thread);
+                      backups.rs (Settings › Backups and its worker thread),
+                      update_check.rs (when the update check runs, its setting and
+                      notice);
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
                       grants, event batches to and from `plugins::hosts`, kept settings
                       and stores, notices), dispatch/plugin.rs (Linux: the plugin
@@ -136,6 +138,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       and mark); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
+  src/updates/        the update check (ADR 0056): release root key and manifest URL
+                      (unset until the maintainers configure them), install kind,
+                      timing, the stored manifest and last serials, the notices'
+                      decisions; tested
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -220,12 +226,15 @@ crates/ipc/           plugin protocol between browser, plugin host and plugins: 
   fuzz/               `cargo +nightly fuzz` target for the decoders (own workspace)
 crates/package/       plugin packages: manifest, container reader and writer, Ed25519
                       signing and verification, key rotation chains, sealed publisher
-                      key files; pure: no I/O of its own, no CEF; MIT OR Apache-2.0
+                      key files; the browser's release manifest and the root key's
+                      delegation to the release key (releases.rs);
+                      pure: no I/O of its own, no CEF; MIT OR Apache-2.0
   fuzz/               `cargo +nightly fuzz` targets for the manifest, container and
                       rotation parsers (own workspace)
 crates/devkit/        plugin authors' CLI (`new`, `build`, `check`, `key new|show|rotate`,
-                      `pack`, `sign`): file and terminal I/O around `package`, Node and
-                      cargo builds; templates/ for `new`; MIT OR Apache-2.0
+                      `pack`, `sign`; maintainers' `release delegate|add|sign`):
+                      file and terminal I/O around `package`, Node and cargo builds;
+                      templates/ for `new`; MIT OR Apache-2.0
 crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
                       hue rules, layering into a resolved look, the built-in themes
                       (`themes/*.json`) and accent swatches; layouts (ADR 0031,

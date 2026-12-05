@@ -164,6 +164,7 @@ mod session_restore;
 mod shortcuts;
 mod sponsorblock;
 mod suggestions;
+mod update_check;
 use chromium::*;
 // Snapshots, export and import of the profile's state.
 mod backups;
@@ -201,6 +202,9 @@ pub struct Launch {
     /// unless the throwaway-only test switches name a fake server
     /// (`media::sponsorblock::test_endpoint`).
     pub sponsorblock: crate::media::sponsorblock::Endpoint,
+    /// How this copy was installed (`updates::install_kind`), which decides what an
+    /// update notice says and whether the update check runs at all.
+    pub install_kind: crate::updates::InstallKind,
     /// How the last runs ended and which of their sessions wait (`session_restore`).
     pub last_run: LastRun,
     /// What the check of the profile's state found before CEF started, and the import
@@ -225,6 +229,7 @@ pub fn open(
         plugin_dirs,
         import_home,
         sponsorblock: sponsorblock_endpoint,
+        install_kind,
         last_run,
         profile_notices,
     } = launch;
@@ -300,6 +305,8 @@ pub fn open(
         s.scam = prefs.scam;
         s.sponsorblock =
             sponsorblock::SponsorBlock::new(prefs.sponsorblock, sponsorblock_endpoint.clone());
+        // Before anything could save the settings; `update_check::start` sets up the rest.
+        s.updates.enabled = prefs.update_check;
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists, prefs.scriptlets);
         s.filter_lists = prefs.filter_lists.clone();
         s.scriptlets = prefs.scriptlets;
@@ -342,6 +349,7 @@ pub fn open(
     });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
+    update_check::start(data_dir.to_path_buf(), prefs.update_check, install_kind);
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();

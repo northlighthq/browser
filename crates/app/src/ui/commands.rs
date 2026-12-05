@@ -604,6 +604,12 @@ pub enum Command {
     SetScamProtection {
         scam: crate::security::scam::Choices,
     },
+    /// Turns the daily check for a newer release on or off (Settings, Privacy).
+    SetUpdateCheck {
+        enabled: bool,
+    },
+    /// Hides the update notice until the next check or start (see `UiState::update`).
+    DismissUpdateNotice,
     /// Replaces the SponsorBlock choices (Settings, Privacy); they apply at once.
     SetSponsorBlock {
         sponsorblock: crate::media::sponsorblock::Choices,
@@ -1154,7 +1160,7 @@ pub fn announced(command: &Command) -> Announced {
             "containers are not in the event catalog: which identities the user keeps apart is not passed on",
         ),
         Command::DeleteContainer { .. } => Emits(&[K::TabClosed]),
-        Command::DismissNotice => {
+        Command::DismissNotice | Command::DismissUpdateNotice => {
             Silent("hides a message in the UI page; nothing in the browser changes")
         }
         Command::RestoreContainerTabs { .. } => Emits(&[K::TabCreated, K::TabActivated]),
@@ -1282,6 +1288,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetPrivacy { .. }
         | Command::SetScamProtection { .. }
         | Command::SetSponsorBlock { .. }
+        | Command::SetUpdateCheck { .. }
         | Command::SetFilterList { .. }
         | Command::SetScriptlets { .. }
         | Command::SetDownloadDir { .. }
@@ -2133,6 +2140,8 @@ mod tests {
             Command::SetSponsorBlock {
                 sponsorblock: crate::media::sponsorblock::Choices::default(),
             },
+            Command::SetUpdateCheck { enabled: false },
+            Command::DismissUpdateNotice,
             Command::UndoSkip { notice: 1 },
             Command::RunAction {
                 action: Action::Reload,
