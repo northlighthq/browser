@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- F3 and Ctrl+G show the next match of the find bar, Shift+F3 and Ctrl+Shift+G the
+  previous one; with the find bar closed they open it. Escape stops a page that is
+  still loading, and the page still gets the key.
 - The shortcuts of other browsers: Ctrl+1 to Ctrl+8 show the tab at that place in the
   sidebar and Ctrl+9 the last one, Ctrl+Page Down and Ctrl+Page Up the next and
   previous tab, Ctrl+J the downloads, Alt+Home the home page and F6 the address bar.

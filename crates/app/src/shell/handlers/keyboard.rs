@@ -59,6 +59,18 @@ wrap_keyboard_handler! {
                     return 1;
                 }
             }
+            // Escape stops a page that is still loading, as in other browsers. It is no
+            // shortcut: the page gets the key too, to close its own dialogs.
+            if event.windows_key_code == 0x1B && event.modifiers & SHIFT_CONTROL_ALT == 0 {
+                let loading = browser
+                    .as_deref()
+                    .filter(|b| !is_ui_browser(b))
+                    .and_then(tab_of)
+                    .is_some_and(|t| with_shell(|s| s.entries.get(&t).is_some_and(|e| e.loading)));
+                if loading {
+                    post(w, Command::Stop);
+                }
+            }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
             // While the settings wait for a new shortcut, keys pressed in the UI are
             // taken as that shortcut instead of running one.

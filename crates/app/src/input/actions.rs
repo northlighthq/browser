@@ -93,11 +93,15 @@ pub enum Action {
     SelectTab8,
     /// Shows the last tab of the workspace on screen.
     SelectLastTab,
+    /// Shows the next match of the find bar's text, opening the find bar if it is closed.
+    FindNext,
+    /// Shows the previous match of the find bar's text, opening it if it is closed.
+    FindPrevious,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 48] = [
+    pub const ALL: [Action; 50] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -146,13 +150,15 @@ impl Action {
         Action::SelectTab7,
         Action::SelectTab8,
         Action::SelectLastTab,
+        Action::FindNext,
+        Action::FindPrevious,
     ];
 
     /// The command that performs this action, when one command does it alone.
     /// `None` for actions that depend on state (`ToggleCompact`), on data only a
     /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
     /// shows a picker beside the new tab row, `ShowHistory` and `ShowDownloads` a
-    /// sheet); the browser
+    /// sheet, `FindNext` and `FindPrevious` the find bar's text); the browser
     /// performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
@@ -207,7 +213,9 @@ impl Action {
             | Action::OpenTabFromClipboard
             | Action::NewContainerTab
             | Action::ShowHistory
-            | Action::ShowDownloads => None,
+            | Action::ShowDownloads
+            | Action::FindNext
+            | Action::FindPrevious => None,
         }
     }
 
@@ -261,6 +269,8 @@ mod tests {
                     | Action::NewContainerTab
                     | Action::ShowHistory
                     | Action::ShowDownloads
+                    | Action::FindNext
+                    | Action::FindPrevious
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

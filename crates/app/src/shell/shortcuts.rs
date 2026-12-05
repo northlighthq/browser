@@ -66,6 +66,14 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
             perform_in_ui(w, MenuAction::DownloadsShow, None, None);
             Ok(())
         }
+        (actions::Action::FindNext, None) => {
+            perform_in_ui(w, MenuAction::FindNext, None, None);
+            Ok(())
+        }
+        (actions::Action::FindPrevious, None) => {
+            perform_in_ui(w, MenuAction::FindPrevious, None, None);
+            Ok(())
+        }
         (other, None) => Err(format!(
             "cannot run {other:?} without a gesture: it needs the clipboard"
         )),

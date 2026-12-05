@@ -108,6 +108,10 @@ actions! {
     DownloadsShowFolder = "downloads.show_folder",
     /// Opens the downloads sheet in the sidebar (carried out by the UI page).
     DownloadsShow = "downloads.show",
+    /// The find bar's next match, or the find bar (carried out by the UI page).
+    FindNext = "find.next",
+    /// The find bar's previous match, or the find bar (carried out by the UI page).
+    FindPrevious = "find.previous",
     /// Opens the history sheet in the sidebar (carried out by the UI page).
     HistoryShow = "history.show",
     SplitCenter = "split.center",
@@ -239,6 +243,8 @@ impl MenuAction {
             MenuAction::PagePrint => Action::Print,
             MenuAction::HistoryShow => Action::ShowHistory,
             MenuAction::DownloadsShow => Action::ShowDownloads,
+            MenuAction::FindNext => Action::FindNext,
+            MenuAction::FindPrevious => Action::FindPrevious,
             _ => return None,
         })
     }

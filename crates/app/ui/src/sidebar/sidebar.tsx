@@ -5,7 +5,7 @@
 import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
 import { send } from "../app/bridge";
 import { FindBar } from "./findbar";
-import { escapeRequest, findOpen, focusAddress, requestAddressFocus } from "../app/focus";
+import { escapeRequest, findOpen, focusAddress, requestAddressFocus, requestFind, setFindStep } from "../app/focus";
 import { emptySpaceClicks, runGesture } from "../app/gestures";
 import { moveHighlight } from "../app/highlight";
 import { SearchIcon } from "../components/icons";
@@ -205,6 +205,10 @@ export function Sidebar() {
   onPerform("workspace.manage", showSpaces);
   onPerform("history.show", showHistory);
   onPerform("downloads.show", showDownloads);
+  // F3 and Ctrl+G step through the matches, or open the find bar when it is closed.
+  const stepFind = (forward: boolean) => (findOpen() ? setFindStep({ forward }) : requestFind());
+  onPerform("find.next", () => stepFind(true));
+  onPerform("find.previous", () => stepFind(false));
   onPerform("widgets.arrange", () => setLayoutMode(true));
   onPerform("workspace.rename", (target) => {
     showSpaces();
