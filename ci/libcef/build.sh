@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the patched libcef (ADR 0037, ADR 0040) from the Chromium checkout in /build,
+# Builds the patched libcef (ADR 0037, ADR 0040, ADR 0052) from the Chromium checkout in /build,
 # inside the CI build agent (docs/libcef-builds.md). Usage: build.sh official|dev.
 #
 # Skips the build when nothing it depends on changed since the last successful build
@@ -89,7 +89,8 @@ grep -q ' __libc_free' <<<"$imports" || fail "does not import __libc_free"
 if grep -qE ' T (malloc|free)$' <<<"$exports"; then fail "defines malloc or free"; fi
 # The exports the browser looks up (system/contents.rs).
 for symbol in cef_browser_host_discard_contents cef_browser_host_load_if_discarded \
-  cef_browser_host_is_currently_audible cef_set_blocked_popup_callback; do
+  cef_browser_host_is_currently_audible cef_set_blocked_popup_callback \
+  cef_keyboard_lock_refused; do
   grep -q " T $symbol$" <<<"$exports" || fail "does not export $symbol"
 done
 

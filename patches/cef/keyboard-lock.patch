@@ -1,0 +1,54 @@
+diff --git a/libcef/browser/alloy/alloy_browser_host_impl.cc b/libcef/browser/alloy/alloy_browser_host_impl.cc
+index 83bbddd..ab87bd9 100644
+--- a/libcef/browser/alloy/alloy_browser_host_impl.cc
++++ b/libcef/browser/alloy/alloy_browser_host_impl.cc
+@@ -13,6 +13,7 @@
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/notimplemented.h"
++#include "cef/include/internal/cef_export.h"
+ #include "cef/libcef/browser/alloy/browser_platform_delegate_alloy.h"
+ #include "cef/libcef/browser/audio_capturer.h"
+ #include "cef/libcef/browser/browser_context.h"
+@@ -595,6 +596,28 @@ blink::mojom::DisplayMode AlloyBrowserHostImpl::GetDisplayMode(
+                         : blink::mojom::DisplayMode::kBrowser;
+ }
+ 
++// Refuses every keyboard lock request (navigator.keyboard.lock()), whatever
++// the page asks for. content::WebContentsDelegate grants them all by default,
++// and an Alloy-style browser has none of Chrome's KeyboardLockController (no
++// permission, no prompt, no release when fullscreen ends): a page that had
++// been fullscreen then received every key but Escape before the embedder's
++// CefKeyboardHandler::OnPreKeyEvent (RenderWidgetHostViewEventHandler marks
++// locked keys skip_if_unhandled), the embedder's own shortcuts included,
++// until the page unlocked or navigated. Refused, the page's lock() promise
++// rejects and the embedder sees every key.
++void AlloyBrowserHostImpl::RequestKeyboardLock(
++    content::WebContents* web_contents,
++    bool esc_key_locked) {
++  web_contents->GotResponseToKeyboardLockRequest(false);
++}
++
++// Tells the embedder that this libcef refuses keyboard lock (see
++// AlloyBrowserHostImpl::RequestKeyboardLock); a stock libcef lacks the export.
++// Always returns 1.
++extern "C" CEF_EXPORT int cef_keyboard_lock_refused() {
++  return 1;
++}
++
+ void AlloyBrowserHostImpl::ImeSetComposition(
+     const CefString& text,
+     const std::vector<CefCompositionUnderline>& underlines,
+diff --git a/libcef/browser/alloy/alloy_browser_host_impl.h b/libcef/browser/alloy/alloy_browser_host_impl.h
+index 90b711d..46888ce 100644
+--- a/libcef/browser/alloy/alloy_browser_host_impl.h
++++ b/libcef/browser/alloy/alloy_browser_host_impl.h
+@@ -245,6 +245,8 @@ class AlloyBrowserHostImpl : public CefBrowserHostBase,
+       const content::WebContents* web_contents) override;
+   blink::mojom::DisplayMode GetDisplayMode(
+       const content::WebContents* web_contents) override;
++  void RequestKeyboardLock(content::WebContents* web_contents,
++                           bool esc_key_locked) override;
+   void UpdatePreferredSize(content::WebContents* source,
+                            const gfx::Size& pref_size) override;
+   void ResizeDueToAutoResize(content::WebContents* source,
