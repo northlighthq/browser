@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>@DISPLAY_NAME@</name>
+  <summary>@SUMMARY@</summary>
+  <description>
+    <p>
+      @DISPLAY_NAME@ is a web browser for Linux built on Chromium through the Chromium
+      Embedded Framework. Its goals are low resident memory with many open tabs, by
+      freezing background tabs and moving their memory out of RAM, and resistance to
+      automated infostealers.
+    </p>
+    <p>
+      This package is a development snapshot.
+    </p>
+  </description>
+  <launchable type="desktop-id">@NAME@.desktop</launchable>
+  <url type="homepage">@HOMEPAGE@</url>
+  <developer>
+    <name>Northlight maintainers</name>
+  </developer>
+  <categories>
+    <category>Network</category>
+    <category>WebBrowser</category>
+  </categories>
+  <provides>
+    <binary>@NAME@</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>
