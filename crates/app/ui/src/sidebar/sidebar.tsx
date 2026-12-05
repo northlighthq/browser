@@ -21,6 +21,8 @@ import {
   PromptSheet,
   RestoreSheet,
   SessionSheet,
+  UpdateSheet,
+  UpdateStaleSheet,
   WarningSheet,
 } from "../sheets/prompt";
 import { createSheet } from "../sheets/sheet";
@@ -280,11 +282,32 @@ export function Sidebar() {
           !sessionSheets() &&
           !ui.restoreOffer &&
           !ui.lockedSaves &&
+          !ui.update &&
+          !ui.updateStale &&
           ui.pluginNotices.at(-1)
         }
         keyed
       >
         {(notice) => <PluginNoticeSheet notice={notice} />}
+      </Show>
+      {/* The browser's own, before the plugins' notices. */}
+      <Show when={!ui.prompt && !ui.warning && !ui.notice && !sessionSheets() && !ui.restoreOffer && !ui.lockedSaves && ui.update} keyed>
+        {(update) => <UpdateSheet update={update} />}
+      </Show>
+      <Show
+        when={
+          !ui.prompt &&
+          !ui.warning &&
+          !ui.notice &&
+          !sessionSheets() &&
+          !ui.restoreOffer &&
+          !ui.lockedSaves &&
+          !ui.update &&
+          ui.updateStale
+        }
+        keyed
+      >
+        {(stale) => <UpdateStaleSheet stale={stale} />}
       </Show>
       {/* Over the others: what it asks for is what the user just did. */}
       {/* While the settings are open, their column shows it instead. */}

@@ -18,6 +18,7 @@ mod settings;
 mod shell;
 mod system;
 mod ui;
+mod updates;
 mod workspace;
 
 use cef::{args::Args, *};
@@ -137,6 +138,26 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             return FAILURE;
         }
     }
+    // Refused on the real profile by `security::guard::check_switches`.
+    if is_browser_process
+        && let Some(switch) = switches
+            .iter()
+            .rev()
+            .find(|s| s.name == "test-update-check")
+    {
+        let value = switch.value.as_deref().unwrap_or_default();
+        if let Err(message) = updates::use_test_source(value) {
+            eprintln!("error: {message}");
+            return FAILURE;
+        }
+    }
+    // Before CEF starts, in the browser process: how this copy was installed decides
+    // what an update notice says (`updates::install_kind`).
+    let install_kind = if is_browser_process {
+        updates::detect_install_kind()
+    } else {
+        updates::InstallKind::Other
+    };
     // Refused on the real profile by `security::guard::check_switches`.
     #[cfg(target_os = "linux")]
     if is_browser_process
@@ -319,6 +340,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         plugin_dirs,
         import_home,
         sponsorblock,
+        install_kind,
         last_run,
         profile_notices,
         injection,

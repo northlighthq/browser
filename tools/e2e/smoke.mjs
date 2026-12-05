@@ -62,6 +62,7 @@ import * as sitecards from "./checks/sitecards.mjs";
 import * as sponsorblock from "./checks/sponsorblock.mjs";
 import * as surface from "./checks/surface.mjs";
 import * as tabs from "./checks/tabs.mjs";
+import * as updates from "./checks/updates.mjs";
 import * as windows from "./checks/windows.mjs";
 import * as workspaces from "./checks/workspaces.mjs";
 
@@ -208,6 +209,7 @@ await runSuite([
   workspaces.deleteWorkspace,
   sessions.privateTabCookies,
   sessions.privateGroup,
+  sessions.privateGroupTabToWindow,
   sessions.linkMenusKeepSession,
   sessions.deletedContainerData,
   sessions.containerCookies,
@@ -215,6 +217,7 @@ await runSuite([
   sessions.protectedContainerRefused,
   sessions.deleteContainer,
   sessions.shieldInSessions,
+  sessions.dragsKeepSessionAddresses,
   gestures.eventsLogged,
   gestures.shortcuts,
   gestures.reloadBypassingCache,
@@ -253,6 +256,8 @@ await runSuite([
   passwords.protectedContainerOpens,
   permissions.protectedStreamForgotten,
   passwords.revealAndCopy,
+  passwords.cardsStayInTheirWindow,
+  passwords.clipboardClearedAfterItsWindow,
   passwords.settingsCardsInTheirColumn,
   passwords.listedNotExported,
   // The importer is Linux-only; it needs the Passwords keyring set up above.
@@ -379,4 +384,12 @@ await runSuite([
   restore.restoredAfterKill,
   restore.crashLoopSafeMode,
   restore.restoredWindows,
+  // Starts the browser again with the update check pointed at the fixture server.
+  updates.restartWithUpdateCheck,
+  updates.upToDateShowsNothing,
+  updates.refusedManifestsShowNothing,
+  updates.newerReleaseShowsNotice,
+  updates.requiredUpdateShowsEveryTime,
+  updates.turnedOffMakesNoRequest,
+  updates.withheldManifestIsReported,
 ]);

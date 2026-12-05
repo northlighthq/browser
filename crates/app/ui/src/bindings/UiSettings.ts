@@ -12,6 +12,7 @@ import type { NewTabPosition } from "./NewTabPosition";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
+import type { UiUpdates } from "./UiUpdates";
 
 /**
  * The settings as the UI shows them.
@@ -25,6 +26,10 @@ scam: ScamChoices,
  * Whether SponsorBlock is on and which segments it skips.
  */
 sponsorblock: SponsorBlockChoices, 
+/**
+ * The update check: the setting, whether it can run, and its last result.
+ */
+updates: UiUpdates, 
 /**
  * The filter lists and their state.
  */

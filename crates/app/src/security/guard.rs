@@ -79,6 +79,11 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // user watches and choose where they seek to.
     "sponsorblock-api",
     "sponsorblock-video-host",
+    // Test double: the update check fetches a release manifest from a server of the
+    // caller's choice, over plain http too, trusts a root key of its choice and assumes
+    // an install kind (`updates::Source::test`). That server would choose what the
+    // browser tells the user about updates, and learn when it runs.
+    "test-update-check",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:

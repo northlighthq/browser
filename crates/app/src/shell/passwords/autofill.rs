@@ -10,7 +10,7 @@ use super::*;
 /// A focused login field of a tab.
 #[derive(Clone)]
 pub(super) struct Field {
-    tab: TabId,
+    pub(super) tab: TabId,
     browser: i32,
     frame: String,
     pub(super) origin: Origin,
@@ -145,7 +145,7 @@ pub(in crate::shell) fn on_tab_message(
         let action = CefString::from(&args.string(3)).to_string();
         // Refusals (sizes, a navigation in between) are expected and not logged.
         if let Ok(submitted) = capture::submitted(&facts, &claimed, &action, username, password) {
-            submitted_login(w, tab, top_url.clone(), store, session, submitted);
+            submitted_login(tab, top_url.clone(), store, session, submitted);
         }
         return true;
     }
@@ -314,11 +314,20 @@ fn open_dropdown(w: WindowId, field: Field, rows: Vec<Row>) {
     let existing = with_shell(|s| match &s.passwords.card {
         Some(Card {
             token,
+            window,
             kind: CardKind::Dropdown(d),
             ..
-        }) => Some((*token, d.epoch)),
+        }) => Some((*token, d.epoch, *window)),
         _ => None,
     });
+    // A dropdown open in another window closes there; this window gets one of its own.
+    let existing = match existing {
+        Some((token, _, window)) if window != w => {
+            close_card(token);
+            None
+        }
+        other => other.map(|(token, epoch, _)| (token, epoch)),
+    };
     let anchor = CardAnchor::Field(field.area);
     let shown = |token: u32, epoch: u32| {
         CardKind::Dropdown(Dropdown {

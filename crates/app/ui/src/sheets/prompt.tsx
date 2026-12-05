@@ -11,6 +11,8 @@ import type { UiLockedSaves } from "../bindings/UiLockedSaves";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
 import type { SessionAnswer } from "../bindings/SessionAnswer";
 import type { UiSessionOffer } from "../bindings/UiSessionOffer";
+import type { UiUpdateNotice } from "../bindings/UiUpdateNotice";
+import type { UiUpdateStale } from "../bindings/UiUpdateStale";
 import type { UiWarning } from "../bindings/UiWarning";
 import type { WarningAnswer } from "../bindings/WarningAnswer";
 import type { WarningKind } from "../bindings/WarningKind";
@@ -373,6 +375,69 @@ export function PluginNoticeSheet(props: { notice: UiPluginNotice }) {
           </For>
         </div>
       </Show>
+    </section>
+  );
+}
+
+/**
+ * A newer release exists: shown once per release, or after every check and at every
+ * start while this copy is older than a release's minimum (a security fix).
+ */
+export function UpdateSheet(props: { update: UiUpdateNotice }) {
+  const dismiss = () => send({ cmd: "dismiss_update_notice" });
+  return (
+    <section
+      class="sheet prompt notice update-sheet"
+      classList={{ required: props.update.required }}
+      role={props.update.required ? "alert" : "status"}
+    >
+      <span class="grabber" aria-hidden="true" />
+      <SheetHead
+        icon={props.update.required ? <WarningIcon size={18} /> : <InfoIcon size={18} />}
+        danger={props.update.required}
+        title={props.update.required ? "Security update" : "Update available"}
+        sub={`Version ${props.update.version}`}
+        onClose={dismiss}
+      />
+      <p class="prompt-message">
+        {props.update.required
+          ? `This copy (${props.update.running}) has a security problem that version ${props.update.version} fixes.`
+          : `Version ${props.update.version} is available; this copy is ${props.update.running}.`}{" "}
+        {props.update.how}
+      </p>
+      <div class="prompt-actions">
+        <button class="button" onClick={() => send({ cmd: "open_tab", url: props.update.notes })}>
+          Release notes
+        </button>
+        <button class="button primary" onClick={dismiss}>
+          OK
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * No current release manifest could be had for too long: shown once, since a host or a
+ * network that withholds it would otherwise hide a release without a word.
+ */
+export function UpdateStaleSheet(props: { stale: UiUpdateStale }) {
+  const dismiss = () => send({ cmd: "dismiss_update_notice" });
+  const since = () => new Date(props.stale.since * 1000).toLocaleDateString();
+  return (
+    <section class="sheet prompt notice update-stale-sheet" role="status">
+      <span class="grabber" aria-hidden="true" />
+      <SheetHead icon={<WarningIcon size={18} />} title="Cannot check for updates" sub={`Since ${since()}`} onClose={dismiss} />
+      <p class="prompt-message">
+        The browser has not been able to get a current list of releases since {since()}, so it cannot tell whether
+        this copy is up to date. Something on the network may be keeping updates from it; look for news of a new
+        release on the project's site. Last error: {props.stale.why}
+      </p>
+      <div class="prompt-actions">
+        <button class="button primary" onClick={dismiss}>
+          OK
+        </button>
+      </div>
     </section>
   );
 }
