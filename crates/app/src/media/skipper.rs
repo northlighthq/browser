@@ -21,10 +21,15 @@ use super::sponsorblock::{self, MSG_SEGMENTS, MSG_SKIPPED, MSG_UNDO, Span};
 use cef::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// Most frames with a record; beyond it the records are cleared, which only means
 /// those frames skip nothing until the browser sends their segments again.
 const MAX_FRAMES: usize = 64;
+/// Shortest time between two skip reports of a frame. A page that replaced the
+/// built-ins before the script was installed can call its listener with made-up
+/// events; this bounds the messages it can make the renderer send.
+const REPORT_GAP: Duration = Duration::from_secs(1);
 
 /// Installs the skip script in a document; returns the function that seeks the media
 /// element it last saw. Built-ins are taken once, when it is installed.
@@ -65,6 +70,8 @@ struct Record {
     previous: Option<f64>,
     /// The document the script was installed in, and its seek function.
     script: Option<(V8Context, V8Value)>,
+    /// When the last skip was reported to the browser.
+    reported: Option<Instant>,
 }
 
 thread_local! {
@@ -110,18 +117,21 @@ pub fn on_renderer_message(frame: Option<&Frame>, message: &ProcessMessage) -> b
 }
 
 fn segments_arrived(frame: &Frame, video: String, args: &ListValue) {
-    let mut spans = Vec::new();
-    if let Some(list) = args.list(1) {
-        for i in 0..list.size().min(sponsorblock::MAX_SEGMENTS) {
-            let Some(item) = list.list(i) else { continue };
-            if item.size() != 3 {
-                continue;
-            }
-            if let Some(span) = Span::checked(item.double(0), item.double(1), item.double(2)) {
-                spans.push(span);
-            }
-        }
-    }
+    // Skip reports and Undo name segments by their index in this list, so a list with
+    // any malformed entry is refused whole rather than renumbered; the browser checked
+    // every entry with the same rules before sending it.
+    let spans: Vec<Span> = args
+        .list(1)
+        .filter(|list| list.size() <= sponsorblock::MAX_SEGMENTS)
+        .and_then(|list| {
+            (0..list.size())
+                .map(|i| {
+                    let item = list.list(i).filter(|item| item.size() == 3)?;
+                    Span::checked(item.double(0), item.double(1), item.double(2))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let id = frame_id(frame);
     let wanted = !spans.is_empty();
     RECORDS.with(|records| {
@@ -135,8 +145,10 @@ fn segments_arrived(frame: &Frame, video: String, args: &ListValue) {
             undone: Vec::new(),
             previous: None,
             script: None,
+            reported: None,
         });
-        if record.video != video {
+        // Undone segments are remembered by index, for this list of this video only.
+        if record.video != video || record.spans != spans {
             record.previous = None;
             record.undone.clear();
         }
@@ -275,11 +287,19 @@ wrap_v8_handler! {
                 let decision =
                     sponsorblock::decide(&record.spans, &record.undone, previous, t, duration);
                 record.previous = Some(decision.map_or(t, |(_, to)| to));
-                decision
+                let (index, to) = decision?;
+                let report = record.reported.is_none_or(|at| at.elapsed() >= REPORT_GAP);
+                if report {
+                    record.reported = Some(Instant::now());
+                }
+                Some((index, to, report))
             });
-            let Some((index, to)) = skip else { return 1 };
+            let Some((index, to, report)) = skip else { return 1 };
             if let Some(retval) = retval {
                 *retval = v8_value_create_double(to);
+            }
+            if !report {
+                return 1;
             }
             if let Some(mut message) = process_message_create(Some(&CefString::from(MSG_SKIPPED))) {
                 if let Some(list) = message.argument_list() {

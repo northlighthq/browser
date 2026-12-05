@@ -97,7 +97,7 @@ segment of the video its frame shows, and the page never gets a reference to it 
 any browser messaging.
 
 **Notice and Undo.** The renderer reports a skip (`MSG_SKIPPED`: video id and segment
-index). The browser accepts it only from the tab's main frame, for the video it sees the
+index), at most once a second per frame. The browser accepts it only from the tab's main frame, for the video it sees the
 tab showing and sent segments of, for an index it sent, and not twice within 2 s; the
 notice text ("Skipped sponsor, 0:02 to 0:12") comes from the browser's own copy. The
 notice is a pill above the sidebar's link status, for the active tab, for 6 seconds,
