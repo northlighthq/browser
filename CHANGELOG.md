@@ -975,6 +975,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The page shown after a tab's process ended had no card behind its text; it and the
+  page shown for a stopped address now look like the error page, with the blurred
+  photo, a glass card and a symbol, in the light and dark themes.
 - In split view the gap between the pages no longer shows a white strip: the divider
   takes the window's colour and follows theme changes, and it no longer hides the inner
   edges of both pages' frames.
