@@ -78,17 +78,50 @@ fn hand_over(url: &str) -> Result<(), String> {
         })
 }
 
-/// Hands the address to Explorer, which opens it with the program Windows has for its
-/// scheme. Explorer's exit code says nothing about success, so only starting it is
-/// checked.
+/// Hands the address to the program Windows has for its scheme (`ShellExecuteW` with
+/// "open"). Explorer is not used: given an address it does not understand as a path, it
+/// opens the Documents folder instead. With no program for the scheme, Windows offers
+/// to find one itself.
 #[cfg(windows)]
 fn hand_over(url: &str) -> Result<(), String> {
-    let scheme = external::external_scheme(url).unwrap_or_default();
-    std::process::Command::new("explorer.exe")
-        .arg(url)
-        .status()
-        .map(drop)
-        .map_err(|e| format!("cannot open a {scheme}: link with explorer.exe: {e}"))
+    use std::ffi::c_void;
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show: i32,
+        ) -> isize;
+    }
+    /// `SW_SHOWNORMAL`.
+    const SHOW_NORMAL: i32 = 1;
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let operation = wide("open");
+    let file = wide(url);
+    // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call; the
+    // window, parameters and directory may be null, as ShellExecuteW documents.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SHOW_NORMAL,
+        )
+    };
+    // Values above 32 mean success; lower ones are error codes.
+    if result > 32 {
+        Ok(())
+    } else {
+        let scheme = external::external_scheme(url).unwrap_or_default();
+        Err(format!(
+            "cannot open a {scheme}: link: ShellExecuteW failed with code {result}"
+        ))
+    }
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
