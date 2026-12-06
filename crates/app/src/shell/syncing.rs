@@ -8,6 +8,11 @@
 //! asks. Its records are applied here, through the same setters the settings use, and
 //! only if nothing synced changed while it ran: otherwise the next round, which carries
 //! that change, applies them.
+//!
+//! Open tabs (`syncing::tabs`), when the user turned them on, are not settings: this
+//! device's are captured when a round starts, and a round runs once they have stayed
+//! changed for a while; the other devices' are kept here for the history sheet and are
+//! never applied to the windows.
 
 use super::*;
 use crate::input::vim::VimMap;
@@ -25,6 +30,9 @@ const SETTLE_MS: i64 = 3_000;
 const PERIOD_MS: i64 = 5 * 60 * 1000;
 /// How long after a round another one runs when a change arrived meanwhile.
 const AGAIN_MS: i64 = 1_000;
+/// How long after the open tabs changed a round carries them: tabs change all the time,
+/// and the storage should not get a file for each.
+const TABS_SETTLE_MS: i64 = 30_000;
 /// Longest the browser waits at exit for a round in progress.
 const FINISH_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 /// Longest device name.
@@ -63,6 +71,10 @@ pub(super) struct SyncShell {
     storage: Option<crate::syncing::storage::Label>,
     /// The end-to-end test's switch, for the upload menu's requests too.
     pub(super) allow_http_loopback: bool,
+    /// This device's open tabs as the last round carried them (`None`: tabs off).
+    last_tabs: Option<serde_json::Value>,
+    /// The other devices' open tabs, from the last round, while tabs sync.
+    remote_tabs: Vec<worker::RemoteTabs>,
 }
 
 /// Where setting sync up is.
@@ -350,6 +362,175 @@ pub(super) fn settings_saved() {
     }
 }
 
+/// This device's open tabs as its record's value, while the user syncs them.
+fn own_tabs(s: &Shell) -> Option<serde_json::Value> {
+    if !s.sync.choices.tabs {
+        return None;
+    }
+    let (workspaces, groups, tabs) = session_restore::facts(s);
+    match crate::syncing::tabs::encode(&crate::syncing::tabs::capture(&workspaces, &groups, &tabs))
+    {
+        Ok(value) => Some(value),
+        Err(e) => {
+            eprintln!("error: sync: {e}");
+            None
+        }
+    }
+}
+
+thread_local! {
+    // UI thread only: a check of the open tabs is scheduled.
+    static TABS_SCHEDULED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The windows changed (called by `push_state`, which may run while the shell is
+/// borrowed: nothing here borrows it). Once the tabs have had time to settle, a round
+/// carries them if they changed and the user syncs them.
+pub(super) fn tabs_changed() {
+    if !TABS_SCHEDULED.with(|s| s.replace(true)) {
+        let mut task = SyncTabsTask::new();
+        if post_delayed_task(ThreadId::UI, Some(&mut task), TABS_SETTLE_MS) != 1 {
+            TABS_SCHEDULED.with(|s| s.set(false));
+            eprintln!("error: cannot schedule sending the open tabs");
+        }
+    }
+}
+
+wrap_task! {
+    struct SyncTabsTask {}
+
+    impl Task {
+        fn execute(&self) {
+            TABS_SCHEDULED.with(|s| s.set(false));
+            let changed = with_shell(|s| {
+                s.sync.choices.tabs
+                    && s.sync.keyring.is_some()
+                    && own_tabs(s) != s.sync.last_tabs
+            });
+            if changed {
+                round_now();
+            }
+        }
+    }
+}
+
+/// The other devices' open tabs as the history sheet shows them.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiRemoteTabs {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"remote_tabs\""))]
+    kind: &'static str,
+    /// Sync is on and the user syncs open tabs.
+    on: bool,
+    devices: Vec<UiRemoteDevice>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiRemoteDevice {
+    /// The device's id, to tell devices with the same name apart.
+    id: String,
+    /// Its name; empty when it has not said one yet.
+    name: String,
+    /// When its newest file was written, ms since the epoch (its own clock).
+    last_seen: Option<f64>,
+    /// Why its tabs are not shown: its record breaks a rule of the format.
+    error: Option<String>,
+    workspaces: Vec<UiRemoteWorkspace>,
+    /// Tabs it did not send (too many or too long).
+    more: u32,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiRemoteWorkspace {
+    name: String,
+    tabs: Vec<UiRemoteTab>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiRemoteTab {
+    url: String,
+    title: String,
+    pinned: bool,
+    group: Option<UiRemoteGroup>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiRemoteGroup {
+    name: String,
+    color: crate::workspace::spaces::Color,
+}
+
+/// Sends window `w`'s UI page the other devices' open tabs, by workspace.
+pub(super) fn list_remote_tabs(w: WindowId) -> Result<(), String> {
+    let message = with_shell(|s| {
+        let on = s.sync.choices.tabs && s.sync.keyring.is_some();
+        let devices = s
+            .sync
+            .remote_tabs
+            .iter()
+            .filter(|_| on)
+            .map(|remote| {
+                let mut device = UiRemoteDevice {
+                    id: remote.device.to_string(),
+                    name: remote.name.clone(),
+                    last_seen: remote.last_ms.map(|t| t as f64),
+                    error: None,
+                    workspaces: Vec::new(),
+                    more: 0,
+                };
+                match &remote.tabs {
+                    Ok(tabs) => {
+                        device.more = tabs.more;
+                        device.workspaces = tabs
+                            .workspaces
+                            .iter()
+                            .enumerate()
+                            .map(|(i, name)| UiRemoteWorkspace {
+                                name: name.clone(),
+                                tabs: tabs
+                                    .tabs
+                                    .iter()
+                                    .filter(|t| t.workspace == i)
+                                    .map(|t| UiRemoteTab {
+                                        url: t.url.clone(),
+                                        title: t.title.clone(),
+                                        pinned: t.pinned,
+                                        group: t.group.and_then(|g| tabs.groups.get(g)).map(|g| {
+                                            UiRemoteGroup {
+                                                name: g.name.clone(),
+                                                color: g.color,
+                                            }
+                                        }),
+                                    })
+                                    .collect(),
+                            })
+                            .filter(|w| !w.tabs.is_empty())
+                            .collect();
+                    }
+                    Err(e) => {
+                        device.error = Some(format!("Its open tabs were not shown: {e}."));
+                    }
+                }
+                device
+            })
+            .collect();
+        UiRemoteTabs {
+            kind: "remote_tabs",
+            on,
+            devices,
+        }
+    });
+    send_to_ui(w, &message);
+    Ok(())
+}
+
 /// The storage the upload menu can take a file from: the sync connection's, while sync
 /// is set up and its keyring unlocked, once a round reached it.
 pub(super) fn remote_storage(s: &Shell) -> Option<crate::syncing::storage::Label> {
@@ -380,15 +561,18 @@ fn round_now() {
         let kinds = kinds(s);
         let local = records::local(&current_settings(s), &kinds);
         s.sync.last_local = Some(local.clone());
-        Some((local, kinds, s.sync.generation))
+        let tabs = own_tabs(s);
+        s.sync.last_tabs = tabs.clone();
+        Some((local, kinds, s.sync.generation, tabs))
     });
-    let Some((local, kinds, generation)) = ready else {
+    let Some((local, kinds, generation, tabs)) = ready else {
         return;
     };
     if let Err(e) = control(Control::Round {
         local,
         kinds,
         generation,
+        tabs,
     }) {
         with_shell(|s| {
             s.sync.busy = None;
@@ -432,6 +616,8 @@ pub(super) fn keyring_known(keyring: Option<KeyringId>) {
             s.sync.last_sync = None;
             s.sync.last_local = None;
             s.sync.storage = None;
+            s.sync.last_tabs = None;
+            s.sync.remote_tabs.clear();
         }
         changed
     });
@@ -503,6 +689,8 @@ fn arrived(outcome: Outcome) {
                 Ok(()) => {
                     s.sync.keyring = None;
                     s.sync.storage = None;
+                    s.sync.last_tabs = None;
+                    s.sync.remote_tabs.clear();
                     s.sync.devices.clear();
                     s.sync.alerts.clear();
                     s.sync.notes.clear();
@@ -567,6 +755,11 @@ fn round_arrived(generation: u64, result: Result<Box<worker::Done>, RoundError>)
                 s.sync.last_sync = Some(now_ms());
                 s.sync.error = None;
                 s.sync.devices = done.devices;
+                s.sync.remote_tabs = if s.sync.choices.tabs {
+                    done.remote_tabs
+                } else {
+                    Vec::new()
+                };
                 s.sync.storage = Some(done.storage);
                 s.sync.alerts.extend(alerts);
                 s.sync.notes = notes;
@@ -852,8 +1045,20 @@ fn act(w: WindowId, action: SyncAction) -> Result<(), String> {
         }
         SyncAction::Join { name, code } => join(w, &name, code),
         SyncAction::SetChoices { choices } => {
-            with_shell(|s| s.sync.choices = choices);
+            let tabs_changed = with_shell(|s| {
+                let changed = s.sync.choices.tabs != choices.tabs;
+                s.sync.choices = choices;
+                if !choices.tabs {
+                    s.sync.remote_tabs.clear();
+                }
+                changed && s.sync.keyring.is_some()
+            });
             save_settings();
+            // Open tabs are no setting: turned on, this device's go out and the others'
+            // come in; turned off, this device's record is deleted from the group.
+            if tabs_changed {
+                round_now();
+            }
             Ok(())
         }
         SyncAction::SyncNow => {

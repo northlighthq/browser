@@ -437,6 +437,9 @@ pub enum Command {
     },
     /// Forgets this session's whole history.
     ClearHistory,
+    /// Sends the UI page the open tabs of the user's other devices, as sync last
+    /// brought them (a `remote_tabs` message), for the history sheet.
+    ListRemoteTabs,
     /// Switches between the dark and the light theme.
     SetTheme {
         light: bool,
@@ -1593,6 +1596,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::ListHistory { .. } | Command::ForgetVisit { .. } | Command::ClearHistory => {
             Silent("the pages the user visited are not in the event catalog")
         }
+        Command::ListRemoteTabs => {
+            Silent("the user's other devices' tabs are not in the event catalog")
+        }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
         Command::SetSystemContrast { .. } => {
             Silent("a system preference the UI page reports; no setting changes")
@@ -1991,7 +1997,7 @@ mod tests {
         ));
         assert_eq!(
             parse(
-                r#"{"cmd":"sync","action":{"do":"set_choices","choices":{"bookmarks":true,"settings":false,"themes":true,"shortcuts":false}}}"#
+                r#"{"cmd":"sync","action":{"do":"set_choices","choices":{"bookmarks":true,"settings":false,"themes":true,"shortcuts":false,"tabs":true}}}"#
             ),
             Ok(Command::Sync {
                 action: SyncAction::SetChoices {
@@ -2000,6 +2006,7 @@ mod tests {
                         settings: false,
                         themes: true,
                         shortcuts: false,
+                        tabs: true,
                     }
                 }
             })
@@ -2586,6 +2593,7 @@ mod tests {
                 url: "https://a.test/".into(),
             },
             Command::ClearHistory,
+            Command::ListRemoteTabs,
             Command::SetTheme { light: true },
             Command::ChooseTheme { id: "a.b".into() },
             Command::SetThemeOverride {

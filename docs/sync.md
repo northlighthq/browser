@@ -1,7 +1,7 @@
 # Sync
 
 Sync keeps bookmarks, settings, themes and shortcuts the same on each of the user's
-computers through storage the user connects: a folder on this computer (which another
+computers, and can list each computer's open tabs on the others, through storage the user connects: a folder on this computer (which another
 program, such as Syncthing or a mounted share, can carry to the other computers) or a
 WebDAV server (Nextcloud, ownCloud and many hosts). The project runs no server. The
 storage only ever holds encrypted files and is treated as untrusted. Design:
@@ -9,8 +9,8 @@ storage only ever holds encrypted files and is treated as untrusted. Design:
 `docs/security/threat-model.md`; claims and their tests: `docs/security/claims.md`,
 "Sync".
 
-This page describes phase 1. Open tabs, workspaces, history, plugins, passwords and
-cookies do not sync yet, and only a folder and WebDAV can be connected.
+History, plugins, passwords and cookies do not sync yet, and only a folder and WebDAV
+can be connected.
 
 ## Using it
 
@@ -33,9 +33,10 @@ Settings, Sync:
 3. **What syncs**: bookmarks, settings (sidebar layout, address bar, search engines,
    tab placement, address colours, session restore, caret browsing), themes (theme,
    overrides, light or dark, following the system), shortcuts (shortcuts, gestures, Vim
-   mode and its keys). Each is a switch. A kind turned off on a device is neither sent
-   nor taken there; turned on again, the device takes the synced values where there are
-   any and sends only what the synced data lacks.
+   mode and its keys), and open tabs (off until turned on; see "Open tabs" below). Each
+   is a switch. A kind turned off on a device is neither sent nor taken there; turned
+   on again, the device takes the synced values where there are any and sends only
+   what the synced data lacks.
 4. **Status**: when the last sync ended, what went wrong, and the devices of the group
    with when each last wrote. "Sync now" runs a round at once.
 5. **Stop sync** on this device keeps the synced data for the other devices. **Stop
@@ -60,7 +61,9 @@ changes, and applies what the others changed. One runs:
 - every 5 minutes while the keyring is unlocked;
 - when the user clicks "Sync now";
 - one second after a round during which something synced changed, so that the change
-  is not lost and the round's results are applied over current values.
+  is not lost and the round's results are applied over current values;
+- with open tabs on, 30 seconds after the open tabs changed, if they still differ from
+  what the last round sent, and when open tabs are turned on or off.
 
 Nothing runs while the sync keyring is locked, including after it locks with the other
 keyrings; Settings, Sync says so and offers to unlock. At exit the browser waits up to
@@ -133,6 +136,35 @@ redirects followed, 15 seconds to connect and 120 seconds per request. Only `htt
 `http://` only to `localhost`, `127.0.0.1` or `::1`, and only on a throwaway profile
 started with `--sync-allow-http-loopback` (for tests).
 
+## Open tabs
+
+With "Open tabs" on in Settings, Sync, each round carries this device's open tabs, and
+History (the sheet) lists the other devices' under "On other devices": one section
+per device, with when it last wrote, its tabs under its workspaces, groups as labels
+and pinned tabs marked. A click opens the page in a new tab here, as a bookmark would
+(in the shown workspace, in its container if it has one). Nothing of another device's
+windows is merged into this one's: its tabs, workspaces and groups stay its own, and
+this device's are never changed by them. The sheet's search finds them too.
+
+- **Sent**: the tabs of the default session that show an `http` or `https` page, with
+  their titles, the names of their workspaces and groups, group colours and whether
+  they are pinned; at most 500 tabs and 192 KiB, the rest only counted.
+- **Never sent**: private tabs, tabs of a container, tabs of a private group, blank
+  tabs, the browser's own pages and `file:` pages, and addresses with a user name or
+  password.
+- **Each device's own**: one record per device, written by that device alone; a file
+  in which a device writes another's is not applied, and a record that breaks the
+  format's rules (an address that is not a web page, a name too long, a group in
+  another workspace) is not shown and is said instead.
+- **Off**: turning open tabs off on a device deletes its record from the group, so the
+  others stop listing them, and stops listing theirs. Stopping sync with its keyring
+  unlocked does the same; stopped while locked, the device's last tabs stay listed on
+  the others until the synced data is deleted.
+
+Open tabs say where the user is browsing now, which is why they are off by default: the
+storage provider still sees only padded, sealed files, but one more of them at most
+every 30 seconds while tabs change.
+
 ## Files for pages
 
 While the sync keyring is unlocked, the upload menu a page's file chooser opens
@@ -151,8 +183,8 @@ Private tabs may use it, and keep the copy in memory (`docs/privacy.md`, section
 - `crates/app/src/syncing/`: `storage.rs` the storage interface (list, read, write,
   delete in `northlight-sync/`, and `Browse` for the upload menu's "From <storage>…",
   which `remote.rs` and `shell/upload_remote.rs` use),
-  `folder.rs`, `webdav.rs`, `records.rs` (settings to records and back), `worker.rs`
-  (the `sync` thread).
+  `folder.rs`, `webdav.rs`, `records.rs` (settings to records and back), `tabs.rs`
+  (open tabs as a record's value, and its checks), `worker.rs` (the `sync` thread).
 - `crates/app/src/passwords/keys/sync_keyring.rs`: the sync key never leaves the
   vault's thread; the `sync` thread asks it to open and seal each file.
 - `crates/app/src/shell/syncing.rs` and `ui/src/settings/sync.tsx`: the settings and

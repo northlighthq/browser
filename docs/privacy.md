@@ -505,6 +505,14 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
   link. The storage provider learns which folders were listed and which file was
   taken, and when. Opening the menu sends nothing; the requests start when the item is
   chosen.
+- Sync's "Open tabs" is off by default. Turned on, the open tabs of the default
+  session go, sealed, to the user's other devices; private tabs, container tabs and
+  tabs of private groups never do. While tabs change, the storage gets a sealed file
+  at most every 30 seconds, which tells the provider when the user is browsing more
+  finely than the other kinds do. The sealed sync state in the profile holds the
+  other devices' last tabs whenever any device of the group sends them, even on a
+  device that has open tabs off; it is removed with the rest of sync's data when sync
+  stops.
 - Snapshots of the profile's settings and remembered site permissions (ADR 0049) keep
   a removed bookmark, a forgotten site permission or a deleted container's name in
   `backups/snapshots/` for up to 30 days after the change, in plain form like the files

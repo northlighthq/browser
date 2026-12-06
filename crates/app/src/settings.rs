@@ -1054,6 +1054,16 @@ mod tests {
     }
 
     #[test]
+    fn sync_choices_saved_before_open_tabs_could_sync_keep_tabs_off() {
+        let sync =
+            parse(r#"{"sync":{"bookmarks":true,"settings":false,"themes":true,"shortcuts":true}}"#)
+                .unwrap()
+                .sync;
+        assert!(!sync.tabs);
+        assert!(sync.bookmarks && !sync.settings);
+    }
+
+    #[test]
     fn an_unknown_webrtc_policy_is_dropped_with_a_warning() {
         let s = parse(r#"{"privacy":{"webrtc":"leak_everything","gpc":false}}"#).unwrap();
         assert_eq!(
@@ -1252,6 +1262,7 @@ mod tests {
                 settings: false,
                 themes: true,
                 shortcuts: false,
+                tabs: true,
             },
         };
         save(&file, &saved).unwrap();

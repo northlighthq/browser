@@ -3,4 +3,10 @@
 /**
  * What the user chose to sync. Not itself synced.
  */
-export type SyncChoices = { bookmarks: boolean, settings: boolean, themes: boolean, shortcuts: boolean, };
+export type SyncChoices = { bookmarks: boolean, settings: boolean, themes: boolean, shortcuts: boolean, 
+/**
+ * This device's open tabs of the default session go to the others, and theirs show
+ * here ("Tabs on other devices"; `syncing::tabs`). Off until the user turns it on:
+ * open tabs say where the user is browsing now, which the other choices do not.
+ */
+tabs: boolean, };

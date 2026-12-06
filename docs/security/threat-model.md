@@ -132,6 +132,13 @@ gives only for a file the user picked in a chooser or dropped:
     the link rules for size, type, private directories and removal, nothing is
     written to the storage, and nothing of the path or name is logged. Residual risk:
     whoever controls the storage chooses what a listed file contains, as for a link.
+- Sync's open tabs (`syncing/tabs.rs`, ADR 0057): a device holding the sync key
+  controls only its own open tabs record; a file that writes another device's is not
+  applied, and a record is validated whole before anything of it is shown (counts,
+  lengths, group and workspace indices, `http` and `https` addresses without
+  credentials). The other devices' tabs are only listed; opening one is a user's
+  click, in a new tab, as from a bookmark. Residual risk: a device holding the key can
+  list pages it chooses under its own name, which the user may open.
 
 ## The AppImage's installer and updater
 
