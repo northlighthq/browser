@@ -7,6 +7,7 @@ import type { CustomEngine } from "./CustomEngine";
 import type { Density } from "./Density";
 import type { DockSide } from "./DockSide";
 import type { EngineId } from "./EngineId";
+import type { FileChooser } from "./FileChooser";
 import type { FilterStatus } from "./FilterStatus";
 import type { LinkTabs } from "./LinkTabs";
 import type { NewTabPosition } from "./NewTabPosition";
@@ -58,6 +59,10 @@ memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide,
  * Where links opened from a tab go.
  */
 linkTabs: LinkTabs, 
+/**
+ * What a page's request for files shows.
+ */
+fileChooser: FileChooser, 
 /**
  * The address's pieces take their tints while the pointer is over the bar.
  */

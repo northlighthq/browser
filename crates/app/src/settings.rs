@@ -23,6 +23,20 @@ use std::path::{Path, PathBuf};
 /// File name of the preferences, inside the profile root.
 pub const FILE_NAME: &str = "settings.json";
 
+/// What a page's request for files (`<input type=file>`, `showOpenFilePicker()`) shows:
+/// the browser's upload menu, anchored at the page's input, or the system's file chooser
+/// at once. Saving and choosing a folder always use the system's chooser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum FileChooser {
+    /// The upload menu: the system's chooser, a link, the last downloads.
+    #[default]
+    Menu,
+    /// The system's file chooser (through the desktop portal on Linux).
+    System,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -81,6 +95,9 @@ pub struct Settings {
     pub new_tab_position: NewTabPosition,
     /// Where links opened from a tab go: in a group with it, next to it or at the end.
     pub link_tabs: LinkTabs,
+    /// What a page's request for files shows: the browser's upload menu or the system's
+    /// file chooser.
+    pub file_chooser: FileChooser,
     /// Tint the address's host, path, query and fragment while the pointer is over the
     /// address bar.
     pub address_colours: bool,
@@ -207,6 +224,7 @@ impl Default for Settings {
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
             link_tabs: LinkTabs::default(),
+            file_chooser: FileChooser::default(),
             address_colours: true,
             theme: looks::default_id(),
             theme_overrides: Overrides::default(),
@@ -477,6 +495,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             "place of links opened from a tab",
             &mut rejected,
         );
+        drop_unknown::<FileChooser>(fields, "file_chooser", "file chooser", &mut rejected);
         // Settings written before themes held the look in four fields of their own.
         migrated = looks::migrate(fields, &mut rejected)?;
         migrated |= looks::drop_invalid_overrides(fields, &mut rejected);
@@ -1051,6 +1070,7 @@ mod tests {
                 .unwrap(),
             new_tab_position: NewTabPosition::Top,
             link_tabs: LinkTabs::AtEnd,
+            file_chooser: FileChooser::System,
             address_colours: false,
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
@@ -1281,6 +1301,22 @@ mod tests {
         assert_eq!(one.address_bar, AddressBar::Top);
         assert_eq!(one.sidebar_side, SidebarSide::Left);
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn pages_get_the_upload_menu_by_default_and_an_unknown_choice_keeps_it() {
+        assert_eq!(parse("{}").unwrap().file_chooser, FileChooser::Menu);
+        for (text, want) in [("menu", FileChooser::Menu), ("system", FileChooser::System)] {
+            let parsed = parse(&format!(r#"{{"file_chooser":"{text}"}}"#)).unwrap();
+            assert_eq!(parsed.file_chooser, want);
+        }
+        let (clean, warnings) = parse(r#"{"file_chooser":"System","compact":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(clean.file_chooser, FileChooser::Menu);
+        assert!(clean.compact, "other fields lost");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("\"System\""), "{warnings:?}");
     }
 
     #[test]

@@ -325,6 +325,7 @@ pub fn open(
         s.sidebar_side = prefs.sidebar_side;
         s.new_tab_position = prefs.new_tab_position;
         s.link_tabs = prefs.link_tabs;
+        s.file_chooser = prefs.file_chooser;
         s.address_colours = prefs.address_colours;
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();

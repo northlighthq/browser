@@ -74,6 +74,8 @@ pub(super) struct Shell {
     pub(super) new_tab_position: NewTabPosition,
     /// Where links opened from a tab go (see `spaces::link_landing`).
     pub(super) link_tabs: LinkTabs,
+    /// What a page's request for files shows (see `upload_menu`).
+    pub(super) file_chooser: settings::FileChooser,
     /// Whether the address takes its tints under the pointer (see `settings`).
     pub(super) address_colours: bool,
     /// The browser's own layout (`theme::builtin::default_layout`), read when the

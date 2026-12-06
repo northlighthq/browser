@@ -390,6 +390,11 @@ pub enum Command {
     SetLinkTabs {
         links: LinkTabs,
     },
+    /// Chooses what a page's request for files shows: the upload menu or the system's
+    /// file chooser.
+    SetFileChooser {
+        chooser: crate::settings::FileChooser,
+    },
     /// Turns the address's tints while the pointer is over the bar on or off.
     SetAddressColours {
         on: bool,
@@ -1423,6 +1428,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetSidebarSide { .. }
         | Command::SetNewTabPosition { .. }
         | Command::SetLinkTabs { .. }
+        | Command::SetFileChooser { .. }
         | Command::SetAddressColours { .. }
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
@@ -2161,6 +2167,9 @@ mod tests {
             },
             Command::SetNewTabPosition {
                 position: NewTabPosition::Top,
+            },
+            Command::SetFileChooser {
+                chooser: crate::settings::FileChooser::System,
             },
             Command::SetLinkTabs {
                 links: LinkTabs::AtEnd,
