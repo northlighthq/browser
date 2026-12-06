@@ -33,6 +33,9 @@
       { "id": "apply-theme", "title": "Apply the selected theme" },
       { "id": "suggestion", "title": "Fixture suggestion" }
     ],
+    "hotkeys": [
+      { "command": "suggestion", "suggested": "Ctrl+Alt+Shift+J" }
+    ],
     "menus": [
       { "context": "link", "command": "save-link", "title": "Fixture: save link", "when": "link.web",
         "receives": ["link.url", "selection.text"] },

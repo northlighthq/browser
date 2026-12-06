@@ -2,6 +2,7 @@
 import type { UiPluginEvent } from "./UiPluginEvent";
 import type { UiPluginGrant } from "./UiPluginGrant";
 import type { UiPluginHost } from "./UiPluginHost";
+import type { UiPluginHotkey } from "./UiPluginHotkey";
 import type { UiPluginList } from "./UiPluginList";
 import type { UiPluginSetting } from "./UiPluginSetting";
 
@@ -49,4 +50,8 @@ hosts: Array<UiPluginHost>,
 /**
  * Its filter lists and request rule files, with the user's switches.
  */
-lists: Array<UiPluginList>, };
+lists: Array<UiPluginList>, 
+/**
+ * The shortcuts it suggests for its commands, with the user's switches.
+ */
+hotkeys: Array<UiPluginHotkey>, };

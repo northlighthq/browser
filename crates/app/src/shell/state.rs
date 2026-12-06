@@ -190,6 +190,10 @@ pub(super) struct Shell {
     /// (`Settings::plugin_lists`), kept for plugins that are not loaded too.
     pub(super) plugin_lists:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, bool>>,
+    /// The user's answers to plugins' suggested shortcuts (`Settings::plugin_hotkeys`),
+    /// kept for plugins that are not loaded too.
+    pub(super) plugin_hotkeys:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     pub(super) filter_lists: Vec<FilterList>,
     /// Scriptlets are on (`Settings::scriptlets`).
     pub(super) scriptlets: bool,

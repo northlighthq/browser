@@ -218,7 +218,7 @@ pub(super) fn choose(w: WindowId, index: usize) -> Result<Option<String>, String
         .get(index)
         .ok_or_else(|| format!("plugin {} has no suggestion {index}", mode.plugin))?;
     match (&row.key, &row.url) {
-        (Some(key), _) => plugin_hosts::run_suggestion(&mode.plugin, key.clone()).map(|()| None),
+        (Some(key), _) => plugin_hosts::run_plain_command(&mode.plugin, key.clone()).map(|()| None),
         (None, Some(url)) if url.as_str().starts_with("https://") => {
             Ok(Some(url.as_str().to_string()))
         }

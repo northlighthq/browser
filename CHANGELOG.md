@@ -35,6 +35,11 @@ All notable changes to this project are documented in this file. The format is b
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.
+- Shortcuts that plugins suggest for their commands are listed in each plugin's
+  settings, off until you turn them on. A shortcut the browser or you already use, or
+  one kept for the browser, cannot be turned on and says why. A plugin that later
+  suggests a different key is asked about again, and plugin shortcuts do nothing while
+  a private tab is shown.
 - Plugins that see tabs are told which tab a new tab was opened from as a link, after
   the browser placed it, so they can move it elsewhere; never when either tab is
   private.

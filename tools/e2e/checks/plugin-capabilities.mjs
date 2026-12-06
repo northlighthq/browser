@@ -8,7 +8,7 @@
 // only (plugin hosts).
 
 import { origin, loginUrl, loginUser, loginPassword } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, capabilitiesPluginId } from "../lib/harness.mjs";
+import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, sleep, capabilitiesPluginId } from "../lib/harness.mjs";
 import { centerOf, rightClick, leftClick } from "../lib/input.mjs";
 import { drawnPassword, clickInPasswordCard, passwordCardGone } from "./passwords.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, surfaceAway, chooseItem } from "../lib/surface.mjs";
@@ -627,5 +627,50 @@ export const pluginListsDownloadsButNoPrivateOnes = check("a plugin lists this s
     await ok({ cmd: "suggest", input: "" });
     await grant("omnibox.keyword", false);
     await grant("downloads.read", false);
+  }
+});
+
+/** Presses Ctrl+Alt+Shift+J in `page` (DevTools modifiers: Alt 1, Ctrl 2, Shift 8). */
+async function pressFixtureShortcut(page) {
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await page.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode: 0x4a, nativeVirtualKeyCode: 0x4a, modifiers: 11 });
+  }
+}
+
+export const pluginShortcutRunsOnlyOnceTurnedOn = check("a plugin's suggested shortcut binds nothing until turned on, then runs its command, never from private tabs", async () => {
+  const hotkey = async () => (await uiState()).plugins.find((p) => p.id === capabilitiesPluginId)?.hotkeys?.[0];
+  const shown = await hotkey();
+  if (!shown || shown.command !== "suggestion" || shown.title !== "Fixture suggestion" || shown.on || shown.problem !== null) {
+    throw new Error(`the settings show ${JSON.stringify(shown)}`);
+  }
+  const quiet = async (page, why) => {
+    const mark = stderr.length;
+    await pressFixtureShortcut(page);
+    await sleep(800);
+    if (deliveriesSince(mark).some((d) => d.d === "command" && d.command === "suggestion")) throw new Error(why);
+  };
+  const opened = await openPage(`${origin}/menu.html`);
+  try {
+    await quiet(opened.page, "the shortcut ran before it was turned on");
+    await ok({ cmd: "plugin_hotkey", plugin: capabilitiesPluginId, command: "suggestion", on: true });
+    await waitFor("turned on", async () => (await hotkey())?.on === true);
+    try {
+      const mark = stderr.length;
+      await pressFixtureShortcut(opened.page);
+      const delivery = await commandSince(mark, "suggestion");
+      if (Object.keys(delivery.context ?? {}).length) throw new Error(`page data with the command: ${JSON.stringify(delivery)}`);
+      const priv = await openPage(`${origin}/menu.html`, true);
+      try {
+        await quiet(priv.page, "the shortcut ran in a private tab");
+      } finally {
+        await closePage(priv);
+      }
+    } finally {
+      await ok({ cmd: "plugin_hotkey", plugin: capabilitiesPluginId, command: "suggestion", on: false });
+    }
+    await waitFor("turned off", async () => (await hotkey())?.on === false);
+    await quiet(opened.page, "the shortcut ran after it was turned off");
+  } finally {
+    await closePage(opened);
   }
 });

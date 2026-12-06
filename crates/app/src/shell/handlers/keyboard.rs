@@ -99,8 +99,13 @@ wrap_keyboard_handler! {
                     post_action(w, action);
                     1
                 }
-                // Only the plugin that owns the binding hears about it.
+                // Only the plugin that owns the binding hears about it; with a private
+                // tab shown the key goes to the page instead.
                 Some(Err((owner, command))) => {
+                    #[cfg(target_os = "linux")]
+                    if !plugin_hotkeys::pressed(w, &owner, &command) {
+                        return 0;
+                    }
                     emit(EventKind::HotkeyPressed, || Event::HotkeyPressed {
                         owner: Text::truncated(&owner),
                         command: Text::truncated(&command),

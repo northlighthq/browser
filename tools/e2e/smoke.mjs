@@ -334,6 +334,7 @@ await runSuite([
     pluginCapabilities.pluginScriptsMakeFillsAsk,
     pluginCapabilities.keywordInputReachesOnlyItsPlugin,
     pluginCapabilities.pluginListsDownloadsButNoPrivateOnes,
+    pluginCapabilities.pluginShortcutRunsOnlyOnceTurnedOn,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,

@@ -66,12 +66,10 @@ the plugin host protocol ([ipc](ipc.md), section 4.3), never through the bus:
 
 The earlier catalog listed these as `contribution.*`, `plugin.config_changed`,
 `plugin.capability_changed` and `drag.dropped_on_contribution` events; they move to
-deliveries. `contribution.hotkey_pressed` is already emitted (section 1.5) and only the
-development receiver (`--log-events`) and tests receive it; when plugin contributions
-are implemented (work package U1), a plugin's hotkey reaches it as a `command`
-delivery, and the event kind stays only for in-browser receivers or is removed, decided
-there. `plugin.events_dropped` stays on the bus because it describes the bus's own
-queue.
+deliveries. A plugin's confirmed hotkey reaches it as a `command` delivery with an
+empty context (section 3.1); `contribution.hotkey_pressed` is still emitted, and only
+the development receiver (`--log-events`) and tests receive it.
+`plugin.events_dropped` stays on the bus because it describes the bus's own queue.
 
 Rules:
 
@@ -296,10 +294,17 @@ chord (key code plus modifiers, as CEF reports them) to an action, which is a br
 Layers, lowest to highest priority: built-in defaults, plugin suggestions, user
 bindings. Rules:
 
-- A plugin suggestion is never active until the user confirms it, on the consent sheet
-  or in the keyboard settings. It never replaces a built-in default or a user binding; a
-  conflicting suggestion is listed under "conflicts", where the user can assign the
-  command another chord.
+- A plugin suggestion is never active until the user confirms it. Implemented: each
+  loaded plugin's `contributes.hotkeys` are suggestions in the keymap
+  (`shell::plugin_hotkeys`), listed under "Shortcuts it suggests" in the plugin's
+  settings category, where a switch turns each on. The answer is kept in
+  `settings.json` (`plugin_hotkeys`) with the chord it was given for, so a plugin that
+  suggests another chord later binds nothing until asked again; stopping a plugin
+  withdraws its suggestions. A pressed hotkey runs the plugin's command as a `command`
+  delivery with an empty context, and never while a private tab is shown (the key then
+  goes to the page). A suggestion never replaces a built-in default or a user binding;
+  one whose chord is reserved or taken shows why and cannot be turned on. Not
+  implemented: asking on the consent sheet, and assigning the command another chord.
 - Matching happens before the page sees the key, so a plugin binding could take a key
   away from every page. A reserved set therefore cannot be bound by plugins at all, even
   with confirmation:
@@ -317,8 +322,8 @@ bindings. Rules:
 - User bindings are preferences (they say nothing about browsing) and live in
   `settings.json` after a schema extension in `settings.rs`, validated on load.
 - Matching happens in the keyboard handler's pre-key callback on the UI thread, by table
-  lookup. Plugins receive `contribution.hotkey_pressed` for their own bindings only;
-  they never receive a key stream. A key that matches nothing goes to the page as today.
+  lookup. Plugins receive a `command` delivery for their own bindings only; they never
+  receive a key stream. A key that matches nothing goes to the page as today.
 
 ### 3.2 Gestures
 

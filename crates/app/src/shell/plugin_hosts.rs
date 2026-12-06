@@ -85,6 +85,18 @@ struct Plugin {
     list_switches: BTreeMap<String, bool>,
     /// Its address-bar keyword, from its manifest.
     keyword: Option<String>,
+    /// The shortcuts its manifest suggests for its commands.
+    hotkeys: Vec<Hotkey>,
+}
+
+/// A shortcut a plugin suggests for one of its commands (`contributes.hotkeys`).
+#[derive(Clone)]
+pub(super) struct Hotkey {
+    pub(super) command: String,
+    /// The command's title, as the settings show it.
+    pub(super) title: String,
+    /// The suggested chord, or why it cannot be read.
+    pub(super) chord: Result<crate::input::keymap::Chord, String>,
 }
 
 impl Plugin {
@@ -509,7 +521,35 @@ fn plugin_of(
             .omnibox
             .as_ref()
             .map(|o| o.keyword.clone()),
+        hotkeys: hotkeys_of(manifest),
     }
+}
+
+/// The shortcuts `manifest` suggests, with their commands' titles.
+fn hotkeys_of(manifest: &package::manifest::Manifest) -> Vec<Hotkey> {
+    let c = &manifest.contributes;
+    c.hotkeys
+        .iter()
+        .map(|h| Hotkey {
+            command: h.command.clone(),
+            title: c
+                .commands
+                .iter()
+                .find(|command| command.id == h.command)
+                .map_or_else(|| h.command.clone(), |command| command.title.clone()),
+            chord: h.suggested.parse(),
+        })
+        .collect()
+}
+
+/// Every loaded plugin's suggested shortcuts, by plugin id.
+pub(super) fn hotkeys() -> Vec<(String, Hotkey)> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .flat_map(|(id, plugin)| plugin.hotkeys.iter().map(|h| (id.clone(), h.clone())))
+            .collect()
+    })
 }
 
 /// The context menu entries `manifest` contributes, their predicates parsed. The
@@ -610,6 +650,7 @@ fn load(
     BUS.with(|bus| bus.borrow_mut().subscribe(subscription(id, &plugin)));
     PLUGINS.with(|p| p.borrow_mut().insert(id.to_string(), plugin));
     blocking_changed();
+    plugin_hotkeys::sync();
     if !send(HostCommand::AddPlugin(spec, grants)) {
         return false;
     }
@@ -841,9 +882,9 @@ pub(super) fn omnibox_input(
     })
 }
 
-/// The user chose a row of `plugin`'s address-bar suggestions: its command `key`, with
-/// no page data.
-pub(super) fn run_suggestion(plugin: &str, key: Key) -> Result<(), String> {
+/// The user chose a row of `plugin`'s address-bar suggestions or pressed one of its
+/// shortcuts: its command `key` runs, with no page data.
+pub(super) fn run_plain_command(plugin: &str, key: Key) -> Result<(), String> {
     if !send(HostCommand::RunCommand {
         plugin: plugin.to_string(),
         command: key,
@@ -1265,6 +1306,8 @@ fn ui_plugin(id: &str, plugin: &Plugin) -> UiPlugin {
             })
             .collect(),
         lists: ui_lists(plugin),
+        // Filled in by `plugin_hotkeys::fill`, which reads the keymap.
+        hotkeys: Vec::new(),
     }
 }
 
@@ -1740,6 +1783,7 @@ pub(super) fn stop(plugin: &str, reason: UnloadReason) {
         BUS.with(|bus| bus.borrow_mut().unsubscribe(plugin));
         send(HostCommand::StopPlugin(plugin.to_string(), reason));
         blocking_changed();
+        plugin_hotkeys::sync();
         push_state();
     }
 }
@@ -1828,6 +1872,7 @@ mod tests {
             blocking: Blocking::default(),
             list_switches: BTreeMap::new(),
             keyword: None,
+            hotkeys: Vec::new(),
         }
     }
 

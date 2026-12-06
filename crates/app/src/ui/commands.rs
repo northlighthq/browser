@@ -605,6 +605,13 @@ pub enum Command {
         key: String,
         on: bool,
     },
+    /// Turns the shortcut a plugin suggests for its `command` on or off; the answer is
+    /// kept in the settings with the chord it was given for.
+    PluginHotkey {
+        plugin: String,
+        command: String,
+        on: bool,
+    },
     /// Dismisses a plugin's notice, or chooses its button for `command`.
     PluginNotice {
         id: u32,
@@ -1467,6 +1474,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::PluginList { .. } => Silent(
             "what a plugin's lists and rules block; plugins are not told, and read nothing of it",
+        ),
+        Command::PluginHotkey { .. } => Silent(
+            "which keys run a plugin's command; the plugin is not told, and hears only its own command when the key is pressed",
         ),
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
         Command::UpdateFilterLists => {

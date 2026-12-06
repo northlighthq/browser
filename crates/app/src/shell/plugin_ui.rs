@@ -34,6 +34,22 @@ pub(super) struct UiPlugin {
     pub(super) hosts: Vec<UiPluginHost>,
     /// Its filter lists and request rule files, with the user's switches.
     pub(super) lists: Vec<UiPluginList>,
+    /// The shortcuts it suggests for its commands, with the user's switches.
+    pub(super) hotkeys: Vec<UiPluginHotkey>,
+}
+
+/// One of a plugin's suggested shortcuts as its settings show it.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginHotkey {
+    pub(super) command: String,
+    pub(super) title: String,
+    /// The suggested chord as the browser writes it.
+    pub(super) chord: String,
+    /// The user turned it on and it is bound.
+    pub(super) on: bool,
+    /// Why it cannot be turned on: its chord is reserved, unreadable, or taken.
+    pub(super) problem: Option<String>,
 }
 
 /// One of a plugin's filter lists or request rule files (ADR 0035).

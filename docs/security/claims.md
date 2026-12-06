@@ -396,6 +396,13 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | In keyword mode the typed text is never opened or searched and no search engine is asked for suggestions; Enter chooses the plugin's first row, or does nothing until it answers. A chosen row runs one of the plugin's declared commands with an empty context, or opens an `https` address the protocol checked. | Verified (no engine request: code path only, `update_suggestions`) | end to end: same check (Enter chooses the first row, the page's address is unchanged); `request::tests::suggestion_rows_have_a_key_or_an_https_address` |
 | Plugins with `omnibox.keyword` cannot use local storage, which is kept for plugins that receive no browsing data. | Verified | `ui::manifests::tests::every_capability_name_is_known_and_graded` |
 
+## Plugins' shortcuts (`crates/app/src/input/keymap.rs`, `crates/app/src/shell/plugin_hotkeys.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| A plugin's suggested shortcut binds nothing until the user turns it on, runs only that plugin's command with no page data, never while a private tab is shown, and nothing once turned off. | Verified | end to end: "a plugin's suggested shortcut binds nothing until turned on, then runs its command, never from private tabs"; `keymap::tests::a_withdrawn_plugin_binds_nothing_and_frees_its_chords` |
+| No plugin can bind a reserved chord, a chord that types, or one a built-in or user binding has, even with the user's answer; a kept answer for a chord plugins may not bind is dropped on load. | Verified | `keymap::tests::plugins_can_never_bind_reserved_chords`, `keymap::tests::plugins_cannot_bind_keys_that_type`, `settings::tests::plugin_shortcuts_keep_only_command_ids_with_chords_plugins_may_bind` |
+
 ## Plugins and downloads (`crates/app/src/shell/handlers/download.rs`)
 
 | Claim | Status | Test |

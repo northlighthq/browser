@@ -555,7 +555,10 @@ fn send_state(w: WindowId) {
         let appearance = s
             .theme_overrides
             .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
-        let (plugins, plugin_notices) = plugins_for_ui();
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let (mut plugins, plugin_notices) = plugins_for_ui();
+        #[cfg(target_os = "linux")]
+        super::plugin_hotkeys::fill(s, &mut plugins);
         let mut state = UiState {
             kind: "state",
             plugins,
