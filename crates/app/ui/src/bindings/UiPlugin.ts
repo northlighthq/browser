@@ -59,6 +59,11 @@ hosts: Array<UiPluginHost>,
  */
 lists: Array<UiPluginList>, 
 /**
+ * The protected containers that exist for it: those the user allowed, while it
+ * holds `containers.protected` (ADR 0065); empty without the grant.
+ */
+containers: Array<number>, 
+/**
  * The shortcuts it suggests for its commands, with the user's switches.
  */
 hotkeys: Array<UiPluginHotkey>, 

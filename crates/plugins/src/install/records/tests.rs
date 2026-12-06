@@ -176,3 +176,96 @@ fn digests_are_lowercase_hex_of_32_bytes() {
     }
     assert_eq!(hex(&digest(DIGEST).unwrap()), DIGEST);
 }
+
+/// The canonical bytes of `record("org.example.a")` as the browser wrote them before
+/// records could allow containers, written out by hand: the fields in their declared
+/// order, sets and maps sorted.
+const CANONICAL_BEFORE_CONTAINERS: &str = concat!(
+    r#"{"id":"org.example.a","version":"1.2.0","#,
+    r#""key":"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","#,
+    r#""package_sha256":"0000000000000000000000000000000000000000000000000000000000000001","#,
+    r#""source":{"file":true},"installed":1000,"updated":2000,"enabled":true,"#,
+    r#""auto_update":false,"grants":["net:api.example.org","tabs.read"],"#,
+    r#""event_switches":{"tab.created":false},"previous":null}"#
+);
+
+#[test]
+fn a_record_that_allows_no_container_keeps_its_bytes_and_its_seal() {
+    use crate::install::seal::{Seal, sha256};
+    let read = parse(&file(vec![record("org.example.a")])).unwrap();
+    let a = &read.installed[0].record;
+    assert!(a.containers.is_empty());
+    assert_eq!(
+        String::from_utf8(canonical(a).unwrap()).unwrap(),
+        CANONICAL_BEFORE_CONTAINERS
+    );
+    // A seal made before the field existed: the file is written again (another
+    // layout), and the plugin's own digest still matches, so it is not disabled.
+    let sealed = Seal {
+        records: sha256(b"the file as it was sealed"),
+        plugins: [(
+            "org.example.a".to_string(),
+            sha256(CANONICAL_BEFORE_CONTAINERS.as_bytes()),
+        )]
+        .into(),
+    };
+    let written = serialize(&[a]).unwrap();
+    assert!(!String::from_utf8_lossy(&written).contains("containers"));
+    assert_eq!(
+        sealed.changed(&written, &[a]).unwrap(),
+        Vec::<String>::new()
+    );
+    // Allowing a container outside the browser changes the plugin's digest.
+    let mut widened = a.clone();
+    widened.containers.insert(3);
+    let written = serialize(&[&widened]).unwrap();
+    assert_eq!(
+        sealed.changed(&written, &[&widened]).unwrap(),
+        ["org.example.a"]
+    );
+}
+
+#[test]
+fn allowed_containers_round_trip_and_open_only_with_the_grant() {
+    let mut r = record("org.example.a");
+    r["grants"] = json!(["tabs.read", "containers.protected"]);
+    r["containers"] = json!([7, 3]);
+    let read = parse(&file(vec![r.clone()])).unwrap();
+    let a = &read.installed[0];
+    assert!(a.dropped.is_empty(), "{:?}", a.dropped);
+    assert_eq!(a.containers, BTreeSet::from([3, 7]));
+    let again = parse(&serialize(&[&a.record]).unwrap()).unwrap();
+    assert_eq!(again.installed[0].record, a.record);
+
+    // Left behind by a grant revoked outside the browser: kept in the record (its seal
+    // decides), allows nothing, and is reported.
+    r["grants"] = json!(["tabs.read"]);
+    let read = parse(&file(vec![r])).unwrap();
+    let a = &read.installed[0];
+    assert!(a.containers.is_empty());
+    assert_eq!(a.record.containers, BTreeSet::from([3, 7]));
+    assert_eq!(a.dropped.len(), 1, "{:?}", a.dropped);
+}
+
+#[test]
+fn allowed_containers_that_are_not_ids_or_too_many_refuse_the_record() {
+    let too_many: Vec<u32> = (0..=MAX_CONTAINERS as u32).collect();
+    for bad in [
+        json!([-1]),
+        json!(["3"]),
+        json!([3.5]),
+        json!([4_294_967_296u64]),
+        json!([[3]]),
+        json!([{ "id": 3 }]),
+        json!({ "3": true }),
+        json!(3),
+        json!(too_many),
+    ] {
+        let mut r = record("org.example.a");
+        r["grants"] = json!(["containers.protected"]);
+        r["containers"] = bad.clone();
+        let read = parse(&file(vec![r])).unwrap();
+        assert!(read.installed.is_empty(), "{bad}");
+        assert_eq!(read.refused.len(), 1, "{bad}");
+    }
+}

@@ -8,7 +8,7 @@
   "publisher": { "name": "End-to-end test" },
   "icon": "icon.png",
   "logic": { "module": "logic.js" },
-  "capabilities": { "optional": ["shield.lists", "page.rules", "page.redirect", "net:redirect-landing.example", "page.styles", "page.scripts", "page.scripts.main", "theme.apply", "omnibox.keyword", "downloads.read", "tabs.private"] },
+  "capabilities": { "optional": ["shield.lists", "page.rules", "page.redirect", "net:redirect-landing.example", "page.styles", "page.scripts", "page.scripts.main", "theme.apply", "omnibox.keyword", "downloads.read", "tabs.private", "containers.protected"] },
   "events": [
     { "kind": "download.started", "wake": true },
     { "kind": "download.completed", "wake": true }

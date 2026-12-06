@@ -205,6 +205,50 @@ function ContainerDownloads(props: { container: Container }) {
   );
 }
 
+/**
+ * The plugins allowed to ask for protected containers (`containers.protected`), each with a
+ * switch that lets it see this one (ADR 0065); the same switches as on each plugin's page.
+ */
+function ContainerPlugins(props: { container: Container }) {
+  const holders = () =>
+    ui.plugins.filter((p) => p.grants.some((g) => g.capability === "containers.protected" && g.granted));
+  return (
+    <Show when={holders().length > 0}>
+      <div class="container-plugins">
+        <span class="setting-label">Plugins that see it</span>
+        <For each={holders()}>
+          {(p) => {
+            const allowed = () => p.containers.includes(props.container.id);
+            return (
+              <label class="setting container-plugin" data-plugin={p.id}>
+                <span class="setting-text">
+                  <span class="setting-label">{p.name}</span>
+                  <span class="setting-note">
+                    {allowed()
+                      ? "Sees its tabs and downloads; what it learns can outlast the lock"
+                      : "Its tabs and downloads do not exist for this plugin"}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  class="switch-input"
+                  checked={allowed()}
+                  onChange={(e) => {
+                    const on = e.currentTarget.checked;
+                    // The browser's state decides; the switch follows its next message.
+                    e.currentTarget.checked = allowed();
+                    send({ cmd: "plugin_container", plugin: p.id, container: props.container.id, allowed: on });
+                  }}
+                />
+              </label>
+            );
+          }}
+        </For>
+      </div>
+    </Show>
+  );
+}
+
 /** One container: name (double-click to rename), colour, download folder, and delete. */
 function ContainerSetting(props: { container: Container }) {
   const c = () => props.container;
@@ -281,6 +325,9 @@ function ContainerSetting(props: { container: Container }) {
         </For>
       </div>
       <ContainerDownloads container={c()} />
+      <Show when={locked()}>
+        <ContainerPlugins container={c()} />
+      </Show>
     </div>
   );
 }
@@ -297,7 +344,7 @@ registerBrowserPage("containers", {
                 kind: "custom",
                 id: `container-${c.id}`,
                 label: c.name,
-                keywords: "download folder",
+                keywords: "download folder plugins",
                 render: () => <ContainerSetting container={c} />,
               }),
             ),

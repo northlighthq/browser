@@ -173,7 +173,9 @@ fn added_sites(before: Option<&Sites>, after: Option<&Sites>) -> Vec<String> {
 
 /// The record after `kind` replaced `old` with `version` (package digest `sha256`,
 /// signed by `key`) at `now`, keeping `grants`. An update keeps the replaced version
-/// for "Roll back"; a rollback keeps nothing, so it can be done once.
+/// for "Roll back"; a rollback keeps nothing, so it can be done once. The protected
+/// containers allowed for it are kept only while `grants` keep `containers.protected`,
+/// so that granting it again later opens none.
 pub fn next_record(
     old: &Record,
     kind: Kind,
@@ -190,6 +192,11 @@ pub fn next_record(
         }),
         Kind::Rollback => None,
     };
+    let containers = if grants.contains("containers.protected") {
+        old.containers.clone()
+    } else {
+        BTreeSet::new()
+    };
     Record {
         version: version.to_string(),
         key: key.to_hex(),
@@ -197,6 +204,7 @@ pub fn next_record(
         updated: now.max(old.installed),
         grants,
         previous,
+        containers,
         ..old.clone()
     }
 }

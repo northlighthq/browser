@@ -355,6 +355,7 @@ fn activate(id: &str) {
             capabilities,
             hosts,
             switches,
+            record.containers.clone(),
         ) {
             notice(format!("{} cannot run: {e}", manifest.name));
         }
@@ -786,6 +787,7 @@ fn install(candidate: Candidate, kind: Kind) {
                 grants: required,
                 event_switches: BTreeMap::new(),
                 previous: None,
+                containers: Default::default(),
             },
             sensitive,
         ),
@@ -986,13 +988,18 @@ fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Grants or revokes capability or host `name` of plugin `id` in its record.
+/// Grants or revokes capability or host `name` of plugin `id` in its record. Revoking
+/// `containers.protected` forgets the containers allowed under it, so granting it again
+/// opens none.
 fn record_grant(id: &str, name: &str, granted: bool) {
     let changed = change(id, |r| {
         if granted {
             r.grants.insert(name.to_string());
         } else {
             r.grants.remove(name);
+            if name == Capability::ContainersProtected.name() {
+                r.containers.clear();
+            }
         }
     });
     if let Err(e) = changed {
@@ -1036,8 +1043,89 @@ fn refresh_grants(id: &str) {
     if on {
         let (mut capabilities, hosts) = grants_of(&record);
         capabilities.extend(sensitive);
-        plugin_hosts::set_installed_grants(id, capabilities, hosts);
+        plugin_hosts::set_installed_grants(id, capabilities, hosts, record.containers);
     }
+}
+
+/// Allows or stops protected container `container` for installed plugin `id`, kept in
+/// its install record, which the plugin-set seal covers. Allowing needs
+/// `containers.protected` granted and asks to unlock, so the seal stays current;
+/// stopping never waits, also while the plugin is off or disabled.
+pub(super) fn allow_container(
+    id: &str,
+    container: ContainerId,
+    allowed: bool,
+) -> Result<(), String> {
+    if allowed {
+        let (manifest, _) = listed_by(id)?;
+        let (held, disabled) = with_plugins(|p| {
+            p.list.get(id).map_or((false, false), |i| {
+                (
+                    i.record
+                        .grants
+                        .contains(Capability::ContainersProtected.name()),
+                    matches!(i.state, EntryState::Disabled(_)),
+                )
+            })
+        });
+        if disabled {
+            return Err(format!(
+                "{} is disabled; while it is, its protected containers can only be turned off",
+                manifest.name
+            ));
+        }
+        if !held {
+            return Err(format!(
+                "{} may not see protected containers: grant it containers.protected first",
+                manifest.name
+            ));
+        }
+    }
+    let apply = {
+        let id = id.to_string();
+        move || {
+            let changed = change(&id, |r| {
+                // Checked again: the grant may have been revoked while the keyring was
+                // being unlocked.
+                if allowed && r.grants.contains(Capability::ContainersProtected.name()) {
+                    r.containers.insert(container);
+                } else if !allowed {
+                    r.containers.remove(&container);
+                }
+            });
+            if let Err(e) = changed {
+                notice(e);
+            }
+            refresh_grants(&id);
+            push();
+        }
+    };
+    if allowed {
+        with_unlocked(Box::new(apply));
+    } else {
+        apply();
+    }
+    Ok(())
+}
+
+/// Container `container` was deleted: no installed plugin keeps it allowed.
+pub(super) fn container_deleted(container: ContainerId) {
+    let holding: Vec<String> = with_plugins(|p| {
+        p.list
+            .values()
+            .filter(|i| i.record.containers.contains(&container))
+            .map(|i| i.record.id.clone())
+            .collect()
+    });
+    for id in holding {
+        if let Err(e) = change(&id, |r| {
+            r.containers.remove(&container);
+        }) {
+            notice(e);
+        }
+        refresh_grants(&id);
+    }
+    push();
 }
 
 /// Whether plugin `id` is installed (on, off or disabled).
@@ -1149,12 +1237,16 @@ fn uninstall(id: &str) -> Result<(), String> {
 }
 
 /// Counts what an installed plugin was handed, for the audit, and warns about bursts.
+/// An event about a protected container's tab, group or download counts under
+/// `containers.protected` too, the grant it came through.
 pub(super) fn audit_delivery(plugin: &str, events: &[Event]) {
     let now = Instant::now();
     let mut alerts = Vec::new();
+    let protected: Vec<bool> = events.iter().map(names_protected).collect();
     with_plugins(|p| {
-        for event in events {
-            for capability in plugins::events::carried(event) {
+        for (event, protected) in events.iter().zip(protected) {
+            let through = protected.then_some(Capability::ContainersProtected);
+            for capability in plugins::events::carried(event).into_iter().chain(through) {
                 if capability.grade() >= Grade::High
                     && let Some(alert) = p.audit.record(plugin, capability, 1, now)
                 {

@@ -17,6 +17,11 @@
 //! Installed plugins get their grants only from `plugin_install`, which keeps what the
 //! user consented to; `plugin_grant` refuses them.
 //!
+//! The protected containers the user allowed a plugin (`containers.protected`, ADR
+//! 0065) are kept with the plugin: an installed plugin's in its install record, an
+//! unpacked plugin's here, for the run. They exist for it only while it also holds the
+//! grant (`scope::Reach::of`); revoking the grant forgets them.
+//!
 //! Kept on disk, in `<profile>/plugins/<id>/`: `config.json` (settings values marked
 //! `persist: "plain"`, and every value of a plugin with a `local` store) and
 //! `store.json` (a `local` store), both mode 0600 and written through a temporary file.
@@ -64,6 +69,9 @@ struct Plugin {
     grants: BTreeSet<Capability>,
     /// Granted `net:<host>` hosts.
     net_hosts: BTreeSet<String>,
+    /// The protected containers the user allowed for it; they exist for it only while
+    /// it holds `containers.protected` (`Plugin::reach`).
+    containers: BTreeSet<ContainerId>,
     /// Hosts its `grants_host` settings name, as the user answered: `true` allowed,
     /// `false` refused; a host not here waits for an answer. Granted under `net:user`.
     user_hosts: BTreeMap<String, bool>,
@@ -104,6 +112,11 @@ pub(super) struct Hotkey {
 }
 
 impl Plugin {
+    /// The tabs, groups and downloads that exist for it (`scope::Reach`).
+    fn reach(&self) -> Reach {
+        Reach::of(&self.grants, &self.containers)
+    }
+
     fn grants(&self) -> Grants {
         let mut net_hosts = self.net_hosts.clone();
         if self.grants.contains(&Capability::NetUser) {
@@ -509,6 +522,7 @@ fn plugin_of(
         switches: BTreeMap::new(),
         grants: BTreeSet::new(),
         net_hosts: BTreeSet::new(),
+        containers: BTreeSet::new(),
         user_hosts: BTreeMap::new(),
         storage: manifest.storage.mode,
         settings,
@@ -602,14 +616,16 @@ fn menu_entries_of(manifest: &package::manifest::Manifest) -> Vec<menus::PluginE
 }
 
 /// Whether `plugin` is loaded and every tab of `scopes` exists for it: private tabs
-/// only while it holds `tabs.private` (ADR 0062), protected containers' never (ADR
-/// 0065).
+/// only while it holds `tabs.private` (ADR 0062), a protected container's only while
+/// it holds `containers.protected` and the user allowed it that container (ADR 0065).
 pub(super) fn sees(plugin: &str, scopes: &[Scope]) -> bool {
-    PLUGINS.with(|p| {
-        p.borrow()
-            .get(plugin)
-            .is_some_and(|found| Reach::of(&found.grants).sees_all(scopes.iter().copied()))
-    })
+    reach_of(plugin).is_some_and(|reach| reach.sees_all(scopes.iter().copied()))
+}
+
+/// What exists for `plugin` now, if it is loaded: read for each request it makes, so a
+/// revocation or a container turned off applies from its next request.
+pub(super) fn reach_of(plugin: &str) -> Option<Reach> {
+    PLUGINS.with(|p| p.borrow().get(plugin).map(Plugin::reach))
 }
 
 /// The menu entries of every running plugin, by plugin id; for a menu about tabs of
@@ -619,7 +635,7 @@ pub(super) fn menu_entries(scopes: &[Scope]) -> Vec<menus::PluginMenu> {
         p.borrow()
             .iter()
             .filter(|(_, plugin)| !plugin.menus.is_empty())
-            .filter(|(_, plugin)| Reach::of(&plugin.grants).sees_all(scopes.iter().copied()))
+            .filter(|(_, plugin)| plugin.reach().sees_all(scopes.iter().copied()))
             .map(|(id, plugin)| menus::PluginMenu {
                 plugin: id.clone(),
                 name: plugin.name.clone(),
@@ -773,6 +789,7 @@ fn subscription(id: &str, plugin: &Plugin) -> Subscription {
         grants: plugin.grants.clone(),
         events: plugin.events.clone(),
         switches: plugin.switches.clone(),
+        containers: plugin.containers.clone(),
     }
 }
 
@@ -798,19 +815,28 @@ fn list_on(plugin: &Plugin, key: &str) -> bool {
 /// Hands the shield the lists and rules of every plugin that apply: those turned on,
 /// of plugins granted `shield.lists` (lists) or `page.rules` (rules); cross-site
 /// redirects only from the sites of a granted `page.redirect`; the sites where the
-/// user paused each plugin; and the plugins granted `tabs.private`, whose lists, rules
-/// and styles apply in private tabs too.
+/// user paused each plugin; and the plugins whose lists, rules and styles apply in
+/// private tabs (granted `tabs.private`) and in each protected container's tabs
+/// (allowed it under `containers.protected`).
 fn blocking_changed() {
     let paused = with_shell(|s| s.paused.by_site());
-    let (lists, rules, styles, private) = PLUGINS.with(|p| {
+    let (lists, rules, styles, admitted) = PLUGINS.with(|p| {
         let plugins = p.borrow();
         let mut lists = Vec::new();
         let mut rules = Vec::new();
         let mut styles = Vec::new();
-        let mut private = BTreeSet::new();
+        let mut admitted = shield::plugin_lists::Admitted::default();
         for (id, plugin) in plugins.iter() {
-            if plugin.grants.contains(&Capability::TabsPrivate) {
-                private.insert(id.clone());
+            let reach = plugin.reach();
+            if reach.private {
+                admitted.private.insert(id.clone());
+            }
+            for container in reach.containers {
+                admitted
+                    .protected
+                    .entry(container)
+                    .or_default()
+                    .insert(id.clone());
             }
             if plugin.blocking.is_empty() {
                 continue;
@@ -859,9 +885,9 @@ fn blocking_changed() {
                 );
             }
         }
-        (lists, rules, styles, private)
+        (lists, rules, styles, admitted)
     });
-    shield::plugin_lists::configure(lists, rules, styles, paused, private);
+    shield::plugin_lists::configure(lists, rules, styles, paused, admitted);
     super::page_scripts::plugins_changed();
 }
 
@@ -872,8 +898,9 @@ pub(super) struct PluginScripts {
     pub(super) sets: Vec<plugins::scripts::ScriptSet>,
     /// The hosts where the user paused the plugin.
     pub(super) paused: Vec<String>,
-    /// The plugin holds `tabs.private`: its scripts run in private tabs too.
-    pub(super) private: bool,
+    /// Where its scripts may run besides ordinary tabs: private tabs with
+    /// `tabs.private`, the protected containers allowed for it.
+    pub(super) reach: Reach,
 }
 
 /// The content scripts of each plugin holding `page.scripts`, by plugin id: those for
@@ -890,7 +917,7 @@ pub(super) fn script_sets() -> Vec<PluginScripts> {
                     plugin: id.clone(),
                     sets,
                     paused: paused.sites_of(id),
-                    private: plugin.grants.contains(&Capability::TabsPrivate),
+                    reach: plugin.reach(),
                 })
             })
             .collect()
@@ -910,11 +937,11 @@ fn granted_scripts(plugin: &Plugin) -> impl Iterator<Item = &plugins::scripts::S
 }
 
 /// What each loaded plugin does in a page at `url` of a tab in `session`: whether its
-/// scripts (not in a protected container, as `page_scripts`) and style sheets apply to
-/// the top document, the page's requests it acted on (`counts`), and whether the user
-/// paused it on the page's site. For the lock card and the address bar's mark; only
-/// the plugins the tab exists for are listed (in a private tab those granted
-/// `tabs.private`, in a protected container's none), the others not knowing of it.
+/// scripts and style sheets apply to the top document, the page's requests it acted on
+/// (`counts`), and whether the user paused it on the page's site. For the lock card
+/// and the address bar's mark; only the plugins the tab exists for are listed (in a
+/// private tab those granted `tabs.private`, in a protected container's those allowed
+/// it), the others not knowing of it.
 pub(super) fn facts_on_page(
     s: &Shell,
     url: &str,
@@ -925,16 +952,15 @@ pub(super) fn facts_on_page(
         .map(|site| s.paused.plugins_at(&site))
         .unwrap_or_default();
     let scope = s.containers.plugin_scope(session);
-    let scripts_here = !matches!(scope, Scope::Protected(_));
     let styling = shield::plugin_lists::styling(url, shield::plugin_lists::Reach::of_tab(scope));
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
-            .filter(|(_, plugin)| Reach::of(&plugin.grants).sees(scope))
+            .filter(|(_, plugin)| plugin.reach().sees(scope))
             .map(|(id, plugin)| crate::security::sitecard::PluginFacts {
                 plugin: id.clone(),
                 name: plugin.name.clone(),
-                scripts: scripts_here && granted_scripts(plugin).any(|set| set.runs_in_top(url)),
+                scripts: granted_scripts(plugin).any(|set| set.runs_in_top(url)),
                 styles: styling.contains(id),
                 requests: counts.get(id).copied().unwrap_or(0),
                 paused: paused.contains(id),
@@ -1083,6 +1109,10 @@ pub(super) fn grant(plugin: &str, capability: &str, granted: bool) -> Result<(),
                     found.grants.insert(named);
                 } else {
                     found.grants.remove(&named);
+                    // Granted again, it starts with no container allowed.
+                    if named == Capability::ContainersProtected {
+                        found.containers.clear();
+                    }
                 }
             }
             (None, None) => return Err(format!("{capability:?} is not a capability")),
@@ -1414,6 +1444,7 @@ fn ui_plugin(id: &str, plugin: &Plugin) -> UiPlugin {
             })
             .collect(),
         lists: ui_lists(plugin),
+        containers: plugin.reach().containers.into_iter().collect(),
         // Filled in by `plugin_hotkeys::fill`, which reads the keymap.
         hotkeys: Vec::new(),
         // Filled in by `fill_pieces`, which reads the user's consent.
@@ -1847,6 +1878,7 @@ struct Pending {
     grants: BTreeSet<Capability>,
     net_hosts: BTreeSet<String>,
     switches: BTreeMap<EventKind, bool>,
+    containers: BTreeSet<ContainerId>,
 }
 
 thread_local! {
@@ -1883,6 +1915,7 @@ pub(super) fn add_installed(
     grants: BTreeSet<Capability>,
     net_hosts: BTreeSet<String>,
     switches: BTreeMap<EventKind, bool>,
+    containers: BTreeSet<ContainerId>,
 ) -> Result<(), String> {
     let id = manifest.id.clone();
     if PLUGINS.with(|p| p.borrow().get(&id).is_some_and(|p| !p.installed)) {
@@ -1913,6 +1946,7 @@ pub(super) fn add_installed(
                 grants,
                 net_hosts,
                 switches,
+                containers,
             },
         );
         generation
@@ -1976,6 +2010,7 @@ fn add_installed_read(read: InstalledRead) {
     plugin.grants = pending.grants;
     plugin.net_hosts = pending.net_hosts;
     plugin.switches = pending.switches;
+    plugin.containers = pending.containers;
     if !load(&id, read.spec, plugin, read.store) {
         eprintln!("error: plugin {id}: the plugin hosts stopped");
     }
@@ -1985,11 +2020,13 @@ fn add_installed_read(read: InstalledRead) {
     push_state();
 }
 
-/// Sets what an installed plugin is granted, as the user consented.
+/// Sets what an installed plugin is granted, as the user consented, and the protected
+/// containers the user allowed for it.
 pub(super) fn set_installed_grants(
     plugin: &str,
     grants: BTreeSet<Capability>,
     net_hosts: BTreeSet<String>,
+    containers: BTreeSet<ContainerId>,
 ) {
     let waiting = PENDING.with(|p| {
         let mut p = p.borrow_mut();
@@ -1998,6 +2035,7 @@ pub(super) fn set_installed_grants(
         };
         pending.grants = grants.clone();
         pending.net_hosts = net_hosts.clone();
+        pending.containers = containers.clone();
         true
     });
     if waiting {
@@ -2008,10 +2046,79 @@ pub(super) fn set_installed_grants(
         if let Some(found) = plugins.get_mut(plugin).filter(|p| p.installed) {
             found.grants = grants;
             found.net_hosts = net_hosts;
+            found.containers = containers;
             grants_changed(plugin, found);
         }
     });
     push_state();
+}
+
+/// Allows or stops protected container `container` for `plugin`: an installed plugin's
+/// choice is kept in its install record (`plugin_install`), an unpacked plugin's here
+/// for the run. Refused unless the plugin holds `containers.protected` and the
+/// container is a protected one; stopping one never is, so a switch can always be
+/// turned off.
+pub(super) fn allow_container(
+    plugin: &str,
+    container: ContainerId,
+    allowed: bool,
+) -> Result<(), String> {
+    if allowed {
+        let protected = with_shell(|s| {
+            s.containers
+                .get(container)
+                .is_some_and(|c| c.protection().is_some())
+        });
+        if !protected {
+            return Err(format!(
+                "container {container} is not a protected container"
+            ));
+        }
+    }
+    let unpacked = PLUGINS.with(|p| p.borrow().get(plugin).is_some_and(|p| !p.installed));
+    if !unpacked && super::plugin_install::is_installed(plugin) {
+        return super::plugin_install::allow_container(plugin, container, allowed);
+    }
+    PLUGINS.with(|p| {
+        let mut plugins = p.borrow_mut();
+        let found = plugins
+            .get_mut(plugin)
+            .ok_or_else(|| format!("no plugin {plugin:?} is loaded"))?;
+        if allowed && !found.grants.contains(&Capability::ContainersProtected) {
+            return Err(format!(
+                "plugin {plugin} is not granted containers.protected"
+            ));
+        }
+        if allowed {
+            found.containers.insert(container);
+        } else {
+            found.containers.remove(&container);
+        }
+        grants_changed(plugin, found);
+        Ok::<_, String>(())
+    })?;
+    let verb = if allowed { "allowed" } else { "stopped" };
+    eprintln!("plugin {plugin}: {verb} in protected container {container}");
+    push_state();
+    Ok(())
+}
+
+/// Container `container` was deleted: no plugin keeps it allowed, so its id, which is
+/// never given again, opens nothing for anyone whatever happens next.
+pub(super) fn container_deleted(container: ContainerId) {
+    let unpacked: Vec<String> = PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| !plugin.installed && plugin.containers.contains(&container))
+            .map(|(id, _)| id.clone())
+            .collect()
+    });
+    for plugin in unpacked {
+        if let Err(e) = allow_container(&plugin, container, false) {
+            eprintln!("error: plugin {plugin}: deleted container {container} stays allowed: {e}");
+        }
+    }
+    super::plugin_install::container_deleted(container);
 }
 
 /// Switches one event kind of an installed plugin on or off.
@@ -2119,6 +2226,7 @@ mod tests {
             switches: BTreeMap::new(),
             grants: granted.iter().cloned().collect(),
             net_hosts: ["listed.example.org".to_string()].into(),
+            containers: BTreeSet::new(),
             user_hosts: user_hosts
                 .iter()
                 .map(|(h, allowed)| (h.to_string(), *allowed))

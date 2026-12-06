@@ -57,12 +57,14 @@ fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
             assert_eq!(line.required, required);
             assert!(!line.text.is_empty(), "{capability:?}");
             assert_eq!(line.text, text(capability));
-            // Scripts in the pages' own world and private tabs are always asked on a
-            // sheet of their own.
+            // Scripts in the pages' own world, private tabs and protected containers are
+            // always asked on a sheet of their own.
             let sensitive = capability.grade() == Grade::Sensitive
                 || matches!(
                     capability,
-                    Capability::PageScriptsMain | Capability::TabsPrivate
+                    Capability::PageScriptsMain
+                        | Capability::TabsPrivate
+                        | Capability::ContainersProtected
                 );
             assert_eq!(line.asks_separately, sensitive, "{capability:?}");
             // Only required sensitive capabilities are held right after Install; optional
@@ -176,6 +178,7 @@ fn every_capability_of_grade_high_or_above_that_reads_says_what() {
                 | Capability::PageScriptsMain
                 | Capability::ClipboardRead
                 | Capability::TabsPrivate
+                | Capability::ContainersProtected
                 | Capability::Automation
         );
         assert_eq!(reads(capability).is_some(), reads_data, "{capability:?}");
@@ -517,6 +520,46 @@ fn private_tabs_need_a_hold_that_says_what_is_learnt_there_can_outlast_them() {
 }
 
 #[test]
+fn protected_containers_need_a_hold_that_says_no_container_is_open_until_turned_on() {
+    let value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["containers.protected"],
+        &[],
+    );
+    let card = card(&manifest(&value), &facts());
+    assert_eq!(
+        card.holds,
+        [HoldItem::Capability {
+            capability: "containers.protected".to_string()
+        }]
+    );
+    let sheet = card.holds[0].sheet("Notes", None);
+    assert_eq!(
+        sheet.title,
+        "Let Notes ask to see your protected containers?"
+    );
+    assert!(
+        sheet
+            .allows
+            .contains("sees no protected container until you turn it on"),
+        "{}",
+        sheet.allows
+    );
+    assert!(
+        sheet.risk.contains("outlast the container's lock"),
+        "{}",
+        sheet.risk
+    );
+    // Optional, it is held when the plugin asks for it, not after Install.
+    let value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &[],
+        &["containers.protected"],
+    );
+    assert!(super::card(&manifest(&value), &facts()).holds.is_empty());
+}
+
+#[test]
 fn page_scripts_in_the_pages_own_world_always_need_a_hold_and_list_their_sites() {
     let mut value = with_capabilities(
         base("org.example.a", "1.0.0"),
@@ -578,7 +621,9 @@ fn grants_ask_with_a_hold_for_sensitive_capabilities_main_world_and_scripts_ever
         let expected = capability.grade() == Grade::Sensitive
             || matches!(
                 capability,
-                Capability::PageScriptsMain | Capability::TabsPrivate
+                Capability::PageScriptsMain
+                    | Capability::TabsPrivate
+                    | Capability::ContainersProtected
             );
         assert_eq!(
             asks_with_hold(capability, &manifest(&value)),

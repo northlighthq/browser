@@ -668,6 +668,16 @@ pub enum Command {
         kind: String,
         on: bool,
     },
+    /// Lets a plugin holding `containers.protected` see the protected container
+    /// `container` (`allowed`), or stops it (ADR 0065). An installed plugin's switch is
+    /// kept in its install record; allowing asks to unlock the Passwords keyring so the
+    /// plugin-set seal stays current, and is refused without the grant or for a
+    /// container that is not protected. Turning one off is never refused.
+    PluginContainer {
+        plugin: String,
+        container: ContainerId,
+        allowed: bool,
+    },
     /// Turns one of a plugin's filter lists (`lists/<id>`) or request rule files
     /// (`rules/<id>`) on or off; the switch is kept in the settings.
     PluginList {
@@ -1755,6 +1765,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::PluginNotice { .. } => {
             Silent("a plugin's notice; a button runs the plugin's command, delivered to the plugin")
         }
+        Command::PluginContainer { .. } => Silent(
+            "which protected containers a plugin sees; plugins are not told, and an allowed container's tabs reach the plugin through their own events",
+        ),
         Command::PluginList { .. } => Silent(
             "what a plugin's lists and rules block; plugins are not told, and read nothing of it",
         ),
@@ -2730,6 +2743,11 @@ mod tests {
             },
             Command::Plugins {
                 action: PluginAction::Refresh,
+            },
+            Command::PluginContainer {
+                plugin: "org.example.a".into(),
+                container: 3,
+                allowed: true,
             },
             Command::CancelDownload { id: 1 },
             Command::PauseDownload { id: 1, pause: true },

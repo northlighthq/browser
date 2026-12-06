@@ -284,6 +284,7 @@ fn a_rollback_can_be_done_once() {
         grants: granted(),
         event_switches: Default::default(),
         previous: None,
+        containers: Default::default(),
     };
     let updated = next_record(
         &old,
@@ -315,4 +316,39 @@ fn a_rollback_can_be_done_once() {
     );
     assert_eq!(rolled.version, "1.2.0");
     assert_eq!(rolled.previous, None, "nothing is left to roll back to");
+}
+
+#[test]
+fn allowed_containers_are_kept_only_while_the_grant_is_kept() {
+    let mut grants = granted();
+    grants.insert("containers.protected".to_string());
+    let old = Record {
+        id: ID.to_string(),
+        version: "1.2.0".to_string(),
+        key: key(1).public_key().to_hex(),
+        package_sha256: "a".repeat(64),
+        source: Source::FILE,
+        installed: 10,
+        updated: 10,
+        enabled: true,
+        auto_update: false,
+        grants: grants.clone(),
+        event_switches: Default::default(),
+        previous: None,
+        containers: [3, 7].into(),
+    };
+    let next = |grants| {
+        next_record(
+            &old,
+            Kind::Update,
+            "1.3.0",
+            &"b".repeat(64),
+            &key(1).public_key(),
+            grants,
+            20,
+        )
+    };
+    assert_eq!(next(grants).containers, [3, 7].into());
+    // The new version no longer lists it, so the grant was revoked: no container stays.
+    assert!(next(granted()).containers.is_empty());
 }

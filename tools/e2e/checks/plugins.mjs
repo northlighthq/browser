@@ -6,9 +6,11 @@
 //
 // Order: anywhere after the window is up, as long as no check before it grants the
 // plugin anything (the private-tab checks open and close private tabs of their own, and the second
-// grants tabs.private and revokes it). The checks run in the order below and rely on each other: the
-// plugin is granted nothing when the first one starts, and the last one revokes what
-// the second one granted and closes the tabs they opened. Linux only (plugin hosts).
+// grants tabs.private and revokes it; the protected-container checks make protected
+// containers of their own, grant containers.protected and revoke it). The checks run
+// in the order below and rely on each other: the plugin is granted nothing when the
+// first one starts, and the last one revokes what the second one granted and closes
+// the tabs they opened. Linux only (plugin hosts).
 
 import { readFileSync, readdirSync } from "node:fs";
 import { origin } from "../lib/fixtures.mjs";
@@ -223,6 +225,112 @@ export const protectedTabsAreNotReported = check("a protected container's tabs r
     await ok({ cmd: "delete_container", id: container.id });
     await ok({ cmd: "activate", id: startTab, focus: true });
     await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "tabs.private", granted: false });
+  }
+});
+
+// Needs tabs.read granted by the checks before; makes two protected containers and
+// deletes them, and revokes containers.protected. The plugin is told of the allowed
+// container's tabs and of no other's, and of none once either switch is off.
+export const protectedContainersOnlyWhereAllowed = check("a plugin granted containers.protected is told only of the protected containers allowed for it, and of none once the container or the grant is turned off", async () => {
+  const startTab = (await uiState()).active;
+  const allowedNow = async () => (await uiState()).plugins.find((p) => p.id === pluginId)?.containers;
+  /** Waits until the UI state lists exactly `ids` as allowed for the plugin. */
+  const allowedAre = (ids, what) => waitFor(what, async () =>
+    JSON.stringify(await allowedNow()) === JSON.stringify(ids));
+  /** Sets containers.protected and waits until the UI state shows it. */
+  const setGrant = async (granted) => {
+    await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "containers.protected", granted });
+    await waitFor(`containers.protected ${granted ? "granted" : "revoked"}`, async () =>
+      (await uiState()).plugins.find((p) => p.id === pluginId)?.grants
+        .some((g) => g.capability === "containers.protected" && g.granted) === granted);
+  };
+  const containerTab = async (container, path) => {
+    const before = new Set((await uiState()).tabs.map((t) => t.id));
+    await ok({ cmd: "new_container_tab", container });
+    const id = (await waitFor("the protected container's tab", async () =>
+      (await uiState()).tabs.find((t) => !before.has(t.id) && t.session.kind === "container" && t.session.id === container))).id;
+    await ok({ cmd: "navigate", input: `${origin}${path}` });
+    await waitFor(`${path} loaded`, async () =>
+      (await uiState()).tabs.find((t) => t.id === id && !t.loading && t.url.endsWith(path)));
+    return id;
+  };
+  /** Opens an ordinary tab and waits for its tab.created: the plugin is listening. */
+  const listening = async (from, path) => {
+    await openTab(path);
+    await createdSince(from);
+    await sleep(1500);
+  };
+  const stamp = Date.now();
+  const a = await newProtectedContainer(`plugin-allowed-${stamp}`);
+  const b = await newProtectedContainer(`plugin-other-${stamp}`);
+  let bDeleted = false;
+  try {
+    // Without the grant no container can be allowed (the browser says so on stderr), and
+    // the grant alone allows none.
+    const from = stderr.length;
+    await ok({ cmd: "plugin_container", plugin: pluginId, container: a.id, allowed: true });
+    await waitFor("the refusal", () =>
+      stderr.slice(from).includes(`error: plugin ${pluginId} is not granted containers.protected`));
+    if ((await allowedNow()).length) throw new Error(`allowed without containers.protected: ${JSON.stringify(await allowedNow())}`);
+    await setGrant(true);
+    if ((await allowedNow()).length) throw new Error(`the grant alone allowed ${JSON.stringify(await allowedNow())}`);
+
+    // Allowed: container a's tab is reported with its id; b's is not, not even its id.
+    await ok({ cmd: "plugin_container", plugin: pluginId, container: a.id, allowed: true });
+    await allowedAre([a.id], "container a allowed");
+    mark = stderr.length;
+    const inA = await containerTab(a.id, "/echo?plugin-allowed-a");
+    const inB = await containerTab(b.id, "/echo?plugin-other-b");
+    await waitFor("the allowed container's tab reported", () =>
+      naming(mark, inA).some((e) => e.kind === "tab.created"), 15000);
+    await listening(mark, "/echo?plugin-after-allowed");
+    let leaked = naming(mark, inB);
+    if (leaked.length) throw new Error(`the other protected container's tab was reported: ${JSON.stringify(leaked)}`);
+
+    // Container a turned off: at once, neither its open tab's closing nor a new tab.
+    await ok({ cmd: "plugin_container", plugin: pluginId, container: a.id, allowed: false });
+    await allowedAre([], "container a turned off");
+    mark = stderr.length;
+    await ok({ cmd: "close_tab", id: inA });
+    const offA = await containerTab(a.id, "/echo?plugin-a-off");
+    await listening(mark, "/echo?plugin-after-a-off");
+    leaked = [...naming(mark, inA), ...naming(mark, offA)];
+    if (leaked.length) throw new Error(`container a was reported once turned off: ${JSON.stringify(leaked)}`);
+
+    // Allowed again, then the grant revoked: the container stays hidden and the
+    // allowed list is forgotten.
+    await ok({ cmd: "plugin_container", plugin: pluginId, container: a.id, allowed: true });
+    await allowedAre([a.id], "container a allowed again");
+    mark = stderr.length;
+    const againA = await containerTab(a.id, "/echo?plugin-a-again");
+    await waitFor("the allowed container's tab reported again", () =>
+      naming(mark, againA).some((e) => e.kind === "tab.created"), 15000);
+    await setGrant(false);
+    if ((await allowedNow()).length) throw new Error(`containers kept once revoked: ${JSON.stringify(await allowedNow())}`);
+    mark = stderr.length;
+    const revokedA = await containerTab(a.id, "/echo?plugin-a-revoked");
+    await listening(mark, "/echo?plugin-after-revoked-grant");
+    leaked = naming(mark, revokedA);
+    if (leaked.length) throw new Error(`container a was reported once the grant was revoked: ${JSON.stringify(leaked)}`);
+
+    // A deleted container is allowed for no plugin any more.
+    await setGrant(true);
+    await ok({ cmd: "plugin_container", plugin: pluginId, container: b.id, allowed: true });
+    await allowedAre([b.id], "container b allowed");
+    await ok({ cmd: "delete_container", id: b.id });
+    bDeleted = true;
+    await waitFor("container b gone", async () => !(await uiState()).containers.some((c) => c.id === b.id));
+    if ((await allowedNow()).includes(b.id)) throw new Error("a deleted container stays allowed");
+  } finally {
+    for (const container of [a, b]) {
+      for (const tab of (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === container.id)) {
+        await ok({ cmd: "close_tab", id: tab.id });
+      }
+    }
+    await ok({ cmd: "delete_container", id: a.id });
+    if (!bDeleted) await ok({ cmd: "delete_container", id: b.id });
+    await ok({ cmd: "activate", id: startTab, focus: true });
+    await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "containers.protected", granted: false });
   }
 });
 
