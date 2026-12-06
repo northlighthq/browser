@@ -68,6 +68,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       fullscreen.rs (a page's fullscreen takes the window, ADR 0047),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs,
                       backups.rs (Settings › Backups and its worker thread),
+                      upload_menu.rs (the menu a page's file chooser shows: link
+                      fetches, recent downloads, its worker thread, ADR 0061),
                       update_check.rs (when the update check runs, its setting and
                       notice), installation.rs (the AppImage's install card, the
                       installation in Settings, the restart sheet, ADR 0058);
@@ -124,7 +126,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       keywords), suggest.rs (remote suggestions), history.rs (session
                       history, memory only), bookmarks.rs, error_page.rs (error and new
                       tab pages), downloads.rs, printing.rs (paper and file name of
-                      print jobs, which are saved as PDFs)
+                      print jobs, which are saved as PDFs), uploads.rs (the upload
+                      menu's rules: accept lists, recent downloads, links; pure, tested)
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
                       layers, gestures, the escape chord), menus.rs (context menus of
                       every surface, `when` predicates), menu_actions.rs (menu actions

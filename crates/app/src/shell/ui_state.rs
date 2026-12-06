@@ -190,6 +190,8 @@ struct UiSettings<'a> {
     new_tab_position: NewTabPosition,
     /// Where links opened from a tab go.
     link_tabs: LinkTabs,
+    /// What a page's request for files shows.
+    file_chooser: settings::FileChooser,
     /// The address's pieces take their tints while the pointer is over the bar.
     address_colours: bool,
     /// Caret browsing is on, and whether F7 asks before turning it on (`caret`).
@@ -657,6 +659,7 @@ fn send_state(w: WindowId) {
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
                 link_tabs: s.link_tabs,
+                file_chooser: s.file_chooser,
                 address_colours: s.address_colours,
                 caret_browsing: s.caret_browsing,
                 caret_browsing_ask: s.caret_browsing_ask,

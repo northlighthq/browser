@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Finished downloads can be dragged out of the downloads sheet: the row carries the
+  file itself, for a file manager, a chat or a page that takes dropped files. The
+  dragged image shows the file's symbol and name.
+- When a page asks for files, a menu next to its button offers a file from your
+  computer (the system's file chooser), from a link (https only, up to 100 MB, sent
+  without your cookies) or from your last downloads of the same session. Settings,
+  General, Downloads switches back to opening the system's file chooser at once.
+  Saving files and choosing folders still use the system's chooser.
 - F6 and Shift+F6 move the keyboard focus between the parts of the window: the address
   bar, the tab list, an open sheet, the find bar, docked developer tools and the page.
   From a page, F6 still reaches the address bar first. Alt+D focuses the address bar,

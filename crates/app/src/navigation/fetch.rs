@@ -1,6 +1,7 @@
 //! One-shot GET requests the browser makes for the user that keep nothing: search
-//! suggestions (`suggest`) and plugin marketplaces (`shell::plugin_install`); and, apart
-//! from them, an image the user copies from a page (`get_for_page`).
+//! suggestions (`suggest`), plugin marketplaces (`shell::plugin_install`) and files the
+//! upload menu fetches from a link (`stream`); and, apart from them, an image the user
+//! copies from a page (`get_for_page`).
 //!
 //! They go through a request context of their own, separate from the tabs', so they
 //! share no cookies, connections or TLS sessions with any page and cannot be tied to
@@ -55,6 +56,12 @@ pub type Done = Box<dyn FnOnce(Outcome) + Send>;
 /// `Accept-Encoding` and `Sec-Fetch-*`; nothing else is added.
 pub fn get(url: &str, accept: &str, limit: usize, done: Done) -> Result<Urlrequest, String> {
     let context = context().ok_or("cannot create the request context")?;
+    let request = cookieless_request(url, accept)?;
+    start(request, context, limit, done)
+}
+
+/// A GET request for `url` asking for `accept`, as [`get`] describes it.
+fn cookieless_request(url: &str, accept: &str) -> Result<Request, String> {
     let request = request_create().ok_or("cannot create a request")?;
     request.set_url(Some(&CefString::from(url)));
     request.set_method(Some(&CefString::from("GET")));
@@ -75,7 +82,167 @@ pub fn get(url: &str, accept: &str, limit: usize, done: Done) -> Result<Urlreque
         Some(&CefString::from(accept)),
         1,
     );
-    start(request, context, limit, done)
+    Ok(request)
+}
+
+/// The head of a streamed response: what the caller decides on.
+#[derive(Debug, Clone, Default)]
+pub struct Head {
+    /// The HTTP status; 0 when there was no response.
+    pub status: i32,
+    /// The MIME type the server gives, without parameters; empty when none.
+    pub mime: String,
+    pub disposition: Option<String>,
+    /// Where a redirect leads (`Location`), unresolved.
+    pub location: Option<String>,
+    /// The size the server announces (`Content-Length`).
+    pub length: Option<u64>,
+}
+
+/// Something that arrived for a streamed request.
+pub enum Streamed<'a> {
+    /// A piece of the body, in order.
+    Data(&'a [u8]),
+    /// Bytes received so far.
+    Progress(u64),
+}
+
+/// What a streamed request does with what arrives: `false` cancels it.
+pub type OnStreamed = Box<dyn FnMut(&Head, Streamed) -> bool + Send>;
+
+/// How a streamed request ended: the response's head (any status: a redirect too, which
+/// is not followed), or why there was none or the body broke off.
+pub type StreamEnd = Box<dyn FnOnce(Result<Head, String>) + Send>;
+
+/// Starts a GET request for `url` that hands its body over in pieces as it arrives,
+/// with the same request as [`get`] (no cookies, credentials, cache or referrer, no
+/// redirect followed) in the same request context. Must run on the CEF UI thread;
+/// `on_streamed` and then `done`, once, are called there. A body cut short (cancelled,
+/// or a network error) ends with an error; a complete one with its head, whatever the
+/// status, which the caller checks. The caller must not hold state borrowed while
+/// calling this or `Urlrequest::cancel`.
+pub fn stream(
+    url: &str,
+    accept: &str,
+    on_streamed: OnStreamed,
+    done: StreamEnd,
+) -> Result<Urlrequest, String> {
+    let mut context = context().ok_or("cannot create the request context")?;
+    let mut request = cookieless_request(url, accept)?;
+    let mut client = Streaming::new(
+        Arc::new(Mutex::new(None)),
+        Arc::new(Mutex::new(Some(on_streamed))),
+        Arc::new(Mutex::new(Some(done))),
+    );
+    urlrequest_create(Some(&mut request), Some(&mut client), Some(&mut context))
+        .ok_or_else(|| "cannot start a request".to_string())
+}
+
+/// The head of `request`'s response, if it has one.
+fn head_of(request: &Urlrequest) -> Option<Head> {
+    let response = request.response()?;
+    let header = |name: &str| {
+        let value =
+            CefString::from(&response.header_by_name(Some(&CefString::from(name)))).to_string();
+        (!value.is_empty()).then_some(value)
+    };
+    Some(Head {
+        status: response.status(),
+        mime: CefString::from(&response.mime_type())
+            .to_string()
+            .to_ascii_lowercase(),
+        disposition: header("Content-Disposition"),
+        location: header("Location"),
+        length: header("Content-Length").and_then(|v| v.trim().parse().ok()),
+    })
+}
+
+wrap_urlrequest_client! {
+    struct Streaming {
+        // The response's head, read with the first piece.
+        head: Arc<Mutex<Option<Head>>>,
+        // Dropped once the caller cancels.
+        on_streamed: Arc<Mutex<Option<OnStreamed>>>,
+        // Taken when the request completes.
+        done: Arc<Mutex<Option<StreamEnd>>>,
+    }
+
+    impl UrlrequestClient {
+        fn on_download_data(&self, request: Option<&mut Urlrequest>, data: *const u8, data_length: usize) {
+            let Some(request) = request else { return };
+            if data.is_null() {
+                return;
+            }
+            // SAFETY: CEF passes `data_length` readable bytes at `data`, valid for the
+            // duration of this call.
+            let chunk = unsafe { std::slice::from_raw_parts(data, data_length) };
+            let keep = self.deliver(request, Streamed::Data(chunk));
+            // Cancelled outside the locks: cancelling can complete the request at once.
+            if !keep {
+                request.cancel();
+            }
+        }
+
+        fn on_download_progress(&self, request: Option<&mut Urlrequest>, current: i64, _total: i64) {
+            let Some(request) = request else { return };
+            let keep = self.deliver(request, Streamed::Progress(u64::try_from(current).unwrap_or(0)));
+            if !keep {
+                request.cancel();
+            }
+        }
+
+        fn on_request_complete(&self, request: Option<&mut Urlrequest>) {
+            // Nothing more is delivered.
+            let handler = self.on_streamed.lock().ok().and_then(|mut h| h.take());
+            drop(handler);
+            let outcome = match request {
+                None => Err("CEF reported no request".to_string()),
+                Some(request) => {
+                    let head = head_of(request);
+                    let status = request.request_status();
+                    match head {
+                        // UR_FLAG_STOP_ON_REDIRECT ends the request at the redirect, which
+                        // CEF reports as aborted with the 3xx response.
+                        Some(head) if (300..400).contains(&head.status) => Ok(head),
+                        Some(head) if status == UrlrequestStatus::SUCCESS => Ok(head),
+                        _ if status == UrlrequestStatus::CANCELED => Err("cancelled".to_string()),
+                        _ => Err(format!(
+                            "network error {}",
+                            request.request_error().get_raw()
+                        )),
+                    }
+                }
+            };
+            let done = self.done.lock().ok().and_then(|mut d| d.take());
+            if let Some(done) = done {
+                done(outcome);
+            }
+        }
+    }
+}
+
+impl Streaming {
+    /// Hands `what` to the caller's handler with the response's head; `false` when the
+    /// request is to be cancelled (the handler said so, or it is gone).
+    fn deliver(&self, request: &Urlrequest, what: Streamed) -> bool {
+        let Ok(mut head) = self.head.lock() else {
+            return false;
+        };
+        if head.is_none() {
+            *head = head_of(request);
+        }
+        let Some(head) = head.as_ref() else {
+            // Progress before the response: nothing to decide on yet.
+            return true;
+        };
+        let Ok(mut handler) = self.on_streamed.lock() else {
+            return false;
+        };
+        match handler.as_mut() {
+            Some(handler) => handler(head, what),
+            None => false,
+        }
+    }
 }
 
 /// Starts a GET request for `url` as the page at `referrer` would make it, in that

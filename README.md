@@ -135,7 +135,10 @@ Chrome's or Google's user interface.
 
 - File choosers (`<input type=file>`, `showOpenFilePicker`, `showSaveFilePicker`) show the desktop's own dialog through the XDG desktop portal;
   the page gets only the files picked there. See
-  `docs/adr/0041-file-choosers-through-the-desktop-portal.md`.
+  `docs/adr/0041-file-choosers-through-the-desktop-portal.md`. By default a page's
+  request to open files first shows the upload menu: the system's chooser, a file from
+  an https link (fetched without cookies) or one of the session's last downloads; a
+  setting opens the system's chooser at once. See `docs/adr/0061-upload-menu.md`.
 - Backups: the profile's settings, site permissions and plugin records are snapshotted
   at start, and a damaged one is restored from its newest good snapshot, with a notice.
   Settings › Import & backups exports the whole profile state (keyrings and saved logins

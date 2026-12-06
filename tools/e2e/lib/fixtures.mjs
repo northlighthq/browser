@@ -77,6 +77,21 @@ const filesPage = `<!doctype html><title>Fixture Files</title>
       });
     }</script>`;
 
+// The upload menu (checks/files.mjs): two inputs far apart, so the menu's place shows
+// which one it hangs from; the second for a private tab.
+const uploadPage = `<!doctype html><title>Fixture Upload</title>
+    <p><input id=top type=file accept=".txt,image/png"></p>
+    <div style="height: 240px"></div>
+    <p><input id=low type=file multiple></p>
+    <script>window.events = [];
+    for (const input of document.querySelectorAll("input")) {
+      input.addEventListener("cancel", () => events.push(input.id + ":cancel"));
+      input.addEventListener("change", async () => {
+        const files = await Promise.all([...input.files].map(async (f) => f.name + "(" + f.type + ")=" + await f.text()));
+        events.push(input.id + ":change:" + files.join("|"));
+      });
+    }</script>`;
+
 // Scriptlets in uBlock Origin's resource module layout (registerScriptlet calls),
 // written for this suite: the browser downloads them through
 // --test-scriptlet-resources instead of uBlock Origin's code. `e2e-mark` leaves a mark
@@ -146,6 +161,8 @@ const pages = {
   // File choosers (checks/files.mjs), the second for a private tab.
   "/files.html": filesPage,
   "/files-private.html": filesPage,
+  "/upload.html": uploadPage,
+  "/upload-private.html": uploadPage,
   "/find.html": "<!doctype html><title>Fixture Find</title><p>needle hay needle hay needle</p>",
   // Reports in its title whether the seeded list's ping was blocked and which cosmetic
   // fixture elements are shown, for tabs whose pages DevTools may not list.
@@ -565,6 +582,10 @@ export const suggestLog = [];
 // serves other bytes for a file, as a host serving an old or forged copy would;
 // `redirects` answers a file with a redirect to another path under /marketplace/.
 export const marketplace = { dir: null, log: [], overrides: new Map(), redirects: new Map() };
+/** The host the upload menu's links name; mapped to the HTTPS fixture (lib/harness.mjs). */
+export const uploadHost = "uploads.e2e.example";
+/** Requests for the upload menu's files: path and headers. */
+export const uploadLog = [];
 const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let certDir = null;
 export let secure = null;
@@ -627,6 +648,33 @@ export async function startFixtures() {
           document.documentElement.append(frame);
           window.storeBindings = { page: kinds(window), frame: kinds(frame.contentWindow) };
         </script><p>store fixture`);
+        return;
+      }
+      // Files for the upload menu's "From a link" (checks/files.mjs).
+      if (url.pathname.startsWith("/upload/")) {
+        const what = url.pathname.slice("/upload/".length);
+        uploadLog.push({ what, headers: req.headers });
+        const answers = {
+          // A cookie for the upload host, which the menu's requests must never send back.
+          "set-cookie": [200, { "content-type": "text/html", "set-cookie": "upload-session=secret; Path=/; Secure; SameSite=None; Max-Age=3600" }, "<!doctype html><title>Upload Cookie</title>"],
+          report: [200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="linked report.txt"' }, "linked content"],
+          photo: [200, { "content-type": "image/png" }, "png bytes"],
+          archive: [200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="linked.zip"' }, "zip bytes"],
+          redirect: [302, { location: "/upload/report" }, ""],
+          "to-http": [302, { location: `http://${uploadHost}/upload/report` }, ""],
+          "to-local": [302, { location: `https://127.0.0.1:${secureServer.address().port}/upload/report` }, ""],
+          missing: [404, {}, ""],
+        };
+        if (what === "huge") {
+          // Announces more than the menu takes; the body never comes.
+          res.writeHead(200, { "content-type": "text/plain", "content-length": String(200 * 1024 * 1024) });
+          res.write("x");
+          setTimeout(() => res.destroy(), 2000);
+          return;
+        }
+        const [status, head, body] = answers[what] ?? answers.missing;
+        res.writeHead(status, head);
+        res.end(body);
         return;
       }
       const q = url.searchParams.get("q") ?? "";

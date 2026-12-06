@@ -478,6 +478,11 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
   remembers per profile. A private session's profile is in memory, so its folders are
   forgotten with it and never offered to other tabs; a profile on disk keeps the last
   folder in its preferences, as Chrome does. The browser adds no memory of its own.
+- The upload menu (ADR 0061) offers a tab only its own session's last downloads, so a
+  private tab never sees the normal ones and other tabs never see a private tab's. A
+  file it fetches from a link is asked for without cookies, a referrer or the cache,
+  whatever the tab's session; a private tab's copy is kept in memory
+  (`$XDG_RUNTIME_DIR`), a normal tab's under the profile, each until its tab closes.
 - Snapshots of the profile's settings and remembered site permissions (ADR 0049) keep
   a removed bookmark, a forgotten site permission or a deleted container's name in
   `backups/snapshots/` for up to 30 days after the change, in plain form like the files

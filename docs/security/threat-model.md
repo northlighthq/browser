@@ -72,6 +72,56 @@ exists. What it must not do is make theft easier or leave more behind:
   source profile's whole cookie table (removing only the imported ones would leave a
   stealable copy of the rest), which the offer says before the user confirms.
 
+## Files the browser hands out
+
+Some features give a renderer read access to files on disk, which Chromium otherwise
+gives only for a file the user picked in a chooser or dropped:
+
+- Dragging a finished download out of the downloads sheet (`shell/download_drag.rs`):
+  the UI page's renderer is given read access to the finished downloads of the session
+  (through `DOM.setFileInputFiles` on the browser's own DevTools channel to that page),
+  so that a drag it starts may carry them. Only files the browser lists as finished
+  downloads are given, never a path the page names. That renderer runs only the
+  browser's own pages (the UI page, its top bar and its surface; web content never
+  shares it), and the files are already readable by any program of the user. A
+  compromised UI renderer could read them; it can already drive the browser.
+- The upload menu (`shell/upload_menu.rs`, `navigation/uploads.rs`, ADR 0061), shown by
+  default when a tab asks to open files, answers the page's chooser with a file the
+  browser picked for the user, as the system's chooser would:
+  - *A recent download*, by one click on its row. Only finished downloads of the tab's
+    own session are listed (a private session's to its own tabs only, and no download
+    of an unknown session at all), only types the page's `accept` list names, and only
+    files that still exist; the page never sees the list, only the file the user
+    picked. A page that opens the chooser where the user is about to click (on
+    `mousedown`, or for a double click) could land that click on a row: a choice counts
+    only once the menu has been on screen for 350 ms, and the menu hangs off the
+    element, never over it.
+  - *A file fetched from a link the user typed*. The page gets what the link returns,
+    so the request is the browser's own, not the page's: a request context of its own
+    with no cookies, HTTP authentication, cache or referrer (`fetch::stream`), `https`
+    only, no user name or password in the address, every redirect checked again and at
+    most five, and no host on this computer or the local network (loopback, private,
+    link-local and other non-public IP addresses, `localhost`, single-label names and
+    `.local`, `.lan`, `.internal`, `.home.arpa`), at the start or after a redirect.
+    Residual risk: a public host name that resolves to a private address (DNS
+    rebinding, split-horizon DNS) is not caught, since Chromium resolves it; a user
+    who types such a link hands the page what that host serves to them. At most
+    100 MB, refused as soon as the server announces more or sends more; a type the
+    page does not accept is refused. The file is written on a worker thread into a
+    directory of its own, readable by the user alone: under the profile
+    (`uploads/`), or for a private tab under `$XDG_RUNTIME_DIR` (memory, gone at
+    logout), never on disk. It is removed when the tab's browser closes, and an
+    earlier run's leftovers when the browser starts (a crash leaves them until then).
+    The menu shows only the site a file comes from, and the browser logs nothing of
+    the address.
+  - *Where the menu hangs from* is asked of the page in an isolated world its scripts
+    cannot see or change; the answer is only a place, clipped to the page's own tab,
+    so a hostile page can at most put the menu elsewhere in its own area.
+  - Every request is answered once: a file, the system's chooser, or a cancel when
+    the menu closes, is taken over by another menu or card, or its tab is switched,
+    navigated or closed. "From remote storage" waits for ADR 0057's storage
+    connections and is not offered until one exists.
+
 ## The AppImage's installer and updater
 
 Source: `docs/adr/0058-appimage-installer-and-updater.md`. The asset is the installed

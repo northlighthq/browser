@@ -9,7 +9,7 @@ import { activeTitle } from "../lib/harness.mjs";
 import { basename, join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
 import { downloads, downloadsBefore, waitFor, check, ui, surf, uiState, command, allTargets, targets, Session, sleep, Skipped, windows } from "../lib/harness.mjs";
-import { centerOf, rightClick, press } from "../lib/input.mjs";
+import { centerOf, rightClick, press, mouse } from "../lib/input.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, drawnMenu, chooseItem, surfaceAway } from "../lib/surface.mjs";
 
 export const sanitizedName = check("downloads are saved with a sanitized name", async () => {
@@ -39,6 +39,40 @@ export const sanitizedName = check("downloads are saved with a sanitized name", 
   await waitFor("download menu drawn", () => drawnMenu());
   await press(surf, "Escape");
   await menuClosed();
+  await press(ui, "Escape");
+  await waitFor("sheet closed", async () => !(await ui.eval("!!document.querySelector('.sheet.downloads')")));
+});
+
+// A finished download's row starts a native drag that carries the file itself, which
+// the UI page holds and may read (shell/download_drag.rs). What the system then hands
+// to another application or a page is not checked here: XTEST presses on Xvfb never
+// start a drag in the UI page, and DevTools' intercepted drag data lists no files.
+export const downloadDrags = check("a finished download's row drags its file", async () => {
+  const done = (await uiState()).downloads.find((d) => d.state === "done");
+  if (!done) throw new Error("needs a finished download");
+  await ui.eval(`document.querySelector('.footer button[aria-label="Downloads"]').click(); true`);
+  const row = `[data-download="${done.id}"][draggable="true"]`;
+  await waitFor("its row draggable", () => ui.eval(`!!document.querySelector('${row}')`));
+  await waitFor("sheet in place", () => ui.eval("!document.querySelector('.sheet.downloads').getAnimations({ subtree: true }).length"));
+  // Records what the drag carries once the row's own handler has run.
+  await ui.eval(`window.draggedFiles = null;
+    document.addEventListener("dragstart", (e) => { window.draggedFiles = [...e.dataTransfer.files]; }, { once: true });
+    true`);
+  const at = await centerOf(ui, row);
+  await ui.send("Input.setInterceptDrags", { enabled: true });
+  try {
+    const intercepted = ui.once("Input.dragIntercepted", 5000);
+    await mouse("mousePressed", at.x, at.y);
+    for (let i = 1; i <= 4; i++) await mouse("mouseMoved", at.x + i * 4, at.y);
+    const { data } = await intercepted;
+    await ui.send("Input.dispatchDragEvent", { type: "dragCancel", x: at.x, y: at.y, data });
+    await mouse("mouseReleased", at.x, at.y);
+  } finally {
+    await ui.send("Input.setInterceptDrags", { enabled: false });
+  }
+  const carried = await ui.eval(`Promise.all((window.draggedFiles ?? []).map(async (f) => f.name + "=" + await f.text()))`, true);
+  const want = `${done.name}=${readFileSync(join(downloads, done.name), "utf8")}`;
+  if (JSON.stringify(carried) !== JSON.stringify([want])) throw new Error(`the drag carried ${JSON.stringify(carried)}, not ${want}`);
   await press(ui, "Escape");
   await waitFor("sheet closed", async () => !(await ui.eval("!!document.querySelector('.sheet.downloads')")));
 });

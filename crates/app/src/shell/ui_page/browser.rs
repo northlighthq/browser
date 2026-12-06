@@ -81,6 +81,14 @@ wrap_dev_tools_message_observer! {
             result: Option<&[u8]>,
         ) {
             let w = self.window;
+            if is_lend_message(message_id) {
+                let result = result.unwrap_or_default().to_vec();
+                let mut task = LendAnswerTask::new(w, message_id, success == 1, result);
+                if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                    eprintln!("error: cannot post the UI page's answer about its downloads' files");
+                }
+                return;
+            }
             let (top_bar, surface, dock_part) = with_shell(|s| {
                 let top_bar = s.win(w).top_bar_request == Some(message_id);
                 if top_bar {

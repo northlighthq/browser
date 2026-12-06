@@ -121,6 +121,7 @@ export const [ui, setUi] = createStore<UiState>({
     sidebarSide: "left",
     newTabPosition: "bottom",
     linkTabs: "in_group",
+    fileChooser: "menu",
     dockSide: "right",
     accent: "theme",
     density: "normal",

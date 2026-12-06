@@ -209,7 +209,8 @@ export async function onSurface(message: UiSurface) {
 }
 
 /** The panels' own boxes are drawn into the veil, in their colour and corners. */
-const PANEL_BOXES = ".menu-layer > .menu:not(.sub), .dropdown-layer .suggestions, .password-layer .password-card, .card-layer .site-card";
+const PANEL_BOXES =
+  ".menu-layer > .menu:not(.sub), .dropdown-layer .suggestions, .password-layer .password-card, .card-layer .site-card, .upload-layer .upload-menu";
 
 /**
  * The veil for `message`: the backdrop with the box of every panel shown at once drawn
