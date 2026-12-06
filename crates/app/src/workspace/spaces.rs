@@ -660,6 +660,41 @@ pub fn names_a_site<'a>(name: &str, urls: impl IntoIterator<Item = &'a str>) -> 
         .any(|url| site_group_name(url).is_some_and(|site| site.eq_ignore_ascii_case(name)))
 }
 
+/// The groups that go with tabs `moved` (in the order they move) to another window,
+/// given every tab with its group: those whose tabs all move, one right after another,
+/// so they arrive in one block. A group that keeps a tab behind, or whose tabs move
+/// apart, stays where it is, and its moved tabs arrive in no group.
+pub fn whole_groups(moved: &[TabId], tabs: &[(TabId, Option<GroupId>)]) -> Vec<GroupId> {
+    let mut out: Vec<GroupId> = Vec::new();
+    for group in tabs
+        .iter()
+        .filter_map(|&(t, g)| g.filter(|_| moved.contains(&t)))
+    {
+        if out.contains(&group) {
+            continue;
+        }
+        let members: Vec<TabId> = tabs
+            .iter()
+            .filter(|&&(_, g)| g == Some(group))
+            .map(|&(t, _)| t)
+            .collect();
+        let at: Vec<usize> = members
+            .iter()
+            .filter_map(|m| moved.iter().position(|t| t == m))
+            .collect();
+        let together = at.len() == members.len()
+            && at
+                .iter()
+                .max()
+                .zip(at.iter().min())
+                .is_some_and(|(hi, lo)| hi - lo + 1 == at.len());
+        if together {
+            out.push(group);
+        }
+    }
+    out
+}
+
 /// Splits a dropped stack (each tab with its session, in the stack's order) into the
 /// tabs that land and those that stay where they are: dropped into a group whose tabs
 /// share the private session `group` (`Some(None)`: an ordinary group; `None`: no
@@ -1295,6 +1330,29 @@ mod tests {
         assert!(!names_a_site("Research", urls));
         assert!(!names_a_site("about", urls));
         assert!(!names_a_site("example.org", []));
+    }
+
+    #[test]
+    fn a_group_goes_to_another_window_only_with_all_its_tabs_together() {
+        // Group 9: tabs 2 and 3; group 8: tabs 5 and 6; 4 in no group.
+        let tabs = [
+            (2, Some(9)),
+            (3, Some(9)),
+            (4, None),
+            (5, Some(8)),
+            (6, Some(8)),
+        ];
+        assert_eq!(whole_groups(&[2, 3], &tabs), vec![9]);
+        assert_eq!(
+            whole_groups(&[3, 2, 4], &tabs),
+            vec![9],
+            "any order, one block"
+        );
+        assert_eq!(whole_groups(&[2, 3, 5, 6], &tabs), vec![9, 8]);
+        assert!(whole_groups(&[2], &tabs).is_empty(), "a tab stays behind");
+        assert!(whole_groups(&[2, 4, 3], &tabs).is_empty(), "apart");
+        assert!(whole_groups(&[4], &tabs).is_empty());
+        assert!(whole_groups(&[], &tabs).is_empty());
     }
 
     #[test]

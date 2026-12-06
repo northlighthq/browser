@@ -44,6 +44,11 @@ All notable changes to this project are documented in this file. The format is b
 - Ctrl+click and middle click on a link open it in a new tab in the background, and
   Shift+click in a new tab shown at once; they used to load the link in the same tab.
   A page's script cannot open such tabs: they need a real click.
+- Group menus can move a group to another workspace or to a new window, and a group
+  whose tabs all move to another window together arrives there as a group. "New
+  group" in a tab's menu opens the new group's name for typing.
+- Shortcuts (no chord by default) to put the shown tab in a new group, collapse or
+  expand its group, and open a new tab in its group.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.

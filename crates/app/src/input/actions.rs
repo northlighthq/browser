@@ -106,11 +106,18 @@ pub enum Action {
     ToggleFullscreen,
     /// Shows the tab search sheet: every tab of the window, in every workspace.
     SearchTabs,
+    /// Puts the shown tab (or the selected tabs) in a new group, ready to be named. No
+    /// chord by default.
+    GroupTab,
+    /// Collapses the shown tab's group, or expands it. No chord by default.
+    ToggleGroup,
+    /// Opens a new tab in the shown tab's group. No chord by default.
+    NewTabInGroup,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 54] = [
+    pub const ALL: [Action; 57] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -165,6 +172,9 @@ impl Action {
         Action::ToggleBookmark,
         Action::ToggleFullscreen,
         Action::SearchTabs,
+        Action::GroupTab,
+        Action::ToggleGroup,
+        Action::NewTabInGroup,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -172,8 +182,8 @@ impl Action {
     /// gesture can supply (`OpenTabFromClipboard`), on the UI page (`NewContainerTab`
     /// shows a picker beside the new tab row; `ShowHistory`, `ShowDownloads` and
     /// `SearchTabs` a sheet; `FindNext` and `FindPrevious` the find bar's text), on the
-    /// shown tab (`SavePage`, `ToggleBookmark`) or on the window (`ToggleFullscreen`);
-    /// the browser performs those itself.
+    /// shown tab (`SavePage`, `ToggleBookmark` and the group actions) or on the window
+    /// (`ToggleFullscreen`); the browser performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         let tab = |index| Some(Command::ActivateTabAt { index });
@@ -233,7 +243,10 @@ impl Action {
             | Action::FindPrevious
             | Action::SavePage
             | Action::ToggleBookmark
-            | Action::ToggleFullscreen => None,
+            | Action::ToggleFullscreen
+            | Action::GroupTab
+            | Action::ToggleGroup
+            | Action::NewTabInGroup => None,
         }
     }
 
@@ -293,6 +306,9 @@ mod tests {
                     | Action::SavePage
                     | Action::ToggleBookmark
                     | Action::ToggleFullscreen
+                    | Action::GroupTab
+                    | Action::ToggleGroup
+                    | Action::NewTabInGroup
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

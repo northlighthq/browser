@@ -5,13 +5,15 @@
 // Order: "tabs can be grouped" ends by checking that no group is left at all, so no
 // earlier check may leave one. The checks open the tabs they need and leave them open;
 // the workspace and drag checks after them use those tabs. The folder and link checks
-// close the tabs and groups they make and put the links setting back to its default.
+// close the tabs and groups they make and put the links setting back to its default;
+// "a group moved to a new window" closes that window with the group's two tabs.
 
 import { origin } from "../lib/fixtures.mjs";
 import { sleep, waitFor, check, ui, uiState, command, targets, Session, stderr } from "../lib/harness.mjs";
 import { rightClick, mouse, nativeDrag, heldDrag, centerOf, modifiedClick, click } from "../lib/input.mjs";
 import { shownIn, rectOf, groupOfLastTwo, shownOrder, highlightAndActive, highlightSettles } from "../lib/sidebar.mjs";
 import { openMenu, chooseItem } from "../lib/surface.mjs";
+import { uiTargets, newWindowUi, stateOf, closeWindow } from "./windows.mjs";
 
 export const groupLifecycle = check("tabs can be grouped, renamed, collapsed and ungrouped", async () => {
   let st = await uiState();
@@ -394,4 +396,31 @@ export const linksNeedClick = check("a page cannot open tabs by clicking its own
     page.close();
     await closeAll([opener.id]);
   }
+});
+
+export const groupToNewWindow = check("a group moved to a new window from its menu arrives there as the same group with its tabs", async () => {
+  const { g } = await groupOfLastTwo(4);
+  await command({ cmd: "rename_group", id: g, name: "Travel" });
+  await waitFor("renamed", async () => (await groupOf(g))?.name === "Travel");
+  const { color } = await groupOf(g);
+  const members = (await uiState()).tabs.filter((t) => t.group === g).map((t) => t.id);
+  const before = await uiTargets();
+  await rightClick(ui, await rectOf(`.group-header[data-group="${g}"]`));
+  await chooseItem(await openMenu("group"), "Move to new window");
+  const win = await newWindowUi(before);
+  try {
+    const st = await waitFor("both tabs in the new window", async () => {
+      const x = await stateOf(win.session);
+      return members.every((id) => x.tabs.some((t) => t.id === id)) && x;
+    });
+    const groups = new Set(st.tabs.filter((t) => members.includes(t.id)).map((t) => t.group));
+    const arrived = st.groups.find((gr) => groups.has(gr.id));
+    if (groups.size !== 1 || !arrived || arrived.name !== "Travel" || arrived.color !== color) {
+      throw new Error(`the tabs arrived in ${JSON.stringify([...groups])}, ${JSON.stringify(arrived ?? null)}`);
+    }
+    if ((await uiState()).tabs.some((t) => members.includes(t.id))) throw new Error("the first window still lists the group's tabs");
+  } finally {
+    await closeWindow(win);
+  }
+  await waitFor("the group gone with its window", async () => !(await uiState()).groups.some((gr) => gr.id === g));
 });

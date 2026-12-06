@@ -231,6 +231,7 @@ await runSuite([
   groups.linkFromPinned,
   groups.linkFromPrivate,
   groups.linksNeedClick,
+  groups.groupToNewWindow,
   workspaces.workspaceLifecycle,
   workspaces.tabDraggedToWorkspace,
   workspaces.groupDraggedToWorkspace,
