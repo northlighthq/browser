@@ -191,6 +191,33 @@ function BrowserArea(props: { id: string }) {
               )}
             </For>
           </Show>
+          <Show when={p().lists.length > 0}>
+            <h3 class="settings-subtitle">Lists and rules</h3>
+            <For each={p().lists}>
+              {(list) => (
+                <label class="setting plugin-list" data-list={list.key}>
+                  <span class="setting-text">
+                    <span class="setting-label">{list.title}</span>
+                    <span class="setting-note">
+                      {list.key.startsWith("lists/") ? "Filter list" : "Request rules"}
+                      {list.granted ? "" : ` · applies once ${p().name} may use ${list.capability}`}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    class="switch-input"
+                    checked={list.on}
+                    onChange={(e) => {
+                      const on = e.currentTarget.checked;
+                      // The browser's state decides; the switch follows its next message.
+                      e.currentTarget.checked = list.on;
+                      send({ cmd: "plugin_list", plugin: props.id, key: list.key, on });
+                    }}
+                  />
+                </label>
+              )}
+            </For>
+          </Show>
           <Show when={p().hosts.length > 0}>
             <h3 class="settings-subtitle">Servers from its settings</h3>
             <For each={p().hosts}>

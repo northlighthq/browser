@@ -113,6 +113,7 @@ A delivery is one invocation of the guest's `handle` export.
 | `modal_closed` | `modal`, `reason` (`action`, `dismissed`, `replaced`) | A modal the plugin opened closed |
 | `net_chunk` | `call`, `seq`, `data` (at most 64 KiB), `done` | A streamed `net_fetch` |
 | `omnibox_input` | `input`, `text` | Keyword-mode address bar input ([widgets](widgets.md), section 3.4) |
+| `page_message` | `tab`, `frame` (DevTools frame id), `origin` (the frame's committed origin, as the browser knows it), `data` (at most 16,384 characters) | One of its content scripts called `nl.post` (ADR 0035); needs `page.scripts` |
 | `automation` | `session`, `event` (`session_stopped` with who stopped it, `tab_parked`, `tab_resumed`, `takeover`, `tab_closed`, `download_finished`, `file_chooser`, `dialog`) | An agent session's notifications ([automation](automation.md)) |
 | `widget` | `widget`, `instance_key`, `event` (`placed`, `removed`, `resized` with the size, `shown`, `hidden`) | A placed copy of its widget changed |
 | `config_changed`, `grants_changed` | the new values or grant names | The user changed its configuration or grants |

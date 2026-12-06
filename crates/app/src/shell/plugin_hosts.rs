@@ -24,11 +24,12 @@
 use super::*;
 use crate::passwords::logins::store::write_private;
 use crate::ui::manifests::BrowserVocabulary;
-use ipc::delivery::Theme;
+use ipc::delivery::{CommandContext, Theme};
 use ipc::messages::UnloadReason;
 use ipc::names::{Key, Locale};
 use ipc::request::{CallResult, ErrorCode, NotifyAction};
 use package::manifest::StorageMode;
+use plugins::blocking::Blocking;
 use plugins::broker::{self, Grants};
 use plugins::capabilities::Grade;
 use plugins::events::KindRules;
@@ -76,6 +77,12 @@ struct Plugin {
     message: Option<String>,
     /// Where its files are kept.
     directory: PathBuf,
+    /// Its context menu entries, from its manifest.
+    menus: Vec<menus::PluginEntry>,
+    /// Its filter lists and request rule files, and the user's switches for them
+    /// (`settings::Settings::plugin_lists`), by `lists/<id>` and `rules/<id>`.
+    blocking: Blocking,
+    list_switches: BTreeMap<String, bool>,
 }
 
 impl Plugin {
@@ -126,6 +133,8 @@ struct Read {
     /// The kept `local` store, or why it cannot be read.
     store: Result<Option<Vec<u8>>, String>,
     directory: PathBuf,
+    /// Its themes, parsed.
+    themes: Vec<theme::Theme>,
 }
 
 /// Reads the plugins in `dirs` on a worker thread and loads those with logic. Nothing
@@ -144,6 +153,22 @@ pub(super) fn start(dirs: Vec<PathBuf>) {
             for dir in dirs {
                 match unpacked::read(&dir, &BrowserVocabulary) {
                     Ok(plugin) => {
+                        let id = &plugin.manifest.id;
+                        let themes: Result<Vec<theme::Theme>, String> = plugin
+                            .theme_files
+                            .iter()
+                            .map(|(path, bytes)| crate::installed::theme_of(id, path, bytes))
+                            .collect();
+                        let themes = match themes {
+                            Ok(themes) => themes,
+                            Err(e) => {
+                                eprintln!(
+                                    "error: cannot load the plugin in {}: {e}",
+                                    dir.display()
+                                );
+                                continue;
+                            }
+                        };
                         let directory = data_dir.join("plugins").join(&plugin.manifest.id);
                         let config = read_kept(&directory.join("config.json"))
                             .and_then(|b| b.map(|b| Kept::parse(&b)).transpose().map_err(|e| e.0));
@@ -157,6 +182,7 @@ pub(super) fn start(dirs: Vec<PathBuf>) {
                             config,
                             store,
                             directory,
+                            themes,
                         });
                     }
                     Err(e) => eprintln!("error: cannot load the plugin in {e}"),
@@ -349,7 +375,26 @@ fn starting_values(
 
 /// The plugins read from their directories, on the UI thread: starts `plugin-io` and
 /// adds each plugin with logic to it and to the bus.
-fn add_plugins(read: Vec<Read>) {
+fn add_plugins(mut read: Vec<Read>) {
+    // Their themes join the gallery whether or not they have logic, as installed
+    // plugins' do; not those of a plugin refused below as loaded already.
+    let themes: Vec<theme::Theme> = read
+        .iter_mut()
+        .filter(|r| !PLUGINS.with(|p| p.borrow().contains_key(&r.plugin.manifest.id)))
+        .flat_map(|r| std::mem::take(&mut r.themes))
+        .collect();
+    if !themes.is_empty() {
+        with_shell(|s| {
+            for theme in themes {
+                if s.themes.iter().any(|t| t.id == theme.id) {
+                    eprintln!("error: theme {} is in the gallery already", theme.id);
+                } else {
+                    s.themes.push(theme);
+                }
+            }
+        });
+        refresh_look();
+    }
     let (with_logic, declarative): (Vec<Read>, Vec<Read>) =
         read.into_iter().partition(|r| r.plugin.spec.is_some());
     // A declarative plugin draws only its widgets, from their files.
@@ -379,10 +424,13 @@ fn add_plugins(read: Vec<Read>) {
                     spec: Some(spec),
                     settings,
                     widgets,
+                    blocking,
+                    ..
                 },
             config,
             store,
             directory,
+            ..
         } = read
         else {
             continue;
@@ -395,7 +443,7 @@ fn add_plugins(read: Vec<Read>) {
             );
             continue;
         }
-        let plugin = plugin_of(&manifest, settings, config, directory, false);
+        let plugin = plugin_of(&manifest, settings, blocking, config, directory, false);
         if load(&id, spec, plugin, store) {
             eprintln!(
                 "plugin {id}: loaded unpacked from {}, with no capability granted",
@@ -413,6 +461,7 @@ fn add_plugins(read: Vec<Read>) {
 fn plugin_of(
     manifest: &package::manifest::Manifest,
     settings: Option<Schema>,
+    blocking: Blocking,
     config: Result<Option<Kept>, String>,
     directory: PathBuf,
     installed: bool,
@@ -449,7 +498,92 @@ fn plugin_of(
         state: None,
         message: None,
         directory,
+        menus: menu_entries_of(manifest),
+        list_switches: with_shell(|s| s.plugin_lists.get(&manifest.id).cloned())
+            .unwrap_or_default(),
+        blocking,
     }
+}
+
+/// The context menu entries `manifest` contributes, their predicates parsed. The
+/// manifest parser checked contexts and predicates with the same catalog, so an entry
+/// left out here means the two disagree, which is reported.
+fn menu_entries_of(manifest: &package::manifest::Manifest) -> Vec<menus::PluginEntry> {
+    manifest
+        .contributes
+        .menus
+        .iter()
+        .filter_map(|m| {
+            let context = Context::ALL.into_iter().find(|c| c.name() == m.context);
+            let when = menus::parse(&m.when);
+            match (context, when) {
+                (Some(context), Ok(when)) => Some(menus::PluginEntry {
+                    context,
+                    command: m.command.clone(),
+                    title: m.title.clone(),
+                    when,
+                    receives: m.receives.clone(),
+                }),
+                (None, _) => {
+                    eprintln!(
+                        "error: plugin {}: menu entry for an unknown context {:?} left out",
+                        manifest.id, m.context
+                    );
+                    None
+                }
+                (_, Err(e)) => {
+                    eprintln!(
+                        "error: plugin {}: menu entry with a refused predicate left out: {e}",
+                        manifest.id
+                    );
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+/// The menu entries of every running plugin, by plugin id.
+pub(super) fn menu_entries() -> Vec<menus::PluginMenu> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| !plugin.menus.is_empty())
+            .map(|(id, plugin)| menus::PluginMenu {
+                plugin: id.clone(),
+                name: plugin.name.clone(),
+                entries: plugin.menus.clone(),
+            })
+            .collect()
+    })
+}
+
+/// The user chose one of `plugin`'s menu entries: its command, with the context fields
+/// the entry receives.
+pub(super) fn run_command(
+    plugin: &str,
+    command: &str,
+    context: CommandContext,
+) -> Result<(), String> {
+    let declared = PLUGINS.with(|p| {
+        p.borrow()
+            .get(plugin)
+            .map(|found| found.menus.iter().any(|m| m.command == command))
+    });
+    match declared {
+        None => return Err(format!("plugin {plugin} is not running")),
+        Some(false) => return Err(format!("plugin {plugin} has no menu entry for {command:?}")),
+        Some(true) => {}
+    }
+    let command = Key::new(command).map_err(|e| format!("not a command: {e}"))?;
+    if !send(HostCommand::RunCommand {
+        plugin: plugin.to_string(),
+        command,
+        context,
+    }) {
+        return Err("the plugin hosts stopped".to_string());
+    }
+    Ok(())
 }
 
 /// Adds `plugin` to the bus and to `plugin-io`, with its settings values and grants,
@@ -468,6 +602,7 @@ fn load(
     let local = plugin.storage == StorageMode::Local;
     BUS.with(|bus| bus.borrow_mut().subscribe(subscription(id, &plugin)));
     PLUGINS.with(|p| p.borrow_mut().insert(id.to_string(), plugin));
+    blocking_changed();
     if !send(HostCommand::AddPlugin(spec, grants)) {
         return false;
     }
@@ -569,10 +704,162 @@ fn subscription(id: &str, plugin: &Plugin) -> Subscription {
     }
 }
 
-/// Tells the bus and `plugin-io` about the plugin's grants.
+/// Tells the bus and `plugin-io` about the plugin's grants. Its lists and rules follow
+/// once the plugins are no longer borrowed (`blocking_changed`, posted).
 fn grants_changed(id: &str, plugin: &Plugin) {
     BUS.with(|bus| bus.borrow_mut().subscribe(subscription(id, plugin)));
     send(HostCommand::SetGrants(id.to_string(), plugin.grants()));
+    post_blocking_changed();
+}
+
+/// Whether a plugin's list or rule file (`lists/<id>`, `rules/<id>`) is on: the
+/// user's switch, or the manifest's default (filter lists are off).
+fn list_on(plugin: &Plugin, key: &str) -> bool {
+    if let Some(on) = plugin.list_switches.get(key) {
+        return *on;
+    }
+    key.strip_prefix("rules/")
+        .and_then(|id| plugin.blocking.rules.iter().find(|r| r.id == id))
+        .is_some_and(|r| r.enabled)
+}
+
+/// Hands the shield the lists and rules of every plugin that apply: those turned on,
+/// of plugins granted `shield.lists` (lists) or `page.rules` (rules); cross-site
+/// redirects only from the sites of a granted `page.redirect`.
+fn blocking_changed() {
+    let (lists, rules, styles) = PLUGINS.with(|p| {
+        let plugins = p.borrow();
+        let mut lists = Vec::new();
+        let mut rules = Vec::new();
+        let mut styles = Vec::new();
+        for (id, plugin) in plugins.iter() {
+            if plugin.blocking.is_empty() {
+                continue;
+            }
+            if plugin.grants.contains(&Capability::ShieldLists) {
+                lists.push(
+                    plugin
+                        .blocking
+                        .lists
+                        .iter()
+                        .filter(|l| list_on(plugin, &format!("lists/{}", l.id)))
+                        .map(|l| l.text.clone())
+                        .collect(),
+                );
+            }
+            if plugin.grants.contains(&Capability::PageRules) {
+                let sets: Vec<plugins::netrules::RuleSet> = plugin
+                    .blocking
+                    .rules
+                    .iter()
+                    .filter(|r| list_on(plugin, &format!("rules/{}", r.id)))
+                    .map(|r| (*r.rules).clone())
+                    .collect();
+                if !sets.is_empty() {
+                    let redirect = plugin.grants.contains(&Capability::PageRedirect);
+                    rules.push(plugins::netrules::PluginRules {
+                        plugin: id.clone(),
+                        sites: plugin.blocking.rules_sites.clone(),
+                        redirect_sites: if redirect {
+                            plugin.blocking.redirect_sites.clone()
+                        } else {
+                            Vec::new()
+                        },
+                        sets,
+                    });
+                }
+            }
+            if plugin.grants.contains(&Capability::PageStyles) {
+                styles.extend(plugin.blocking.styles.iter().cloned());
+            }
+        }
+        (lists, rules, styles)
+    });
+    shield::plugin_lists::configure(lists, rules, styles);
+    super::page_scripts::plugins_changed();
+}
+
+/// The content scripts of each plugin holding `page.scripts`, by plugin id: those for
+/// its isolated world, and those for the pages' own world while it also holds
+/// `page.scripts.main`.
+pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>)> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| plugin.grants.contains(&Capability::PageScripts))
+            .filter_map(|(id, plugin)| {
+                // Scripts for the pages' own world need their grant too.
+                let main = plugin.grants.contains(&Capability::PageScriptsMain);
+                let sets: Vec<_> = plugin
+                    .blocking
+                    .scripts
+                    .iter()
+                    .filter(|s| s.world == package::manifest::World::Isolated || main)
+                    .cloned()
+                    .collect();
+                (!sets.is_empty()).then(|| (id.clone(), sets))
+            })
+            .collect()
+    })
+}
+
+/// A message from `plugin`'s content scripts, for its logic; false when `plugin-io`
+/// stopped.
+pub(super) fn page_message(plugin: &str, message: plugins::supervisor::PageMessage) -> bool {
+    send(HostCommand::PageMessage(plugin.to_string(), message))
+}
+
+/// The name of plugin `id`, if it is loaded.
+pub(super) fn plugin_name(id: &str) -> Option<String> {
+    PLUGINS.with(|p| p.borrow().get(id).map(|plugin| plugin.name.clone()))
+}
+
+/// [`blocking_changed`] in a task of its own, for callers that hold the plugins.
+fn post_blocking_changed() {
+    let mut task = BlockingChangedTask::new();
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot hand the plugins' lists and rules to the shield");
+    }
+}
+
+wrap_task! {
+    struct BlockingChangedTask;
+
+    impl Task {
+        fn execute(&self) {
+            blocking_changed();
+        }
+    }
+}
+
+/// Turns one of the plugin's filter lists (`lists/<id>`) or rule files (`rules/<id>`)
+/// on or off, and keeps the switch in the settings.
+pub(super) fn switch_list(plugin: &str, key: &str, on: bool) -> Result<(), String> {
+    let switches = PLUGINS.with(|p| {
+        let mut plugins = p.borrow_mut();
+        let found = plugins
+            .get_mut(plugin)
+            .ok_or_else(|| format!("no plugin {plugin:?} is loaded"))?;
+        let known = match key.split_once('/') {
+            Some(("lists", id)) => found.blocking.lists.iter().any(|l| l.id == id),
+            Some(("rules", id)) => found.blocking.rules.iter().any(|r| r.id == id),
+            _ => false,
+        };
+        if !known {
+            return Err(format!(
+                "plugin {plugin} offers no filter list or rule file {key:?}"
+            ));
+        }
+        found.list_switches.insert(key.to_string(), on);
+        Ok(found.list_switches.clone())
+    })?;
+    with_shell(|s| s.plugin_lists.insert(plugin.to_string(), switches));
+    save_settings();
+    blocking_changed();
+    push_state();
+    let verb = if on { "on" } else { "off" };
+    eprintln!("plugin {plugin}: {key} turned {verb}");
+    Ok(())
 }
 
 /// Grants or revokes one capability the unpacked plugin's manifest lists, or one of
@@ -796,6 +1083,7 @@ pub(super) fn answer_notice(id: u32, command: Option<&str>) -> Result<(), String
     send(HostCommand::RunCommand {
         plugin: notice.plugin,
         command,
+        context: CommandContext::default(),
     });
     Ok(())
 }
@@ -931,7 +1219,36 @@ fn ui_plugin(id: &str, plugin: &Plugin) -> UiPlugin {
                 allowed: plugin.user_hosts.get(h).copied(),
             })
             .collect(),
+        lists: ui_lists(plugin),
     }
+}
+
+/// The plugin's filter lists, then its rule files, as its category shows them.
+fn ui_lists(plugin: &Plugin) -> Vec<UiPluginList> {
+    let lists = plugin.blocking.lists.iter().map(|l| {
+        (
+            format!("lists/{}", l.id),
+            l.title.clone(),
+            Capability::ShieldLists,
+        )
+    });
+    let rules = plugin.blocking.rules.iter().map(|r| {
+        (
+            format!("rules/{}", r.id),
+            r.title.clone(),
+            Capability::PageRules,
+        )
+    });
+    lists
+        .chain(rules)
+        .map(|(key, title, capability)| UiPluginList {
+            on: list_on(plugin, &key),
+            key,
+            title,
+            capability: capability.name(),
+            granted: plugin.grants.contains(&capability),
+        })
+        .collect()
 }
 
 fn ui_setting(setting: &plugins::settings::Setting, value: Option<&Value>) -> UiPluginSetting {
@@ -1198,6 +1515,7 @@ struct InstalledRead {
     manifest: package::manifest::Manifest,
     settings: Option<Schema>,
     widgets: Vec<WidgetFile>,
+    blocking: Blocking,
     config: Result<Option<Kept>, String>,
     store: Result<Option<Vec<u8>>, String>,
     directory: PathBuf,
@@ -1206,11 +1524,13 @@ struct InstalledRead {
 /// Adds an installed plugin with logic that is on, with what the user granted it. Its
 /// kept settings and store are read first on the `plugin-store` thread (after any
 /// write still on its way); it runs once they are back.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn add_installed(
     spec: PluginSpec,
     manifest: &package::manifest::Manifest,
     settings: Option<Schema>,
     widgets: Vec<WidgetFile>,
+    blocking: Blocking,
     grants: BTreeSet<Capability>,
     net_hosts: BTreeSet<String>,
     switches: BTreeMap<EventKind, bool>,
@@ -1263,6 +1583,7 @@ pub(super) fn add_installed(
             manifest,
             settings,
             widgets,
+            blocking,
             config,
             store,
             directory,
@@ -1298,6 +1619,7 @@ fn add_installed_read(read: InstalledRead) {
     let mut plugin = plugin_of(
         &read.manifest,
         read.settings,
+        read.blocking,
         read.config,
         read.directory,
         true,
@@ -1372,6 +1694,7 @@ pub(super) fn stop(plugin: &str, reason: UnloadReason) {
     if removed {
         BUS.with(|bus| bus.borrow_mut().unsubscribe(plugin));
         send(HostCommand::StopPlugin(plugin.to_string(), reason));
+        blocking_changed();
         push_state();
     }
 }
@@ -1456,6 +1779,9 @@ mod tests {
             state: None,
             message: None,
             directory: PathBuf::from("/nonexistent"),
+            menus: Vec::new(),
+            blocking: Blocking::default(),
+            list_switches: BTreeMap::new(),
         }
     }
 

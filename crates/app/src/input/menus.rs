@@ -18,6 +18,8 @@ use crate::input::menu_actions::{self, Chord, MenuAction as Action};
 use crate::workspace::session::ContainerId;
 use crate::workspace::spaces::{self, Color, GroupId, Icon, WorkspaceId};
 use crate::workspace::tabs::TabId;
+use ipc::delivery::CommandContext;
+use ipc::text::Text;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
@@ -616,7 +618,91 @@ pub enum Param {
     Color(Color),
     Icon(Icon),
     Text(String),
+    /// A plugin's entry: whose command it runs and which context fields it receives.
+    Plugin(PluginChoice),
 }
+
+/// What choosing a plugin's menu entry runs: one of the plugin's commands, given only
+/// the context fields its manifest entry declared in `receives`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluginChoice {
+    pub plugin: String,
+    pub command: String,
+    pub receives: Vec<String>,
+}
+
+/// A plugin's menu entries, from its manifest's `contributes.menus`.
+#[derive(Debug, Clone)]
+pub struct PluginMenu {
+    pub plugin: String,
+    /// Its name, which titles the submenu its entries move into when there are more
+    /// than [`PLUGIN_TOP_LEVEL`].
+    pub name: String,
+    pub entries: Vec<PluginEntry>,
+}
+
+/// One of a plugin's menu entries, its predicate parsed.
+#[derive(Debug, Clone)]
+pub struct PluginEntry {
+    pub context: Context,
+    pub command: String,
+    /// Plain text checked by the manifest parser; shown as it is, never filled in
+    /// with facts.
+    pub title: String,
+    pub when: Expr,
+    pub receives: Vec<String>,
+}
+
+/// What a menu's subject offers a plugin's entry, before the entry's `receives` picks
+/// from it: only what that subject implies (a link's address only when a link was
+/// right-clicked).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Offered<'a> {
+    pub link_url: Option<&'a str>,
+    pub selection_text: Option<&'a str>,
+    pub page_url: Option<&'a str>,
+    pub tab_id: Option<TabId>,
+    pub image_url: Option<&'a str>,
+}
+
+/// The fields a plugin's entry gets when chosen: those it declared in `receives` that
+/// the subject offers. Addresses are given only when they are `http` or `https` and
+/// within the protocol's limit (never cut, which would change them); the selection is
+/// cut to the protocol's limit.
+pub fn command_context(receives: &[String], offered: &Offered) -> CommandContext {
+    let wants = |field: &str| receives.iter().any(|r| r == field);
+    let web = |url: Option<&str>| {
+        url.filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .and_then(|u| Text::new(u).ok())
+    };
+    CommandContext {
+        link_url: if wants("link.url") {
+            web(offered.link_url)
+        } else {
+            None
+        },
+        selection_text: offered
+            .selection_text
+            .filter(|t| wants("selection.text") && !t.trim().is_empty())
+            .map(Text::truncated),
+        page_url: if wants("page.url") {
+            web(offered.page_url)
+        } else {
+            None
+        },
+        tab_id: offered.tab_id.filter(|_| wants("tab.id")),
+        image_url: if wants("image.url") {
+            web(offered.image_url)
+        } else {
+            None
+        },
+    }
+}
+
+/// Most entries of one plugin shown at the top level of a menu; with more, all of
+/// them move into a submenu named after the plugin
+/// (`docs/plugins/events-and-contributions.md`, section 2.2).
+pub const PLUGIN_TOP_LEVEL: usize = 2;
 
 /// A workspace offered as a destination.
 #[derive(Debug, Clone, PartialEq)]
@@ -653,6 +739,9 @@ pub struct MenuData {
     /// A choice setting's options (value, label) and its current value.
     pub options: Vec<(String, String)>,
     pub choice: String,
+    /// Plugins' entries, shown after the built-in ones in a section per plugin. Empty
+    /// where plugins must not see the menu's subject (a private tab).
+    pub plugins: Vec<PluginMenu>,
 }
 
 /// What a menu in the browser's interface is opened for, as the UI page reports it.
@@ -1321,6 +1410,56 @@ impl Assembler<'_> {
         });
     }
 
+    /// The plugins' entries for `contexts` whose predicate holds: one section per
+    /// plugin after the built-in entries, each plugin's entries at the top level when
+    /// there are at most [`PLUGIN_TOP_LEVEL`], otherwise in a submenu named after it.
+    fn plugin_sections(&mut self, out: &mut Vec<MenuItem>, contexts: &[Context]) {
+        let data = self.data;
+        for menu in &data.plugins {
+            let shown: Vec<&PluginEntry> = contexts
+                .iter()
+                .flat_map(|c| menu.entries.iter().filter(move |e| e.context == *c))
+                .filter(|e| e.when.eval(self.facts))
+                .collect();
+            if shown.is_empty() {
+                continue;
+            }
+            let mut section = Vec::new();
+            for entry in shown {
+                let param = Param::Plugin(PluginChoice {
+                    plugin: menu.plugin.clone(),
+                    command: entry.command.clone(),
+                    receives: entry.receives.clone(),
+                });
+                self.push(
+                    &mut section,
+                    Action::PluginCommand,
+                    param,
+                    entry.title.clone(),
+                    None,
+                    None,
+                    None,
+                    false,
+                    true,
+                );
+            }
+            if section.is_empty() {
+                continue;
+            }
+            out.push(MenuItem::Separator);
+            if section.len() > PLUGIN_TOP_LEVEL {
+                out.push(MenuItem::Submenu {
+                    label: menu.name.clone(),
+                    icon: None,
+                    color: None,
+                    items: section,
+                });
+            } else {
+                out.extend(section);
+            }
+        }
+    }
+
     fn generate(&mut self, out: &mut Vec<MenuItem>, generator: Generator) {
         let data = self.data;
         match generator {
@@ -1568,6 +1707,7 @@ pub fn build(contexts: &[Context], facts: &Facts, data: &MenuData) -> Built {
             }
         }
     }
+    asm.plugin_sections(&mut items, contexts);
     // Entries that produced nothing (an empty submenu) can leave separators at the ends
     // or next to each other.
     items.dedup_by(|a, b| *a == MenuItem::Separator && *b == MenuItem::Separator);
@@ -2545,5 +2685,242 @@ mod tests {
         ];
         let names: std::collections::HashSet<_> = all.iter().map(|c| c.name()).collect();
         assert_eq!(names.len(), all.len());
+    }
+
+    fn plugin_entry(context: Context, command: &str, when: &str, receives: &[&str]) -> PluginEntry {
+        PluginEntry {
+            context,
+            command: command.to_string(),
+            title: format!("Title {{search.engine}} {command}"),
+            when: parse(when).unwrap(),
+            receives: receives.iter().map(|r| r.to_string()).collect(),
+        }
+    }
+
+    fn plugin_menu(id: &str, entries: Vec<PluginEntry>) -> PluginMenu {
+        PluginMenu {
+            plugin: id.to_string(),
+            name: format!("Plugin {id}"),
+            entries,
+        }
+    }
+
+    fn link_facts() -> Facts {
+        let mut f = facts(&[("link", true), ("link.web", true)]);
+        f.set("search.engine", "Engine");
+        f
+    }
+
+    #[test]
+    fn plugin_entries_follow_the_built_in_ones_in_a_section_per_plugin() {
+        let data = MenuData {
+            plugins: vec![
+                plugin_menu(
+                    "a",
+                    vec![plugin_entry(C::Link, "save", "link.web", &["link.url"])],
+                ),
+                plugin_menu("b", vec![plugin_entry(C::Link, "share", "true", &[])]),
+            ],
+            ..MenuData::default()
+        };
+        let built = build(&[C::Link], &link_facts(), &data);
+        let shown = labels(&built.items);
+        let first_plugin = shown.iter().position(|l| l.starts_with("Title")).unwrap();
+        // Every built-in entry comes first; each plugin opens a section of its own.
+        assert!(
+            shown[..first_plugin]
+                .iter()
+                .all(|l| !l.starts_with("Title"))
+        );
+        assert_eq!(
+            &shown[first_plugin - 1..],
+            [
+                "-",
+                "Title {search.engine} save",
+                "-",
+                "Title {search.engine} share"
+            ]
+        );
+        // The title is shown as written, never filled in with facts.
+        let (action, param) = &built.actions[built.actions.len() - 2];
+        assert_eq!(*action, Action::PluginCommand);
+        assert_eq!(
+            *param,
+            Param::Plugin(PluginChoice {
+                plugin: "a".into(),
+                command: "save".into(),
+                receives: vec!["link.url".into()],
+            })
+        );
+    }
+
+    #[test]
+    fn plugin_entries_show_only_in_their_context_and_when_their_predicate_holds() {
+        let data = MenuData {
+            plugins: vec![plugin_menu(
+                "a",
+                vec![
+                    plugin_entry(C::Image, "image", "true", &[]),
+                    plugin_entry(C::Link, "never", "false", &[]),
+                    plugin_entry(C::Link, "pinned", "tab.pinned", &[]),
+                    plugin_entry(C::Tab, "tab", "true", &[]),
+                ],
+            )],
+            ..MenuData::default()
+        };
+        let built = build(&[C::Link], &link_facts(), &data);
+        assert!(
+            built
+                .actions
+                .iter()
+                .all(|(a, _)| *a != Action::PluginCommand),
+            "{:?}",
+            labels(&built.items)
+        );
+        let built = build(&[C::Tab], &Facts::default(), &data);
+        assert_eq!(
+            built
+                .actions
+                .iter()
+                .filter(|(a, _)| *a == Action::PluginCommand)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn more_than_two_entries_of_a_plugin_move_into_a_submenu_named_after_it() {
+        let entries = |n: usize| {
+            (0..n)
+                .map(|i| plugin_entry(C::Page, &format!("c{i}"), "true", &[]))
+                .collect::<Vec<_>>()
+        };
+        for n in 1..=PLUGIN_TOP_LEVEL {
+            let data = MenuData {
+                plugins: vec![plugin_menu("a", entries(n))],
+                ..MenuData::default()
+            };
+            let built = build(&[C::Page], &Facts::default(), &data);
+            let shown = labels(&built.items);
+            assert_eq!(shown.iter().filter(|l| l.starts_with("Title")).count(), n);
+        }
+        let data = MenuData {
+            plugins: vec![plugin_menu("a", entries(PLUGIN_TOP_LEVEL + 1))],
+            ..MenuData::default()
+        };
+        let built = build(&[C::Page], &Facts::default(), &data);
+        let shown = labels(&built.items);
+        assert_eq!(shown.last().unwrap(), ">Plugin a");
+        assert!(!shown.iter().any(|l| l.starts_with("Title")));
+        let Some(MenuItem::Submenu { items, .. }) = built.items.last() else {
+            panic!("no submenu");
+        };
+        assert_eq!(items.len(), PLUGIN_TOP_LEVEL + 1);
+    }
+
+    #[test]
+    fn a_menu_without_plugin_data_shows_no_plugin_entry() {
+        // A private tab's menu gets `MenuData::plugins` empty.
+        let built = build(
+            &[C::Link, C::Page, C::Tab],
+            &link_facts(),
+            &MenuData::default(),
+        );
+        assert!(
+            built
+                .actions
+                .iter()
+                .all(|(a, _)| *a != Action::PluginCommand)
+        );
+    }
+
+    fn all_fields() -> Vec<String> {
+        [
+            "link.url",
+            "selection.text",
+            "page.url",
+            "tab.id",
+            "image.url",
+        ]
+        .map(String::from)
+        .to_vec()
+    }
+
+    #[test]
+    fn a_command_gets_only_the_fields_it_receives() {
+        let offered = Offered {
+            link_url: Some("https://example.org/link"),
+            selection_text: Some("some words"),
+            page_url: Some("https://example.org/page"),
+            tab_id: Some(7),
+            image_url: Some("https://example.org/a.png"),
+        };
+        assert_eq!(command_context(&[], &offered), CommandContext::default());
+        let link = command_context(&["link.url".to_string()], &offered);
+        assert_eq!(link.link_url.unwrap().as_str(), "https://example.org/link");
+        assert!(link.selection_text.is_none() && link.page_url.is_none());
+        assert!(link.tab_id.is_none() && link.image_url.is_none());
+        let all = command_context(&all_fields(), &offered);
+        assert_eq!(all.selection_text.unwrap().as_str(), "some words");
+        assert_eq!(all.page_url.unwrap().as_str(), "https://example.org/page");
+        assert_eq!(all.tab_id, Some(7));
+        assert_eq!(all.image_url.unwrap().as_str(), "https://example.org/a.png");
+        // Fields the subject does not offer stay absent, whatever the entry declares.
+        assert_eq!(
+            command_context(&all_fields(), &Offered::default()),
+            CommandContext::default()
+        );
+        // Names are matched exactly.
+        let odd = ["LINK.URL", "link.url ", "link", "*"].map(String::from);
+        assert_eq!(command_context(&odd, &offered), CommandContext::default());
+    }
+
+    #[test]
+    fn a_command_gets_only_web_addresses_never_cut() {
+        let long = format!("https://example.org/{}", "a".repeat(ipc::limits::MAX_URL));
+        for url in [
+            "javascript:alert(1)",
+            "data:image/png;base64,AAAA",
+            "blob:https://example.org/1",
+            "file:///etc/passwd",
+            "chrome://settings",
+            "HTTPS://EXAMPLE.ORG/",
+            "",
+            long.as_str(),
+        ] {
+            let offered = Offered {
+                link_url: Some(url),
+                page_url: Some(url),
+                image_url: Some(url),
+                ..Offered::default()
+            };
+            assert_eq!(
+                command_context(&all_fields(), &offered),
+                CommandContext::default(),
+                "{url:.40}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_selection_is_cut_and_a_blank_one_is_left_out() {
+        let long = "x".repeat(ipc::limits::MAX_SELECTION_TEXT + 10);
+        let offered = Offered {
+            selection_text: Some(&long),
+            ..Offered::default()
+        };
+        let cut = command_context(&all_fields(), &offered)
+            .selection_text
+            .unwrap();
+        assert!(cut.as_str().len() <= ipc::limits::MAX_SELECTION_TEXT);
+        let blank = Offered {
+            selection_text: Some(" \n\t "),
+            ..Offered::default()
+        };
+        assert!(
+            command_context(&all_fields(), &blank)
+                .selection_text
+                .is_none()
+        );
     }
 }

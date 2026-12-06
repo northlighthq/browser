@@ -97,6 +97,32 @@ that modifies the current page, with "Pause on this site".
   creation and the browser answers with the plugin's rules for that frame's site, added
   as a constructed style sheet of their own per plugin. The plugin reads nothing and
   runs no code; its logic is not involved.
+- Implementation (first step): the pages are named as Chrome's content scripts name
+  them, not by a site list: `contributes.content_scripts` entries (`matches`,
+  `exclude_matches`, `css`, `js`, `run_at`, `world`, `all_frames`) whose `css` files
+  need `page.styles`. Match patterns (`package::pattern`) are a strict subset of
+  Chrome's: schemes `http`, `https` or `*`, a host that is `*`, a DNS name with the
+  rules of `net:` hosts or `*.` before one, and a path; no port, user name, IP address,
+  local-only name, escape or non-ASCII character. `*.example.org` covers
+  `example.org` too, as in Chrome. The install card lists the patterns as written, or
+  "all sites" when one has the host `*`. The style sheets are checked line by line
+  (`plugins::styles`): plain rules only, a property allowlist (colours, fonts and
+  text, spacing, sizes, borders and radius, outlines and shadows, `display`,
+  `visibility`, `opacity`, `filter`; not `background` with images, `content`,
+  `position`, `z-index`, `transform`, `cursor`, `mask` or `border-image`), a function
+  allowlist (colour functions, `calc`, `min`, `max`, `clamp` and `filter`'s own; not
+  `url`, `image-set`, `var`, `attr` or `env`), no escape, at-rule or custom property,
+  and no selector on the `value` attribute in any spelling. Rules are written again
+  from the parsed form, one per line. Two departures from the design above: the
+  plugins' rules join the shield's document-start rules in one constructed sheet
+  rather than one per plugin, and the page's own scripts can read them (through
+  `document.adoptedStyleSheets`), as they can read the shield's; neither gives the
+  plugin anything. They follow only their patterns and the grant (allowing ads on a
+  site leaves them on), apply to frames other than the top document only with
+  `all_frames`, never in private tabs or pop-up windows, and reach documents that
+  start after a grant changes. Like lists and rules, content scripts need a logic
+  module in this version. The per-plugin "never on this site" list and the lock
+  card's list of plugins that change the page are not built yet.
 
 ### Tier 2: declarative network rules (`page.rules` Medium, `page.redirect` High)
 
@@ -126,6 +152,45 @@ that modifies the current page, with "Pause on this site".
   browser's scheme are never redirected.
 - The plugin never sees traffic. It may read, with `page.rules`, the number of times
   each of its rules matched in the session, without addresses.
+- Implementation (first step): rule files are `contributes.rule_resources` entries
+  (`id`, `title`, `file`, `enabled`, as Chrome's `rule_resources`), in a subset of
+  Chrome's `declarativeNetRequest` rule shape (`plugins::netrules`): `urlFilter`
+  without regular expressions, request and initiator domains, resource types, methods,
+  `domainType`; refused whole at the first problem, with Chrome-only fields
+  (`regexFilter`, `transform`, `responseHeaders`, tab ids) named. The sites are
+  `scopes["page.rules"].sites` (all sites allowed) and `scopes["page.redirect"].sites`
+  (never all sites); listing `page.redirect` needs `page.rules`. A redirect to a host the
+  plugin holds `net:` for applies across sites only on the redirect sites and with
+  `page.redirect` granted, and otherwise only within the request's site. Redirect
+  targets are `https` only: a redirect to `http` would take a page off TLS. Each plugin's
+  rules are decided as Chrome decides one extension's (highest priority; at equal
+  priority allow, block, upgrade, redirect); a block of any plugin wins, and one
+  plugin's allow never lifts another's. The user switches each rule file on and off in
+  the plugin's settings category; it starts as `enabled` says. Rules are matched in a
+  matcher swapped in by the UI thread, without compiling. Match counts are not exposed
+  yet.
+
+### Filter lists (`shield.lists`, Medium)
+
+- A plugin may ship filter lists (`contributes.filter_lists`: `id`, `title`, a `.txt`
+  file) in Adblock syntax, which the shield's engine compiles. Every list is off until
+  the user turns it on in the plugin's settings category, and applies on every site
+  (the user chose to turn it on; the list reads nothing and sends nothing).
+- A plugin's list may only block requests and hide elements: network rules with the
+  request-type, party and `domain=` options, element hiding with plain CSS selectors,
+  hosts-file lines, and their exceptions. Scriptlets (`trusted-*` or not), procedural
+  and action operators, CSS injection, HTML filtering and the options that rewrite or
+  lift protections (`$csp`, `$redirect`, `$removeparam`, `$header`, `$replace`,
+  `$permissions`, `$urltransform`, and every option not on the list) are refused, and
+  the list with them, naming the line (`plugins::blocking`). It is also compiled
+  without any scriptlet permission.
+- Each plugin's lists are compiled into an engine of their own on a worker thread
+  (`shield::plugin_lists`), so one plugin's exception never lifts another plugin's or
+  the shield's block. They apply whether the shield's own blocking is on or off (they
+  have their own switches) and follow the shield's per-site exceptions.
+- Lists and rules need the plugin to have logic in this version: their switches and
+  grants are kept with the plugins the hosts run. Pop-up windows get neither: their
+  session is their opener's, which the request handler does not know.
 
 ### Tier 3: content scripts (`page.scripts`, Critical)
 
@@ -186,6 +251,85 @@ that modifies the current page, with "Pause on this site".
   plugin's grants, and an escape from another instance would give its access to those
   sites. The capability catalog marks it so that `host_for` decides from the catalog,
   not from the name.
+- Spike in CEF 158 (a throwaway profile on Xvfb, fixture pages on 127.0.0.1 and
+  localhost): `Page.addScriptToEvaluateOnNewDocument` with `worldName` and
+  `runImmediately` creates the world in the open document; `Runtime.addBinding` with
+  `executionContextName` puts the binding in that world only: the main world sees
+  neither the world's globals nor the binding, and calling its name there throws,
+  while the world does not see the page's globals and both share the DOM.
+  `Runtime.bindingCalled` carries the payload and the calling context's id, and comes
+  only while `Runtime.enable` is on. An indirect `eval` works in the world under a page
+  policy without `'unsafe-eval'`. The world comes back with each new document, same
+  site or cross-site, and a cross-site navigation of the tab keeps the session and its
+  registrations. An out-of-process frame attached through `Target.setAutoAttach` with
+  `waitForDebuggerOnStart` gets its world once its session has `Page.enable`,
+  `Runtime.enable` and the registration, then `Runtime.runIfWaitingForDebugger`;
+  without `Page.enable` it gets none. `setAutoAttach` accepts a `filter` limited to
+  frames. A page that logs an `Error` with a `stack` getter every 100 ms (a known way
+  to notice a DevTools client) saw no call of the getter before or after
+  `Runtime.enable`; other ways to notice the session are not ruled out (UNVERIFIED). A
+  request from the world to another origin failed, most likely by CORS; the world's
+  policy against requests stays UNVERIFIED. The session's memory and its effect on the
+  back-forward cache were not measured (UNVERIFIED).
+- Implementation (first step), deviations and limits: scripts are the `js` files of
+  `contributes.content_scripts` entries, scoped by their match patterns as for tier 1
+  (`page.scripts` on the card lists them; a pattern with the host `*` makes the install
+  card ask with the hold-to-confirm sheet, worded as above). Each `.js` file in a
+  package must be the logic module or a content script, never both. The prologue
+  (`plugins::scripts`) checks the document's address against the patterns, the
+  exclusions and `all_frames` with a fixed matcher that reads the patterns as data and
+  agrees with the Rust matcher (a test runs it under Node), then runs each file with an
+  indirect `eval` of a JSON string, so that no file can end the check; `run_at` is
+  kept (`document_start` at once, `document_end` at `DOMContentLoaded`,
+  `document_idle` after `load`). Documents that are not `http` or `https`
+  (`about:blank`, `srcdoc`) get nothing. Scripts use `nl.post(text)` and
+  `nl.onMessage(listener)`; the binding is removed from the world's global scope.
+  Messages are at most 16,384 characters (at most 64 KiB of UTF-8, and within a message
+  frame even escaped as JSON), 50 a second per tab; `page_post` takes a frame id from
+  a `page_message`, or none for the top frame, at most 50 a second. A page's policy
+  does not reach the isolated world's `eval`: under `script-src 'self'` and under
+  `require-trusted-types-for 'script'` a string passed to `eval` in a world of a
+  registered script ran both while the document started and after it loaded (CEF 158,
+  a DevTools probe; not an end-to-end check). Not
+  built yet: the clipboard wrapping of ADR 0033 (proposed), the indicator, "Pause on
+  this site", the audit counts, and turning scripts on for a protected container
+  (they never run there). When a grant is revoked or the plugin's scripts change, the
+  tab's session is detached, which unregisters the worlds; code already running in a
+  document keeps running until the document goes, and its messages are dropped at
+  once. Logins: the dropdown names the plugins whose worlds exist in a document of the
+  field's origin in the tab, and a login row then fills only when chosen a second
+  time.
+- Main-world scripts: entries with `world: "MAIN"` need `page.scripts.main` (Critical,
+  beside `page.scripts`), which the install card lists with the entries' patterns and
+  always asks for on a hold-to-confirm sheet of its own ("Let {plugin} run scripts
+  inside the pages' own code?"; the risk: the pages can see these scripts and change
+  what they do, and the scripts can act as the pages). The grant covers the patterns
+  of the manifest; choosing sites one by one on the sheet is not built. The browser
+  registers one more script without a world name in the same sessions. Probe in CEF
+  158: in the page's world, `eval` and `new Function` work while the registered script
+  first runs, even under `script-src 'self'` and Trusted Types, but `eval` fails with
+  an `EvalError` once the page's policy is in force (at `DOMContentLoaded`). So the
+  prologue (the same matcher) compiles each file as the body of a function during that
+  first run, after the check, and calls it at its `run_at`; a file that closes that
+  function early only runs sooner, never outside the check. The files' top-level
+  declarations stay inside their functions, unlike Chrome's: they assign to `window`
+  to share. The script is not run in documents that exist already (`runImmediately`
+  off): there the page's own scripts ran first and could have changed `URL` or the
+  string and array methods the check uses; those documents get it from their next
+  load. The page's world gets no binding and no `nl`, since the page could call them
+  too; as in Chrome, a main-world script reaches its plugin through the plugin's
+  isolated script (`window.postMessage`). The login dropdown also names a plugin whose
+  main-world patterns reach the field's origin. Each plugin's prologue runs in the
+  same world, in turn: a plugin whose file runs while the document starts can change
+  `URL`, the string and array methods or `eval` before the next plugin's check, which
+  could then pass on a site that plugin was not granted. The first plugin controls that
+  page already; one prologue per tab that captures the built-ins and decides for every
+  plugin before any plugin's code is compiled would close it (not built). The grant
+  later from an installed plugin's page asks with the same sheet as the card
+  (`card::asks_with_hold`); plugins loaded from a folder for development are granted
+  without it, as for sensitive capabilities. The honest limit is stronger here: the
+  page runs in the same world, so it can watch, wrap or replace what these scripts
+  define, and nothing the browser does separates them.
 
 ### The honest limit
 

@@ -21,6 +21,7 @@ use crate::ui::commands::{HoldStep, PluginAction};
 use ipc::messages::UnloadReason;
 use package::key::PublicKey;
 use package::manifest::{Capability as Listed, Manifest, Sites};
+use plugins::blocking::Blocking;
 use plugins::capabilities::Grade;
 use plugins::consent::audit::Audit;
 use plugins::consent::card::{self, HoldItem};
@@ -61,6 +62,8 @@ struct Plugin {
     /// Its widget files, checked.
     widgets: Vec<WidgetFile>,
     themes: Vec<theme::Theme>,
+    /// Its filter lists and request rule files, checked.
+    blocking: Blocking,
     /// Sensitive grants, known once the Passwords keyring was unlocked.
     sensitive: BTreeSet<Capability>,
 }
@@ -75,7 +78,7 @@ enum Purpose {
         /// The marketplace it comes from; `None` for a package file.
         origin: Option<market::Origin>,
     },
-    /// Granting a sensitive capability from the plugin's page.
+    /// Granting a capability asked on a hold-to-confirm sheet from the plugin's page.
     Grant {
         plugin: String,
         capability: Capability,
@@ -275,6 +278,7 @@ fn loaded_now(loaded: installed::Loaded) {
             settings: entry.settings,
             widgets: entry.widgets,
             themes: entry.themes,
+            blocking: entry.blocking,
             sensitive: BTreeSet::new(),
         };
         with_plugins(|p| p.list.insert(id, plugin));
@@ -312,18 +316,21 @@ fn grants_of(record: &Record) -> (BTreeSet<Capability>, BTreeSet<String>) {
 
 /// Runs plugin `id`: its logic in the hosts with its grants, its themes in the gallery.
 fn activate(id: &str) {
-    let Some((spec, settings, widgets, manifest, record, sensitive, themes)) = with_plugins(|p| {
-        let plugin = p.list.get(id)?;
-        Some((
-            plugin.spec.clone(),
-            plugin.settings.clone(),
-            plugin.widgets.clone(),
-            plugin.manifest.clone()?,
-            plugin.record.clone(),
-            plugin.sensitive.clone(),
-            plugin.themes.clone(),
-        ))
-    }) else {
+    let Some((spec, settings, widgets, manifest, record, sensitive, themes, blocking)) =
+        with_plugins(|p| {
+            let plugin = p.list.get(id)?;
+            Some((
+                plugin.spec.clone(),
+                plugin.settings.clone(),
+                plugin.widgets.clone(),
+                plugin.manifest.clone()?,
+                plugin.record.clone(),
+                plugin.sensitive.clone(),
+                plugin.themes.clone(),
+                plugin.blocking.clone(),
+            ))
+        })
+    else {
         return;
     };
     if let Some(spec) = spec {
@@ -344,6 +351,7 @@ fn activate(id: &str) {
             &manifest,
             settings,
             widgets,
+            blocking,
             capabilities,
             hosts,
             switches,
@@ -657,9 +665,14 @@ fn finish(pending: Pending) {
         Purpose::Install {
             candidate, kind, ..
         } => with_unlocked(Box::new(move || install(*candidate, kind))),
-        Purpose::Grant { plugin, capability } => {
+        // Sensitive grants are sealed in the keyring; the others held on a sheet are
+        // recorded like any grant.
+        Purpose::Grant { plugin, capability } if capability.grade() == Grade::Sensitive => {
             with_unlocked(Box::new(move || set_sensitive(&plugin, capability, true)))
         }
+        Purpose::Grant { plugin, capability } => with_unlocked(Box::new(move || {
+            record_grant(&plugin, capability.name(), true)
+        })),
     }
 }
 
@@ -781,6 +794,7 @@ fn install(candidate: Candidate, kind: Kind) {
         settings,
         widgets,
         themes,
+        blocking,
         ..
     } = candidate;
     with_plugins(|p| {
@@ -795,6 +809,7 @@ fn install(candidate: Candidate, kind: Kind) {
                 settings,
                 widgets,
                 themes,
+                blocking,
                 sensitive: sensitive.clone(),
             },
         )
@@ -924,23 +939,32 @@ fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
         });
         return Ok(());
     }
+    // Other capabilities the card asks with a sheet (`page.scripts.main`, scripts on
+    // every site) get the same sheet before they are recorded like any grant.
+    if let Some(c) = capability.filter(|c| granted && card::asks_with_hold(*c, &manifest)) {
+        with_plugins(|p| {
+            p.next_token = p.next_token.wrapping_add(1).max(1);
+            p.pending = Some(Pending {
+                token: p.next_token,
+                purpose: Purpose::Grant {
+                    plugin: id.to_string(),
+                    capability: c,
+                },
+                name: manifest.name.clone(),
+                sites: None,
+                shown: Instant::now(),
+                holds: vec![HoldItem::Capability {
+                    capability: c.name().to_string(),
+                }],
+                hold: Some((0, None)),
+            });
+        });
+        return Ok(());
+    }
     let apply = {
         let id = id.to_string();
         let name = name.to_string();
-        move || {
-            let changed = change(&id, |r| {
-                if granted {
-                    r.grants.insert(name.clone());
-                } else {
-                    r.grants.remove(&name);
-                }
-            });
-            if let Err(e) = changed {
-                notice(e);
-            }
-            refresh_grants(&id);
-            push();
-        }
+        move || record_grant(&id, &name, granted)
     };
     if granted {
         // Granting asks to unlock, so the seal stays current; revoking never waits.
@@ -949,6 +973,22 @@ fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
         apply();
     }
     Ok(())
+}
+
+/// Grants or revokes capability or host `name` of plugin `id` in its record.
+fn record_grant(id: &str, name: &str, granted: bool) {
+    let changed = change(id, |r| {
+        if granted {
+            r.grants.insert(name.to_string());
+        } else {
+            r.grants.remove(name);
+        }
+    });
+    if let Err(e) = changed {
+        notice(e);
+    }
+    refresh_grants(id);
+    push();
 }
 
 /// Grants or revokes sensitive capability `c` of plugin `id`.

@@ -20,11 +20,11 @@ use crate::broker::{self, Grants};
 use crate::layout::WidgetNode;
 use crate::net;
 use crate::supervisor::{
-    Action, ActionPlace, Appearance, Carrier, Exit, HostId, HostSpec, ModalAction, PluginSpec,
-    Severity, State, Supervisor, Timings,
+    Action, ActionPlace, Appearance, Carrier, Exit, HostId, HostSpec, ModalAction, PageMessage,
+    PluginSpec, Severity, State, Supervisor, Timings,
 };
 use ipc::codec::{Decoder, encode};
-use ipc::delivery::{ComponentValue, Delivery, PlacedWidget};
+use ipc::delivery::{CommandContext, ComponentValue, Delivery, PlacedWidget};
 use ipc::events::Event;
 use ipc::json::Json;
 use ipc::limits::PROTOCOL;
@@ -92,11 +92,15 @@ pub enum Command {
         call: CallId,
         result: CallResult,
     },
-    /// The user used one of the plugin's commands (a notice button).
+    /// The user used one of the plugin's commands (a notice button or a menu entry),
+    /// with the gesture-scoped fields its entry receives.
     RunCommand {
         plugin: String,
         command: Key,
+        context: CommandContext,
     },
+    /// A message from one of the plugin's content scripts, mapped by the browser.
+    PageMessage(String, PageMessage),
     /// Whether one of the plugin's widgets is visible.
     SetVisible(String, bool),
     /// The plugin's configuration values changed (validated by the caller).
@@ -439,8 +443,14 @@ impl Io {
                 call,
                 result,
             }) => self.supervisor.reply(instance, call, result, None, now),
-            Input::Command(Command::RunCommand { plugin, command }) => match gesture_token() {
-                Some(token) => self.supervisor.command(&plugin, command, token, now),
+            Input::Command(Command::RunCommand {
+                plugin,
+                command,
+                context,
+            }) => match gesture_token() {
+                Some(token) => self
+                    .supervisor
+                    .command(&plugin, command, context, token, now),
                 None => vec![Action::Report {
                     plugin: Some(plugin),
                     severity: Severity::Error,
@@ -448,6 +458,9 @@ impl Io {
                         .to_string(),
                 }],
             },
+            Input::Command(Command::PageMessage(plugin, message)) => {
+                self.supervisor.page_message(&plugin, message, now)
+            }
             Input::Command(Command::SetVisible(plugin, visible)) => {
                 self.supervisor.set_visible(&plugin, visible);
                 Vec::new()

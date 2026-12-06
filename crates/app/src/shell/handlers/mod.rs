@@ -61,6 +61,8 @@ wrap_browser_view_delegate! {
             if bound.is_none() {
                 eprintln!("error: browser created for unknown tab {}", self.tab);
             }
+            #[cfg(target_os = "linux")]
+            super::page_scripts::browser_created(self.tab);
         }
 
         fn delegate_for_popup_browser_view(
@@ -95,7 +97,11 @@ wrap_browser_view_delegate! {
 }
 
 wrap_client! {
-    pub struct TabClient;
+    pub struct TabClient {
+        // Whether plugins' filter lists and request rules apply to the tab: not in
+        // private tabs (ADR 0035).
+        plugins: bool,
+    }
 
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
@@ -143,7 +149,7 @@ wrap_client! {
         }
 
         fn request_handler(&self) -> Option<RequestHandler> {
-            Some(TabRequestHandler::new())
+            Some(TabRequestHandler::new(self.plugins))
         }
 
         fn print_handler(&self) -> Option<PrintHandler> {
@@ -163,7 +169,7 @@ wrap_client! {
             match (browser, frame, message) {
                 (Some(browser), Some(frame), Some(message)) => i32::from(
                     passwords::on_tab_message(browser, frame, message)
-                        || inject::on_browser_message(browser, frame, message)
+                        || inject::on_browser_message(browser, frame, message, self.plugins)
                         || clipboard_written(browser, frame, message)
                         || sponsorblock::on_tab_message(browser, frame, message),
                 ),

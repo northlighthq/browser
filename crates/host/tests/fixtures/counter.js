@@ -1257,6 +1257,15 @@ var Runtime = class {
       case "widget":
         this.widgetEvent(delivery);
         break;
+      case "command": {
+        const handler = commands.get(delivery.command);
+        if (handler === void 0) {
+          this.log("warn", `no handler for command ${delivery.command}: call onCommand for it`);
+        } else {
+          handler(delivery.context, delivery.gesture);
+        }
+        break;
+      }
       default:
         this.log("warn", `the logic runtime has no use for a ${delivery.d} delivery`);
     }
@@ -1697,6 +1706,7 @@ ${delivery.instance_key}`);
   }
 };
 var runtime;
+var commands = /* @__PURE__ */ new Map();
 function logic(widgets, host) {
   const nl = host ?? globalThis.nl;
   if (nl === void 0) {

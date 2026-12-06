@@ -1,5 +1,6 @@
-//! Tabs' network requests, checked against content blocking (see `shield`) on the IO
-//! thread, where CEF asks about each one. The new tab page's photo is answered here too,
+//! Tabs' network requests, checked against content blocking (see `shield`) and the
+//! request rules of plugins (`shield::plugin_lists`) on the IO thread, where CEF asks
+//! about each one. The new tab page's photo is answered here too,
 //! from the executable.
 //!
 //! The IO thread must never block or touch the shell state, so the UI is told about
@@ -13,7 +14,11 @@ use super::*;
 const BLOCKED_REFRESH_MS: i64 = 500;
 
 wrap_request_handler! {
-    pub(in crate::shell) struct TabRequestHandler;
+    pub(in crate::shell) struct TabRequestHandler {
+        // Whether plugins' filter lists and request rules apply (not in private tabs
+        // or pop-ups).
+        plugins: bool,
+    }
 
     impl RequestHandler {
         // Called on the UI thread before a frame of a tab navigates, redirects included.
@@ -77,7 +82,7 @@ wrap_request_handler! {
             _disable_default_handling: Option<&mut i32>,
         ) -> Option<ResourceRequestHandler> {
             let initiator = request_initiator.map(|i| i.to_string()).unwrap_or_default();
-            Some(BlockingResourceHandler::new(initiator))
+            Some(BlockingResourceHandler::new(initiator, self.plugins))
         }
     }
 }
@@ -85,6 +90,7 @@ wrap_request_handler! {
 wrap_resource_request_handler! {
     struct BlockingResourceHandler {
         initiator: String,
+        plugins: bool,
     }
 
     impl ResourceRequestHandler {
@@ -104,6 +110,10 @@ wrap_resource_request_handler! {
                 // A top-level navigation: the count starts again with the new page.
                 if let Some(id) = browser_id {
                     shield::reset_blocked(id);
+                }
+                let url = CefString::from(&request.url()).to_string();
+                if self.plugins && plugin_rules_cancel(request, &url, None, &self.initiator, &url) {
+                    return ReturnValue::CANCEL;
                 }
                 strip_navigation(request, &self.initiator);
                 return ReturnValue::CONTINUE;
@@ -128,7 +138,11 @@ wrap_resource_request_handler! {
                     .unwrap_or_default()
             };
             let method = CefString::from(&request.method()).to_string();
-            let Some(blocked) = shield::should_block(&url, &source, &top, kind, &method) else {
+            let blocked = shield::should_block(&url, &source, &top, kind, &method, self.plugins);
+            let Some(blocked) = blocked else {
+                if self.plugins && plugin_rules_cancel(request, &url, Some(kind), &source, &top) {
+                    return ReturnValue::CANCEL;
+                }
                 return ReturnValue::CONTINUE;
             };
             if let Some(id) = browser_id
@@ -175,6 +189,81 @@ wrap_resource_request_handler! {
             }
         }
     }
+}
+
+/// Applies the plugins' request rules to `request` (at `url`, of adblock type `kind`,
+/// `None` for a top-level navigation, made by `source` in a page at `top`): changes
+/// its headers or address as they say, and returns whether it is to be cancelled.
+/// Addresses without a web host are left alone.
+fn plugin_rules_cancel(
+    request: &mut Request,
+    url: &str,
+    kind: Option<&str>,
+    source: &str,
+    top: &str,
+) -> bool {
+    let Some(host) = shield::site(url) else {
+        return false;
+    };
+    let initiator_host = shield::site(source).unwrap_or_default();
+    // A navigation's page is the one it goes to.
+    let top_host = match kind {
+        None => host.clone(),
+        Some(_) => shield::site(top).unwrap_or_default(),
+    };
+    let method = CefString::from(&request.method())
+        .to_string()
+        .to_ascii_lowercase();
+    let rule_request = plugins::netrules::Request {
+        url,
+        host: &host,
+        initiator_host: &initiator_host,
+        top_host: &top_host,
+        resource_type: shield::plugin_lists::rule_type(kind),
+        method: &method,
+        // Typed, pasted or opened from outside: no other party is involved.
+        first_party: initiator_host.is_empty() || shield::same_site(url, source),
+    };
+    let verdict = shield::plugin_lists::verdict(&rule_request, top);
+    if verdict.block {
+        return true;
+    }
+    let removed: Vec<&str> = verdict
+        .headers
+        .iter()
+        .filter(|op| op.value.is_none())
+        .map(|op| op.header.as_str())
+        .collect();
+    if removed.contains(&"referer") {
+        request.set_referrer(Some(&CefString::from("")), ReferrerPolicy::NO_REFERRER);
+    }
+    if removed.iter().any(|h| *h != "referer") {
+        let mut headers = CefStringMultimap::new();
+        request.header_map(Some(&mut headers));
+        let mut kept = CefStringMultimap::new();
+        for (name, values) in headers {
+            if removed.contains(&name.to_ascii_lowercase().as_str()) {
+                continue;
+            }
+            for value in values {
+                kept.append(&name, &value);
+            }
+        }
+        request.set_header_map(Some(&mut kept));
+    }
+    for op in &verdict.headers {
+        if let Some(value) = &op.value {
+            request.set_header_by_name(
+                Some(&CefString::from(op.header.as_str())),
+                Some(&CefString::from(value.as_str())),
+                1,
+            );
+        }
+    }
+    if let Some(to) = &verdict.redirect {
+        request.set_url(Some(&CefString::from(to.as_str())));
+    }
+    false
 }
 
 /// The new tab page's photo (`error_page::PHOTO_URL`), part of the executable.

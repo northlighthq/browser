@@ -52,11 +52,72 @@ pub fn base(id: &str, version: &str) -> Value {
     })
 }
 
-/// `value` with `capabilities` set to these lists.
+/// `value` with `capabilities` set to these lists, and what some of them need to be
+/// listed: the scopes of `automation`, `page.rules` and `page.redirect`, a filter list
+/// for `shield.lists`, a rule file for `page.rules`, a content script's style sheet
+/// for `page.styles`, a content script's script for `page.scripts`, one for the page's
+/// own world and `page.scripts` (in the same list) for `page.scripts.main`, and
+/// `page.rules` (in the same list) for `page.redirect`.
 pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str]) -> Value {
+    let listed = |name: &str| required.contains(&name) || optional.contains(&name);
+    let mut required = required.to_vec();
+    let mut optional = optional.to_vec();
+    for (needing, needed) in [
+        ("page.redirect", "page.rules"),
+        ("page.scripts.main", "page.scripts"),
+    ] {
+        if listed(needing) && !listed(needed) {
+            if required.contains(&needing) {
+                required.push(needed);
+            } else {
+                optional.push(needed);
+            }
+        }
+    }
     value["capabilities"] = json!({ "required": required, "optional": optional });
-    if required.contains(&"automation") || optional.contains(&"automation") {
-        value["scopes"] = json!({ "automation": { "sites": ["shop.example", "*.shop.example"] } });
+    let mut scopes = serde_json::Map::new();
+    if listed("automation") {
+        scopes.insert(
+            "automation".to_string(),
+            json!({ "sites": ["shop.example", "*.shop.example"] }),
+        );
+    }
+    if listed("page.rules") || listed("page.redirect") {
+        scopes.insert("page.rules".to_string(), json!({ "sites": ["*"] }));
+        value["contributes"]["rule_resources"] =
+            json!([{ "id": "rules", "title": "Rules", "file": "rules.json", "enabled": true }]);
+    }
+    if listed("page.redirect") {
+        scopes.insert(
+            "page.redirect".to_string(),
+            json!({ "sites": ["video.example"] }),
+        );
+    }
+    if listed("shield.lists") {
+        value["contributes"]["filter_lists"] =
+            json!([{ "id": "ads", "title": "Ads and trackers", "file": "ads.txt" }]);
+    }
+    let mut content_scripts = Vec::new();
+    if listed("page.styles") {
+        content_scripts.push(json!(
+            { "matches": ["https://*.news.example/*", "https://mail.example/*"], "css": ["dark.css"] }
+        ));
+    }
+    if listed("page.scripts") || listed("page.scripts.main") {
+        content_scripts.push(json!(
+            { "matches": ["https://mail.example/*"], "js": ["translate.js"] }
+        ));
+    }
+    if listed("page.scripts.main") {
+        content_scripts.push(json!(
+            { "matches": ["https://mail.example/*"], "js": ["hook.js"], "world": "MAIN" }
+        ));
+    }
+    if !content_scripts.is_empty() {
+        value["contributes"]["content_scripts"] = Value::Array(content_scripts);
+    }
+    if !scopes.is_empty() {
+        value["scopes"] = Value::Object(scopes);
     }
     value
 }

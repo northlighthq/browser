@@ -45,7 +45,9 @@ use crate::layout::WidgetNode;
 use crate::placement::HostKind;
 use ipc::InstanceId;
 use ipc::codec::Attachment;
-use ipc::delivery::{Delivery, DeliveryKind, PlacedWidget, Start, Theme, WakeReason};
+use ipc::delivery::{
+    CommandContext, Delivery, DeliveryKind, PlacedWidget, Start, Theme, WakeReason,
+};
 use ipc::events::{Event, EventKind};
 use ipc::json::Json;
 use ipc::limits::PROTOCOL;
@@ -71,7 +73,7 @@ pub use widgets::{ActionPlace, MAX_UPDATES_PER_SECOND, ModalAction};
 
 pub use requests::{
     Carrier, FETCHES_AT_ONCE, FETCHES_PER_MINUTE, LOG_LINES_PER_SECOND, MAX_REFUSED_PER_MINUTE,
-    REQUEST_BURST, REQUESTS_PER_SECOND, STORAGE_PER_SECOND, STORE_DEBOUNCE,
+    PageMessage, REQUEST_BURST, REQUESTS_PER_SECOND, STORAGE_PER_SECOND, STORE_DEBOUNCE,
 };
 
 /// Fuel per invocation: about 50 ms of a Rust module on the reference machine

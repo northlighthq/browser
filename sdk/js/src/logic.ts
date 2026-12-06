@@ -18,6 +18,7 @@ import { diff } from "./patch.ts";
 import { isWidget, type Widget } from "./widget.ts";
 import type {
   CallResult,
+  CommandContext,
   Delivery,
   LogLevel,
   Method,
@@ -213,6 +214,22 @@ class Runtime {
       case "widget":
         this.widgetEvent(delivery);
         break;
+      case "page_message":
+        if (pageHandler === undefined) {
+          this.log("warn", "a content script sent a message: call onPageMessage for it");
+        } else {
+          pageHandler({ tab: delivery.tab, frame: delivery.frame, origin: delivery.origin, data: delivery.data });
+        }
+        break;
+      case "command": {
+        const handler = commands.get(delivery.command);
+        if (handler === undefined) {
+          this.log("warn", `no handler for command ${delivery.command}: call onCommand for it`);
+        } else {
+          handler(delivery.context, delivery.gesture);
+        }
+        break;
+      }
       default:
         this.log("warn", `the logic runtime has no use for a ${delivery.d} delivery`);
     }
@@ -696,6 +713,40 @@ class Runtime {
 
 let runtime: Runtime | undefined;
 
+/** What runs a command: its context fields (only those its menu entry receives) and
+ * the gesture token of the use, which requests that need a gesture take. */
+export type CommandHandler = (context: CommandContext, gesture: string) => void;
+
+const commands = new Map<string, CommandHandler>();
+
+/**
+ * Runs `handler` when the user uses `command`, one of the commands the manifest
+ * declares, from a menu entry, a hotkey or a notice button. A second call for the same
+ * command replaces the handler.
+ */
+export function onCommand(command: string, handler: CommandHandler): void {
+  commands.set(command, handler);
+}
+
+/** A message from one of the plugin's content scripts (`nl.post` there): the tab and
+ * frame it came from and the frame's origin, as the browser knows them. */
+export interface PageMessage {
+  tab: number;
+  frame: string;
+  origin: string;
+  data: string;
+}
+
+let pageHandler: ((message: PageMessage) => void) | undefined;
+
+/**
+ * Runs `handler` for each message of the plugin's content scripts (`page.scripts`). A
+ * second call replaces the handler.
+ */
+export function onPageMessage(handler: (message: PageMessage) => void): void {
+  pageHandler = handler;
+}
+
 /**
  * The runtime of a plugin's logic widgets; export its `start` and `handle` from the
  * plugin's module. `host` is the plugin host's global `nl` unless a test passes its own.
@@ -776,6 +827,24 @@ export const net = {
 /** A notice in the status area (`notify`). */
 export function notify(text: string): Promise<void> {
   return done(request({ req: "notify", text }));
+}
+
+/**
+ * Switches the browser to one of the plugin's own themes, by the id in its
+ * `theme.json` (`theme_apply`, capability `theme.apply`). At most 10 per minute.
+ */
+export function applyTheme(theme: string): Promise<void> {
+  return done(request({ req: "theme_apply", theme }));
+}
+
+/**
+ * Sends `data` (at most 16,384 characters) to the plugin's content scripts in tab
+ * `tab`, whose `nl.onMessage` listeners get it: in `frame` (as a `PageMessage` named
+ * it), or the top frame (`page_post`, capability `page.scripts`). Rejects with 404 when
+ * its scripts do not run there. At most 50 a second.
+ */
+export function postToPage(tab: number, data: string, frame?: string): Promise<void> {
+  return done(request({ req: "page_post", tab, data, ...(frame === undefined ? {} : { frame }) }));
 }
 
 /** Rejects an answer of another kind than the request's. */

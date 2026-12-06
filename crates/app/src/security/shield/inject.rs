@@ -383,8 +383,14 @@ fn mark_started(frame: &Frame, site: String, active: bool) {
 
 /// Browser: answers a renderer's request for rules ([`MSG_REQUEST`], [`MSG_CLASSES`]).
 /// Returns whether the message was one of ours. Runs on the UI thread; a lookup takes
-/// microseconds (hash lookups in the compiled engine).
-pub fn on_browser_message(browser: &Browser, frame: &Frame, message: &ProcessMessage) -> bool {
+/// microseconds (hash lookups in the compiled engine). `plugins` says whether plugins'
+/// lists apply to the browser (a tab that is not private).
+pub fn on_browser_message(
+    browser: &Browser,
+    frame: &Frame,
+    message: &ProcessMessage,
+    plugins: bool,
+) -> bool {
     let name = CefString::from(&message.name()).to_string();
     if name != MSG_REQUEST && name != MSG_CLASSES {
         return false;
@@ -422,28 +428,40 @@ pub fn on_browser_message(browser: &Browser, frame: &Frame, message: &ProcessMes
                 == Some(site.as_str())
         });
     let start_rules = if with_start {
-        super::cosmetic_rules(&url, &top)
+        super::cosmetic_rules(&url, &top, plugins)
     } else {
         Vec::new()
     };
     let class_rules = if name == MSG_CLASSES {
         let classes = cosmetic::tokens(strings_in(args.list(1)));
         let ids = cosmetic::tokens(strings_in(args.list(2)));
-        super::class_id_rules(&url, &top, &classes, &ids)
+        super::class_id_rules(&url, &top, &classes, &ids, plugins)
     } else {
         Vec::new()
     };
     // Shown in the site card (`shield::page_record`), once per frame that gets them.
     super::record_cosmetic(browser.identifier(), start_rules.len() + class_rules.len());
+    // Plugins' style sheets ride with the document-start rules (they are not the
+    // shield's, so they are not counted above).
+    let mut start_text = start_rules.join("\n");
+    if with_start && plugins {
+        let styles = super::plugin_lists::style_rules(&url, frame.is_main() == 1);
+        if !styles.is_empty() {
+            if !start_text.is_empty() {
+                start_text.push('\n');
+            }
+            start_text.push_str(&styles.join("\n"));
+        }
+    }
     // An empty answer to a document-start request is still sent: it tells the renderer
     // not to ask again at load end, and whether to scan the frame at all.
     if with_start || asked || !class_rules.is_empty() {
         send(frame, ProcessId::RENDERER, MSG_RULES, |args| {
             args.set_string(0, Some(&CefString::from(url.as_str())));
             args.set_bool(1, i32::from(with_start));
-            args.set_string(2, Some(&CefString::from(start_rules.join("\n").as_str())));
+            args.set_string(2, Some(&CefString::from(start_text.as_str())));
             args.set_string(3, Some(&CefString::from(class_rules.join("\n").as_str())));
-            args.set_bool(4, i32::from(super::filtering_active(&url, &top)));
+            args.set_bool(4, i32::from(super::filtering_active(&url, &top, plugins)));
             if with_scriptlets {
                 args.set_string(
                     5,

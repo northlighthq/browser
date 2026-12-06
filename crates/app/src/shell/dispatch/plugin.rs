@@ -1,5 +1,5 @@
 //! Plugin requests only the browser can carry out (notices, tabs, workspaces, the
-//! clipboard, the settings), on the UI thread. `plugin-io` checked the grants, the
+//! clipboard, the settings, the theme), on the UI thread. `plugin-io` checked the grants, the
 //! rates and any gesture before handing them here; this module checks what only the
 //! shell knows (the tab exists and is not private) and answers every request exactly
 //! once.
@@ -90,6 +90,21 @@ pub(in crate::shell) fn carry(
         PluginRequest::ClipboardWrite { text, .. } => {
             copy_text(w, text.as_str());
             CallResult::Ok(Response::Done {})
+        }
+        PluginRequest::ThemeApply { theme } => apply_theme(plugin, theme.as_str()),
+        PluginRequest::PagePost { tab, frame, data } => {
+            if !visible_tab(tab) {
+                return no_tab();
+            }
+            match super::super::page_scripts::post(
+                plugin,
+                tab,
+                frame.as_ref().map(|f| f.as_str()),
+                data.as_str(),
+            ) {
+                Ok(()) => CallResult::Ok(Response::Done {}),
+                Err(why) => refused(ErrorCode::NotFound, &why),
+            }
         }
         PluginRequest::SettingsOpen { .. } => {
             show_settings(w, true);
@@ -183,6 +198,32 @@ pub(in crate::shell) fn carry(
             ErrorCode::Unavailable,
             &format!("{} is not carried out by the browser", other.kind().name()),
         ),
+    }
+}
+
+/// Switches to `theme` when it is one of `plugin`'s own themes and in the gallery. An
+/// id outside the plugin's is refused before the gallery is looked at, so a plugin
+/// learns nothing of other themes; one that the user's own changes do not fit is
+/// refused as when the user chooses it.
+fn apply_theme(plugin: &str, theme: &str) -> CallResult {
+    if crate::installed::check_theme_id(plugin, theme).is_err() {
+        return refused(ErrorCode::Denied, "only the plugin's own themes");
+    }
+    if !with_shell(|s| s.themes.iter().any(|t| t.id == theme)) {
+        return refused(ErrorCode::NotFound, "no such theme of the plugin");
+    }
+    if with_shell(|s| s.theme == theme) {
+        return CallResult::Ok(Response::Done {});
+    }
+    match choose_theme(theme) {
+        Ok(()) => CallResult::Ok(Response::Done {}),
+        Err(e) => {
+            eprintln!("warning: plugin {plugin}: its theme {theme} was not applied: {e}");
+            refused(
+                ErrorCode::Invalid,
+                "the theme does not fit the user's changes",
+            )
+        }
     }
 }
 

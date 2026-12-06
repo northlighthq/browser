@@ -21,7 +21,7 @@ events and shield sections.
 | `browser.events` | Low | Theme, window focus, settings opened and closed, startup and shutdown, sidebar gestures | Install card |
 | `notify` | Low | Status-area notices, attributed | Install card |
 | `clipboard.write` | Low | Write text during a gesture on its own control | Install card |
-| `theme.apply` | Low | Apply the plugin's own themes or token overrides at run time, validated and guarded like any theme, rate-limited ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) | Install card |
+| `theme.apply` | Low | Switch to one of the plugin's own themes at run time (`theme_apply`), checked like the user's choice, at most 10 per minute; token overrides at run time are not available yet ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) | Install card |
 | `device.gamepad` | Low | Gamepad input, sampled by the browser from the UI page at a bounded rate ([ADR 0034](../adr/0034-system-capabilities-brokered-by-the-browser.md); input while the window is unfocused UNVERIFIED) | Install card |
 | `desktop.tray`, `desktop.notifications`, `desktop.media` | Low | A tray item, system notifications with buttons, an MPRIS player of its own (ADR 0034) | Install card |
 | `system.power`, `system.network`, `system.disk` | Low | Battery and power profile; online, metered and connectivity (never network names or addresses); free space of its granted folders' volumes and the download folder (ADR 0034) | Install card |
@@ -35,7 +35,8 @@ events and shield sections.
 | `device.midi` | Medium | One MIDI device, without system-exclusive messages (ADR 0034) | Per device, in the browser's chooser |
 | `desktop.shortcuts` | Medium | Global shortcuts through the desktop's portal (ADR 0034) | Per shortcut; the portal confirms the binding |
 | `desktop.autostart` | Medium | Start the browser with the session; never a plugin alone (ADR 0034) | A card when the plugin asks, during a gesture |
-| `page.styles` | Medium | Validated styles and element hiding on listed sites; reads nothing ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) | Install card, each site listed |
+| `shield.lists` | Medium | Filter lists from its package (Adblock syntax without scriptlets, style injection or rewriting options) that block requests and hide elements on every site, each off until the user turns it on in the plugin's settings; reads nothing (ADR 0035) | Install card, each list named |
+| `page.styles` | Medium | Validated styles and element hiding on the pages its content scripts' match patterns name; reads nothing ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) | Install card, each pattern listed, or "all sites" |
 | `page.rules` | Medium | Declarative request rules on listed sites: block, upgrade, same-site redirect, limited request header changes; never sees traffic (ADR 0035) | Install card, each site listed |
 | `tabs.origins` | High | Origin of each tab and navigation | Install card, emphasised |
 | `tabs.urls` | High | Full address and title of each tab and navigation; addresses can carry session tokens | Install card, emphasised |
@@ -53,7 +54,8 @@ events and shield sections.
 | `files.write` | Critical | Write files in one folder the user granted, within a quota; implies `files.read` there (ADR 0034) | Per folder, in the chooser and a card naming it |
 | `device.hid`, `device.serial` | Critical | One HID device (never keyboards, mice or security keys) or one serial device, through a helper holding only it (ADR 0034) | Per device, in the browser's chooser |
 | `capture.camera`, `capture.microphone` | Critical | Frames or audio from Chromium's own capture, at bounded rates, with an indicator (ADR 0034) | Install card, emphasised; per use a card, then the system's consent if it asks |
-| `page.scripts` | Critical | JavaScript from its package in an isolated world of its own on listed sites, messages to its logic through the browser, a per-tab indicator (ADR 0035) | Install card, emphasised, each site listed; "all sites" only as a grant option with hold-to-confirm |
+| `page.scripts` | Critical | JavaScript from its package in an isolated world of its own on the pages its content scripts' match patterns name, messages to its logic through the browser (`page_message`, `page_post`); never private tabs or protected containers; a per-tab indicator (not built yet) (ADR 0035) | Install card, emphasised, each pattern listed; patterns that reach all sites ask with hold-to-confirm |
+| `page.scripts.main` | Critical | With `page.scripts`: its entries marked `world: "MAIN"` run in the pages' own world on the pages their patterns name, where the pages see them and can change what they do; no way to its logic there; never private tabs or protected containers (ADR 0035, "Main-world scripts") | Install card, emphasised, each pattern listed; always hold-to-confirm (choosing sites one by one: not built yet) |
 | `automation` | Sensitive | Drive tabs as an agent within a site scope ([automation](automation.md)) | Hold-to-confirm |
 | `credentials.fill` | Sensitive | Ask the browser to fill saved logins through handles ([passwords](passwords.md)) | Hold-to-confirm |
 | `credentials.provide` | Sensitive | Be a credential source in the browser's login dropdown; learns an origin only when the user opens the dropdown there; hands over a secret once per fill (ADR 0034) | Hold-to-confirm |
@@ -104,7 +106,8 @@ Some capabilities carry options chosen at grant time and shown on the sheet:
 | `files.read`, `files.write` | `folder` | chosen in the chooser | The granted folder; refused for `/`, the home directory itself, system directories, the profile and other programs' configuration folders (ADR 0034) |
 | `files.write` | `quota_mib` | 100 | Bytes the plugin may write in that folder |
 | `net:lan` | `host` | confirmed in the card | An address with port in a private, unique-local or link-local range, or an mDNS device; the TLS certificate seen in the card is pinned |
-| `page.styles`, `page.rules`, `page.redirect`, `page.scripts` | `sites` | the sites the manifest lists | Exact hosts or `*.` suffixes, or all sites (`"*"`): allowed in the manifest for `page.styles` and `page.rules`, never for `page.redirect`, and for `page.scripts` only as the user's choice on the grant, with hold-to-confirm, never the default |
+| `page.rules`, `page.redirect` | `sites` | the sites the manifest lists | Exact hosts or `*.` suffixes, or all sites (`"*"`): allowed for `page.rules`, never for `page.redirect` |
+| `page.styles`, `page.scripts` | `matches` | the content scripts' match patterns | Chrome match patterns (`package::pattern`); a host of `*` reaches all sites, which for `page.scripts` is only the user's choice on the grant, with hold-to-confirm, never the default |
 | `page.scripts` | `containers` | none | Protected containers where its scripts may run; off for each until the user turns it on |
 | `program:<id>` | `max_runtime_s` | the declared value | Wall-clock limit per run, at most 3,600 |
 

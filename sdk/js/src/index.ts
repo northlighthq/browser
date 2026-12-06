@@ -62,6 +62,10 @@ export {
 } from "./core.ts";
 export { widget, type RenderContext, type Widget, type WidgetDefinition } from "./widget.ts";
 export {
+  applyTheme,
+  onPageMessage,
+  postToPage,
+  type PageMessage,
   closeModal,
   getConfig,
   log,
@@ -73,9 +77,11 @@ export {
   notify,
   request,
   RequestError,
+  onCommand,
   storage,
   tabs,
   type Answer,
+  type CommandHandler,
   type Host,
   type Plugin,
 } from "./logic.ts";

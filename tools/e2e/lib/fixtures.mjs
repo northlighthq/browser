@@ -154,6 +154,11 @@ const pages = {
     fetch("/e2e-ad-ping?probe=1", { method: "POST" }).then(() => { ad = "loaded"; }, () => { ad = "blocked"; });
     const shown = () => ["generic", "attribute", "site"].filter((id) => getComputedStyle(document.getElementById(id)).display !== "none");
     setInterval(() => { document.title = "probe ad=" + ad + " shown=" + (shown().join(",") || "none"); }, 100);</script>`,
+  // What the capabilities fixture plugin's list and rules act on (checks/plugin-capabilities.mjs):
+  // an element its list hides; the pings and the header echo are fetched by the check.
+  "/plugin-lists.html": `<!doctype html><title>Fixture Plugin Lists</title>
+    <div id=plugin-hidden class=e2e-plugin-hide>hide me</div><div id=plugin-shown>keep me</div>
+    <div id=plugin-styled>styled</div>`,
   // An image to copy from the page menu and a field to paste it into: the paste reports
   // the size of the image it carries in the title (checks/menus.mjs).
   "/image.html": `<!doctype html><title>Fixture Image</title><style>body{margin:0}img{display:block;width:120px;height:80px;margin:12px;image-rendering:pixelated}</style>
@@ -434,9 +439,45 @@ export const server = createServer((req, res) => {
     res.end(pages["/keys.html"].replace("<title>Fixture Keys</title>", "<title>Fixture Keys CSP</title>"));
     return;
   }
+  if (path === "/e2e-plugin-ping" || path === "/e2e-rule-ping") {
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    res.end("ping");
+    return;
+  }
+  if (path === "/e2e-echo-header") {
+    // The header the fixture plugin's rule sets, or "none".
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    res.end(String(req.headers["x-e2e-plugin"] ?? "none"));
+    return;
+  }
   if (req.url.startsWith("/e2e-ad-ping")) {
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("ping");
+    return;
+  }
+  if (req.url === "/plugin-script.html") {
+    // A page with a global of its own and a frame from another site (localhost), for
+    // the capabilities fixture's content script; the frame's load is noted.
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Fixture Plugin Script</title>
+      <script>window.pageSecret = "page"; window.frameLoaded = 0;</script><p id=s>script</p>
+      <iframe onload="window.frameLoaded = 1" src="http://localhost:${server.address().port}/plugin-script.html?frame"></iframe>`);
+    return;
+  }
+  if (req.url === "/plugin-main.html") {
+    // For the capabilities fixture's script in the page's own world: a policy that
+    // refuses `eval` and inline scripts and requires Trusted Types.
+    res.writeHead(200, {
+      "content-type": "text/html",
+      "cache-control": "no-store",
+      "content-security-policy": "script-src 'self'; require-trusted-types-for 'script'",
+    });
+    res.end(`<!doctype html><title>Fixture Plugin Main World</title><p id=m>main</p>`);
+    return;
+  }
+  if (req.url === "/plugin-script.html?frame") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Fixture Plugin Script Frame</title><p>frame</p>`);
     return;
   }
   if (req.url === "/xframe.html") {

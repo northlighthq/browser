@@ -1,0 +1,15 @@
+[
+  {
+    "id": 1,
+    "action": { "type": "block" },
+    "condition": { "urlFilter": "/e2e-rule-ping^" }
+  },
+  {
+    "id": 2,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [{ "header": "x-e2e-plugin", "operation": "set", "value": "yes" }]
+    },
+    "condition": { "urlFilter": "/e2e-echo-header^" }
+  }
+]

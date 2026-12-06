@@ -53,6 +53,11 @@ enum UiCard<'a> {
         epoch: u32,
         #[cfg_attr(test, ts(type = "number"))]
         arming_ms: u64,
+        /// Plugins whose content scripts run on the field's site and can read what is
+        /// filled; with any, a login is filled only when chosen twice.
+        readers: Vec<&'a str>,
+        /// The row chosen once, which fills when chosen again.
+        confirm: Option<usize>,
     },
     /// A save the user asked for: under way, done, or failed (with why).
     Saved {
@@ -493,6 +498,8 @@ pub(super) fn send_card() {
                 ),
                 epoch: d.epoch,
                 arming_ms: ARMING_MS,
+                readers: d.readers.iter().map(String::as_str).collect(),
+                confirm: d.confirm,
             },
         };
         Some(serde_json::to_string(&UiPasswordCard {

@@ -160,8 +160,13 @@ pub const RESPONSIBILITY: &str = "You are responsible for what you allow this pl
      You can stop it at any time and remove this permission in Settings.";
 
 fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -> HoldSheet {
+    // `page.scripts` is held only when its scripts reach every site.
+    let sites = match Capability::from_name(capability) {
+        Some(Capability::PageScripts) => Some(&Sites::All),
+        _ => sites,
+    };
     let scope = match sites {
-        Some(Sites::All) => vec!["all sites".to_string()],
+        Some(Sites::All) => vec![ALL_SITES.to_string()],
         Some(Sites::Listed(list)) => list.iter().map(site_text).collect(),
         None => Vec::new(),
     };
@@ -173,6 +178,24 @@ fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -
                 .to_string(),
             "An agent can make purchases, send messages and change settings on these \
              sites as you."
+                .to_string(),
+        ),
+        Some(Capability::PageScripts) => (
+            format!("Let {plugin} run its scripts on every site?"),
+            format!(
+                "{plugin} will be able to read and change everything you see on every \
+                 site, including what you type"
+            ),
+            "Its scripts can send what they read anywhere the pages themselves could.".to_string(),
+        ),
+        Some(Capability::PageScriptsMain) => (
+            format!("Let {plugin} run scripts inside the pages' own code?"),
+            format!(
+                "{plugin}'s scripts marked for the page's own world will run as part of the \
+                 pages its install card lists, and can do anything those pages can"
+            ),
+            "Those pages can see these scripts and change what they do, and the scripts \
+             can act as the pages, including with what you type there."
                 .to_string(),
         ),
         Some(Capability::CredentialsFill) => (
@@ -221,13 +244,37 @@ pub fn text(capability: Capability) -> &'static str {
         Capability::WorkspacesWrite => "Create, rename and restyle workspaces and groups",
         Capability::NetUser => "Connect to hosts you enter in its settings",
         Capability::OmniboxKeyword => "Read what you type in the address bar after its keyword",
+        Capability::ShieldLists => {
+            "Offer filter lists that block requests and hide parts of pages on every site, \
+             each off until you turn it on; reads nothing"
+        }
+        Capability::PageRules => {
+            "Block, upgrade or redirect requests and change some request headers by fixed \
+             rules on the sites listed; never sees your traffic"
+        }
+        Capability::PageStyles => {
+            "Change how the pages listed look and hide parts of them; reads nothing and runs \
+             no code"
+        }
         Capability::TabsOrigins => "See which sites your tabs show",
         Capability::TabsUrls => "See the full addresses and titles of your tabs",
         Capability::HistoryRead => "See the pages you visited in this session",
         Capability::DownloadsRead => "See your downloads: names, sizes and where they came from",
         Capability::ShieldRead => "See what was blocked on your pages",
         Capability::UiHtml => "Draw parts of the browser it replaces with its own web page",
+        Capability::PageRedirect => {
+            "Redirect requests from the sites listed to its own server, which then learns \
+             that you visited them"
+        }
         Capability::PageRead => "Read the page you use it on, once each time you use it",
+        Capability::PageScripts => {
+            "Run its scripts on the pages listed; they can read and change what you see \
+             there, including what you type"
+        }
+        Capability::PageScriptsMain => {
+            "Run some of its scripts inside the pages' own code on the pages listed, where \
+             the pages can see and change them"
+        }
         Capability::ClipboardRead => "Read the clipboard when you click its controls",
         Capability::Automation => "Control your browser as an agent on the sites it lists",
         Capability::CredentialsFill => "Sign you in with your saved passwords, without seeing them",
@@ -244,6 +291,9 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
         Capability::DownloadsRead => Some("your downloads"),
         Capability::ShieldRead => Some("what was blocked on your pages"),
         Capability::PageRead => Some("the pages you use it on"),
+        Capability::PageScripts | Capability::PageScriptsMain => {
+            Some("what you see on the pages its scripts run on")
+        }
         Capability::ClipboardRead => Some("your clipboard"),
         Capability::Automation => Some("the pages it acts on"),
         Capability::BrowserEvents
@@ -256,9 +306,39 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
         | Capability::WorkspacesWrite
         | Capability::NetUser
         | Capability::OmniboxKeyword
+        | Capability::ShieldLists
+        | Capability::PageRules
+        | Capability::PageStyles
+        | Capability::PageRedirect
         | Capability::UiHtml
         | Capability::CredentialsFill => None,
     }
+}
+
+/// What a context field a menu entry receives is, in plain words.
+pub fn field_text(field: &str) -> &'static str {
+    match field {
+        "link.url" => "the link's address",
+        "selection.text" => "the selected text",
+        "page.url" => "the page's address",
+        "tab.id" => "which tab it is",
+        "image.url" => "the image's address",
+        // The manifest parser accepts only the fields above.
+        _ => "data from the page",
+    }
+}
+
+/// A menu entry on the card: its title, and what it gets when chosen.
+fn menu_entry_text(entry: &package::manifest::MenuContribution) -> String {
+    if entry.receives.is_empty() {
+        return entry.title.clone();
+    }
+    let fields: Vec<&str> = entry.receives.iter().map(|f| field_text(f)).collect();
+    format!(
+        "{} (gets {} when you choose it)",
+        entry.title,
+        join(&fields)
+    )
 }
 
 /// A grade as the card and the settings name it.
@@ -312,6 +392,26 @@ pub fn trust_sentence(plugin: &str, piece: Piece) -> String {
         .to_string()
 }
 
+/// The pages content scripts apply to, for a card line: "all sites" when a pattern
+/// reaches every site, otherwise each pattern once, as written.
+/// How the card names a scope that reaches every site.
+const ALL_SITES: &str = "all sites";
+
+fn patterns_text<'a>(
+    scripts: impl Iterator<Item = &'a package::manifest::ContentScript>,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for pattern in scripts.flat_map(|c| &c.matches) {
+        if pattern.is_all_sites() {
+            return vec![ALL_SITES.to_string()];
+        }
+        if !out.iter().any(|p| p == pattern.as_str()) {
+            out.push(pattern.as_str().to_string());
+        }
+    }
+    out
+}
+
 fn site_text(site: &Site) -> String {
     match site {
         Site::Host(host) => host.clone(),
@@ -328,6 +428,26 @@ fn join(items: &[&str]) -> String {
     }
 }
 
+/// Whether granting `capability` to the plugin of `manifest` is asked on a
+/// hold-to-confirm sheet, on the install card and when it is granted later: every
+/// sensitive capability, `page.scripts.main` always, and `page.scripts` when its
+/// scripts reach every site (ADR 0035, "Sites").
+pub fn asks_with_hold(capability: Capability, manifest: &Manifest) -> bool {
+    match capability {
+        Capability::PageScriptsMain => true,
+        Capability::PageScripts => patterns_text(
+            manifest
+                .contributes
+                .content_scripts
+                .iter()
+                .filter(|c| !c.js.is_empty()),
+        )
+        .iter()
+        .any(|p| p == ALL_SITES),
+        _ => capability.grade() == Grade::Sensitive,
+    }
+}
+
 /// Builds the install card of `manifest`, with the facts about its key.
 pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
     let theme_only = manifest.is_theme_only();
@@ -340,6 +460,18 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
     let mut readers: Vec<&'static str> = Vec::new();
     let mut hosts: Vec<String> = Vec::new();
     let mut holds = Vec::new();
+    let script_patterns = patterns_text(
+        manifest
+            .contributes
+            .content_scripts
+            .iter()
+            .filter(|c| !c.js.is_empty()),
+    );
+    let lists_scripts = manifest
+        .required
+        .iter()
+        .chain(&manifest.optional)
+        .any(|c| matches!(c, Listed::Named(n) if n == Capability::PageScripts.name()));
     for (listed, required) in listed {
         let (grade, line) = match listed {
             Listed::Net(host) => {
@@ -363,22 +495,52 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                 if capability == Capability::NetUser {
                     hosts.push("hosts you enter in its settings".to_string());
                 }
+                // `page.scripts` has a sentence of its own, below.
                 if capability.grade() >= Grade::High
+                    && !matches!(
+                        capability,
+                        Capability::PageScripts | Capability::PageScriptsMain
+                    )
                     && let Some(what) = reads(capability)
                 {
                     readers.push(what);
                 }
-                let sensitive = capability.grade() == Grade::Sensitive;
+                let sensitive = asks_with_hold(capability, manifest);
                 if sensitive && required {
                     holds.push(HoldItem::Capability {
                         capability: name.clone(),
                     });
                 }
-                let details = match (capability, &manifest.automation_sites) {
-                    (Capability::Automation, Some(Sites::All)) => vec!["all sites".to_string()],
-                    (Capability::Automation, Some(Sites::Listed(sites))) => {
-                        sites.iter().map(site_text).collect()
-                    }
+                let scope = match capability {
+                    Capability::Automation => manifest.automation_sites.as_ref(),
+                    Capability::PageRules => manifest.rules_sites.as_ref(),
+                    Capability::PageRedirect => manifest.redirect_sites.as_ref(),
+                    _ => None,
+                };
+                let details = match (capability, scope) {
+                    (_, Some(Sites::All)) => vec!["all sites".to_string()],
+                    (_, Some(Sites::Listed(sites))) => sites.iter().map(site_text).collect(),
+                    (Capability::ShieldLists, None) => manifest
+                        .contributes
+                        .filter_lists
+                        .iter()
+                        .map(|list| list.title.clone())
+                        .collect(),
+                    (Capability::PageStyles, None) => patterns_text(
+                        manifest
+                            .contributes
+                            .content_scripts
+                            .iter()
+                            .filter(|c| !c.css.is_empty()),
+                    ),
+                    (Capability::PageScripts, None) => script_patterns.clone(),
+                    (Capability::PageScriptsMain, None) => patterns_text(
+                        manifest
+                            .contributes
+                            .content_scripts
+                            .iter()
+                            .filter(|c| c.world == package::manifest::World::Main),
+                    ),
                     _ => Vec::new(),
                 };
                 (
@@ -409,6 +571,16 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
         .collect();
 
     let mut sentences = Vec::new();
+    if lists_scripts {
+        // Always shown: a content script can send what it reads anywhere the page could,
+        // whatever hosts the plugin lists (ADR 0035, "The honest limit").
+        let sites: Vec<&str> = script_patterns.iter().map(String::as_str).collect();
+        sentences.push(format!(
+            "{} can read and change what you see on {} and can send it anywhere.",
+            manifest.name,
+            join(&sites)
+        ));
+    }
     if !readers.is_empty() && !hosts.is_empty() {
         let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
         sentences.push(format!(
@@ -469,10 +641,10 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
         "Commands",
         c.commands.iter().map(|x| x.title.as_str()).collect(),
     );
-    add(
-        "Menu entries",
-        c.menus.iter().map(|m| m.title.as_str()).collect(),
-    );
+    // Each menu entry with the page data it gets when chosen, which is consented to
+    // here: nothing else of a menu's subject ever reaches the plugin.
+    let entries: Vec<String> = c.menus.iter().map(menu_entry_text).collect();
+    add("Menu entries", entries.iter().map(String::as_str).collect());
     add(
         "Suggested shortcuts",
         c.hotkeys.iter().map(|h| h.suggested.as_str()).collect(),

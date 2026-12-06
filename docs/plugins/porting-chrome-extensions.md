@@ -15,7 +15,7 @@ and says that extensions cannot be installed.
 |---|---|---|
 | `manifest.json` | `plugin.json` ([packages](packages.md)) | Signed package, publisher key pinned |
 | Background service worker | WASM logic, event-driven, unloaded when idle | Same lifecycle idea; Rust (or another language) instead of JavaScript; no DOM, no `fetch` of its own |
-| Content scripts | `page.scripts`, `page.styles` | Proposed in ADR 0035: scripts from the package in an isolated world per plugin on listed sites, messages to the logic through the browser; CSS as validated rules. Until implemented: `page.read` after a gesture, or the automation API |
+| Content scripts | `contributes.content_scripts` with `page.styles`, `page.scripts` | Chrome's entry shape (`matches`, `exclude_matches`, `css`, `js`, `run_at`, `world`, `all_frames`) with a stricter match-pattern subset (no ports, IP addresses or `file:`); style sheets work, checked against a property and function allowlist (ADR 0035). Scripts run in an isolated world per plugin; `chrome.runtime.sendMessage` and `onMessage` become `nl.post(text)` and `nl.onMessage(listener)` in the script and `page_message` and `page_post` in the logic; `world: "MAIN"` runs in the page's own world with `page.scripts.main`, each file as the body of a function (its top-level declarations do not become page globals) and without `nl`: talk through the isolated script with `window.postMessage`, as in Chrome |
 | Action button and popup | `titlebar.trailing` or `footer` icon opening a modal or `sidebar.panel` | Component trees instead of HTML |
 | Side panel | `sidebar.panel` | |
 | Options page | Settings schema ([events-and-contributions](events-and-contributions.md), section 4) | No custom HTML |
@@ -42,7 +42,7 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `storage.sync`, `storage.managed` | none | | No sync; policy is the browser's |
 | `alarms` | same | `timer_set` | Minimum 60 s |
 | `notifications` | partial | `notify` | Status-area notices, no system notifications |
-| `contextMenus` | different | Declarative `contributes.menus` with `when` predicates | Menus are data; no dynamic `create` at run time (open question) |
+| `contextMenus` | different | Declarative `contributes.menus` with `when` predicates and `receives` (the clicked link, image, selection, page address or tab); `onCommand` in the SDK | Menus are data; no dynamic `create` at run time (open question); `documentUrlPatterns` becomes a `when` predicate; never in private tabs |
 | `commands` | same | `contributes.hotkeys` (suggested, confirmed by the user) | Reserved chords |
 | `omnibox` | same | `omnibox.keyword`, `omnibox_suggestions` | |
 | `action`, `browserAction`, `pageAction` | different | Widgets in `titlebar.*`, `footer`, `omnibox.trailing` | Badges up to 3 characters |
@@ -51,8 +51,8 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `history` | partial | `history_query` | Session history only (the browser keeps no history on disk) |
 | `bookmarks` | none | | No bookmark API yet |
 | `cookies` | none | | Never available |
-| `webRequest`, `declarativeNetRequest`, `proxy` | partial (proposed) | `page.rules`, `page.redirect` (ADR 0035) | Declarative rules only, no substitution into redirect targets, no response headers; no `webRequest` or `proxy` |
-| `scripting`, `tabs.executeScript`, `userScripts` | partial (proposed) | `page.scripts` declared in the manifest (ADR 0035) | No code injected at run time; scripts come from the package |
+| `webRequest`, `declarativeNetRequest`, `proxy` | partial | `contributes.rule_resources` with `page.rules` and `page.redirect` (ADR 0035); filter lists in Adblock syntax with `shield.lists` | `rule_resources` keeps Chrome's `id`, `enabled` and rule shape (`path` is `file`, plus a `title` for the switch); `urlFilter`, domains, resource types, methods and `domainType` match as in Chrome; no `regexFilter`, `transform`, substitution into redirect targets, response headers, `allowAllRequests` or dynamic and session rules; host permissions become `scopes["page.rules"]`; no `webRequest` or `proxy` |
+| `scripting`, `tabs.executeScript`, `userScripts` | partial | `page.scripts` declared in the manifest (ADR 0035) | No code injected at run time; scripts come from the package |
 | `identity` (OAuth) | none | `net_fetch` with a device-code flow the user completes | Open question |
 | `i18n` | none | | Open question |
 | `offscreen`, `debugger`, `devtools.*` | none | | No DevTools access; the plugin inspector is the browser's |

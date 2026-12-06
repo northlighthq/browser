@@ -154,7 +154,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
             return Ok(());
         }
     };
-    let mut client = TabClient::new();
+    let mut client = TabClient::new(session.private_id().is_none());
     let mut delegate = TabViewDelegate::new(id);
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.

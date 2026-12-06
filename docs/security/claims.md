@@ -366,6 +366,25 @@ the end-to-end checks are in `tools/e2e/checks/widgets.mjs`, with the fixture pl
 | A plugin cannot update more than 50 times a second. | Verified | `supervisor::tests::widgets::more_than_fifty_updates_within_a_second_are_refused` |
 | Bound values are drawn with control and bidi characters replaced and within the text limit. | Verified (data sources are not fetched yet) | `resolve::tests::bound_text_has_unsafe_characters_replaced_and_is_cut_to_the_limit` |
 
+## Plugins that modify pages (`docs/adr/0035-plugins-that-modify-pages.md`)
+
+Content scripts, as far as this step builds them. Unit tests: `cargo test -p plugins --lib
+scripts` (the prologue runs under Node), `cargo test -p package`; the end-to-end checks
+are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture plugin.
+
+| Claim | Status | Proof |
+|---|---|---|
+| A plugin's content script runs only in documents its match patterns name: the prologue's matcher agrees with the browser's on every pattern and address of the test table, and no script file can end the check and run outside it. | Verified | `scripts::tests::the_prologue_matches_addresses_exactly_as_match_patterns_do`, `scripts::tests::plugin_code_cannot_escape_the_check`, `scripts::tests::exclusions_and_frames_decide_as_the_entry_says` |
+| The page's main world sees neither the script's globals, `nl`, the dispatch function nor the binding, and the script does not see the page's globals. | Verified (end to end) | "a plugin's content script runs in its own world only while granted, talks to its logic, and never in private tabs" |
+| A message reaches the plugin only from a context of its own world in the tab's sessions, from a document of an origin its patterns name, at most 16,384 characters and 50 a second per tab, with the tab, frame and origin the browser mapped. | Verified | `scripts::tests::messages_carry_the_frame_and_origin_devtools_gave_their_context`, `scripts::tests::a_tab_sends_at_most_fifty_messages_a_second` |
+| The sessions send only the methods of `plugins::scripts::METHODS`; a worker that attaches is let run and detached at once. | Verified | `scripts::tests::sessions_send_only_allowed_methods_in_order`, `scripts::tests::frames_are_set_up_and_other_targets_released` |
+| Content scripts never run in private tabs, and stop with the next document once the grant is revoked. | Verified (end to end) | "a plugin's content script runs in its own world only while granted, talks to its logic, and never in private tabs" |
+| Content scripts never run in protected containers. | Verified (code path only) | `page_scripts::eligible` refuses them; no end-to-end check |
+| A plugin's script for the page's own world runs only with `page.scripts.main` granted, only in documents its patterns name (the same matcher; no file of its own can end the check; another plugin's main-world script that ran earlier in the same document can change the built-ins the check uses, see ADR 0035), never in private tabs, and stops from the next document once revoked; the page's world gets no `nl`, binding or dispatch function. | Verified | `scripts::tests::the_prologue_matches_addresses_exactly_as_match_patterns_do`, `scripts::tests::main_world_code_cannot_escape_the_check_and_gets_no_way_to_the_plugin`, `scripts::tests::main_world_entries_get_a_script_of_their_own_and_count_where_their_patterns_reach`; end to end: "a plugin's script for the page's own world runs there only with page.scripts.main, under a policy that refuses eval, and never in private tabs" |
+| `page.scripts.main`, and `page.scripts` with scripts on every site, are asked for on a hold-to-confirm sheet, on the install card and when an installed plugin is granted them later. | Verified (the later grant: code path only, `plugin_install::grant` with `card::asks_with_hold`; no end-to-end check) | `consent::card::tests::page_scripts_in_the_pages_own_world_always_need_a_hold_and_list_their_sites`, `consent::card::tests::grants_ask_with_a_hold_for_sensitive_capabilities_main_world_and_scripts_everywhere` |
+| A content script cannot send what it reads out of the page. | Not claimed | ADR 0035, "The honest limit" |
+| A page cannot tamper with a plugin's script in its own world. | Not claimed | ADR 0035, "Main-world scripts" |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

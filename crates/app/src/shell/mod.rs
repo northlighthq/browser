@@ -164,6 +164,8 @@ mod importer;
 mod inspector;
 mod installation;
 mod link_hints;
+#[cfg(target_os = "linux")]
+mod page_scripts;
 mod page_zoom;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
@@ -364,6 +366,8 @@ pub fn open(
         s.caret_browsing_ask = prefs.caret_browsing_ask;
         restore_vim(s, &prefs);
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
+        // Validated by `Settings::sanitized`.
+        s.plugin_lists = prefs.plugin_lists.clone();
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
         // Validated by `Settings::sanitized`; the startup code applied the same features,

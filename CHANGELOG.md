@@ -34,6 +34,34 @@ All notable changes to this project are documented in this file. The format is b
   focuses the address bar and t opens a tab. Keys never act while typing in a field,
   while a page is fullscreen, or when the page handles the key itself; i passes every
   key to the page until Escape. Each key can be changed or removed in the settings.
+- Plugins' context menu entries: an entry a plugin's manifest declares appears in the
+  page, link, image, selection, tab and other menus it names, after the browser's own
+  entries in a section of its own (more than two entries of one plugin go into a
+  submenu named after it). Choosing it runs the plugin's command with only the page
+  data the entry declared it receives, such as the link's address or the selected
+  text, which the install card lists per entry. Private tabs' menus never show plugin
+  entries.
+- Plugins can offer filter lists and request rules. A filter list blocks requests and
+  hides page elements on every site; each is off until you turn it on in the plugin's
+  settings, and lists may not run scripts in pages or rewrite them. Request rules
+  block, upgrade or redirect requests and change some request headers on the sites the
+  install card lists; you can switch each rule file off. Neither applies in private
+  tabs, on sites where you allowed ads, or once you revoke the plugin's permission.
+- Plugins can restyle pages: a plugin allowed to change how pages look adds its own
+  style sheets (colours, fonts, sizes, hiding elements) to the pages its install card
+  lists. The sheets cannot load anything, insert text or read what you type, and never
+  apply in private tabs.
+- Plugins can run their own scripts on the pages their install card lists, each
+  plugin's in a world of its own that the page cannot see into; the scripts talk to the
+  plugin only through the browser. Scripts that would run on every site are asked for
+  with a hold to confirm. They never run in private tabs or protected containers, and
+  revoking the permission stops them from the next page. Where a plugin's script runs,
+  the login dropdown says that it can read what is filled, and a login fills only when
+  chosen a second time. Scripts a plugin runs inside the pages' own code need a
+  permission of their own, always asked for with a hold to confirm.
+- Plugins allowed to switch themes can switch the browser to one of their own themes,
+  at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
+  plugins loaded from a folder for development now appear in the theme gallery.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.

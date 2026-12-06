@@ -1,0 +1,506 @@
+// What plugins add to the browser beyond widgets: context menu entries, filter lists,
+// request rules, page scripts and themes, with the capabilities fixture plugin
+// (tools/e2e/fixtures/capabilities-plugin, loaded with --load-plugin on every launch).
+// The plugin logs every delivery as "plugin <id> log info: delivery <json>".
+//
+// Order: anywhere after the window is up. Each check closes the tabs it opened and
+// revokes what it granted; the menu checks need /menu.html of the fixture server. Linux
+// only (plugin hosts).
+
+import { origin, loginUrl, loginUser, loginPassword } from "../lib/fixtures.mjs";
+import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, capabilitiesPluginId } from "../lib/harness.mjs";
+import { centerOf, rightClick, leftClick } from "../lib/input.mjs";
+import { drawnPassword, clickInPasswordCard, passwordCardGone } from "./passwords.mjs";
+import { findItem, labelsOf, openMenu, menuClosed, surfaceAway, chooseItem } from "../lib/surface.mjs";
+
+const LOG = `plugin ${capabilitiesPluginId} log info: delivery `;
+
+/** The deliveries the plugin logged since `from`, parsed. */
+const deliveriesSince = (from) => stderr.slice(from).split("\n")
+  .filter((l) => l.startsWith(LOG))
+  .map((l) => JSON.parse(l.slice(LOG.length)));
+
+/** The command deliveries since `from`, once there is one for `command`. */
+const commandSince = (from, name) => waitFor(`a ${name} command delivery`, () =>
+  deliveriesSince(from).find((d) => d.d === "command" && d.command === name), 15000);
+
+async function ok(cmd) {
+  const result = await command(cmd);
+  if (typeof result === "string" && result.startsWith("ERR")) throw new Error(`${cmd.cmd}: ${result}`);
+  return result;
+}
+
+/** Opens `url` in a new tab (a private one with `privately`) and its DevTools session. */
+async function openPage(url, privately = false) {
+  const active = async () => { const s = await uiState(); return s.tabs.find((t) => t.id === s.active); };
+  if (privately) {
+    await ok({ cmd: "new_private_tab" });
+    await waitFor("private tab active", async () => (await active())?.session.kind === "private");
+    await ok({ cmd: "navigate", input: url });
+  } else {
+    await ok({ cmd: "open_tab", url });
+  }
+  const tab = await waitFor(`${url} shown`, async () => { const t = await active(); return t?.url === url && t; });
+  const target = await waitFor(`${url} target`, async () => (await targets()).find((x) => x.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+  return { tab, page };
+}
+
+async function closePage({ tab, page }) {
+  page.close();
+  await ok({ cmd: "close_tab", id: tab.id });
+  await waitFor(`tab ${tab.id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === tab.id));
+}
+
+const fixtureEntries = (items) => labelsOf(items).filter((l) => l.startsWith("Fixture:") || l === "Capabilities fixture");
+
+export const menuEntryDelivers = check("a plugin's menu entry appears after the browser's and delivers only what it receives", async () => {
+  const opened = await openPage(`${origin}/menu.html`);
+  try {
+    const { page } = opened;
+    // A link: the entry is in its own section, last, and the command gets the link's
+    // address and nothing it did not declare (no page address, no tab).
+    let mark = stderr.length;
+    await rightClick(page, await centerOf(page, "#l"));
+    let menu = await openMenu("link");
+    const labels = labelsOf(menu.items);
+    if (labels[labels.length - 1] !== "Fixture: save link") throw new Error(`not last: ${JSON.stringify(labels)}`);
+    if (menu.items[menu.items.length - 2]?.kind !== "separator") throw new Error("no section of its own");
+    await chooseItem(menu, "Fixture: save link");
+    await surfaceAway();
+    let delivery = await commandSince(mark, "save-link");
+    const context = delivery.context;
+    if (context["link.url"] !== `${origin}/two.html`) throw new Error(`link: ${JSON.stringify(delivery)}`);
+    if (Object.keys(context).some((k) => k !== "link.url")) throw new Error(`more than declared: ${JSON.stringify(context)}`);
+    if (typeof delivery.gesture !== "string" || !delivery.gesture) throw new Error("no gesture token");
+
+    // A selection: the full selected text.
+    mark = stderr.length;
+    await page.eval("getSelection().selectAllChildren(document.getElementById('p')); true");
+    await rightClick(page, await centerOf(page, "#p"));
+    menu = await openMenu("selection");
+    if (findItem(menu.items, "Fixture: save link")) throw new Error("the link entry in a selection menu");
+    await chooseItem(menu, "Fixture: quote");
+    await surfaceAway();
+    delivery = await commandSince(mark, "quote");
+    if (JSON.stringify(delivery.context) !== JSON.stringify({ "selection.text": "plain words" })) {
+      throw new Error(`selection: ${JSON.stringify(delivery.context)}`);
+    }
+    await page.eval("getSelection().removeAllRanges(); true");
+
+    // The tab's own menu in the sidebar: the tab and its address.
+    mark = stderr.length;
+    const id = opened.tab.id;
+    await ui.eval(`document.querySelector('.tab[data-id="${id}"]').dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 })); true`);
+    menu = await openMenu("tab");
+    await chooseItem(menu, "Fixture: note tab");
+    await surfaceAway();
+    delivery = await commandSince(mark, "tab-note");
+    if (delivery.context["tab.id"] !== id || delivery.context["page.url"] !== `${origin}/menu.html`) {
+      throw new Error(`tab: ${JSON.stringify(delivery.context)}`);
+    }
+  } finally {
+    await closePage(opened);
+  }
+});
+
+export const noMenuEntryInPrivateTabs = check("a private tab's menus show no plugin entry", async () => {
+  const opened = await openPage(`${origin}/menu.html`, true);
+  try {
+    const { page } = opened;
+    await rightClick(page, await centerOf(page, "#l"));
+    let menu = await openMenu("link");
+    if (fixtureEntries(menu.items).length) throw new Error(`plugin entries: ${JSON.stringify(labelsOf(menu.items))}`);
+    await command({ cmd: "close_menu", menu: menu.token });
+    await menuClosed();
+    await surfaceAway();
+    const id = opened.tab.id;
+    await ui.eval(`document.querySelector('.tab[data-id="${id}"]').dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 200 })); true`);
+    menu = await openMenu("tab");
+    if (fixtureEntries(menu.items).length) throw new Error(`plugin entries: ${JSON.stringify(labelsOf(menu.items))}`);
+    await command({ cmd: "close_menu", menu: menu.token });
+    await menuClosed();
+    await surfaceAway();
+  } finally {
+    await closePage(opened);
+  }
+});
+
+/** What /plugin-lists.html sees: whether each ping loads, the header the server got,
+ * and whether the element the list hides is shown. */
+const listState = (page) => page.eval(`(async () => {
+  const ping = (path) => fetch(path + "?" + Math.random(), { cache: "no-store" })
+    .then(() => "loaded", () => "blocked");
+  const header = await fetch("/e2e-echo-header?" + Math.random(), { cache: "no-store" })
+    .then((r) => r.text(), () => "failed");
+  return JSON.stringify({ list: await ping("/e2e-plugin-ping"), rule: await ping("/e2e-rule-ping"), header,
+    hidden: getComputedStyle(document.getElementById("plugin-hidden")).display === "none",
+    shown: getComputedStyle(document.getElementById("plugin-shown")).display !== "none" });
+})()`).then(JSON.parse);
+
+const listStateIs = (page, what, test) => waitFor(what, async () => {
+  const state = await listState(page);
+  return test(state) && state;
+}, 15000);
+
+async function reload(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", () => page.eval("document.readyState === 'complete' && !!document.getElementById('plugin-hidden')"));
+}
+
+const grant = (capability, granted) =>
+  ok({ cmd: "plugin_grant", plugin: capabilitiesPluginId, capability, granted });
+const switchList = (key, on) => ok({ cmd: "plugin_list", plugin: capabilitiesPluginId, key, on });
+
+export const pluginListBlocksOnlyWhenOn = check("a plugin's filter list blocks and hides only when granted and turned on", async () => {
+  const opened = await openPage(`${origin}/plugin-lists.html`);
+  const { page } = opened;
+  try {
+    let state = await listState(page);
+    if (state.list !== "loaded" || state.hidden) throw new Error(`before any grant: ${JSON.stringify(state)}`);
+    // Granted but off: lists start off.
+    await grant("shield.lists", true);
+    await new Promise((r) => setTimeout(r, 500));
+    state = await listState(page);
+    if (state.list !== "loaded") throw new Error(`a list that is off blocked: ${JSON.stringify(state)}`);
+    const listed = (await uiState()).plugins.find((p) => p.id === capabilitiesPluginId)?.lists ?? [];
+    const entry = listed.find((l) => l.key === "lists/e2e");
+    if (!entry || entry.on || !entry.granted) throw new Error(`the category shows ${JSON.stringify(listed)}`);
+    // On: its request is blocked, and after a reload its element hidden.
+    await switchList("lists/e2e", true);
+    await listStateIs(page, "the list's ping blocked", (s) => s.list === "blocked");
+    await reload(page);
+    state = await listStateIs(page, "the list's element hidden", (s) => s.hidden);
+    if (!state.shown) throw new Error(`the list hid more than its element: ${JSON.stringify(state)}`);
+    // Revoked: nothing of it applies, though it is still on.
+    await grant("shield.lists", false);
+    await listStateIs(page, "the ping loads once revoked", (s) => s.list === "loaded");
+    await reload(page);
+    await listStateIs(page, "the element shown once revoked", (s) => !s.hidden);
+  } finally {
+    await switchList("lists/e2e", false).catch(() => {});
+    await grant("shield.lists", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+export const pluginRulesApplyWhileGranted = check("a plugin's request rules block and set headers while granted and on", async () => {
+  const opened = await openPage(`${origin}/plugin-lists.html`);
+  const { page } = opened;
+  try {
+    let state = await listState(page);
+    if (state.rule !== "loaded" || state.header !== "none") throw new Error(`before any grant: ${JSON.stringify(state)}`);
+    // Granted: the rule file is on as its manifest says.
+    await grant("page.rules", true);
+    state = await listStateIs(page, "the rule's ping blocked", (s) => s.rule === "blocked");
+    if (state.header !== "yes") throw new Error(`the header rule did not apply: ${JSON.stringify(state)}`);
+    if (state.list !== "loaded") throw new Error(`the rules blocked the list's ping: ${JSON.stringify(state)}`);
+    // Off: nothing of it applies.
+    await switchList("rules/e2e-rules", false);
+    state = await listStateIs(page, "the rule's ping loads when off", (s) => s.rule === "loaded");
+    if (state.header !== "none") throw new Error(`the header stayed: ${JSON.stringify(state)}`);
+    // On again, then revoked: nothing applies.
+    await switchList("rules/e2e-rules", true);
+    await listStateIs(page, "the rule's ping blocked again", (s) => s.rule === "blocked");
+    await grant("page.rules", false);
+    state = await listStateIs(page, "the rule's ping loads once revoked", (s) => s.rule === "loaded");
+    if (state.header !== "none") throw new Error(`the header stayed once revoked: ${JSON.stringify(state)}`);
+  } finally {
+    await switchList("rules/e2e-rules", true).catch(() => {});
+    await grant("page.rules", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+export const noListsOrRulesInPrivateTabs = check("a plugin's filter list and request rules never apply in private tabs", async () => {
+  await grant("shield.lists", true);
+  await grant("page.rules", true);
+  await switchList("lists/e2e", true);
+  const normal = await openPage(`${origin}/plugin-lists.html`);
+  let opened;
+  try {
+    // Both apply in an ordinary tab, so their absence below is the private tab's.
+    await listStateIs(normal.page, "the list and rules applying", (s) => s.list === "blocked" && s.rule === "blocked");
+    opened = await openPage(`${origin}/plugin-lists.html`, true);
+    const state = await listState(opened.page);
+    if (state.list !== "loaded" || state.rule !== "loaded" || state.header !== "none" || state.hidden) {
+      throw new Error(`applied in a private tab: ${JSON.stringify(state)}`);
+    }
+  } finally {
+    if (opened) await closePage(opened);
+    await closePage(normal);
+    await switchList("lists/e2e", false).catch(() => {});
+    await grant("shield.lists", false).catch(() => {});
+    await grant("page.rules", false).catch(() => {});
+  }
+});
+
+/** Selects `theme` as the text of /menu.html's paragraph and chooses "Fixture: apply
+ * theme", whose command makes the plugin ask for the theme of that id; the answer the
+ * plugin got (`{ok: ...}` or `{err: {code, detail}}`). */
+async function applyThroughMenu(page, theme) {
+  const mark = stderr.length;
+  await page.eval(`(() => { const p = document.getElementById("p"); p.textContent = ${JSON.stringify(theme)};
+    getSelection().selectAllChildren(p); return true; })()`);
+  await rightClick(page, await centerOf(page, "#p"));
+  const menu = await openMenu("selection");
+  await chooseItem(menu, "Fixture: apply theme");
+  await surfaceAway();
+  await commandSince(mark, "apply-theme");
+  const call = await waitFor("theme_apply sent", () => {
+    const sent = stderr.slice(mark).match(/sent theme_apply as call (\d+)/);
+    return sent && Number(sent[1]);
+  }, 15000);
+  const reply = await waitFor("its answer", () =>
+    deliveriesSince(mark).find((d) => d.d === "reply" && d.call === call), 15000);
+  await page.eval("getSelection().removeAllRanges(); true");
+  return reply.result;
+}
+
+const FIXTURE_THEME = "org.example.e2e.capabilities.night";
+
+export const pluginAppliesOnlyItsOwnTheme = check("a plugin applies its own theme only while granted, and never another's", async () => {
+  const before = (await uiState()).theme.id;
+  const opened = await openPage(`${origin}/menu.html`);
+  const { page } = opened;
+  const refusedWith = (result, code, what) => {
+    if (result.err?.code !== code) throw new Error(`${what}: ${JSON.stringify(result)}`);
+  };
+  try {
+    // Not granted: refused, the theme stays.
+    refusedWith(await applyThroughMenu(page, FIXTURE_THEME), 403, "applied without the grant");
+    if ((await uiState()).theme.id !== before) throw new Error("the theme changed without the grant");
+    await grant("theme.apply", true);
+    // Another plugin's theme and a built-in one: refused as not its own, whether or not
+    // they exist; an own id that is not in the gallery: not found.
+    for (const other of ["builtin.ember", "org.example.e2e.night", "org.example.e2e.capabilitiesx.night"]) {
+      refusedWith(await applyThroughMenu(page, other), 403, `applied ${other}`);
+    }
+    refusedWith(await applyThroughMenu(page, `${FIXTURE_THEME}-missing`), 404, "applied a theme it does not have");
+    if ((await uiState()).theme.id !== before) throw new Error("a refused theme was applied");
+    // Its own: applied and in the gallery.
+    const result = await applyThroughMenu(page, FIXTURE_THEME);
+    if (result.ok?.res !== "done") throw new Error(`its own theme: ${JSON.stringify(result)}`);
+    await waitFor("its theme in use", async () => (await uiState()).theme.id === FIXTURE_THEME);
+    // Revoked: refused again; the user's choice stays the user's.
+    await command({ cmd: "choose_theme", id: before });
+    await waitFor("the theme back", async () => (await uiState()).theme.id === before);
+    await grant("theme.apply", false);
+    refusedWith(await applyThroughMenu(page, FIXTURE_THEME), 403, "applied once revoked");
+    if ((await uiState()).theme.id !== before) throw new Error("the theme changed once revoked");
+  } finally {
+    await grant("theme.apply", false).catch(() => {});
+    await command({ cmd: "choose_theme", id: before }).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+/** The colour of /plugin-lists.html's styled element: the fixture's style sheet sets it
+ * to rgb(1, 2, 3). */
+const styledColour = (page) =>
+  page.eval(`getComputedStyle(document.getElementById("plugin-styled")).color`);
+const STYLED = "rgb(1, 2, 3)";
+
+export const pluginStylesApplyWhileGranted = check("a plugin's style sheet changes matching pages only while granted, and never private tabs", async () => {
+  const opened = await openPage(`${origin}/plugin-lists.html`);
+  const { page } = opened;
+  let privately;
+  try {
+    if ((await styledColour(page)) === STYLED) throw new Error("styled before any grant");
+    // Granted: pages that start from now on get it.
+    await grant("page.styles", true);
+    await waitFor("the style applied after a reload", async () => {
+      await reload(page);
+      return (await styledColour(page)) === STYLED;
+    }, 15000);
+    // Not in a private tab.
+    privately = await openPage(`${origin}/plugin-lists.html`, true);
+    if ((await styledColour(privately.page)) === STYLED) throw new Error("styled in a private tab");
+    await closePage(privately);
+    privately = undefined;
+    // Revoked: gone from the next document.
+    await grant("page.styles", false);
+    await reload(page);
+    if ((await styledColour(page)) === STYLED) throw new Error("still styled once revoked");
+  } finally {
+    if (privately) await closePage(privately);
+    await grant("page.styles", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+/** What the main world of `page` sees of the content script. */
+const scriptView = (page) => page.eval(`JSON.stringify({
+  ran: document.documentElement.dataset.pluginScript ?? null,
+  reply: document.documentElement.dataset.pluginReply ?? null,
+  worldGlobal: typeof window.fixtureWorldMark,
+  nl: typeof window.nl,
+  dispatch: typeof window.__nlDispatch,
+  bindings: Object.getOwnPropertyNames(window).filter((k) => k.startsWith("__nl")),
+  frameLoaded: window.frameLoaded,
+})`).then(JSON.parse);
+
+async function reloadScriptPage(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", () => page.eval("document.readyState === 'complete' && !!document.getElementById('s')"));
+}
+
+export const pluginScriptsRunIsolatedWhileGranted = check("a plugin's content script runs in its own world only while granted, talks to its logic, and never in private tabs", async () => {
+  const url = `${origin}/plugin-script.html`;
+  const opened = await openPage(url);
+  const { page } = opened;
+  let privately;
+  try {
+    let view = await scriptView(page);
+    if (view.ran !== null) throw new Error(`ran before any grant: ${JSON.stringify(view)}`);
+    // Granted: the tab's session registers the world; documents from now on run it.
+    const mark = stderr.length;
+    await grant("page.scripts", true);
+    view = await waitFor("the script ran and the logic answered", async () => {
+      await reloadScriptPage(page);
+      const v = await waitFor("an answer or a timeout", async () => {
+        const seen = await scriptView(page);
+        return seen.reply !== null && seen;
+      }, 3000).catch(() => null);
+      return v;
+    }, 20000);
+    // The page sees the document change and nothing of the world: no global, no `nl`,
+    // no binding, no dispatch function.
+    if (view.ran !== "ran") throw new Error(`not marked: ${JSON.stringify(view)}`);
+    if (view.worldGlobal !== "undefined" || view.nl !== "undefined" || view.dispatch !== "undefined" || view.bindings.length) {
+      throw new Error(`the page sees the world: ${JSON.stringify(view)}`);
+    }
+    if (view.reply !== "pong:/plugin-script.html") throw new Error(`reply: ${JSON.stringify(view)}`);
+    // The frame from another site was let run, and its own world reported in too.
+    if (view.frameLoaded !== 1) throw new Error(`the cross-site frame did not load: ${JSON.stringify(view)}`);
+    const messages = await waitFor("messages from both frames", () => {
+      // Other open tabs on pages its patterns name (a login page) report in too.
+      const found = deliveriesSince(mark).filter((d) => d.d === "page_message" && d.tab === opened.tab.id);
+      return found.some((d) => d.origin === origin) && found.some((d) => d.origin.startsWith("http://localhost:")) && found;
+    }, 15000);
+    for (const d of messages) {
+      const data = JSON.parse(d.data);
+      // The world does not see the page's own global.
+      if (data.pageSecret !== "undefined") throw new Error(`the world sees the page: ${d.data}`);
+      if (d.tab !== opened.tab.id || typeof d.frame !== "string" || !d.frame) throw new Error(`message: ${JSON.stringify(d)}`);
+    }
+    // Not in a private tab.
+    privately = await openPage(url, true);
+    await new Promise((r) => setTimeout(r, 1500));
+    if ((await scriptView(privately.page)).ran !== null) throw new Error("ran in a private tab");
+    await closePage(privately);
+    privately = undefined;
+    // Revoked: the next document runs nothing.
+    await grant("page.scripts", false);
+    await new Promise((r) => setTimeout(r, 500));
+    await reloadScriptPage(page);
+    await new Promise((r) => setTimeout(r, 1500));
+    view = await scriptView(page);
+    if (view.ran !== null) throw new Error(`still runs once revoked: ${JSON.stringify(view)}`);
+    if (view.frameLoaded !== 1) throw new Error("the frame did not load once revoked");
+  } finally {
+    if (privately) await closePage(privately);
+    await grant("page.scripts", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+const mainView = (page) => page.eval(`JSON.stringify({
+  mark: window.fixtureMainMark ?? null,
+  marked: document.documentElement.dataset.pluginMain ?? null,
+  loaded: document.readyState === "complete" && !!document.getElementById("m"),
+})`).then(JSON.parse);
+
+async function reloadMainPage(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", async () => (await mainView(page)).loaded);
+}
+
+export const pluginMainWorldScriptsNeedTheirOwnGrant = check("a plugin's script for the page's own world runs there only with page.scripts.main, under a policy that refuses eval, and never in private tabs", async () => {
+  const url = `${origin}/plugin-main.html`;
+  const opened = await openPage(url);
+  const { page } = opened;
+  let privately;
+  try {
+    await waitFor("loaded", async () => (await mainView(page)).loaded);
+    // page.scripts alone runs only the isolated scripts, which do not name this page.
+    await grant("page.scripts", true);
+    await new Promise((r) => setTimeout(r, 500));
+    await reloadMainPage(page);
+    await new Promise((r) => setTimeout(r, 1500));
+    let view = await mainView(page);
+    if (view.mark !== null || view.marked !== null) throw new Error(`ran without page.scripts.main: ${JSON.stringify(view)}`);
+    // With its own grant it runs in the page's world: the page sees its global, and it
+    // saw no `nl`. It ran after load, where the page's policy refuses eval.
+    await grant("page.scripts.main", true);
+    view = await waitFor("the page's world ran the script", async () => {
+      await reloadMainPage(page);
+      const seen = await waitFor("its mark", async () => {
+        const v = await mainView(page);
+        return v.mark !== null && v;
+      }, 3000).catch(() => null);
+      return seen;
+    }, 20000);
+    if (view.mark !== "main" || view.marked !== "no-nl") throw new Error(`in the page's world: ${JSON.stringify(view)}`);
+    // Not in a private tab.
+    privately = await openPage(url, true);
+    await new Promise((r) => setTimeout(r, 1500));
+    const seenPrivately = await mainView(privately.page);
+    if (seenPrivately.mark !== null) throw new Error("ran in a private tab");
+    await closePage(privately);
+    privately = undefined;
+    // Revoked: the next document runs nothing, though page.scripts stays granted.
+    await grant("page.scripts.main", false);
+    await new Promise((r) => setTimeout(r, 500));
+    await reloadMainPage(page);
+    await new Promise((r) => setTimeout(r, 1500));
+    view = await mainView(page);
+    if (view.mark !== null || view.marked !== null) throw new Error(`still runs once revoked: ${JSON.stringify(view)}`);
+  } finally {
+    if (privately) await closePage(privately);
+    await grant("page.scripts.main", false).catch(() => {});
+    await grant("page.scripts", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+export const pluginScriptsMakeFillsAsk = check("a login filled where a plugin's content script runs says so and fills only when chosen twice", async () => {
+  // Relies on the saved login of passwords.mjs ("a submitted login offers to save") and
+  // its unlocked keyring.
+  const opened = await openPage(loginUrl);
+  const { page } = opened;
+  try {
+    await grant("page.scripts", true);
+    await waitFor("the script ran on the login page", async () => {
+      await page.send("Page.reload", { ignoreCache: true });
+      await waitFor("reloaded", () => page.eval("document.readyState === 'complete' && !!document.getElementById('user')"));
+      await new Promise((r) => setTimeout(r, 800));
+      return (await page.eval("document.documentElement.dataset.pluginScript ?? null")) === "ran";
+    }, 20000);
+    await leftClick(page, await centerOf(page, "#user"));
+    const dropdown = await waitFor("dropdown with the warning", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes(loginUser) && c.text.includes("Capabilities fixture runs on this site") ? c : null;
+    });
+    if (dropdown.text.includes("Choose the login again")) throw new Error(`asks before a choice: ${dropdown.text}`);
+    await new Promise((r) => setTimeout(r, 600));
+    await clickInPasswordCard(".login-row", loginUser);
+    await waitFor("asked to choose again", async () => (await drawnPassword())?.text.includes("Choose the login again"));
+    const once = await page.eval(`[user.value, pass.value]`);
+    if (once.join("") !== "") throw new Error(`filled by the first choice: ${once}`);
+    await waitFor("rows lit", () => surf.eval(`!!document.querySelector(".password-card .login-rows:not(.arming)")`), 3000);
+    await new Promise((r) => setTimeout(r, 200));
+    await clickInPasswordCard(".login-row", loginUser);
+    await waitFor("both fields filled", async () => {
+      const [user, pass] = await page.eval(`[user.value, pass.value]`);
+      return user === loginUser && pass === loginPassword;
+    });
+    await passwordCardGone();
+  } finally {
+    await grant("page.scripts", false).catch(() => {});
+    await closePage(opened);
+  }
+});

@@ -666,6 +666,100 @@ fn tab_and_workspace_requests_need_their_grades_and_keep_their_rates() {
     assert!(carried(&out).is_some());
 }
 
+#[test]
+fn theme_changes_need_the_grant_and_keep_their_rate() {
+    let (mut w, host, instance) = loaded();
+    let apply = || PluginRequest::ThemeApply {
+        theme: Text::new("org.example.a.night").unwrap(),
+    };
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, apply())),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::ThemeApply], &[]);
+    // Ten per minute, carried by the browser, which checks the theme is the plugin's.
+    for i in 0..10 {
+        let out = ask(&mut w, host, instance, 10 + i, apply());
+        assert!(matches!(carried(&out), Some((Carrier::Browser, _))), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 30, apply())),
+        Some(ErrorCode::RateLimited)
+    );
+    w.now += Duration::from_secs(60);
+    let out = ask(&mut w, host, instance, 40, apply());
+    assert!(carried(&out).is_some());
+    answer_carried(&mut w, instance, &out);
+    // Revoked: refused again.
+    grant(&mut w, A, &[], &[]);
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 50, apply())),
+        Some(ErrorCode::Denied)
+    );
+}
+
+#[test]
+fn page_messages_and_posts_need_page_scripts_and_posts_keep_their_rate() {
+    let (mut w, host, instance) = loaded();
+    let message = || PageMessage {
+        tab: 4,
+        frame: Text::new("8E3C1F0A9B2D4E5F6A7B8C9D0E1F2A3B").unwrap(),
+        origin: Text::new("https://mail.example").unwrap(),
+        data: Text::new("{\"n\":1}").unwrap(),
+    };
+    let post = || PluginRequest::PagePost {
+        tab: 4,
+        frame: None,
+        data: Text::new("hello").unwrap(),
+    };
+    // Without the grant a message is dropped and reported, and a post refused.
+    let out = w.sup.page_message(A, message(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).is_empty());
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, post())),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::PageScripts], &[]);
+    let out = w.sup.page_message(A, message(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).iter().any(|d| matches!(
+        d,
+        Delivery::PageMessage { tab: 4, origin, data, .. }
+            if origin.as_str() == "https://mail.example" && data.as_str() == "{\"n\":1}"
+    )));
+    // A message for a plugin the supervisor does not know is ignored.
+    assert!(
+        w.sup
+            .page_message("org.example.unknown", message(), w.now)
+            .is_empty()
+    );
+    // Fifty posts a second, carried by the browser, which checks the tab and frame.
+    for i in 0..50 {
+        let out = ask(&mut w, host, instance, 10 + i, post());
+        assert!(matches!(carried(&out), Some((Carrier::Browser, _))), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 70, post())),
+        Some(ErrorCode::RateLimited)
+    );
+    w.now += Duration::from_secs(1);
+    let out = ask(&mut w, host, instance, 80, post());
+    assert!(carried(&out).is_some());
+    answer_carried(&mut w, instance, &out);
+    // Revoked: messages stop and posts are refused.
+    grant(&mut w, A, &[], &[]);
+    let out = w.sup.page_message(A, message(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).is_empty());
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 90, post())),
+        Some(ErrorCode::Denied)
+    );
+}
+
 fn gesture(n: u8) -> Token {
     token_from([n; 18]).unwrap()
 }
@@ -677,7 +771,9 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
         text: Text::new("copied").unwrap(),
         gesture: token,
     };
-    let out = w.sup.command(A, key("open"), gesture(1), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(1), w.now);
     let out = w.run(out);
     assert!(
         deliveries(&out)
@@ -702,14 +798,18 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
         Some(ErrorCode::Denied)
     );
     // Another plugin's token, or one never minted.
-    let out = w.sup.command(B, key("open"), gesture(2), w.now);
+    let out = w
+        .sup
+        .command(B, key("open"), Default::default(), gesture(2), w.now);
     w.run(out);
     assert_eq!(
         code(&ask(&mut w, host, instance, 4, write(gesture(2)))),
         Some(ErrorCode::Denied)
     );
     // Too old.
-    let out = w.sup.command(A, key("open"), gesture(3), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(3), w.now);
     w.run(out);
     w.now += Duration::from_secs(2);
     assert_eq!(
@@ -717,7 +817,9 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
         Some(ErrorCode::Denied)
     );
     // settings_open follows the same rule without a grant.
-    let out = w.sup.command(A, key("open"), gesture(4), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(4), w.now);
     w.run(out);
     let out = ask(
         &mut w,
@@ -748,14 +850,18 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
 #[test]
 fn a_command_the_plugin_does_not_declare_is_never_delivered() {
     let (mut w, _, _) = loaded();
-    let out = w.sup.command(A, key("delete-all"), gesture(1), w.now);
+    let out = w
+        .sup
+        .command(A, key("delete-all"), Default::default(), gesture(1), w.now);
     assert!(deliveries(&out).is_empty());
 }
 
 #[test]
 fn a_command_wakes_an_unloaded_plugin() {
     let mut w = World::new();
-    let out = w.sup.command(A, key("open"), gesture(1), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(1), w.now);
     let out = w.run(out);
     assert_eq!(w.sup.state(A), Some(State::Loaded));
     assert!(
@@ -1088,6 +1194,25 @@ fn a_local_store_is_locked_until_the_browser_read_its_file() {
     assert_eq!(
         code(&ask(&mut w, host, instance, 3, get("a"))),
         Some(ErrorCode::NotFound)
+    );
+}
+
+#[test]
+fn a_command_delivers_the_context_the_browser_built_unchanged() {
+    let (mut w, _host, _instance) = loaded();
+    let context = ipc::delivery::CommandContext {
+        link_url: Some(Text::new("https://example.org/a").unwrap()),
+        tab_id: Some(4),
+        ..Default::default()
+    };
+    let out = w
+        .sup
+        .command(A, key("open"), context.clone(), gesture(1), w.now);
+    let out = w.run(out);
+    assert!(
+        deliveries(&out)
+            .iter()
+            .any(|d| matches!(d, Delivery::Command { context: c, .. } if *c == context))
     );
 }
 

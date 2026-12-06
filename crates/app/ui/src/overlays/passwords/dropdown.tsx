@@ -36,8 +36,22 @@ export function DropdownBody(props: { token: number; body: Extract<UiCard, { car
     }),
   );
   const manage = () => props.body.rows.some((r) => r.kind !== "generate");
+  // Plugins whose content scripts run on this site can read what is filled; a login is
+  // then filled only when chosen a second time.
+  const readers = () => {
+    const names = props.body.readers;
+    if (names.length === 0) return undefined;
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    return `${list} ${names.length === 1 ? "runs" : "run"} on this site and can read what is filled.`;
+  };
   return (
     <>
+      <Show when={readers()}>
+        <p class="login-readers" role="note">
+          {readers()}
+          <Show when={props.body.confirm !== null}> Choose the login again to fill it.</Show>
+        </p>
+      </Show>
       <div class="login-rows" classList={{ arming: arming() }} role="listbox" aria-label={`Saved logins for ${props.body.site}`}>
         <Index each={props.body.rows}>
           {(row, i) => (
@@ -47,6 +61,7 @@ export function DropdownBody(props: { token: number; body: Extract<UiCard, { car
                 highlighted: props.body.highlight === i,
                 action: row().kind !== "login" && row().kind !== "hint",
                 hint: row().kind === "hint",
+                confirming: props.body.confirm === i,
               }}
               title={row().kind === "hint" ? "Unlock saved passwords to fill this login" : undefined}
               role="option"

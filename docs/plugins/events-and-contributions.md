@@ -227,10 +227,43 @@ The contexts are `menus::Context`; their names are the contribution points:
   interface when the UI page reports what was right-clicked. No I/O and no plugin call
   happens there.
 - Every choice, from either kind of menu, passes through `shell::menu::choose_menu_item`;
-  that is where a plugin entry's `command` delivery will be sent (section 1.2).
+  a plugin entry runs `MenuAction::PluginCommand`, which sends the plugin a `command`
+  delivery with a fresh gesture token.
 - Built-in entries are bound to actions by name from `actions.rs`, the closed list the
   keymap and the gestures use too (`Command::RunAction` runs one). A stored binding
   can only name an action from that list, never a `Command` with arguments.
+
+### 2.2.1 Implementation
+
+- `menus::build` takes the running plugins' entries in `MenuData::plugins`
+  (`shell::plugin_hosts::menu_entries`, from each manifest, predicates parsed once when
+  the plugin is added). Each plugin's entries for the menu's contexts whose `when` holds
+  form one section after every built-in entry, plugins in id order; with more than
+  `menus::PLUGIN_TOP_LEVEL` (two) entries, all of them move into a submenu named after
+  the plugin. Titles are shown as the manifest wrote them, never filled in with facts.
+- The fields come from what the menu was opened for and only what it implies
+  (`menus::command_context`): a page menu offers the right-clicked link's address,
+  the full selected text (cut to the protocol's 16 KiB), the page's address, its tab
+  and, for an image, the image's address; a tab's menu offers the tab and its address;
+  other menus offer nothing. Addresses are given only when they are `http` or `https`
+  and fit the protocol's limit; nothing is cut from an address. An entry gets only the
+  offered fields it lists in `receives`.
+- Private tabs: their page menus and tab menus show no plugin entry, and choosing one
+  for a private tab is refused again where the command is sent.
+- The install card lists every entry with what it receives ("Save for later (gets the
+  link's address when you choose it)"); that line is the consent for the fields. No
+  capability is needed: the data is gesture-scoped (permissions, section 5).
+- Entries need the plugin's logic: a declarative plugin's entries are not shown. An
+  installed plugin turned off or disabled shows none.
+- Entries are declarative only; open question 18 (entries created at run time) stays
+  open. Plugin icons are not shown in menus yet, and the user cannot reorder or hide
+  plugin entries yet.
+- The SDK's `onCommand(command, handler)` runs a handler with the context and the
+  gesture token.
+- Tests: `menus` unit tests (sections, the submenu, predicates, no entries without
+  plugin data, `receives` and hostile addresses), the card's per-entry text, the
+  supervisor passing the context unchanged; e2e `tools/e2e/checks/plugin-capabilities.mjs`
+  with the fixture `tools/e2e/fixtures/capabilities-plugin`.
 
 ### 2.3 Rendering
 

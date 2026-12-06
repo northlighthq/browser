@@ -43,6 +43,9 @@ actions! {
     /// An item of a plugin's menu; takes the item's key as a text parameter and is
     /// carried out by the plugin.
     PluginItem = "plugin.item",
+    /// An entry a plugin's manifest adds to a context menu; takes the plugin, its
+    /// command and the context fields it receives, and is carried out by the plugin.
+    PluginCommand = "plugin.command",
     TabNew = "tab.new",
     WindowNew = "window.new",
     AppQuit = "app.quit",

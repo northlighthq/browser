@@ -31,20 +31,35 @@ fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
                 )),
                 &facts(),
             );
-            assert_eq!(card.grades.len(), 1, "{capability:?}");
-            let group = &card.grades[0];
+            // `page.redirect` is listed with `page.rules`, and `page.scripts.main` with
+            // `page.scripts`, which they need.
+            let others = usize::from(matches!(
+                capability,
+                Capability::PageRedirect | Capability::PageScriptsMain
+            ));
+            assert_eq!(lines(&card).len(), 1 + others, "{capability:?}");
+            let group = card
+                .grades
+                .iter()
+                .find(|g| g.lines.iter().any(|l| l.capability == capability.name()))
+                .unwrap();
             assert_eq!(group.grade, grade_name(capability.grade()));
             assert_eq!(
                 group.emphasised,
                 capability.grade() >= Grade::High,
                 "{capability:?}"
             );
-            let line = &group.lines[0];
-            assert_eq!(line.capability, capability.name());
+            let line = group
+                .lines
+                .iter()
+                .find(|l| l.capability == capability.name())
+                .unwrap();
             assert_eq!(line.required, required);
             assert!(!line.text.is_empty(), "{capability:?}");
             assert_eq!(line.text, text(capability));
-            let sensitive = capability.grade() == Grade::Sensitive;
+            // Scripts in the pages' own world are always asked on a sheet of their own.
+            let sensitive =
+                capability.grade() == Grade::Sensitive || capability == Capability::PageScriptsMain;
             assert_eq!(line.asks_separately, sensitive, "{capability:?}");
             // Only required sensitive capabilities are held right after Install; optional
             // ones are held when the plugin asks for them.
@@ -96,7 +111,12 @@ fn each_host_and_site_is_listed_one_by_one() {
 
 #[test]
 fn reading_and_sending_are_said_in_one_sentence() {
-    for capability in Capability::ALL {
+    // `page.scripts` has a sentence of its own (`page_scripts_always_say_they_can_send_anywhere`),
+    // and `page.scripts.main` comes with it.
+    for capability in Capability::ALL
+        .into_iter()
+        .filter(|c| !matches!(c, Capability::PageScripts | Capability::PageScriptsMain))
+    {
         let reading = capability.grade() >= Grade::High && reads(capability).is_some();
         for network in ["net:api.example.org", "net:user"] {
             if capability == Capability::NetUser && network == "net:user" {
@@ -148,11 +168,82 @@ fn every_capability_of_grade_high_or_above_that_reads_says_what() {
                 | Capability::DownloadsRead
                 | Capability::ShieldRead
                 | Capability::PageRead
+                | Capability::PageScripts
+                | Capability::PageScriptsMain
                 | Capability::ClipboardRead
                 | Capability::Automation
         );
         assert_eq!(reads(capability).is_some(), reads_data, "{capability:?}");
     }
+}
+
+#[test]
+fn page_scripts_always_say_they_can_send_anywhere() {
+    for network in [&[][..], &["net:api.example.org"][..]] {
+        for required in [true, false] {
+            let names = ["page.scripts"];
+            let (req, opt): (&[&str], &[&str]) = if required {
+                (&names, network)
+            } else {
+                (network, &names)
+            };
+            let value = with_capabilities(base("org.example.a", "1.0.0"), req, opt);
+            let card = card(&manifest(&value), &facts());
+            assert_eq!(
+                card.sentences,
+                [
+                    "Tab counter can read and change what you see on https://mail.example/* \
+                  and can send it anywhere."
+                ],
+                "{network:?} {required}"
+            );
+            let line = card
+                .grades
+                .iter()
+                .flat_map(|g| &g.lines)
+                .find(|l| l.capability == "page.scripts")
+                .unwrap();
+            assert_eq!(line.details, ["https://mail.example/*"]);
+            // A site list is accepted with Install; only every site is held.
+            assert!(!line.asks_separately);
+            assert!(card.holds.is_empty());
+        }
+    }
+}
+
+#[test]
+fn page_scripts_on_every_site_need_a_hold() {
+    for all in ["<all_urls>", "*://*/*", "https://*/*"] {
+        let mut value = with_capabilities(base("org.example.a", "1.0.0"), &["page.scripts"], &[]);
+        value["contributes"]["content_scripts"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({ "matches": [all], "js": ["more.js"] }));
+        let card = card(&manifest(&value), &facts());
+        assert_eq!(
+            card.holds,
+            [HoldItem::Capability {
+                capability: "page.scripts".to_string()
+            }],
+            "{all}"
+        );
+        assert!(card.sentences[0].contains("on all sites and can send it anywhere"));
+        let sheet = card.holds[0].sheet("Translator", None);
+        assert_eq!(
+            sheet.allows,
+            "Translator will be able to read and change everything you see on every \
+             site, including what you type"
+        );
+        assert_eq!(sheet.scope, ["all sites"]);
+    }
+    // A style sheet on every site does not make the scripts reach every site.
+    let mut value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["page.scripts", "page.styles"],
+        &[],
+    );
+    value["contributes"]["content_scripts"][0]["matches"] = serde_json::json!(["<all_urls>"]);
+    assert!(card(&manifest(&value), &facts()).holds.is_empty());
 }
 
 #[test]
@@ -323,4 +414,163 @@ fn sheets_have_fixed_text_and_the_scope_one_by_one() {
     }
     .sheet("Agent", None);
     assert_eq!(piece.title, "Let Agent draw the address bar?");
+}
+
+#[test]
+fn list_and_rule_lines_name_the_lists_and_the_sites() {
+    let value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["shield.lists", "page.redirect", "net:links.example"],
+        &[],
+    );
+    let card = card(&manifest(&value), &facts());
+    let details = |name: &str| {
+        lines(&card)
+            .into_iter()
+            .find(|l| l.capability == name)
+            .unwrap()
+            .details
+            .clone()
+    };
+    assert_eq!(details("shield.lists"), ["Ads and trackers"]);
+    assert_eq!(details("page.rules"), ["all sites"]);
+    assert_eq!(details("page.redirect"), ["video.example"]);
+}
+
+#[test]
+fn style_lines_name_the_patterns_or_all_sites() {
+    let value = with_capabilities(base("org.example.a", "1.0.0"), &["page.styles"], &[]);
+    let details = |value: &serde_json::Value| {
+        lines(&card(&manifest(value), &facts()))
+            .into_iter()
+            .find(|l| l.capability == "page.styles")
+            .unwrap()
+            .details
+            .clone()
+    };
+    assert_eq!(
+        details(&value),
+        ["https://*.news.example/*", "https://mail.example/*"]
+    );
+    // One pattern that reaches every site makes the line "all sites", whatever else.
+    let mut all = value.clone();
+    all["contributes"]["content_scripts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "matches": ["*://*/*", "https://mail.example/*"], "css": ["more.css"] }));
+    assert_eq!(details(&all), ["all sites"]);
+}
+
+#[test]
+fn each_menu_entry_says_what_page_data_it_gets() {
+    let mut value = base("org.example.a", "1.0.0");
+    value["contributes"] = json!({
+        "commands": [{ "id": "save", "title": "Save" }, { "id": "look", "title": "Look" }],
+        "menus": [
+            { "context": "link", "command": "save", "title": "Save for later", "when": "link.web",
+              "receives": ["link.url", "selection.text"] },
+            { "context": "page", "command": "look", "title": "Look up", "when": "always" }
+        ]
+    });
+    value["storage"] = json!({ "mode": "session" });
+    let card = card(&manifest(&value), &facts());
+    let menus = card
+        .adds
+        .iter()
+        .find(|a| a.starts_with("Menu entries"))
+        .unwrap();
+    assert_eq!(
+        menus,
+        "Menu entries: Save for later (gets the link's address and the selected text when \
+         you choose it), Look up"
+    );
+}
+
+#[test]
+fn every_field_a_menu_entry_may_receive_is_described() {
+    for field in package::manifest::MENU_FIELDS {
+        assert_ne!(field_text(field), "data from the page", "{field}");
+    }
+}
+
+#[test]
+fn page_scripts_in_the_pages_own_world_always_need_a_hold_and_list_their_sites() {
+    let mut value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["page.scripts", "page.scripts.main"],
+        &[],
+    );
+    value["contributes"]["content_scripts"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "matches": ["https://bank.example/*"],
+            "js": ["main.js"],
+            "world": "MAIN"
+        }));
+    let card = card(&manifest(&value), &facts());
+    // Only the page's own world is held: the isolated scripts reach listed sites.
+    assert_eq!(
+        card.holds,
+        [HoldItem::Capability {
+            capability: "page.scripts.main".to_string()
+        }]
+    );
+    let line = card
+        .grades
+        .iter()
+        .flat_map(|g| &g.lines)
+        .find(|l| l.capability == "page.scripts.main")
+        .unwrap();
+    assert!(line.asks_separately);
+    // The fixture adds an entry of its own for the page's world on mail.example.
+    assert_eq!(
+        line.details,
+        ["https://mail.example/*", "https://bank.example/*"]
+    );
+    // The one sentence about reading names the sites of both worlds, once.
+    assert_eq!(
+        card.sentences
+            .iter()
+            .filter(|s| s.contains("can send it anywhere"))
+            .count(),
+        1
+    );
+    let sheet = card.holds[0].sheet("Translator", None);
+    assert_eq!(
+        sheet.title,
+        "Let Translator run scripts inside the pages' own code?"
+    );
+    assert!(
+        sheet
+            .risk
+            .contains("can see these scripts and change what they do")
+    );
+}
+
+#[test]
+fn grants_ask_with_a_hold_for_sensitive_capabilities_main_world_and_scripts_everywhere() {
+    for capability in Capability::ALL {
+        let value = with_capabilities(base("org.example.a", "1.0.0"), &[], &[capability.name()]);
+        let expected =
+            capability.grade() == Grade::Sensitive || capability == Capability::PageScriptsMain;
+        assert_eq!(
+            asks_with_hold(capability, &manifest(&value)),
+            expected,
+            "{capability:?}"
+        );
+    }
+    // `page.scripts` once a script reaches every site; a style sheet there does not count.
+    let mut value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &[],
+        &["page.scripts", "page.styles"],
+    );
+    let entries = value["contributes"]["content_scripts"]
+        .as_array_mut()
+        .unwrap();
+    entries[0]["matches"] = serde_json::json!(["<all_urls>"]);
+    assert!(!asks_with_hold(Capability::PageScripts, &manifest(&value)));
+    value["contributes"]["content_scripts"][1]["matches"] = serde_json::json!(["*://*/*"]);
+    assert!(asks_with_hold(Capability::PageScripts, &manifest(&value)));
 }

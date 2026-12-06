@@ -8,6 +8,7 @@
 //! without following a symbolic link (a link could make the browser read any file the
 //! user can), and within the sizes a package allows.
 
+use crate::blocking::{Blocking, blocking_of};
 use crate::capabilities::{Capability, Grade};
 use crate::placement::host_for;
 use crate::settings::{MAX_SCHEMA_BYTES, Schema};
@@ -44,6 +45,12 @@ pub struct Unpacked {
     pub widgets: Vec<WidgetFile>,
     /// The settings schema, when the manifest declares one.
     pub settings: Option<Schema>,
+    /// Its filter lists and request rule files, checked.
+    pub blocking: Blocking,
+    /// The theme files it contributes as `(path, bytes)`, in the manifest's order,
+    /// unparsed: themes follow the browser's theme rules, which this crate does not
+    /// know.
+    pub theme_files: Vec<(String, Vec<u8>)>,
 }
 
 /// Reads the plugin in `directory`. Fails with a message naming the directory or the
@@ -65,6 +72,14 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         .map_err(|(path, e)| at(&path, e))?;
     let settings = settings_of(&manifest, |path, limit| read_inside(directory, path, limit))
         .map_err(|(path, e)| at(&path, e))?;
+    let blocking = blocking_of(&manifest, |path, limit| read_inside(directory, path, limit))
+        .map_err(|(path, e)| at(&path, e))?;
+    let mut theme_files = Vec::new();
+    for theme in &manifest.contributes.themes {
+        let path = theme.file.as_str();
+        let bytes = read_inside(directory, path, MAX_FILE).map_err(|e| at(path, e))?;
+        theme_files.push((path.to_string(), bytes));
+    }
     let spec = match &manifest.logic {
         None => None,
         Some(logic) => {
@@ -82,6 +97,8 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         spec,
         widgets: widget_files,
         settings,
+        blocking,
+        theme_files,
     })
 }
 
@@ -407,6 +424,38 @@ mod tests {
         assert_eq!(spec.program, Program::Js);
         assert_eq!(&spec.module[..], b"export function start() {}");
         assert_eq!(spec.program.executable(), "plugin-host-js");
+    }
+
+    #[test]
+    fn theme_files_come_in_the_manifests_order_and_a_link_is_refused() {
+        let dir = Dir::new("themes");
+        let source = manifest("").replace(
+            r#""events":"#,
+            r#""contributes": {"themes": [{"id": "night", "file": "themes/night.json"},
+                                          {"id": "day", "file": "themes/day.json"}]},
+               "events":"#,
+        );
+        dir.write(MANIFEST, source.as_bytes());
+        dir.write("img/icon.png", b"\x89PNG");
+        dir.write("logic.wasm", b"\0asm\x01\0\0\0");
+        dir.write("themes/night.json", b"night");
+        dir.write("themes/day.json", b"day");
+        let unpacked = read(&dir.0, &Catalog).unwrap();
+        assert_eq!(
+            unpacked.theme_files,
+            [
+                ("themes/night.json".to_string(), b"night".to_vec()),
+                ("themes/day.json".to_string(), b"day".to_vec()),
+            ]
+        );
+        std::fs::remove_file(dir.0.join("themes/day.json")).unwrap();
+        std::os::unix::fs::symlink(
+            dir.0.join("themes/night.json"),
+            dir.0.join("themes/day.json"),
+        )
+        .unwrap();
+        let error = read(&dir.0, &Catalog).unwrap_err();
+        assert!(error.contains("symbolic link"), "{error}");
     }
 
     #[test]
