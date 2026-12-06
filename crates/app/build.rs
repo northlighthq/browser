@@ -1,5 +1,5 @@
-//! Refuses to embed a missing or stale UI page, and lets the Linux executable find
-//! `libcef.so` beside itself.
+//! Refuses to embed a missing or stale UI page, lets the Linux executable find
+//! `libcef.so` beside itself, and records the commit the browser is built from.
 //!
 //! The UI page is built by Vite from `ui/` into `ui/dist/index.html`, which `shell.rs`
 //! embeds. Vite also writes `ui/dist/inputs.hash`, a fingerprint of the page's sources;
@@ -33,6 +33,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo::rustc-link-arg-bin=browser=-Wl,--enable-new-dtags,-rpath,$ORIGIN");
     }
+    record_commit();
     let ui = Path::new(UI_DIR);
     for input in UI_INPUTS.iter().chain(&[
         "src",
@@ -63,6 +64,57 @@ fn main() {
             "the UI page is out of date with its sources (built {built}, sources {current}); {BUILD_HINT}"
         ));
     }
+}
+
+/// Sets `BROWSER_COMMIT` (12 hex digits) for the diagnostics report: from the variable
+/// of that name when the build sets it (as the packaging does, for its container), else
+/// from git. When neither knows, nothing is set and the report says so.
+fn record_commit() {
+    println!("cargo::rerun-if-env-changed=BROWSER_COMMIT");
+    let commit = match std::env::var("BROWSER_COMMIT") {
+        Ok(given) if !given.trim().is_empty() => Some(given.trim().to_string()),
+        _ => git_commit(),
+    };
+    match commit {
+        Some(c) if c.len() >= 12 && c.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            println!("cargo::rustc-env=BROWSER_COMMIT={}", &c[..12]);
+        }
+        Some(c) => println!("cargo::warning=ignoring BROWSER_COMMIT {c:?}: not a commit id"),
+        None => {}
+    }
+}
+
+/// The commit checked out, from git; `None` outside a checkout or without git. Watches
+/// what a commit, checkout or reset changes: `HEAD`, its reflog (both per worktree)
+/// and the branch's ref, loose or packed.
+fn git_commit() -> Option<String> {
+    let commit = git(&["rev-parse", "HEAD"])?;
+    let git_path = |name: &str| git(&["rev-parse", "--path-format=absolute", "--git-path", name]);
+    let mut watched = vec![
+        git_path("HEAD"),
+        git_path("logs/HEAD"),
+        git_path("packed-refs"),
+    ];
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watched.push(git_path(&branch));
+    }
+    for path in watched.into_iter().flatten() {
+        // A path that does not exist would make Cargo run this script at every build.
+        if Path::new(&path).exists() {
+            println!("cargo::rerun-if-changed={path}");
+        }
+    }
+    Some(commit)
+}
+
+/// The trimmed output of `git args`; `None` when git is missing or fails.
+fn git(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").args(args).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (!text.is_empty()).then_some(text)
 }
 
 fn fail(message: &str) -> ! {
