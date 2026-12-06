@@ -160,8 +160,13 @@ pub const RESPONSIBILITY: &str = "You are responsible for what you allow this pl
      You can stop it at any time and remove this permission in Settings.";
 
 fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -> HoldSheet {
+    // `page.scripts` is held only when its scripts reach every site.
+    let sites = match Capability::from_name(capability) {
+        Some(Capability::PageScripts) => Some(&Sites::All),
+        _ => sites,
+    };
     let scope = match sites {
-        Some(Sites::All) => vec!["all sites".to_string()],
+        Some(Sites::All) => vec![ALL_SITES.to_string()],
         Some(Sites::Listed(list)) => list.iter().map(site_text).collect(),
         None => Vec::new(),
     };
@@ -174,6 +179,14 @@ fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -
             "An agent can make purchases, send messages and change settings on these \
              sites as you."
                 .to_string(),
+        ),
+        Some(Capability::PageScripts) => (
+            format!("Let {plugin} run its scripts on every site?"),
+            format!(
+                "{plugin} will be able to read and change everything you see on every \
+                 site, including what you type"
+            ),
+            "Its scripts can send what they read anywhere the pages themselves could.".to_string(),
         ),
         Some(Capability::CredentialsFill) => (
             format!("Let {plugin} sign you in with your saved passwords?"),
@@ -244,6 +257,10 @@ pub fn text(capability: Capability) -> &'static str {
              that you visited them"
         }
         Capability::PageRead => "Read the page you use it on, once each time you use it",
+        Capability::PageScripts => {
+            "Run its scripts on the pages listed; they can read and change what you see \
+             there, including what you type"
+        }
         Capability::ClipboardRead => "Read the clipboard when you click its controls",
         Capability::Automation => "Control your browser as an agent on the sites it lists",
         Capability::CredentialsFill => "Sign you in with your saved passwords, without seeing them",
@@ -260,6 +277,7 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
         Capability::DownloadsRead => Some("your downloads"),
         Capability::ShieldRead => Some("what was blocked on your pages"),
         Capability::PageRead => Some("the pages you use it on"),
+        Capability::PageScripts => Some("what you see on the pages its scripts run on"),
         Capability::ClipboardRead => Some("your clipboard"),
         Capability::Automation => Some("the pages it acts on"),
         Capability::BrowserEvents
@@ -360,13 +378,16 @@ pub fn trust_sentence(plugin: &str, piece: Piece) -> String {
 
 /// The pages content scripts apply to, for a card line: "all sites" when a pattern
 /// reaches every site, otherwise each pattern once, as written.
+/// How the card names a scope that reaches every site.
+const ALL_SITES: &str = "all sites";
+
 fn patterns_text<'a>(
     scripts: impl Iterator<Item = &'a package::manifest::ContentScript>,
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for pattern in scripts.flat_map(|c| &c.matches) {
         if pattern.is_all_sites() {
-            return vec!["all sites".to_string()];
+            return vec![ALL_SITES.to_string()];
         }
         if !out.iter().any(|p| p == pattern.as_str()) {
             out.push(pattern.as_str().to_string());
@@ -403,6 +424,20 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
     let mut readers: Vec<&'static str> = Vec::new();
     let mut hosts: Vec<String> = Vec::new();
     let mut holds = Vec::new();
+    let script_patterns = patterns_text(
+        manifest
+            .contributes
+            .content_scripts
+            .iter()
+            .filter(|c| !c.js.is_empty()),
+    );
+    // Scripts on every site are asked with the hold-to-confirm sheet (ADR 0035, "Sites").
+    let scripts_reach_all_sites = script_patterns.iter().any(|p| p == ALL_SITES);
+    let lists_scripts = manifest
+        .required
+        .iter()
+        .chain(&manifest.optional)
+        .any(|c| matches!(c, Listed::Named(n) if n == Capability::PageScripts.name()));
     for (listed, required) in listed {
         let (grade, line) = match listed {
             Listed::Net(host) => {
@@ -426,12 +461,15 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                 if capability == Capability::NetUser {
                     hosts.push("hosts you enter in its settings".to_string());
                 }
+                // `page.scripts` has a sentence of its own, below.
                 if capability.grade() >= Grade::High
+                    && capability != Capability::PageScripts
                     && let Some(what) = reads(capability)
                 {
                     readers.push(what);
                 }
-                let sensitive = capability.grade() == Grade::Sensitive;
+                let sensitive = capability.grade() == Grade::Sensitive
+                    || (capability == Capability::PageScripts && scripts_reach_all_sites);
                 if sensitive && required {
                     holds.push(HoldItem::Capability {
                         capability: name.clone(),
@@ -459,6 +497,7 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                             .iter()
                             .filter(|c| !c.css.is_empty()),
                     ),
+                    (Capability::PageScripts, None) => script_patterns.clone(),
                     _ => Vec::new(),
                 };
                 (
@@ -489,6 +528,16 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
         .collect();
 
     let mut sentences = Vec::new();
+    if lists_scripts {
+        // Always shown: a content script can send what it reads anywhere the page could,
+        // whatever hosts the plugin lists (ADR 0035, "The honest limit").
+        let sites: Vec<&str> = script_patterns.iter().map(String::as_str).collect();
+        sentences.push(format!(
+            "{} can read and change what you see on {} and can send it anywhere.",
+            manifest.name,
+            join(&sites)
+        ));
+    }
     if !readers.is_empty() && !hosts.is_empty() {
         let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
         sentences.push(format!(

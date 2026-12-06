@@ -166,6 +166,10 @@ mod tests {
                     manifest["contributes"]["content_scripts"] =
                         json!([{ "matches": ["https://example.org/*"], "css": ["s.css"] }]);
                 }
+                Capability::PageScripts => {
+                    manifest["contributes"]["content_scripts"] =
+                        json!([{ "matches": ["https://example.org/*"], "js": ["s.js"] }]);
+                }
                 _ => {}
             }
             let result = check(&manifest);

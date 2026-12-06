@@ -3,13 +3,13 @@
 //!
 //! Isolation between the instances of the shared host rests on the WebAssembly runtime;
 //! an escape from one instance gives the union of the co-resident plugins' grants. A
-//! plugin whose manifest lists a sensitive capability, required or optional, therefore
-//! runs in a dedicated host, alone. The decision follows the manifest, not the grants
+//! plugin whose manifest lists a sensitive capability or `page.scripts`, required or
+//! optional, therefore runs in a dedicated host, alone (`Capability::runs_alone`). The decision follows the manifest, not the grants
 //! held at the moment, so a grant given while the plugin runs never moves an instance
-//! between processes. It asks the catalog for each capability's grade instead of naming
-//! capabilities, so a capability graded sensitive later is covered unchanged.
+//! between processes. It asks the catalog instead of naming capabilities, so a
+//! capability graded sensitive later is covered unchanged.
 
-use crate::capabilities::{Capability, Grade};
+use crate::capabilities::Capability;
 use package::manifest::{Capability as Listed, Manifest};
 
 /// Where a plugin's instance runs.
@@ -27,14 +27,12 @@ pub fn host_for(manifest: &Manifest) -> HostKind {
 }
 
 /// The host kind for a plugin listing these capabilities (required and optional
-/// together). A name the catalog does not know is treated as sensitive: a manifest
+/// together). A name the catalog does not know is treated as one that runs alone: a manifest
 /// checked against another catalog must not land in the shared host by mistake.
 pub fn host_for_capabilities<'a>(listed: impl IntoIterator<Item = &'a Listed>) -> HostKind {
     let sensitive = listed.into_iter().any(|capability| match capability {
         Listed::Net(_) => false,
-        Listed::Named(name) => {
-            Capability::from_name(name).is_none_or(|c| c.grade() == Grade::Sensitive)
-        }
+        Listed::Named(name) => Capability::from_name(name).is_none_or(Capability::runs_alone),
     });
     if sensitive {
         HostKind::Dedicated
@@ -52,9 +50,9 @@ mod tests {
     }
 
     #[test]
-    fn every_sensitive_capability_gets_a_dedicated_host_and_every_other_the_shared_one() {
+    fn capabilities_that_run_alone_get_a_dedicated_host_and_every_other_the_shared_one() {
         for capability in Capability::ALL {
-            let expected = if capability.grade() == Grade::Sensitive {
+            let expected = if capability.runs_alone() {
                 HostKind::Dedicated
             } else {
                 HostKind::Shared
@@ -67,7 +65,7 @@ mod tests {
             // Together with every ordinary capability and a host, in either order.
             let mut listed: Vec<Listed> = Capability::ALL
                 .into_iter()
-                .filter(|c| c.grade() != Grade::Sensitive)
+                .filter(|c| !c.runs_alone())
                 .map(named)
                 .collect();
             listed.push(Listed::Net("api.example.org".into()));
@@ -97,10 +95,13 @@ mod tests {
     }
 
     /// `page.scripts` runs alone although it is graded critical, not sensitive
-    /// (ADR 0035). It is not in the catalog yet, so the unknown-name rule places it; this
-    /// fails when it joins the catalog without being marked as running alone.
+    /// (ADR 0035), by the catalog's rule rather than the unknown-name one.
     #[test]
     fn page_scripts_get_a_dedicated_host() {
+        assert_eq!(
+            Capability::from_name("page.scripts").map(Capability::grade),
+            Some(crate::capabilities::Grade::Critical)
+        );
         let listed = Listed::Named("page.scripts".into());
         assert_eq!(host_for_capabilities([&listed]), HostKind::Dedicated);
     }

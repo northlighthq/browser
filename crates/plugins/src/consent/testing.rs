@@ -55,7 +55,8 @@ pub fn base(id: &str, version: &str) -> Value {
 /// `value` with `capabilities` set to these lists, and what some of them need to be
 /// listed: the scopes of `automation`, `page.rules` and `page.redirect`, a filter list
 /// for `shield.lists`, a rule file for `page.rules`, a content script's style sheet
-/// for `page.styles`, and `page.rules` (in the same list) for `page.redirect`.
+/// for `page.styles`, a content script's script for `page.scripts`, and `page.rules`
+/// (in the same list) for `page.redirect`.
 pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str]) -> Value {
     let listed = |name: &str| required.contains(&name) || optional.contains(&name);
     let mut required = required.to_vec();
@@ -90,10 +91,19 @@ pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str])
         value["contributes"]["filter_lists"] =
             json!([{ "id": "ads", "title": "Ads and trackers", "file": "ads.txt" }]);
     }
+    let mut content_scripts = Vec::new();
     if listed("page.styles") {
-        value["contributes"]["content_scripts"] = json!([
+        content_scripts.push(json!(
             { "matches": ["https://*.news.example/*", "https://mail.example/*"], "css": ["dark.css"] }
-        ]);
+        ));
+    }
+    if listed("page.scripts") {
+        content_scripts.push(json!(
+            { "matches": ["https://mail.example/*"], "js": ["translate.js"] }
+        ));
+    }
+    if !content_scripts.is_empty() {
+        value["contributes"]["content_scripts"] = Value::Array(content_scripts);
     }
     if !scopes.is_empty() {
         value["scopes"] = Value::Object(scopes);
