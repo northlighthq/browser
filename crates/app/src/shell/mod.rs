@@ -195,6 +195,7 @@ mod plugin_ui;
 mod plugin_widgets;
 mod preferences;
 mod privacy;
+mod search_skin;
 mod session_restore;
 mod shortcuts;
 mod sponsorblock;

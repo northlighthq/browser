@@ -54,6 +54,8 @@ wrap_display_handler! {
                     // The new host may have a zoom of its own.
                     if let Some(page) = &page {
                         refresh_tab_zoom(page);
+                        // Search's skin follows the tab onto and off its results pages.
+                        super::super::search_skin::address_changed(page, &committed);
                     }
                     // What Chromium was told for a visit of a site the tab left.
                     release_visit_answers();

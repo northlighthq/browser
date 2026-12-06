@@ -7,6 +7,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- "Search", a built-in search engine: DuckDuckGo's own results page
+  (`html.duckduckgo.com`) in the browser's look. The address bar shows DuckDuckGo's
+  real address; the page gets the theme's colours and font, a results column that
+  rises into place one result after another, a highlight that the arrow keys (or j
+  and k) move and Enter opens, `/` for the search field, and a fade when DuckDuckGo's
+  own buttons leave for the next page. Results link straight to their sites
+  (DuckDuckGo's "Redirect" setting is off). The look is added in a world of its own
+  that the page's scripts cannot reach, and nothing is read out of the page. When
+  DuckDuckGo's page changes in a way the look does not know, the page keeps
+  DuckDuckGo's own look. Reduced motion turns the animations off. Not the default
+  engine yet. See `docs/adr/0068-search-skin-and-sources.md`.
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer

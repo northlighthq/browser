@@ -57,6 +57,7 @@ import * as permissions from "./checks/permissions.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as restore from "./checks/restore.mjs";
 import * as search from "./checks/search.mjs";
+import * as searchSkin from "./checks/search-skin.mjs";
 import * as security from "./checks/security.mjs";
 import * as notices from "./checks/notices.mjs";
 import * as sessions from "./checks/sessions.mjs";
@@ -229,6 +230,7 @@ await runSuite([
   search.customEngines,
   search.remoteSuggestions,
   search.defaultEngineRemoved,
+  searchSkin.searchSkin,
   downloads.sanitizedName,
   downloads.downloadDrags,
   files.noPortalNotice,

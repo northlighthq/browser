@@ -15,5 +15,6 @@ pub(crate) mod omnibox;
 pub(crate) mod printing;
 pub(crate) mod saved_page;
 pub(crate) mod search;
+pub(crate) mod search_skin;
 pub(crate) mod suggest;
 pub(crate) mod uploads;

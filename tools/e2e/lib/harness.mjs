@@ -161,8 +161,9 @@ function spawnBrowser(url, extra = [], more = [], env = {}) {
       // store bindings without the network (checks/security.mjs); so is the host the
       // upload menu's links name (checks/files.mjs). The capabilities fixture's redirect
       // goes from a site of the HTTP fixture to a fixed https address of the HTTPS one
-      // (checks/plugin-capabilities.mjs).
-      ...(secure ? [`--host-resolver-rules=MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}, MAP ${redirectFrom} ${new URL(origin).host}, MAP ${new URL(redirectLanding).hostname} ${new URL(secure).host}`] : []),
+      // (checks/plugin-capabilities.mjs). DuckDuckGo's hosts are the HTTPS fixture too,
+      // so no search of any check reaches the real DuckDuckGo (lib/ddg-fixture.mjs).
+      ...(secure ? [`--host-resolver-rules=MAP duckduckgo.com ${new URL(secure).host}, MAP html.duckduckgo.com ${new URL(secure).host}, MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}, MAP ${redirectFrom} ${new URL(origin).host}, MAP ${new URL(redirectLanding).hostname} ${new URL(secure).host}`] : []),
       // Scriptlets come from the fixture server, never uBlock Origin's repository
       // (checks/shield.mjs); downloaded only once they are turned on.
       `--test-scriptlet-resources=${scriptletSource}`,

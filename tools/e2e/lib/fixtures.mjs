@@ -11,6 +11,7 @@ import { createServer as createSecureServer } from "node:https";
 import { crc32, deflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ddgAnswer } from "./ddg-fixture.mjs";
 
 // Marks what only private tabs see; the profile is searched for it after exit.
 export const privateToken = `private${Math.random().toString(16).slice(2, 12)}`;
@@ -653,6 +654,9 @@ export async function startFixtures() {
     certFingerprint = new X509Certificate(cert).fingerprint256;
     secureServer = createSecureServer({ key: readFileSync(join(certDir, "key.pem")), cert }, (req, res) => {
       const url = new URL(req.url, "https://127.0.0.1");
+      // DuckDuckGo's hosts resolve here (lib/harness.mjs): Search's results pages
+      // (lib/ddg-fixture.mjs, checks/search-skin.mjs).
+      if (ddgAnswer(req, res, url)) return;
       if (url.pathname.startsWith("/marketplace/")) {
         const path = url.pathname.slice("/marketplace/".length);
         marketplace.log.push({ path, headers: req.headers });

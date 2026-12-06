@@ -35,7 +35,12 @@ pub(super) fn navigate(w: WindowId, input: String) -> Result<(), String> {
     .inspect_err(|_| push_state())
     .map(|resolved| {
         if let Some(url) = resolved {
-            load_in_active_tab(w, &url);
+            // Search's results pages load once the tab's skin is in place.
+            if super::super::search_skin::prepare(w, &url) {
+                focus_active_tab(w);
+            } else {
+                load_in_active_tab(w, &url);
+            }
         }
     })
 }
