@@ -313,6 +313,10 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
                       tested)
   src/pieces.rs       pieces of the interface plugins may replace (ADR 0032), their
                       grades, and the user's consent per plugin and piece (pure, tested)
+  src/newtab.rs       plugins on the new tab page (`newtab.page`, `newtab.grid`): a
+                      widget tree written as static HTML without script (pure, tested)
+  src/pause.rs        plugins paused per site by the user: site keys, limits, settings
+                      round trip (pure, tested)
   src/placement.rs    `host_for`: the shared host or one of its own (pure, tested)
   src/broker.rs       what each plugin request needs and the grant check (pure, tested)
   src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
