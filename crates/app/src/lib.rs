@@ -251,6 +251,14 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             p.root.display()
         );
     }
+    // First of what the run holding the lock changes: from here on this build's
+    // formats may be in the profile.
+    if let Some(p) = paths.as_ref().filter(|_| owns_profile)
+        && let Err(message) = raise_generation(&p.root)
+    {
+        eprintln!("{message}");
+        return FAILURE;
+    }
     if let Some(p) = paths.as_ref().filter(|_| owns_profile) {
         let now = backup::now();
         match backup::transfer::apply_staged(&p.root, now) {
@@ -549,6 +557,29 @@ fn begin_run(root: &std::path::Path, safe_mode: bool) -> RunStart {
                 busy: false,
             }
         }
+    }
+}
+
+/// Raises the format generation of the profile at `root` to this build's, once the
+/// run holds the profile's lock (`system::generation`). Checked again under the lock:
+/// a newer build may have started and stopped since the preflight's check.
+///
+/// # Errors
+/// The stamp is now a newer build's or unreadable: the message to print. A stamp that
+/// cannot be written is only a warning: the browser runs as builds before the stamp did.
+fn raise_generation(root: &std::path::Path) -> Result<(), String> {
+    use system::generation::{self, GENERATION};
+    match generation::check(root, GENERATION) {
+        Err(refusal) => Err(format!("error: {refusal}")),
+        Ok(found) if found < GENERATION => {
+            if let Err(e) = generation::write(root, GENERATION) {
+                eprintln!(
+                    "warning: {e}; an older version of the browser may open this profile and lose its data"
+                );
+            }
+            Ok(())
+        }
+        Ok(_) => Ok(()),
     }
 }
 
@@ -926,6 +957,17 @@ fn browser_process_preflight(
         }
         None => real,
     };
+    // Before anything in the profile is read or written, its directories included: a
+    // newer build's profile is refused without a change (`system::generation`).
+    if let Err(refusal) = system::generation::check(&paths.root, system::generation::GENERATION) {
+        // Started from a menu, the user sees no terminal; throwaway profiles are
+        // started from one.
+        #[cfg(target_os = "linux")]
+        if !throwaway {
+            desktop_notification(refusal.summary(), &refusal.to_string());
+        }
+        return Err(format!("error: {refusal}"));
+    }
 
     // A warning, not a refusal: code preloaded this way has run before `main`, so a
     // refusal would only be a tripwire for malware that sets the variable, and it would

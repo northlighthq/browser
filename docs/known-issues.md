@@ -11,7 +11,15 @@ the build has.
 
 ## Profiles and versions
 
-- **An older build refuses settings written by a newer one.** `settings.json` is
+- **A build refuses a profile a newer build used.** Each profile records the format
+  generation of the newest build that wrote it (`profile-generation` in the profile);
+  a build of a lower generation prints why and exits without changing anything, and
+  on the real profile it also shows a desktop notification. Start the newer build, or
+  use another profile with `--user-data-dir`. Every new setting raises the
+  generation, so going back to an earlier build is often refused
+  (`docs/adr/0066-profile-format-generation.md`). Builds older than the one that
+  introduced the stamp do not know it and behave as the next entry says.
+- **Builds from before the format stamp damage a newer profile's settings.** `settings.json` is
   parsed strictly: a field the build does not know makes the whole file invalid
   (only an unknown value of a layout choice is dropped on its own; `settings::parse`).
   At start, the older build moves such a file to `backups/broken/` in the profile and
@@ -21,8 +29,8 @@ the build has.
   can be read, the file is left in place with a copy in `backups/broken/`, the browser
   prints a warning naming the file and the unknown field ("using the default interface
   settings") and runs with default settings, which replace the file the next time
-  settings are saved. There is no other downgrade protection: nothing warns before an
-  older build starts on a newer profile.
+  settings are saved. Such a build has no other downgrade protection: nothing warns
+  before it starts on a newer profile.
   Verified for `settings.json` with an older build and by
   `profile_upgrade::a_settings_file_from_a_newer_build_is_set_aside_and_restored`;
   the other files the browser keeps were not checked against an older build.

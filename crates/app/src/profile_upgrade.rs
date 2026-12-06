@@ -10,9 +10,12 @@
 //! and readers on a copy of it and check that every value the generator wrote comes
 //! back. The values are repeated here by hand from the generator.
 //!
-//! The reverse, a newer profile in an older build, is refused by design (unknown
-//! fields); `a_settings_file_from_a_newer_build_is_set_aside_and_restored` records what
-//! happens then.
+//! The reverse, a newer profile in an older build, loses data: the readers refuse
+//! what they do not know (unknown fields), and
+//! `a_settings_file_from_a_newer_build_is_set_aside_and_restored` records what builds
+//! from before the profile's format stamp do then. From the stamp on, a build does not
+//! open a profile of a newer generation at all (`system::generation`); the fixture
+//! predates the stamp and opens as a legacy profile.
 
 use crate::backup::snapshots;
 use crate::installed::{self, Store};
@@ -531,8 +534,42 @@ fn sync_of_an_older_build_opens_its_state_and_files() {
 }
 
 #[test]
+fn the_fixture_opens_as_a_legacy_profile_and_is_stamped() {
+    use crate::system::generation::{self, GENERATION, LEGACY, Refusal};
+    let copy = Copy::new("stamp");
+    let root = copy.profile();
+    // Written before the stamp existed: no stamp, and it opens.
+    assert!(!root.join(generation::FILE).exists());
+    assert_eq!(generation::check(&root, GENERATION), Ok(LEGACY));
+    // The run that holds the lock raises it to this build's generation...
+    crate::raise_generation(&root).unwrap();
+    assert_eq!(generation::check(&root, GENERATION), Ok(GENERATION));
+    // ...which a build of an earlier generation then refuses.
+    assert_eq!(
+        generation::check(&root, GENERATION - 1),
+        Err(Refusal::Newer {
+            profile: GENERATION.to_string(),
+            this: GENERATION - 1
+        })
+    );
+    // Raised only: a stamp of a newer build is not lowered, and this run is refused.
+    generation::write(&root, GENERATION + 1).unwrap();
+    let refused = crate::raise_generation(&root).unwrap_err();
+    assert!(
+        refused.starts_with("error: this profile was used by a newer version"),
+        "{refused}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join(generation::FILE)).unwrap(),
+        format!("{}\n", GENERATION + 1)
+    );
+}
+
+#[test]
 fn a_settings_file_from_a_newer_build_is_set_aside_and_restored() {
-    // What an older build does with a newer build's settings: a field it does not know
+    // What a build from before the format stamp does with a newer build's settings (a
+    // build with the stamp does not open the profile, see
+    // `the_fixture_opens_as_a_legacy_profile_and_is_stamped`): a field it does not know
     // makes the whole file fail its parser (`deny_unknown_fields`). At start the file
     // is moved to `backups/broken/` and replaced by its newest snapshot that parses;
     // without one it stays, the browser runs with the defaults, and the next save of a

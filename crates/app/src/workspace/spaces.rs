@@ -95,6 +95,7 @@ pub struct Group {
 
 /// A workspace as kept between sessions: no id (ids last one session) and no tabs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct SavedWorkspace {
     pub name: String,

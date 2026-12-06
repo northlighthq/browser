@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Downgrade guard. Each profile records the format generation of the newest build
+  that used it, and an older build refuses to open it instead of setting its settings
+  aside or replacing them with defaults: it prints "this profile was used by a newer
+  version of the browser (…); this version would lose its data, so it did not open
+  it", with both generations, exits, and changes nothing in the profile; started from
+  a menu, it also shows a desktop notification. Profiles from earlier builds have no
+  record yet and open as before. Builds from before this change do not know the
+  record. See `docs/adr/0066-profile-format-generation.md`.
 - Diagnostics report for bug reports: Settings › Advanced › Diagnostics shows a
   plain-text report and copies exactly what it shows. It names the version, the commit
   it was built from, the CEF version, which libcef patches are present and how the
