@@ -136,9 +136,14 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
     await waitFor("back on the menu page", async () => (await uiState()).active === tab);
 
     // "Copy link address" goes through the UI page to the clipboard; pasting it into
-    // the page's text field proves it arrived.
+    // the page's text field proves it arrived. The browser asks the UI page to copy
+    // after the menu closed: paste only once the UI page has copied, or the page gets
+    // what the clipboard held before.
+    await ui.eval(`window.__linkCopied = false; document.addEventListener("copy", () => { window.__linkCopied = true; },
+      { capture: true, once: true }); true`);
     await rightClick(page, await centerOf(page, "#l"));
     await chooseItem(await openMenu("link"), "Copy link address");
+    await waitFor("link address copied", () => ui.eval("window.__linkCopied"));
     await page.eval("document.getElementById('t').focus(); true");
     for (const type of ["keyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", { type, key: "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: 2, commands: type === "keyDown" ? ["paste"] : [] });
