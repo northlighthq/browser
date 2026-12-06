@@ -488,9 +488,9 @@ export const highContrast = check("the high contrast theme replaces the chosen o
   if ((await uiState()).settings.systemContrast) throw new Error("the system's ask was not withdrawn");
 });
 
-export const vimSettings = check("Vim keys are shown and changed in Settings, Shortcuts, with clashes reported", async () => {
+export const vimSettings = check("Vim keys are shown and changed in Settings, Keyboard, Vim mode, with clashes reported", async () => {
   const row = (label) =>
-    `[...document.querySelectorAll(".shortcut")].find((r) => r.closest("section")?.textContent.includes("Vim mode") && r.querySelector(".setting-label")?.textContent === ${JSON.stringify(label)})`;
+    `[...document.querySelectorAll(".shortcut")].find((r) => r.closest(".settings-content[data-page='vim']") && r.querySelector(".setting-label")?.textContent === ${JSON.stringify(label)})`;
   const add = (label, keys) =>
     ui.eval(`(async () => {
       ${row(label)}.querySelector(".chord-add").click();

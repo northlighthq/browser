@@ -104,6 +104,13 @@ function PluginPage(props: { plugin: UiInstalledPlugin }) {
   );
 }
 
+/** What the browser last noticed about plugins (installs refused, updates, the seal),
+ * on both pages of the Plugins section: where a package was chosen and where the
+ * plugins are listed. */
+function PluginNotices() {
+  return <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>;
+}
+
 /** The installed plugins, and what the browser noticed about them. */
 function InstalledPlugins() {
   onMount(() => void runPlugin({ do: "refresh" }));
@@ -118,7 +125,7 @@ function InstalledPlugins() {
           </span>
         </div>
       </Show>
-      <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>
+      <PluginNotices />
       <For
         each={plugins()?.plugins ?? []}
         fallback={
@@ -157,6 +164,7 @@ function AddPlugins() {
           {refusal()}
         </p>
       </Show>
+      <PluginNotices />
       <Marketplaces />
     </>
   );
