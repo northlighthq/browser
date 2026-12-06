@@ -40,11 +40,11 @@ body[data-density="spacious"] .tile {
 }
 
 /* A radius the look leaves unset keeps each element's own. */
-body[data-radius-s] :is(.icon, .group-header.collapsed:not(.joined), .avatar) {
+body[data-radius-s] :is(.icon, .avatar) {
   border-radius: var(--radius-s);
 }
 
-body[data-radius-m] :is(.row:not(.in-group), .tile, .omnibox, .switch, .settings-card, .menu, .suggestions, .site-card, .button) {
+body[data-radius-m] :is(.row, .tile, .omnibox, .switch, .settings-card, .menu, .suggestions, .site-card, .button) {
   border-radius: var(--radius-m);
 }
 

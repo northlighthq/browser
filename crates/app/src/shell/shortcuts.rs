@@ -113,6 +113,55 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
             perform_in_ui(w, MenuAction::TabsSearch, None, None);
             Ok(())
         }
+        (actions::Action::GroupTab, None) => {
+            let id = active_tab(w).ok_or("no tab is shown")?;
+            let targets = with_shell(|s| targets_of(s, w, id));
+            if targets.len() > 1 {
+                group_tabs(w, &targets)?;
+            } else if with_shell(|s| s.entries.get(&id).is_some_and(|e| e.group.is_some())) {
+                return Err("the shown tab is already in a group".to_string());
+            } else {
+                group_tabs(w, &[id])?;
+            }
+            // As from the tab's menu: the new group's name is ready to be typed over.
+            let group = with_shell(|s| {
+                in_list_order(s, w, &targets)
+                    .into_iter()
+                    .find_map(|t| s.entries.get(&t).and_then(|e| e.group))
+            });
+            if let Some(group) = group {
+                perform_in_ui(
+                    w,
+                    MenuAction::GroupRename,
+                    Some(&MenuTarget::Group { id: group }),
+                    None,
+                );
+            }
+            Ok(())
+        }
+        (actions::Action::ToggleGroup, None) => {
+            let id = active_tab(w).ok_or("no tab is shown")?;
+            let (group, collapsed) = with_shell(|s| {
+                let group = s.entries.get(&id)?.group?;
+                Some((group, s.spaces.group(group)?.collapsed))
+            })
+            .ok_or("the shown tab is in no group")?;
+            run(
+                w,
+                Command::SetGroupCollapsed {
+                    id: group,
+                    collapsed: !collapsed,
+                },
+            );
+            Ok(())
+        }
+        (actions::Action::NewTabInGroup, None) => {
+            let id = active_tab(w).ok_or("no tab is shown")?;
+            let group = with_shell(|s| s.entries.get(&id).and_then(|e| e.group))
+                .ok_or("the shown tab is in no group")?;
+            run(w, Command::NewTabInGroup { group });
+            Ok(())
+        }
         (actions::Action::ShowDownloads, None) => {
             perform_in_ui(w, MenuAction::DownloadsShow, None, None);
             Ok(())

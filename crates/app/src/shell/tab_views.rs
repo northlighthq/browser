@@ -29,11 +29,53 @@ pub(super) fn new_tab(
     open: Open,
     group: Option<GroupId>,
 ) -> Result<(), String> {
+    open_tab(
+        w,
+        url,
+        open,
+        Place {
+            group,
+            ..Place::USUAL
+        },
+    )
+}
+
+/// Where `open_tab` puts a new tab, and whether it is shown.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Place {
+    pub(super) group: Option<GroupId>,
+    /// Its workspace; `None`: `group`'s, or else the one on screen.
+    pub(super) workspace: Option<WorkspaceId>,
+    /// `Some(before)`: just before tab `before` (`None`: the end of the list); `None`:
+    /// the usual place (see `new_tab`).
+    pub(super) before: Option<Option<TabId>>,
+    /// The tab it was opened from as a link (see `TabEntry::opener`).
+    pub(super) opener: Option<TabId>,
+    /// Activate it; otherwise it opens in the background.
+    pub(super) show: bool,
+}
+
+impl Place {
+    const USUAL: Place = Place {
+        group: None,
+        workspace: None,
+        before: None,
+        opener: None,
+        show: true,
+    };
+}
+
+/// Opens a tab in the session `open` calls for, at `place` (see `new_tab` for the
+/// usual place). A placement that would split a group or put the tab among the pinned
+/// tabs is refused and nothing opens.
+pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Result<(), String> {
+    let Place { group, .. } = place;
     let mut closed = None;
     let opened = with_shell(|s| {
-        let workspace = match group {
-            Some(g) => s.spaces.group(g).ok_or("no such group")?.workspace,
-            None => s.win(w).active_workspace,
+        let workspace = match (place.workspace, group) {
+            (Some(workspace), _) => workspace,
+            (None, Some(g)) => s.spaces.group(g).ok_or("no such group")?.workspace,
+            (None, None) => s.win(w).active_workspace,
         };
         let mut last = s.last_private;
         let session = session::session_for(open, s.spaces.container_of(workspace), || {
@@ -54,13 +96,26 @@ pub(super) fn new_tab(
         let mut entry = TabEntry::new(url, session);
         entry.workspace = workspace;
         entry.group = group;
+        entry.opener = place.opener;
+        if !place.show {
+            entry.background_since = Some(Instant::now());
+        }
         let beside = group.or_else(|| {
             let active = s.win(w).tabs.active()?;
             s.entries.get(&active).and_then(|e| e.group)
         });
         s.entries.insert(id, entry);
         s.win_mut(w).tabs.add(id);
-        if let Some(beside) = beside {
+        if let Some(before) = place.before {
+            if before.is_some_and(|b| s.entries.get(&b).is_none_or(|e| e.workspace != workspace))
+                || !s.win_mut(w).tabs.move_before(id, before)
+                || !placement_holds(s, w, workspace)
+            {
+                s.win_mut(w).tabs.remove(id);
+                s.entries.remove(&id);
+                return Err(format!("cannot place it before {before:?}"));
+            }
+        } else if let Some(beside) = beside {
             let in_group = |t: &TabId| s.entries.get(t).is_some_and(|e| e.group == Some(beside));
             let members: Vec<TabId> = s
                 .win(w)
@@ -84,7 +139,7 @@ pub(super) fn new_tab(
             w,
             &keyring,
             Box::new(move || {
-                if let Err(e) = new_tab(w, &retry, open, group) {
+                if let Err(e) = open_tab(w, &retry, open, place) {
                     eprintln!("error: {e}");
                 }
             }),
@@ -120,8 +175,103 @@ pub(super) fn new_tab(
         workspace,
         location: Location::of_tab(url, "", private),
     });
-    activate(id, true);
+    if place.show {
+        activate(id, true);
+    } else {
+        push_state();
+    }
     Ok(())
+}
+
+/// Whether window `w`'s list keeps its rules after a tab was placed in `workspace`:
+/// pinned tabs first, and each group of the workspace in one block.
+fn placement_holds(s: &Shell, w: WindowId, workspace: WorkspaceId) -> bool {
+    let ids = s.win(w).tabs.ids();
+    let pinned: Vec<bool> = ids
+        .iter()
+        .map(|t| s.entries.get(t).is_some_and(|e| e.pinned))
+        .collect();
+    let groups: Vec<Option<GroupId>> = workspace_tabs(s, w, workspace)
+        .iter()
+        .map(|t| s.entries.get(t).and_then(|e| e.group))
+        .collect();
+    tabs::pinned_first(&pinned) && spaces::groups_contiguous(&groups)
+}
+
+/// Opens `url`, a link that tab `opener` opened (its page asked for it, or it was
+/// chosen in a menu of the tab or its page), in a new tab of the opener's session and
+/// window, placed by the "Links opened from a tab" setting (see
+/// `spaces::link_landing`): by default in the opener's group, or in a new group of the
+/// two named after the opener's site. `show` activates the new tab; a link opened in
+/// the background (middle click, Ctrl+click) leaves the opener on screen.
+pub(super) fn link_tab(opener: TabId, url: &str, show: bool) -> Result<(), String> {
+    let plan = with_shell(|s| {
+        let w = s.window_of_tab(opener)?;
+        let entry = s.entries.get(&opener)?;
+        let (session, workspace) = (entry.session, entry.workspace);
+        let listed: Vec<spaces::Listed> = workspace_tabs(s, w, workspace)
+            .into_iter()
+            .filter_map(|tab| {
+                let e = s.entries.get(&tab)?;
+                Some(spaces::Listed {
+                    tab,
+                    group: e.group,
+                    pinned: e.pinned,
+                    opener: e.opener,
+                })
+            })
+            .collect();
+        let room = s.spaces.groups().len() < spaces::MAX_GROUPS;
+        let landing = spaces::link_landing(s.link_tabs, opener, &listed, room);
+        if !room && s.link_tabs == LinkTabs::InGroup && entry.group.is_none() && !entry.pinned {
+            eprintln!(
+                "warning: a link opens next to its tab, not in a group: there are already {} groups",
+                spaces::MAX_GROUPS
+            );
+        }
+        Some((w, session, workspace, landing))
+    });
+    let (w, session, workspace, landing) =
+        plan.ok_or_else(|| format!("cannot open a link from tab {opener}: the tab is gone"))?;
+    let (group, before, formed) = match landing {
+        LinkLanding::Place { group, before } => (group, before, None),
+        LinkLanding::NewGroup { before } => {
+            let group = with_shell(|s| {
+                new_group(s, w, opener)?;
+                s.entries
+                    .get(&opener)
+                    .and_then(|e| e.group)
+                    .ok_or_else(|| format!("tab {opener} is in no group after grouping it"))
+            })
+            .map_err(|e| format!("cannot group a link with tab {opener}: {e}"))?;
+            (Some(group), before, Some(group))
+        }
+    };
+    let place = Place {
+        group,
+        workspace: Some(workspace),
+        before: Some(before),
+        opener: Some(opener),
+        show,
+    };
+    let opened = open_tab(w, url, Open::FromOpener(session), place);
+    if let Some(group) = formed {
+        if opened.is_ok() {
+            report_new_group(opener);
+        } else {
+            // The opener goes back to no group, as it was.
+            with_shell(|s| {
+                if let Some(entry) = s.entries.get_mut(&opener) {
+                    entry.group = None;
+                }
+                if let Err(e) = s.spaces.remove_group(group) {
+                    eprintln!("warning: cannot remove the group a link did not join: {e}");
+                }
+            });
+            push_state();
+        }
+    }
+    opened
 }
 
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.

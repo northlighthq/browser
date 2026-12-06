@@ -67,6 +67,9 @@ export const ACTION_LABELS: Record<Action, string> = {
   toggle_bookmark: "Bookmark the page",
   toggle_fullscreen: "Full screen",
   search_tabs: "Search tabs",
+  group_tab: "Put the tab in a new group",
+  toggle_group: "Collapse or expand the tab's group",
+  new_tab_in_group: "New tab in the tab's group",
   lock_everything: "Lock everything",
   print: "Print (saves a PDF)",
   focus_next_region: "Focus the next part of the window",
@@ -87,7 +90,7 @@ export const ACTION_LABELS: Record<Action, string> = {
 const GROUPS: { title: string; actions: Action[]; folded?: { label: string; actions: Action[] } }[] = [
   {
     title: "Tabs",
-    actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "search_tabs", "close_split"],
+    actions: ["new_tab", "new_private_tab", "new_container_tab", "close_tab", "reopen_closed_tab", "next_tab", "previous_tab", "search_tabs", "close_split", "group_tab", "toggle_group", "new_tab_in_group"],
     folded: {
       label: "Show tab 1 to 8, or the last tab",
       actions: ["select_tab_1", "select_tab_2", "select_tab_3", "select_tab_4", "select_tab_5", "select_tab_6", "select_tab_7", "select_tab_8", "select_last_tab"],

@@ -11,10 +11,11 @@ All notable changes to this project are documented in this file. The format is b
   bar, the tab list, an open sheet, the find bar, docked developer tools and the page.
   From a page, F6 still reaches the address bar first. Alt+D focuses the address bar,
   as Ctrl+L does. A shortcut a user already gave F6 keeps it.
-- The tab list works with the keyboard: the arrow keys, Home and End move between
-  pinned tabs, tabs and group headers, Enter shows the tab and gives its page the
-  focus, Space shows it and stays in the list, Left and Right fold and unfold a group,
-  and Shift+F10 or the menu key opens the focused tab's menu.
+- The tab list works with the keyboard: Up, Down, Home and End move between pinned
+  tabs, tabs and folder rows, Enter shows the tab and gives its page the focus, Space
+  shows it and stays in the list, and Shift+F10 or the menu key opens the focused
+  tab's menu. The list is a single stop for Tab: the shown tab, or the collapsed
+  folder that holds it.
 - Caret browsing: F7 shows a caret in the text of pages that the arrow keys move, and
   Shift with them selects. As in Chromium, F7 asks before turning it on until told not
   to; Settings › Shortcuts has both switches. It applies to private and container tabs
@@ -66,6 +67,20 @@ All notable changes to this project are documented in this file. The format is b
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.
+- Links opened from a tab go into its group, and a tab in no group forms a new group
+  with its link, named after the tab's site; it can be renamed like any group.
+  Settings › General › Tabs offers "In a group with it" (the default), "Next to it"
+  and "At the end". Links from a pinned tab open first after the pinned tabs, in no
+  group; links from a private tab stay in its private session, and a group they form
+  is a private group of that session. Links opened one after another keep their order.
+- Ctrl+click and middle click on a link open it in a new tab in the background, and
+  Shift+click in a new tab shown at once; they used to load the link in the same tab.
+  A page's script cannot open such tabs: they need a real click.
+- Group menus can move a group to another workspace or to a new window, and a group
+  whose tabs all move to another window together arrives there as a group. "New
+  group" in a tab's menu opens the new group's name for typing.
+- Shortcuts (no chord by default) to put the shown tab in a new group, collapse or
+  expand its group, and open a new tab in its group.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.
@@ -800,6 +815,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Tab groups are folders in the sidebar: a folder in the group's colour, its name, and
+  its tabs indented along a line in that colour. Over the row the folder turns into a
+  chevron and a button opens a new tab in the group; a collapsed folder shows how many
+  tabs it holds, and keeps its active tab in sight. Opening a folder unfolds its tabs
+  from under its row and closing it folds them back (at once with reduced motion).
+  Tabs dragged onto a collapsed folder open it after a moment. The folder row takes
+  the keyboard focus: Enter or Space opens or closes it, the left and right arrows
+  close and open it, F2 renames it.
 - From the compact sidebar, the history, downloads and workspaces sheets wait for the
   sidebar to widen before they rise, and when the last of them goes down the sidebar
   becomes compact again, unless it was changed meanwhile.

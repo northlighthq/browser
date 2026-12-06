@@ -13,7 +13,7 @@ use crate::settings::{AddressBar, NewTabPosition, SidebarSide};
 use crate::ui::theme::{Accent, Corners, Density};
 use crate::workspace::saved_session::files::RestoreMode;
 use crate::workspace::session::ContainerId;
-use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
+use crate::workspace::spaces::{Color, GroupId, Icon, LinkTabs, WorkspaceId};
 use crate::workspace::tabs::{SelectMode, TabId};
 #[cfg(test)]
 use plugins::events::EventKind;
@@ -402,6 +402,10 @@ pub enum Command {
     /// Puts the sidebar's new tab row above the tabs or after the last one.
     SetNewTabPosition {
         position: NewTabPosition,
+    },
+    /// Chooses where links opened from a tab go (see `spaces::link_landing`).
+    SetLinkTabs {
+        links: LinkTabs,
     },
     /// Turns the address's tints while the pointer is over the bar on or off.
     SetAddressColours {
@@ -1461,6 +1465,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetAddressBar { .. }
         | Command::SetSidebarSide { .. }
         | Command::SetNewTabPosition { .. }
+        | Command::SetLinkTabs { .. }
         | Command::SetAddressColours { .. }
         | Command::SetAppearance { .. }
         | Command::SetAdBlocking { .. }
@@ -2074,6 +2079,13 @@ mod tests {
         );
         assert!(parse(r#"{"cmd":"set_new_tab_position","position":"middle"}"#).is_err());
         assert_eq!(
+            parse(r#"{"cmd":"set_link_tabs","links":"next_to_opener"}"#),
+            Ok(Command::SetLinkTabs {
+                links: LinkTabs::NextToOpener
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_link_tabs","links":"beside"}"#).is_err());
+        assert_eq!(
             parse(r#"{"cmd":"set_address_colours","on":false}"#),
             Ok(Command::SetAddressColours { on: false })
         );
@@ -2214,6 +2226,9 @@ mod tests {
             },
             Command::SetNewTabPosition {
                 position: NewTabPosition::Top,
+            },
+            Command::SetLinkTabs {
+                links: LinkTabs::AtEnd,
             },
             Command::SetAddressColours { on: false },
             Command::SetAppearance {

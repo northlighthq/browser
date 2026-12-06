@@ -61,7 +61,9 @@ use crate::ui::theme::{self as looks, Accent, Choice, Corners, Density, Override
 use crate::workspace::session::{
     self, Container, ContainerId, Containers, Open, PrivateId, Session,
 };
-use crate::workspace::spaces::{self, Group, GroupId, Spaces, Workspace, WorkspaceId};
+use crate::workspace::spaces::{
+    self, Group, GroupId, LinkLanding, LinkTabs, Spaces, Workspace, WorkspaceId,
+};
 use crate::workspace::tabs::{self, SelectMode, Selection, TabId, TabList};
 use crate::workspace::zoom;
 use cef::wrapper::message_router::{
@@ -326,6 +328,7 @@ pub fn open(
         s.address_bar = prefs.address_bar;
         s.sidebar_side = prefs.sidebar_side;
         s.new_tab_position = prefs.new_tab_position;
+        s.link_tabs = prefs.link_tabs;
         s.address_colours = prefs.address_colours;
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();

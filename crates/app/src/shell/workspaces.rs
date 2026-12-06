@@ -191,7 +191,8 @@ pub(super) fn move_group(
         && s.win(w).tabs.active().is_some_and(|t| in_group(s, t)))
 }
 
-/// Puts `tab` in a new group of its own. A tab taken from the middle of another group is
+/// Puts `tab` in a new group of its own, named after the tab's site when it shows one
+/// (see `spaces::site_group_name`). A tab taken from the middle of another group is
 /// first moved after that group, so both groups stay in one block.
 pub(super) fn new_group(s: &mut Shell, w: WindowId, tab: TabId) -> Result<(), String> {
     let entry = s.entries.get(&tab).ok_or("no such tab")?;
@@ -199,8 +200,12 @@ pub(super) fn new_group(s: &mut Shell, w: WindowId, tab: TabId) -> Result<(), St
         return Err("pinned tabs cannot be in a group".to_string());
     }
     let (workspace, old_group) = (entry.workspace, entry.group);
+    let site = spaces::site_group_name(&entry.url);
     // A group made from a private tab is a private group of that tab's session.
     let group = s.spaces.add_group(workspace, entry.session.private_id())?;
+    if let Some(site) = site {
+        s.spaces.rename_group(group, &site)?;
+    }
     if let Some(old) = old_group {
         let members: Vec<TabId> = s
             .win(w)

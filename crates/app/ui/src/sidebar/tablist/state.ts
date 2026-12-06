@@ -214,6 +214,10 @@ function nextTab(id: number): number | null {
  *
  * A group lands only between blocks, so another group counts as one block: the pointer
  * in its upper half lands before it, in its lower half after it.
+ *
+ * Tabs land in a group over the lower half of its header (first) or over one of its
+ * tabs, the lower half of its last shown tab included (last); the gap below the group
+ * leads to the row after it, outside the group.
  */
 export function slotFromY(clientY: number, payload: Payload): Slot {
   const end: Slot = { index: items().length, before: null, group: null };
@@ -248,6 +252,18 @@ export function slotFromY(clientY: number, payload: Payload): Slot {
       continue;
     }
     if (y < mid) return { index: k, before: item.id, group: item.group };
+    if (item.group !== null && y < top + el.offsetHeight) {
+      let next = k + 1;
+      while (next < rows.length && els[next]?.classList.contains("drag-source")) next++;
+      const after = rows[next];
+      const last = after === undefined || isGroup(after) || after.group !== item.group;
+      if (!last) continue;
+      // The tabs carried cannot be their own landmark.
+      const moving = carried(payload);
+      let before = nextTab(item.id);
+      while (before !== null && moving.includes(before)) before = nextTab(before);
+      return { index: next, before, group: item.group };
+    }
   }
   return end;
 }

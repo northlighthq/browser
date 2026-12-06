@@ -85,6 +85,9 @@ actions! {
     GroupSetColor = "group.set_color",
     GroupUngroup = "group.ungroup",
     GroupClose = "group.close",
+    /// Takes a workspace parameter.
+    GroupMoveToWorkspace = "group.move_to_workspace",
+    GroupMoveToNewWindow = "group.move_to_new_window",
     WorkspaceNew = "workspace.new",
     WorkspaceSwitch = "workspace.switch",
     WorkspaceRename = "workspace.rename",

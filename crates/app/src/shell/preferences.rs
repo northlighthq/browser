@@ -125,6 +125,7 @@ pub(super) fn save_settings() {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
+                link_tabs: s.link_tabs,
                 address_colours: s.address_colours,
                 theme: s.theme.clone(),
                 theme_overrides: s.theme_overrides.clone(),

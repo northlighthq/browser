@@ -198,6 +198,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::SetAddressBar { position } => set_address_bar(position),
         Command::SetSidebarSide { side } => set_sidebar_side(side),
         Command::SetNewTabPosition { position } => set_new_tab_position(position),
+        Command::SetLinkTabs { links } => set_link_tabs(links),
         Command::SetAddressColours { on } => set_address_colours(on),
         Command::SetAppearance {
             accent,

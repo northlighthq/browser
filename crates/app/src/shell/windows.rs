@@ -180,6 +180,18 @@ pub(super) fn move_tabs_to_window(
     let mut left: Vec<WindowId> = Vec::new();
     let mut moved: Vec<TabId> = Vec::new();
     let mut split_closed = false;
+    // A group goes with its tabs when they all move together, in its own workspace
+    // (see `spaces::whole_groups`).
+    let whole: Vec<GroupId> = with_shell(|s| {
+        let tabs: Vec<(TabId, Option<GroupId>)> =
+            s.entries.iter().map(|(&t, e)| (t, e.group)).collect();
+        spaces::whole_groups(ids, &tabs)
+            .into_iter()
+            .filter(|&g| {
+                workspace.is_none_or(|to| s.spaces.group(g).is_some_and(|g| g.workspace == to))
+            })
+            .collect()
+    });
     // The private groups made in `to` for the tabs of each private group that arrive.
     let mut arrived: HashMap<GroupId, GroupId> = HashMap::new();
     for &id in ids {
@@ -196,8 +208,13 @@ pub(super) fn move_tabs_to_window(
             leave_fullscreen(from);
         }
         close_devtools(id);
-        let joins = with_shell(|s| arrival_group(s, id, workspace, &mut arrived))
-            .map_err(|e| format!("cannot move tab {id} to another window: {e}"))?;
+        let kept =
+            with_shell(|s| s.entries.get(&id).and_then(|e| e.group)).filter(|g| whole.contains(g));
+        let joins = match kept {
+            Some(group) => Some(group),
+            None => with_shell(|s| arrival_group(s, id, workspace, &mut arrived))
+                .map_err(|e| format!("cannot move tab {id} to another window: {e}"))?,
+        };
         let taken = with_shell(|s| {
             let was_active = s.win(from).tabs.active() == Some(id);
             let (old_workspace, pinned) = s.entries.get(&id).map(|e| (e.workspace, e.pinned))?;
@@ -241,8 +258,9 @@ pub(super) fn move_tabs_to_window(
             target.tabs.add(id);
             target.tabs.move_before(id, before);
             let entry = s.entries.get_mut(&id)?;
-            // Groups are laid out per window; a tab arrives in none, unless it shares a
-            // private group's session (see `arrival_group`).
+            // Groups are laid out per window; a tab arrives in none, unless its whole
+            // group moves with it or it shares a private group's session (see
+            // `arrival_group`).
             entry.group = joins;
             if let Some(workspace) = workspace {
                 entry.workspace = workspace;

@@ -113,15 +113,13 @@ pub(super) fn perform(
     };
     let need = |what: &str| format!("needs {what}");
     let tab_url = |id: TabId| with_shell(|s| s.entries.get(&id).map(|e| e.url.clone()));
-    // Pages opened from a tab or its page stay in its session and group, as popups do
-    // (see `open_from`); a source that is gone opens nothing rather than guessing.
+    // Pages opened from a tab or its page are links of that tab, as popups are (see
+    // `link_tab`): in its session, placed by the "Links opened from a tab" setting. A
+    // source that is gone opens nothing rather than guessing.
     let source = tab.or_else(|| page.and_then(|p| tab_of(&p.browser)));
     let open_from_source = |url: &str| {
-        let (session, group) = source
-            .and_then(|t| with_shell(|s| s.entries.get(&t).map(|e| (e.session, e.group))))
-            .ok_or_else(|| need("the tab it was opened from"))?;
-        let group = group.filter(|&g| with_shell(|s| s.spaces.group(g).is_some()));
-        new_tab(w, url, Open::FromOpener(session), group)
+        let opener = source.ok_or_else(|| need("the tab it was opened from"))?;
+        link_tab(opener, url, true)
     };
     let open_web = |url: &str| {
         if is_web(url) {
@@ -229,7 +227,15 @@ pub(super) fn perform(
         }
         MenuAction::TabDuplicate => {
             let id = tab.ok_or_else(|| need("a tab"))?;
-            return open_web(&tab_url(id).unwrap_or_default());
+            let url = tab_url(id).unwrap_or_default();
+            if !is_web(&url) {
+                return Err(format!("{url:?} is not a web address"));
+            }
+            // A copy of the tab rather than a link of it: in its session and group,
+            // next to it.
+            let (session, group) = with_shell(|s| s.entries.get(&id).map(|e| (e.session, e.group)))
+                .ok_or_else(|| need("a tab"))?;
+            return new_tab(w, &url, Open::FromOpener(session), group);
         }
         // Two selected tabs are shown side by side, the upper one on the left.
         MenuAction::TabSplit => match targets[..] {
@@ -275,13 +281,32 @@ pub(super) fn perform(
                 run(w, Command::SetKeepActive { id, keep });
             }
         }
-        MenuAction::TabNewGroup if targets.len() > 1 => group_tabs(w, &targets)?,
-        MenuAction::TabNewGroup => run(
-            w,
-            Command::NewGroup {
-                tab: tab.ok_or_else(|| need("a tab"))?,
-            },
-        ),
+        MenuAction::TabNewGroup => {
+            let leader = if targets.len() > 1 {
+                group_tabs(w, &targets)?;
+                // Led by the first unpinned tab (see `spaces::new_group_members`).
+                with_shell(|s| {
+                    in_list_order(s, w, &targets)
+                        .into_iter()
+                        .find(|t| s.entries.get(t).is_some_and(|e| !e.pinned))
+                })
+            } else {
+                let id = tab.ok_or_else(|| need("a tab"))?;
+                run(w, Command::NewGroup { tab: id });
+                Some(id)
+            };
+            // The new group's name (its tab's site) is ready to be typed over.
+            if let Some(id) =
+                leader.and_then(|t| with_shell(|s| s.entries.get(&t).and_then(|e| e.group)))
+            {
+                perform_in_ui(
+                    w,
+                    MenuAction::GroupRename,
+                    Some(&MenuTarget::Group { id }),
+                    None,
+                );
+            }
+        }
         MenuAction::TabUngroup => {
             for &id in targets
                 .iter()
@@ -404,6 +429,33 @@ pub(super) fn perform(
                 id: group.ok_or_else(|| need("a group"))?,
             },
         ),
+        MenuAction::GroupMoveToWorkspace => {
+            let Param::Workspace(to) = param else {
+                return Err(need("a workspace"));
+            };
+            run(
+                w,
+                Command::MoveGroup {
+                    id: group.ok_or_else(|| need("a group"))?,
+                    before: None,
+                    workspace: Some(*to),
+                },
+            );
+        }
+        // The group goes with its tabs (see `windows::move_tabs_to_window`).
+        MenuAction::GroupMoveToNewWindow => {
+            let id = group.ok_or_else(|| need("a group"))?;
+            let ids: Vec<TabId> = with_shell(|s| {
+                s.win(w)
+                    .tabs
+                    .ids()
+                    .iter()
+                    .copied()
+                    .filter(|t| s.entries.get(t).is_some_and(|e| e.group == Some(id)))
+                    .collect()
+            });
+            run(w, Command::MoveTabsToNewWindow { ids, screen: None });
+        }
         MenuAction::WorkspaceNew => run(w, Command::NewWorkspace),
         MenuAction::WorkspaceSwitch => run(
             w,

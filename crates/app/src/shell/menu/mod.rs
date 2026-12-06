@@ -227,8 +227,28 @@ fn ui_menu_parts(
                 .ok_or_else(|| format!("no group {id}"))?;
             facts
                 .set("group.collapsed", group.collapsed)
-                .set("group.private", group.private.is_some());
+                .set("group.private", group.private.is_some())
+                .set(
+                    "window.more_tabs",
+                    s.win(w)
+                        .tabs
+                        .ids()
+                        .iter()
+                        .any(|t| s.entries.get(t).is_some_and(|e| e.group != Some(*id))),
+                );
             data.color = Some(group.color);
+            data.workspaces = s
+                .spaces
+                .workspaces()
+                .iter()
+                .filter(|space| space.id != group.workspace)
+                .map(|space| WorkspaceChoice {
+                    id: space.id,
+                    name: space.name.clone(),
+                    color: space.color,
+                })
+                .collect();
+            facts.set("workspaces.others", !data.workspaces.is_empty());
         }
         MenuTarget::Workspace { id } => {
             let space = s

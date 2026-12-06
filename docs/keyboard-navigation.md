@@ -16,14 +16,15 @@ The parts F6 visits and their order are decided in `crates/app/src/input/regions
 
 ## The tab list
 
-Only the active tab is a stop in the Tab order; the arrow keys reach the others.
+Only the active tab is a stop in the Tab order (or, while it is hidden, the collapsed folder
+that holds it); the arrow keys reach the others.
 
 | Keys | What they do |
 | --- | --- |
-| Up, Down, Home, End | Move between pinned tabs, tabs and group headers as they are shown. |
-| Enter | Shows the focused tab and gives its page the focus. On a group header, folds or unfolds the group. |
-| Space | Shows the focused tab and keeps the focus in the list. |
-| Left, Right | Fold and unfold a group (on its header). |
+| Up, Down, Home, End | Move between pinned tabs, tabs and folder rows as they are shown. |
+| Enter | Shows the focused tab and gives its page the focus. On a folder row, opens or closes the folder. |
+| Space | Shows the focused tab and keeps the focus in the list. On a folder row, opens or closes the folder. |
+| Left, Right | Close and open a folder (on its row). F2 renames it. |
 
 ## Caret browsing
 

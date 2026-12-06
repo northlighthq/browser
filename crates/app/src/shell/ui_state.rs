@@ -184,6 +184,8 @@ struct UiSettings<'a> {
     address_bar: AddressBar,
     sidebar_side: SidebarSide,
     new_tab_position: NewTabPosition,
+    /// Where links opened from a tab go.
+    link_tabs: LinkTabs,
     /// The address's pieces take their tints while the pointer is over the bar.
     address_colours: bool,
     /// Caret browsing is on, and whether F7 asks before turning it on (`caret`).
@@ -634,6 +636,7 @@ fn send_state(w: WindowId) {
                 address_bar: s.address_bar,
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
+                link_tabs: s.link_tabs,
                 address_colours: s.address_colours,
                 caret_browsing: s.caret_browsing,
                 caret_browsing_ask: s.caret_browsing_ask,
