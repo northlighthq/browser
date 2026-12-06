@@ -316,6 +316,33 @@ export const uiHints = check("link hints reach the interface: a tab's label show
     await waitFor("the first tab shown", async () => (await uiState()).active === oneId);
     await expectRegion(first, "page", "choosing a tab's label");
     await waitFor("the interface's labels gone", async () => (await ui.eval(UI_LABELS)).length === 0);
+    // The address field's label focuses it, and its last letter is not typed into it.
+    topBar ??= await targets().then((all) => all.find((t) => t.title === "Browser top bar")).then((t) => t && new Session(t.webSocketDebuggerUrl));
+    const field = (await ui.eval(`!!document.querySelector(".omnibox-wrap input")`)) ? ui : topBar;
+    const address = `document.querySelector(".omnibox-wrap input")`;
+    const url = (await uiState()).tabs.find((t) => t.id === oneId)?.url;
+    keyboard.press("ctrl+shift+space");
+    const fieldLabel = await waitFor("a label on the address field", () =>
+      field.eval(`(() => {
+        // Any target inside the address field's wrapper focuses the field.
+        const r = document.querySelector(".omnibox-wrap").getBoundingClientRect();
+        const inside = (s) => {
+          const x = parseFloat(s.style.getPropertyValue("--x")) + 2;
+          const y = parseFloat(s.style.getPropertyValue("--y")) + 2;
+          return x >= r.left - 1 && x <= r.right && y >= r.top - 1 && y <= r.bottom;
+        };
+        const hint = [...document.querySelectorAll(".hints-layer .hint")].find(inside);
+        return hint?.textContent ?? null;
+      })()`),
+    );
+    keyboard.type(fieldLabel);
+    await expectRegion(first, "address_bar", "choosing the address field's label");
+    await sleep(300);
+    const after = await field.eval(`${address}.value`);
+    // A focused field shows the whole address, all selected: a stray letter would replace it.
+    if (after !== url) throw new Error(`the address field holds ${JSON.stringify(after)} after its label, not ${JSON.stringify(url)}`);
+    keyboard.press("Escape");
+    keyboard.press("Escape");
   } finally {
     for (const id of [twoId, oneId]) await command({ cmd: "close_tab", id });
     first.close();
