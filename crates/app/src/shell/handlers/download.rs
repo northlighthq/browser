@@ -311,7 +311,13 @@ pub(in crate::shell) fn save_page_file(name: String, text: String) {
 /// Says that a page was not saved, and why.
 pub(in crate::shell) fn page_not_saved(why: &str) {
     eprintln!("error: cannot save the page: {why}");
-    with_shell(|s| s.notice = Some(format!("The page was not saved: {why}.")));
+    with_shell(|s| {
+        s.notices.push(
+            Level::Error,
+            Topic::Downloads,
+            format!("The page was not saved: {why}."),
+        )
+    });
     push_state();
 }
 
@@ -375,7 +381,13 @@ pub(in crate::shell) fn save_print_job(
 /// Says that a print job was not saved, and why.
 fn print_not_saved(why: &str) {
     eprintln!("error: cannot save the page as a PDF: {why}");
-    with_shell(|s| s.notice = Some(format!("Cannot save the page as a PDF: {why}.")));
+    with_shell(|s| {
+        s.notices.push(
+            Level::Error,
+            Topic::Downloads,
+            format!("Cannot save the page as a PDF: {why}."),
+        )
+    });
     push_state();
 }
 

@@ -4,6 +4,8 @@ import type { Arrangement } from "./Arrangement";
 import type { Container } from "./Container";
 import type { DownloadEntry } from "./DownloadEntry";
 import type { Group } from "./Group";
+import type { Notice } from "./Notice";
+import type { NoticeSlot } from "./NoticeSlot";
 import type { UiBackups } from "./UiBackups";
 import type { UiCardRef } from "./UiCardRef";
 import type { UiChromium } from "./UiChromium";
@@ -113,10 +115,14 @@ dockOpen: boolean, activeWorkspace: number, split: number | null,
  */
 selection: Array<number>, containers: Array<Container>, 
 /**
- * A message for the user, such as why a container cannot be opened; shown until
- * the UI dismisses it.
+ * The browser's messages, such as why a container cannot be opened, in the order
+ * they are shown; each stays until the UI dismisses it.
  */
-notice: string | null, 
+notices: Array<Notice>, 
+/**
+ * Every notice waiting in the window, in its place and order (`notices::arrange`).
+ */
+noticeOrder: Array<NoticeSlot>, 
 /**
  * Every action a hotkey can run, with its chords.
  */

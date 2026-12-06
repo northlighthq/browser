@@ -151,7 +151,13 @@ fn finish(outcome: Result<(), String>) {
 
 fn fail(why: &str) {
     eprintln!("warning: cannot copy an image: {why}");
-    with_shell(|s| s.notice = Some(format!("The image was not copied: {why}.")));
+    with_shell(|s| {
+        s.notices.push(
+            Level::Error,
+            Topic::Downloads,
+            format!("The image was not copied: {why}."),
+        )
+    });
     push_state();
 }
 

@@ -71,7 +71,7 @@ wrap_life_span_handler! {
             _window_info: Option<&mut WindowInfo>,
             client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
             // `window.open` with window features opens a pop-up window (see
@@ -81,6 +81,10 @@ wrap_life_span_handler! {
                 && take_popup(browser.as_deref(), target_disposition, popup_features)
             {
                 *client = Some(PopupClient::new());
+                // The current scriptlet index, not the opener's, which CEF would copy.
+                if let Some(extra_info) = extra_info {
+                    *extra_info = inject::extra_info();
+                }
                 return 0;
             }
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();

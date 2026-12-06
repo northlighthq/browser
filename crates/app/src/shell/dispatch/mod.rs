@@ -66,7 +66,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         }
         Command::DeleteContainer { id } => delete_container(id),
         Command::SetWorkspaceContainer { id, container } => set_workspace_container(id, container),
-        Command::DismissNotice => dismiss_notice(),
+        Command::DismissNotice { id } => dismiss_notice(id),
         Command::RestoreContainerTabs { container, restore } => {
             passwords::answer_offer(w, container, restore)
         }

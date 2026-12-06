@@ -70,7 +70,8 @@ export const sponsorBlockSkipsAndUndoes = check("SponsorBlock on: one lookup by 
   if (after > 15) throw new Error(`skipped to ${after} s, expected the segment's end (12 s)`);
   const notice = await waitFor("the skip notice", async () => (await uiState()).skipNotice, 5000);
   if (notice.label !== "sponsor" || notice.from !== 2 || notice.to !== 12) throw new Error(`notice ${JSON.stringify(notice)}`);
-  await waitFor("the notice drawn", () => ui.eval("document.querySelector('.skip-notice')?.textContent ?? ''"), 3000)
+  // A toast at the foot of the sidebar's notices, never the page's place.
+  await waitFor("the notice drawn", () => ui.eval("document.querySelector('.notice-tray .notice-toast.skip-notice')?.textContent ?? ''"), 3000)
     .then((text) => {
       if (!text.includes("Skipped sponsor, 0:02 to 0:12")) throw new Error(`the notice reads ${text}`);
     });

@@ -53,6 +53,7 @@ use crate::system::scope;
 use crate::ui::commands::{self, Command};
 use crate::ui::corners::{self, Corner};
 use crate::ui::icon;
+use crate::ui::notices::{self, Level, Topic};
 use crate::ui::surface;
 use crate::ui::theme::{self as looks, Accent, Choice, Corners, Density, Overrides};
 use crate::workspace::session::{
@@ -221,15 +222,10 @@ pub struct Launch {
     pub injection: Option<String>,
 }
 
-/// Adds `text` to the notice shown at start, after what the check of the profile found
-/// if anything, so that neither replaces the other.
-fn notice_at_start(text: &str) {
-    with_shell(|s| {
-        s.notice = Some(match s.notice.take() {
-            Some(before) => format!("{before} {text}"),
-            None => text.to_string(),
-        });
-    });
+/// Says at start, in the window's tray, something that leaves the browser less
+/// protected than the user expects; it stays until dismissed (see `ui::notices`).
+fn protection_notice(text: &str) {
+    with_shell(|s| s.notices.push(Level::Security, Topic::Protection, text));
 }
 
 /// Creates the main window with one tab. Must run on the UI thread.
@@ -369,9 +365,8 @@ pub fn open(
     });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
-    // After the profile's notices, which these join instead of replacing.
     if let Some(injection) = injection {
-        notice_at_start(&format!("{injection}."));
+        protection_notice(&format!("{injection}."));
     }
     report_keyboard_lock();
     update_check::start(data_dir.to_path_buf(), prefs.update_check, install_kind);
