@@ -7,14 +7,17 @@
 // Chromium and a secure context), so no other check sees their data or answers. A cookie
 // value carries a marker that must never reach the UI page, its state or the log.
 //
-// Order: the first four run after the permission checks (permissions.mjs) and leave
+// Order: the first six run after the permission checks (permissions.mjs) and leave
 // the start tab active on a fixture page with the settings closed and every default
-// permission back on Ask. "containers are listed apart" runs after the container checks
+// permission back on Ask; "the lock card's Site settings" needs the cookie sd-b keeps
+// after "Delete site data". "containers are listed apart" runs after the container checks
 // (sessions.mjs) made "Work" and before "deleting a container" removes it; it needs
 // the protected container "Bank" (7) locked.
 
 import { server, origin, secretCookieValue } from "../lib/fixtures.mjs";
 import { targets, waitFor, Session, check, ui, uiState, command, profile, sleep, stderr } from "../lib/harness.mjs";
+import { centerOf, leftClick } from "../lib/input.mjs";
+import { clickCardButton } from "../lib/surface.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -231,6 +234,23 @@ export const blockAndReset = check("a permission blocked in Sites is denied with
   again.close();
 });
 
+export const fromLockCard = check("the lock card's Site settings opens its site in Sites", async () => {
+  await visit(`${host("sd-b")}/echo?card`, "echo card");
+  await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+  await waitFor("lock card", async () => (await uiState()).card?.card === "lock");
+  await clickCardButton("Site settings");
+  try {
+    await waitFor("sd-b in detail", async () => {
+      const s = await sitesState();
+      return s?.detail?.site === "sd-b.localhost" && !s.busy;
+    }, 20000);
+    await waitFor("the settings show it", () => ui.eval(`document.querySelector(".site-detail .site-title")?.textContent === "sd-b.localhost"`));
+    if ((await uiState()).card) throw new Error("the lock card stayed open");
+  } finally {
+    await closeSettings();
+  }
+});
+
 const defaultSlot = '[data-setting="sites/default-notifications"]';
 
 export const blockedForEverySite = check("notifications blocked for every site are denied without asking, and Ask brings the question back", async () => {
@@ -283,6 +303,16 @@ export const containersApart = check("Sites lists each container apart, a locked
     const inWork = await listed("Work's sites", (s) => s.listed.context.kind === "container" && s.listed.context.id === work.id && siteIn(s, "127.0.0.1"));
     const shown = await showSite("127.0.0.1");
     if (!shown.detail.cookies.cookies.some((c) => c.name === "work")) throw new Error(`Work's cookies: ${JSON.stringify(shown.detail.cookies)}`);
+    // Renaming the container draws the settings page again: the context and the site
+    // shown stay.
+    await command({ cmd: "rename_container", id: work.id, name: "Work renamed" });
+    await waitFor("renamed", async () => (await uiState()).containers.find((c) => c.id === work.id)?.name === "Work renamed");
+    await command({ cmd: "rename_container", id: work.id, name: "Work" });
+    await waitFor("named back", async () => (await uiState()).containers.find((c) => c.id === work.id)?.name === "Work");
+    await sleep(300);
+    const kept = await sitesState();
+    if (kept?.context?.id !== work.id || kept?.detail?.site !== "127.0.0.1") throw new Error(`after a redraw the page shows ${JSON.stringify({ context: kept?.context, site: kept?.detail?.site })}`);
+    await waitFor("the detail still drawn", () => ui.eval(`!!document.querySelector(".site-detail")`));
     if (inWork.listed.sites.some((x) => x.site.startsWith("sd-"))) throw new Error("Work lists the default session's sites");
     await click(".site-head .icon", "Back");
     await click('.sites-context[data-context="container-7"]', "the Bank chip");

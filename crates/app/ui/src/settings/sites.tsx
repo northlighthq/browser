@@ -525,14 +525,29 @@ function SiteDetailView(props: { detail: UiDetail }) {
   );
 }
 
+/** How many managers are mounted (one, or two for a moment while the page is redrawn). */
+let managers = 0;
+
 /** The whole manager: contexts, then the list or one site. */
 function SitesManager() {
-  onMount(() => void run({ do: "list", context: null }));
+  // Opening the page keeps what the browser already shows (a site from the lock card, a
+  // container chosen before the page was drawn again) or lists the profile.
+  onMount(() => {
+    managers += 1;
+    void run({ do: "list", context: null });
+  });
+  // The settings draw a page again whenever a category's sections change (a container
+  // renamed), which unmounts this one and mounts another in the same pass: the listing
+  // is dropped only when no page shows it a moment later.
   onCleanup(() => {
-    void run({ do: "close" });
-    setStore("sites", null);
-    globalThis.sitesState = undefined;
-    setQuery("");
+    managers -= 1;
+    setTimeout(() => {
+      if (managers > 0) return;
+      void run({ do: "close" });
+      setStore("sites", null);
+      globalThis.sitesState = undefined;
+      setQuery("");
+    }, 0);
   });
   const message = () => state()?.error ?? failed();
   return (

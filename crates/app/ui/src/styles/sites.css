@@ -1,6 +1,8 @@
 /* Sites in the settings (settings/sites.tsx): the contexts, the list of sites and one
-   site in detail. Cookies, meters and tags are the lock card's (sitecard.css). Motion is
-   transform and opacity only; base.css shortens it when the system asks for less. */
+   site in detail. Cookies, meters and tags are the lock card's (sitecard.css). Things
+   move and appear with transform and opacity only; colours on hover and selection fade
+   like the settings' other controls (settings.css). base.css shortens all of it when the
+   system asks for less motion. */
 
 .sites-manager {
   gap: 12px;

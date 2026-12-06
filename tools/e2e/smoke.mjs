@@ -167,6 +167,7 @@ await runSuite([
   sites.deletesOneCookie,
   sites.deletesSiteData,
   sites.blockAndReset,
+  sites.fromLockCard,
   sites.blockedForEverySite,
   privacy.gpcEverywhere,
   privacy.privacySettingsApply,
