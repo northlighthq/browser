@@ -34,7 +34,7 @@ async function ok(cmd) {
 }
 
 /** Opens `url` in a new tab (a private one with `privately`) and its DevTools session. */
-async function openPage(url, privately = false) {
+export async function openPage(url, privately = false) {
   const active = async () => { const s = await uiState(); return s.tabs.find((t) => t.id === s.active); };
   if (privately) {
     await ok({ cmd: "new_private_tab" });
@@ -50,7 +50,7 @@ async function openPage(url, privately = false) {
   return { tab, page };
 }
 
-async function closePage({ tab, page }) {
+export async function closePage({ tab, page }) {
   page.close();
   await ok({ cmd: "close_tab", id: tab.id });
   await waitFor(`tab ${tab.id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === tab.id));

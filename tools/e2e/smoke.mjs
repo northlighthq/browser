@@ -367,6 +367,7 @@ await runSuite([
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,
+    install.mainWorldGrantHolds,
     install.offKeepsCategory,
     install.demoPackage,
     marketplaces.addBrowseInstall,
