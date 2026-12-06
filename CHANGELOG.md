@@ -21,6 +21,13 @@ All notable changes to this project are documented in this file. The format is b
   too, and stays on between runs.
 - Escape gives the page the keyboard focus back from the tab list, the find bar (which
   it closes) and the address bar once nothing is left to undo there.
+- Link hints: Ctrl+Shift+Space puts a short letter label on every link, button and
+  field in view, in the page and in the sidebar and top bar; typing a label clicks
+  its target or focuses its field, and typing it with Shift opens a link in a new tab.
+  Backspace takes a letter back, Escape or a click takes the labels away. Labels use
+  the theme's accent, follow reduced motion and are announced to screen readers. A
+  second action, without a default shortcut, always opens links in a new tab. Pages
+  cannot see or change the labels, which leave nothing behind in the page.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.

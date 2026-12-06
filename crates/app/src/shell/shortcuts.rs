@@ -108,6 +108,8 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
         (actions::Action::FocusNextRegion, None) => ask_regions(w, true),
         (actions::Action::FocusPreviousRegion, None) => ask_regions(w, false),
         (actions::Action::ToggleCaretBrowsing, None) => toggle_caret_browsing(w),
+        (actions::Action::ShowHints, None) => toggle_hints(w, false),
+        (actions::Action::ShowHintsNewTab, None) => toggle_hints(w, true),
         (other, None) => Err(format!(
             "cannot run {other:?} without a gesture: it needs the clipboard"
         )),

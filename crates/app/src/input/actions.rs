@@ -112,11 +112,16 @@ pub enum Action {
     FocusPreviousRegion,
     /// Turns caret browsing on (after asking, see `caret`) or off.
     ToggleCaretBrowsing,
+    /// Labels everything that can be clicked in the page and the interface, to be
+    /// chosen by typing its label (see `hints`).
+    ShowHints,
+    /// The same, but a chosen link opens in a new tab.
+    ShowHintsNewTab,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 57] = [
+    pub const ALL: [Action; 59] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -174,6 +179,8 @@ impl Action {
         Action::FocusNextRegion,
         Action::FocusPreviousRegion,
         Action::ToggleCaretBrowsing,
+        Action::ShowHints,
+        Action::ShowHintsNewTab,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -246,7 +253,9 @@ impl Action {
             | Action::ToggleFullscreen
             | Action::FocusNextRegion
             | Action::FocusPreviousRegion
-            | Action::ToggleCaretBrowsing => None,
+            | Action::ToggleCaretBrowsing
+            | Action::ShowHints
+            | Action::ShowHintsNewTab => None,
         }
     }
 
@@ -309,6 +318,8 @@ mod tests {
                     | Action::FocusNextRegion
                     | Action::FocusPreviousRegion
                     | Action::ToggleCaretBrowsing
+                    | Action::ShowHints
+                    | Action::ShowHintsNewTab
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

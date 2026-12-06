@@ -31,6 +31,10 @@ wrap_keyboard_handler! {
             if escape_chord(w, event) {
                 return 1;
             }
+            // While link hints are shown, every key is theirs (see `link_hints`).
+            if hint_key_event(w, event) {
+                return 1;
+            }
             // What is typed into a page is compared with the saved passwords.
             if !browser.as_deref().is_some_and(is_ui_browser) {
                 typed_key(browser.as_deref(), event);

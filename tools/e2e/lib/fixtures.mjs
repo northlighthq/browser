@@ -428,6 +428,12 @@ export const server = createServer((req, res) => {
     res.end(pages[req.url]);
     return;
   }
+  if (req.url === "/keys-csp.html") {
+    // The keys page under the strictest policy: link hints must draw and work anyway.
+    res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'none'" });
+    res.end(pages["/keys.html"].replace("<title>Fixture Keys</title>", "<title>Fixture Keys CSP</title>"));
+    return;
+  }
   if (req.url.startsWith("/e2e-ad-ping")) {
     res.writeHead(200, { "content-type": "text/plain" });
     res.end("ping");

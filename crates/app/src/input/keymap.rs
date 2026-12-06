@@ -345,6 +345,7 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FocusPreviousRegion, VK_F6, SHIFT),
     (Action::FocusAddressBar, VK_D, ALT),
     (Action::ToggleCaretBrowsing, VK_F7, 0),
+    (Action::ShowHints, VK_SPACE, CONTROL | SHIFT),
 ];
 
 /// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
@@ -431,6 +432,11 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FocusAddressBar, VK_D, ALT),
     // As in Chromium and Firefox.
     (Action::ToggleCaretBrowsing, VK_F7, 0),
+    // Link hints. No browser, desktop or input method on Linux uses Ctrl+Shift+Space
+    // (Ctrl+Space and Alt+Space are theirs, see `RESERVED`), and it is held next to
+    // the home row the labels are typed on. It reaches the browser first, so that a
+    // page that takes every key cannot keep keyboard users from its links.
+    (Action::ShowHints, VK_SPACE, CONTROL | SHIFT),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -1145,6 +1151,12 @@ mod tests {
         assert_eq!(action(VK_D, ALT), Some(Action::FocusAddressBar));
         assert_eq!(action(VK_L, CONTROL), Some(Action::FocusAddressBar));
         assert_eq!(action(VK_F7, 0), Some(Action::ToggleCaretBrowsing));
+        // Link hints: Ctrl+Shift+Space, never the input method's Ctrl+Space; the new
+        // tab variant has no chord of its own (Shift on the last letter does it).
+        assert_eq!(action(VK_SPACE, CONTROL | SHIFT), Some(Action::ShowHints));
+        assert_eq!(action(VK_SPACE, CONTROL), None);
+        assert!(Keymap::default().chords(Action::ShowHintsNewTab).is_empty());
+        assert!(!PAGE_FIRST.contains(&Action::ShowHints));
     }
 
     #[test]

@@ -1,0 +1,81 @@
+/* Link hints over the interface (app/hints.ts): a layer over each document that takes
+   no input, a label at the top left of each target, placed by `--x` and `--y`. Labels
+   rise into place on the compositor (transform and opacity only); with reduced motion
+   they only fade. Typed letters are dimmed, labels that no longer match fade out. */
+.hints-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  contain: strict;
+}
+
+.hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--ui-accent);
+  color: var(--on-accent);
+  box-shadow:
+    0 0 0 1px var(--ground),
+    0 2px 6px var(--shadow-raise);
+  font: 700 11px/16px ui-monospace, "SF Mono", "DejaVu Sans Mono", monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: translate(var(--x), var(--y));
+  transition:
+    opacity 90ms var(--ease),
+    scale 90ms var(--ease);
+  animation: hint-in 160ms var(--ease-out) both;
+  will-change: transform, opacity;
+}
+
+.hint b {
+  font-weight: inherit;
+  opacity: 0.55;
+}
+
+.hint.out {
+  opacity: 0;
+  scale: 0.9;
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+    scale: 0.86;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint {
+    animation-name: hint-fade;
+  }
+
+  .hint.out {
+    scale: none;
+  }
+}
+
+@keyframes hint-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* What screen readers hear about the hints; nothing is drawn. */
+.hints-announce {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

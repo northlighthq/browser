@@ -324,6 +324,13 @@ pub enum Command {
         current: Option<Region>,
         open: Vec<Region>,
     },
+    /// The UI page's answer to the browser's `hints-collect` (see `link_hints`): how
+    /// many of its elements it labels.
+    HintTargets {
+        count: u32,
+    },
+    /// The user clicked while link hints were shown: they go away.
+    CancelHints,
     /// Prints the active tab's page, which saves it as a PDF in the download folder once
     /// the user agrees (`shell::handlers::print`, ADR 0043).
     Print,
@@ -1361,7 +1368,11 @@ pub fn announced(command: &Command) -> Announced {
         | Command::ReloadBypassingCache
         | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
         Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
-        Command::FocusAddressBar | Command::FocusFind | Command::CycleRegions { .. } => {
+        Command::FocusAddressBar
+        | Command::FocusFind
+        | Command::CycleRegions { .. }
+        | Command::HintTargets { .. }
+        | Command::CancelHints => {
             Silent("moves the keyboard focus; typed text never produces events")
         }
         Command::Print => Silent("the saved PDF reports itself as a download (download.completed)"),
@@ -2262,6 +2273,8 @@ mod tests {
                 current: None,
                 open: vec![Region::AddressBar],
             },
+            Command::HintTargets { count: 3 },
+            Command::CancelHints,
             Command::Print,
             Command::Find {
                 text: "a".into(),

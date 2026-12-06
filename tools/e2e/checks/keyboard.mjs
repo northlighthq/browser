@@ -1,5 +1,6 @@
 // Keyboard navigation: F6 between the window's regions, the tab list with the arrow
-// keys, Escape giving the page the focus back.
+// keys, Escape giving the page the focus back, caret browsing, link hints in pages and
+// in the interface.
 //
 // Order: after the focus checks, which leave a tab of the default session active with
 // the settings closed. These checks need the isolated display and xdotool
@@ -186,5 +187,137 @@ export const caretBrowsing = check("F7 asks, then turns caret browsing on and of
     await command({ cmd: "set_caret_browsing", on: false });
     await command({ cmd: "close_tab", id: (await uiState()).active });
     page.close();
+  }
+});
+
+/**
+ * The labels link hints draw in `page`, read through DevTools (their shadow root is
+ * closed to the page's scripts): each label's text and where it is placed, or null
+ * when the page shows none.
+ */
+const pageLabels = async (page) => {
+  const { root } = await page.send("DOM.getDocument", { depth: -1, pierce: true });
+  const find = (node) => (node.localName === "link-hints" ? node : (node.children ?? []).map(find).find(Boolean));
+  const host = find(root);
+  if (!host) return null;
+  const text = (node) => (node.nodeType === 3 ? node.nodeValue : (node.children ?? []).map(text).join(""));
+  return (host.shadowRoots?.[0]?.children ?? []).map((span) => {
+    const attributes = span.attributes ?? [];
+    const style = attributes[attributes.indexOf("style") + 1] ?? "";
+    const px = (name) => Number(new RegExp(`(?:^|;\\s*)${name}:\\s*(-?\\d+)px`).exec(style)?.[1]);
+    return { label: text(span).toLowerCase(), x: px("left"), y: px("top"), nodeId: span.nodeId };
+  });
+};
+
+/** The label link hints gave the element `selector` of `page`: the one at its corner. */
+const labelOf = async (page, labels, selector) => {
+  const [x, y] = await page.eval(
+    `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [Math.round(Math.max(0, r.left - 4)), Math.round(Math.max(0, r.top - 4))]; })()`,
+  );
+  const found = labels.find((l) => Math.abs(l.x - x) <= 1 && Math.abs(l.y - y) <= 1);
+  if (!found) throw new Error(`no label at ${selector} (${x}, ${y}): ${JSON.stringify(labels)}`);
+  return found.label;
+};
+
+/** The labels drawn over the sidebar. */
+const UI_LABELS = `[...document.querySelectorAll(".hints-layer .hint")].map((s) => s.textContent)`;
+
+/** Shows link hints with their hotkey and returns the page's labels. */
+const showHints = async (keyboard, page) => {
+  keyboard.press("ctrl+shift+space");
+  return waitFor("the page's labels", async () => {
+    const labels = await pageLabels(page);
+    return labels?.length ? labels : null;
+  });
+};
+
+const noTrace = (page) => waitFor("the labels gone from the page", () => page.eval(`!document.querySelector("link-hints")`));
+
+export const pageHints = check("link hints label a page's links, choose by typing, open new tabs with Shift and leave no trace", async () => {
+  const keyboard = nativeKeyboard();
+  const page = await openPage("/keys.html", "Fixture Keys");
+  const tab = (await uiState()).active;
+  try {
+    await focusPage(page);
+    const before = await page.eval("document.documentElement.outerHTML");
+    const labels = await showHints(keyboard, page);
+    // One label set over the page and the interface: the page's first, none repeated.
+    const inUi = await waitFor("the interface's labels", async () => {
+      const shown = await ui.eval(UI_LABELS);
+      return shown.length ? shown : null;
+    });
+    const all = [...labels.map((l) => l.label), ...inUi];
+    if (new Set(all).size !== all.length) throw new Error(`labels repeat: ${JSON.stringify(all)}`);
+    if (labels[0].label !== "s") throw new Error(`the page's first label is ${labels[0].label}, not s`);
+    const announced = await ui.eval(`document.querySelector(".hints-announce")?.textContent ?? ""`);
+    if (!/^\d+ hints\. /.test(announced)) throw new Error(`the live region says ${JSON.stringify(announced)}`);
+    // Escape takes every label away; the page's document is as it was.
+    keyboard.press("Escape");
+    await noTrace(page);
+    await waitFor("the interface's labels gone", async () => (await ui.eval(UI_LABELS)).length === 0);
+    if ((await page.eval("document.documentElement.outerHTML")) !== before) throw new Error("link hints left a trace in the page's document");
+    // Typing a button's label presses it.
+    let shown = await showHints(keyboard, page);
+    keyboard.type(await labelOf(page, shown, "#press"));
+    await waitFor("the button pressed", async () => (await activeTitle()) === "Fixture Keys pressed");
+    await noTrace(page);
+    // With Shift, a link opens in a new tab and the page stays.
+    const tabs = (await uiState()).tabs.length;
+    shown = await showHints(keyboard, page);
+    keyboard.type((await labelOf(page, shown, "#second")).toUpperCase());
+    const opened = await waitFor("the link in a new tab", async () => (await uiState()).tabs.find((t) => t.url === `${origin}/two.html`));
+    if ((await uiState()).tabs.length !== tabs + 1) throw new Error("Shift did not open exactly one tab");
+    await command({ cmd: "close_tab", id: opened.id });
+    if ((await page.eval("location.pathname")) !== "/keys.html") throw new Error("Shift followed the link in the page too");
+    await noTrace(page);
+  } finally {
+    await command({ cmd: "close_tab", id: tab });
+    page.close();
+  }
+});
+
+export const pageHintsUnderCsp = check("link hints draw and work in a page whose policy allows nothing", async () => {
+  const keyboard = nativeKeyboard();
+  const page = await openPage("/keys-csp.html", "Fixture Keys CSP");
+  const tab = (await uiState()).active;
+  try {
+    await focusPage(page);
+    const labels = await showHints(keyboard, page);
+    const { model } = await page.send("DOM.getBoxModel", { nodeId: labels[0].nodeId });
+    if (!(model.width > 8 && model.height > 8)) throw new Error(`the first label is drawn ${model.width}x${model.height}`);
+    keyboard.type(await labelOf(page, labels, "#first"));
+    await waitFor("the link followed", async () => (await activeTitle()) === "Fixture One");
+  } finally {
+    await command({ cmd: "close_tab", id: tab });
+    page.close();
+  }
+});
+
+export const uiHints = check("link hints reach the interface: a tab's label shows it", async () => {
+  const keyboard = nativeKeyboard();
+  const first = await openPage("/one.html", "Fixture One");
+  const oneId = (await uiState()).active;
+  const second = await openPage("/two.html", "Fixture Two");
+  const twoId = (await uiState()).active;
+  try {
+    await focusPage(second);
+    keyboard.press("ctrl+shift+space");
+    const label = await waitFor("a label on the first tab's row", () =>
+      ui.eval(`(() => {
+        const r = document.querySelector('.tabs > .row.tab[data-id="${oneId}"]')?.getBoundingClientRect();
+        if (!r) return null;
+        const at = (v) => Math.round(Math.max(0, v - 2)) + "px";
+        const hint = [...document.querySelectorAll(".hints-layer .hint")].find((s) => s.style.getPropertyValue("--x") === at(r.left) && s.style.getPropertyValue("--y") === at(r.top));
+        return hint?.textContent ?? null;
+      })()`),
+    );
+    keyboard.type(label);
+    await waitFor("the first tab shown", async () => (await uiState()).active === oneId);
+    await expectRegion(first, "page", "choosing a tab's label");
+    await waitFor("the interface's labels gone", async () => (await ui.eval(UI_LABELS)).length === 0);
+  } finally {
+    for (const id of [twoId, oneId]) await command({ cmd: "close_tab", id });
+    first.close();
+    second.close();
   }
 });

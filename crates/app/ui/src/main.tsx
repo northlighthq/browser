@@ -13,6 +13,7 @@ import { mountDock } from "./layout/dock";
 import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
 import { focusRegion, reportRegions } from "./app/regions";
+import { activateHint, collectHints, endHints, filterHints, noHints, showHints } from "./app/hints";
 import { askCaretBrowsing } from "./sheets/caret";
 import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
@@ -131,6 +132,18 @@ subscribe((message) => {
     reportRegions(message.forward, message.interface);
   } else if (message.type === "focus-region") {
     focusRegion(message.region);
+  } else if (message.type === "hints-collect") {
+    collectHints();
+  } else if (message.type === "hints-show") {
+    showHints(message.labels, message.total, message.newTab);
+  } else if (message.type === "hints-filter") {
+    filterHints(message.typed, message.left);
+  } else if (message.type === "hints-activate") {
+    activateHint(message.index);
+  } else if (message.type === "hints-end") {
+    endHints();
+  } else if (message.type === "hints-none") {
+    noHints();
   } else {
     requestAddressFocus();
   }

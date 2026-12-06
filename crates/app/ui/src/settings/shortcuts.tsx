@@ -72,6 +72,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   focus_next_region: "Focus the next part of the window",
   focus_previous_region: "Focus the previous part of the window",
   toggle_caret_browsing: "Caret browsing on or off",
+  show_hints: "Show link hints",
+  show_hints_new_tab: "Show link hints, opening links in a new tab",
 };
 
 /** Shortcut groups; `folded` actions are alike and shown behind one row. */
@@ -105,7 +107,7 @@ const GROUPS: { title: string; actions: Action[]; folded?: { label: string; acti
     },
   },
   { title: "Interface", actions: ["new_window", "quit", "toggle_compact", "toggle_fullscreen", "open_settings", "toggle_dev_tools", "lock_everything"] },
-  { title: "Keyboard navigation", actions: ["focus_next_region", "focus_previous_region", "toggle_caret_browsing"] },
+  { title: "Keyboard navigation", actions: ["focus_next_region", "focus_previous_region", "toggle_caret_browsing", "show_hints", "show_hints_new_tab"] },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [

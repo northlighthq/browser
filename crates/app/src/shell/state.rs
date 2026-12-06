@@ -211,6 +211,11 @@ pub(super) struct Shell {
     pub(super) next_image_copy: u32,
     pub(super) latest_image_copy: u32,
     pub(super) next_image_message: i32,
+    /// The link hints shown in a window, and the ids of the sessions and of their
+    /// DevTools messages (see `link_hints`).
+    pub(super) link_hints: Option<LinkHints>,
+    pub(super) next_link_hints: u32,
+    pub(super) next_hints_message: i32,
     /// The page being saved, and the id of the next snapshot message (see `page_save`).
     pub(super) page_save: Option<PageSave>,
     pub(super) next_save_message: i32,

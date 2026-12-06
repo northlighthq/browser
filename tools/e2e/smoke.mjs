@@ -295,6 +295,9 @@ await runSuite([
   keyboard.f6CyclesRegions,
   keyboard.tabListArrows,
   keyboard.caretBrowsing,
+  keyboard.pageHints,
+  keyboard.pageHintsUnderCsp,
+  keyboard.uiHints,
   // Plugin hosts exist on Linux only.
   ...(process.platform === "win32" ? [] : [
     plugins.nothingWithoutAGrant,

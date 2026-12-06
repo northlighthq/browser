@@ -344,6 +344,14 @@ pub(super) fn run(w: WindowId, command: Command) {
             current,
             open,
         } => cycle_regions(w, forward, current, open),
+        Command::HintTargets { count } => {
+            hint_targets(w, usize::try_from(count).unwrap_or(usize::MAX));
+            Ok(())
+        }
+        Command::CancelHints => {
+            end_hints(w);
+            Ok(())
+        }
         Command::RunAction { action } => run_action(w, action),
         Command::Gesture { gesture, clipboard } => run_gesture(w, gesture, clipboard),
         Command::RecordShortcut { action } => record_shortcut(action),

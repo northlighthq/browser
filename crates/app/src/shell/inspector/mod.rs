@@ -398,14 +398,14 @@ wrap_keyboard_handler! {
             _os_event: Option<&mut OsEvent>,
             _is_keyboard_shortcut: Option<&mut i32>,
         ) -> i32 {
-            let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN) else {
+            let (Some(event), Some(w)) = (event, browser.as_deref().and_then(browser_window)) else {
                 return 0;
             };
-            let Some(w) = browser.as_deref().and_then(browser_window) else {
-                return 0;
-            };
-            if escape_chord(w, event) {
+            if escape_chord(w, event) || hint_key_event(w, event) {
                 return 1;
+            }
+            if event.type_ != KeyEventType::RAWKEYDOWN {
+                return 0;
             }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
             // DevTools keep their own keys, but for closing them and leaving them with

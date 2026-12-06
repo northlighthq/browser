@@ -163,6 +163,7 @@ mod focus_regions;
 mod importer;
 mod inspector;
 mod installation;
+mod link_hints;
 mod page_zoom;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
@@ -182,6 +183,7 @@ use caret::*;
 use chromium::*;
 use focus_regions::*;
 pub use installation::InstallLaunch;
+use link_hints::*;
 // Snapshots, export and import of the profile's state.
 mod backups;
 pub use backups::finish_backups;
