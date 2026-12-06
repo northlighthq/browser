@@ -10,6 +10,7 @@ use crate::input::keymap::{Gestures, Keymap};
 use crate::input::vim::VimMap;
 use crate::navigation::bookmarks::{self, Bookmark};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
+use crate::security::relaunch::{self, ProgramLinks};
 use crate::security::shield::lists::FilterList;
 use crate::ui::theme::{self as looks, Overrides};
 use crate::workspace::saved_session::files::RestoreMode;
@@ -133,6 +134,13 @@ pub struct Settings {
     pub auto_lock_minutes: u32,
     /// When the tabs of the last run are offered again (`saved_session::files`).
     pub restore_session: RestoreMode,
+    /// What a link another program hands over does (`security::relaunch`): asks first
+    /// unless the user chose otherwise. Not synced: another device must not decide what
+    /// this one's programs may open.
+    pub program_links: ProgramLinks,
+    /// At most this many links from other programs a minute, held to
+    /// `relaunch::MIN_PER_MINUTE..=relaunch::MAX_PER_MINUTE` by `sanitized`.
+    pub program_links_per_minute: u32,
     /// The first-run flow was finished or skipped (the two are not told apart). False
     /// only for a new profile ([`is_new_profile`]) until then; a file without the field
     /// was written by a profile that is not new, so it takes the default, true.
@@ -263,6 +271,8 @@ impl Default for Settings {
             theme_overrides: Overrides::default(),
             auto_lock_minutes: crate::passwords::keys::DEFAULT_AUTO_LOCK_MINUTES,
             restore_session: RestoreMode::default(),
+            program_links: ProgramLinks::default(),
+            program_links_per_minute: relaunch::DEFAULT_PER_MINUTE,
             onboarded: true,
             dock_side: DockSide::default(),
             dock_width: dock::DEFAULT_SHARE_RIGHT,
@@ -318,6 +328,9 @@ impl Settings {
         self.sponsorblock_stats = self.sponsorblock_stats.sanitized();
         let (minutes, warning) = crate::passwords::keys::auto_lock_minutes(self.auto_lock_minutes);
         self.auto_lock_minutes = minutes;
+        warnings.extend(warning);
+        let (per_minute, warning) = relaunch::per_minute(self.program_links_per_minute);
+        self.program_links_per_minute = per_minute;
         warnings.extend(warning);
         if let Some(mb) = self.memory_budget_mb
             && mb < MIN_MEMORY_BUDGET_MB
@@ -556,6 +569,12 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             fields,
             "restore_session",
             "choice of when to restore tabs",
+            &mut rejected,
+        );
+        drop_unknown::<ProgramLinks>(
+            fields,
+            "program_links",
+            "choice for links from other programs",
             &mut rejected,
         );
         if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
@@ -1212,6 +1231,8 @@ mod tests {
             sidebar_side: SidebarSide::Right,
             auto_lock_minutes: 30,
             restore_session: RestoreMode::AfterCrash,
+            program_links: ProgramLinks::Refuse,
+            program_links_per_minute: 3,
             onboarded: false,
             dock_side: DockSide::Bottom,
             dock_width: 612,
@@ -1516,6 +1537,37 @@ mod tests {
         assert!(clean.light);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(parse(r#"{"restore_session":0}"#).is_err());
+    }
+
+    #[test]
+    fn links_from_other_programs_ask_first_unless_the_file_says_otherwise() {
+        let fresh = parse("{}").unwrap();
+        assert_eq!(fresh.program_links, ProgramLinks::Ask);
+        assert_eq!(fresh.program_links_per_minute, 10);
+        for (text, mode) in [
+            ("ask", ProgramLinks::Ask),
+            ("open", ProgramLinks::Open),
+            ("refuse", ProgramLinks::Refuse),
+        ] {
+            let parsed = parse(&format!(r#"{{"program_links":"{text}"}}"#)).unwrap();
+            assert_eq!(parsed.program_links, mode, "{text}");
+        }
+        // An unknown choice asks, with a warning; the rest is kept.
+        let (clean, warnings) = parse(r#"{"program_links":"Open","light":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(clean.program_links, ProgramLinks::Ask);
+        assert!(clean.light);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        // A rate outside 1..=60 a minute is the default, with a warning.
+        for (stored, kept) in [(1, 1), (60, 60), (0, 10), (61, 10), (4294967295, 10)] {
+            let (clean, warnings) = parse(&format!(r#"{{"program_links_per_minute":{stored}}}"#))
+                .unwrap()
+                .sanitized();
+            assert_eq!(clean.program_links_per_minute, kept, "{stored}");
+            assert_eq!(warnings.len(), usize::from(stored != kept), "{stored}");
+        }
+        assert!(parse(r#"{"program_links_per_minute":-1}"#).is_err());
     }
 
     #[test]

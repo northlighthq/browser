@@ -53,6 +53,8 @@ pub(super) struct Place {
     pub(super) opener: Option<TabId>,
     /// Activate it; otherwise it opens in the background.
     pub(super) show: bool,
+    /// Another program handed its address over (see `TabEntry::from_program`).
+    pub(super) from_program: bool,
 }
 
 impl Place {
@@ -62,6 +64,7 @@ impl Place {
         before: None,
         opener: None,
         show: true,
+        from_program: false,
     };
 }
 
@@ -97,6 +100,7 @@ pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Resu
         entry.workspace = workspace;
         entry.group = group;
         entry.opener = place.opener;
+        entry.from_program = place.from_program;
         if !place.show {
             entry.background_since = Some(Instant::now());
         }
@@ -259,6 +263,7 @@ pub(super) fn link_tab(opener: TabId, url: &str, show: bool) -> Result<(), Strin
         before: Some(before),
         opener: Some(opener),
         show,
+        from_program: false,
     };
     let opened = open_tab(w, url, Open::FromOpener(session), place);
     if let Some(group) = formed {

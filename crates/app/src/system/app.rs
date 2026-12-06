@@ -150,15 +150,21 @@ wrap_browser_process_handler! {
 
         fn on_already_running_app_relaunch(
             &self,
-            _command_line: Option<&mut CommandLine>,
+            command_line: Option<&mut CommandLine>,
             _current_directory: Option<&CefString>,
         ) -> std::os::raw::c_int {
             // Another start on this profile was handed to this browser by Chromium's
             // process singleton. Unhandled (cef-rs returns 0), CEF opens a Chrome-style
             // window with Chrome's new tab page, outside the browser's window, which no
-            // tab closing ever closes. Its command line comes from another process and
-            // is not acted on.
-            eprintln!("warning: the browser was started again on this profile; that start opens nothing");
+            // tab closing ever closes. So it is always reported handled. Its command
+            // line comes from another process: copied here (CEF's object lives only
+            // for this call) and checked as hostile input by `security::relaunch`; the
+            // directory is not used, since no relative path is ever opened.
+            let mut argv = CefStringList::new();
+            if let Some(command_line) = command_line {
+                command_line.argv(Some(&mut argv));
+            }
+            shell::handed_over(argv.into_iter().collect());
             1
         }
     }

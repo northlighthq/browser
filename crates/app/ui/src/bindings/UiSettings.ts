@@ -12,6 +12,7 @@ import type { FilterStatus } from "./FilterStatus";
 import type { LinkTabs } from "./LinkTabs";
 import type { NewTabPosition } from "./NewTabPosition";
 import type { Permission } from "./Permission";
+import type { ProgramLinks } from "./ProgramLinks";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
@@ -69,6 +70,10 @@ memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide,
  * Where links opened from a tab go.
  */
 linkTabs: LinkTabs, 
+/**
+ * What links from other programs do, and at most how many a minute.
+ */
+programLinks: ProgramLinks, programLinksPerMinute: number, 
 /**
  * What a page's request for files shows.
  */

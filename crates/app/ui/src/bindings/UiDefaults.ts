@@ -11,6 +11,7 @@ import type { FilterList } from "./FilterList";
 import type { LinkTabs } from "./LinkTabs";
 import type { NewTabPosition } from "./NewTabPosition";
 import type { Permission } from "./Permission";
+import type { ProgramLinks } from "./ProgramLinks";
 import type { RestoreMode } from "./RestoreMode";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
@@ -34,7 +35,7 @@ customDownloadDir: boolean,
 /**
  * The governor's own budget in MiB; `None` where the platform has none.
  */
-memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, newTabPosition: NewTabPosition, linkTabs: LinkTabs, fileChooser: FileChooser, addressColours: boolean, caretBrowsing: boolean, caretBrowsingAsk: boolean, vimMode: boolean, dockSide: DockSide, restoreSession: RestoreMode, autoLockMinutes: number, 
+memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide, newTabPosition: NewTabPosition, linkTabs: LinkTabs, programLinks: ProgramLinks, programLinksPerMinute: number, fileChooser: FileChooser, addressColours: boolean, caretBrowsing: boolean, caretBrowsingAsk: boolean, vimMode: boolean, dockSide: DockSide, restoreSession: RestoreMode, autoLockMinutes: number, 
 /**
  * A keyring's options (`logins::options::Options`).
  */

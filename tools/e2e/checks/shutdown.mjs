@@ -3,16 +3,48 @@
 //
 // Order: last. "closing every tab exits the browser" ends the browser; the two checks
 // after it read the profile it left and need the private token (sessions.mjs) and the
-// saved login (passwords.mjs) to have been used. "a second browser started on the
-// profile" needs the browser running, with Chromium's history database open.
+// saved login (passwords.mjs) to have been used. The second-start checks need the
+// browser running, with Chromium's history database open, and no other second start in
+// the minute before them (the rate of links from other programs).
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { origin, privateToken, loginPassword, loginUser, lockedPassword, lockedUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
-import { allTargets, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
+import { allTargets, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command, noticeMatching, ui } from "../lib/harness.mjs";
 
-export const secondBrowser = check("a second browser started on the profile refuses to run, opens nothing in the running one and leaves its files alone", async () => {
+// Links from other programs: a second start on the profile in use is handed to the running
+// browser, which checks its command line as hostile input (`security::relaunch`). The
+// "Open" check runs first, while no other second start has used up the rate of links a
+// minute; each check puts the setting and the rate back.
+
+export const secondBrowserOpens = check("with \"Open\", links from a second start open marked in the collapsed group, and past the rate they are refused", async () => {
+  await command({ cmd: "set_program_links", mode: "open" });
+  await command({ cmd: "set_program_links_per_minute", limit: 2 });
+  const opened = [];
+  try {
+    const before = (await uiState()).tabs.map((t) => t.id);
+    await secondStart([`${origin}/one.html`, `${origin}/two.html`, `${origin}/one.html?3`, `${origin}/one.html?4`]);
+    const fresh = await waitFor("two tabs opened for the other program", async () => {
+      const tabs = (await uiState()).tabs.filter((t) => !before.includes(t.id));
+      return tabs.length === 2 ? tabs : null;
+    });
+    opened.push(...fresh.map((t) => t.id));
+    await sleep(1000);
+    const state = await uiState();
+    if (state.tabs.filter((t) => !before.includes(t.id)).length !== 2) throw new Error("more than two links opened at a limit of two a minute");
+    await checkMarkedInGroup(state, fresh.map((t) => t.id));
+    const notice = await waitFor("the notice of the refused links", () => noticeMatching("2 links from other programs were refused"));
+    await command({ cmd: "dismiss_notice", id: notice.id });
+    if (!notice.text.includes("limit of 2 a minute")) throw new Error(`the notice does not give the rate: ${notice.text}`);
+  } finally {
+    for (const id of opened) await command({ cmd: "close_tab", id });
+    await command({ cmd: "set_program_links_per_minute", limit: 10 });
+    await command({ cmd: "set_program_links", mode: "ask" });
+  }
+});
+
+export const secondBrowser = check("a second browser started on the profile asks before its links open, opens nothing else and leaves the profile's files alone", async () => {
   if (child.exitCode !== null) throw new Error("the browser is not running");
   // Its fate is told by the inode: a removed and recreated file has another.
   const history = join(profile, "Default", "History");
@@ -21,26 +53,120 @@ export const secondBrowser = check("a second browser started on the profile refu
   // or remove before CEF starts (session::migrate_legacy).
   const legacy = join(profile, "containers", "77");
   mkdirSync(legacy, { recursive: true });
+  const opened = [];
   try {
-    await secondStart();
+    const before = await pages();
+    const tabs = (await uiState()).tabs.map((t) => t.id);
+    await secondStart([`${origin}/one.html?asked`, `${origin}/two.html?declined`]);
+    // Asked first: nothing opened yet, and the question names the site.
+    const first = await waitFor("the question about the first link", async () => (await uiState()).programLink);
+    if (first.site !== "127.0.0.1" || first.url !== `${origin}/one.html?asked` || first.more !== 1) throw new Error(`the question is ${JSON.stringify(first)}`);
+    await nothingOpened(before, tabs);
+    const slot = (await uiState()).noticeOrder.find((s) => s.kind === "program_link");
+    if (slot?.placement !== "tray") throw new Error(`the question is placed in ${slot?.placement}`);
+    await command({ cmd: "answer_program_link", id: first.id, open: true });
+    const second = await waitFor("the question about the second link", async () => {
+      const link = (await uiState()).programLink;
+      return link && link.id !== first.id ? link : null;
+    });
+    await command({ cmd: "answer_program_link", id: second.id, open: false });
+    await waitFor("no question left", async () => (await uiState()).programLink === null);
+    const fresh = await waitFor("the accepted link's tab", async () => {
+      const list = (await uiState()).tabs.filter((t) => !tabs.includes(t.id));
+      return list.length ? list : null;
+    });
+    opened.push(...fresh.map((t) => t.id));
+    await sleep(800);
+    const state = await uiState();
+    const added = state.tabs.filter((t) => !tabs.includes(t.id));
+    if (added.length !== 1 || added[0].url !== `${origin}/one.html?asked`) throw new Error(`the tabs opened: ${JSON.stringify(added.map((t) => t.url))}`);
+    if (state.active !== added[0].id) throw new Error("the accepted link's tab is not shown");
+    await checkMarkedInGroup(state, [added[0].id]);
     if (!existsSync(history) || statSync(history).ino !== historyBefore) throw new Error("the running browser's history database was removed");
     if (!existsSync(legacy)) throw new Error("the legacy container directory was moved or removed");
   } finally {
+    for (const id of opened) await command({ cmd: "close_tab", id });
     rmSync(join(profile, "containers"), { recursive: true, force: true });
   }
 });
 
-/** Starts a second browser on the profile and checks it changed nothing the running one shows. */
-async function secondStart() {
-  // Pages and browser interface targets only: workers come and go by themselves.
-  const pages = async () => (await allTargets()).filter((t) => t.type === "page" || t.type === "browser_ui")
-    .map((t) => `${t.type} ${t.url}`).sort();
+export const secondBrowserRefused = check("with \"Refuse\", a second start's link opens nothing and a notice says it was refused", async () => {
+  await command({ cmd: "set_program_links", mode: "refuse" });
+  try {
+    const before = await pages();
+    const tabs = (await uiState()).tabs.map((t) => t.id);
+    await secondStart([`${origin}/one.html?refused`]);
+    const notice = await waitFor("the refusal notice", () => noticeMatching("A link from another program was refused"));
+    await command({ cmd: "dismiss_notice", id: notice.id });
+    if (notice.topic !== "other_programs" || !notice.text.includes("set to refuse")) throw new Error(`the notice is ${JSON.stringify(notice)}`);
+    if ((await uiState()).programLink !== null) throw new Error("a question was asked");
+    await nothingOpened(before, tabs);
+  } finally {
+    await command({ cmd: "set_program_links", mode: "ask" });
+  }
+});
+
+export const secondBrowserHostile = check("a second start's switches change nothing and its non-web addresses are refused", async () => {
   const before = await pages();
-  const tabs = (await uiState()).tabs.length;
+  const tabs = (await uiState()).tabs.map((t) => t.id);
+  const logged = stderr.length;
+  await secondStart([
+    "--incognito",
+    "--proxy-server=127.0.0.1:9",
+    "--log-events",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+    `http://user:password@${new URL(origin).host}/one.html`,
+    "data:text/html,<p>x",
+    "--",
+    "--remote-debugging-port=9",
+  ]);
+  // Named after the harness's own (`--ozone-platform` on Xvfb).
+  await waitFor("the ignored switches named", () => /switches of the start handed over are ignored: .*--incognito, --proxy-server, --log-events$/m.test(stderr.slice(logged)));
+  const notice = await waitFor("the refusal notice", () => noticeMatching("5 links from other programs were refused"));
+  await command({ cmd: "dismiss_notice", id: notice.id });
+  if (!notice.text.includes("only http and https addresses")) throw new Error(`the notice is ${notice.text}`);
+  if ((await uiState()).programLink !== null) throw new Error("a question was asked");
+  await nothingOpened(before, tabs);
+  // No address reached the log.
+  if (stderr.slice(logged).includes("password@") || stderr.slice(logged).includes("/etc/passwd")) throw new Error("an address was logged");
+});
+
+/** Pages and browser interface targets only: workers come and go by themselves. */
+const pages = async () => (await allTargets()).filter((t) => t.type === "page" || t.type === "browser_ui").map((t) => `${t.type} ${t.url}`).sort();
+
+/** Nothing new in the running browser: no page, no Chrome page, no tab. */
+async function nothingOpened(before, tabs) {
+  await sleep(1000);
+  const chrome = (await allTargets()).map((t) => t.url).filter((u) => /^chrome(-untrusted)?:/.test(u));
+  if (chrome.length) throw new Error(`Chrome pages appeared: ${chrome.join(", ")}`);
+  const after = await pages();
+  if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`the targets changed: ${JSON.stringify(after.filter((t) => !before.includes(t)))}`);
+  if (child.exitCode !== null) throw new Error("the running browser exited");
+  const now = (await uiState()).tabs.map((t) => t.id);
+  if (JSON.stringify(now) !== JSON.stringify(tabs)) throw new Error("the running browser's tabs changed");
+}
+
+/** Tabs `ids` are marked as opened by another program and in the collapsed group "From other apps". */
+async function checkMarkedInGroup(state, ids) {
+  for (const id of ids) {
+    const tab = state.tabs.find((t) => t.id === id);
+    if (!tab?.from_program) throw new Error(`tab ${id} is not marked as opened by another program`);
+    const group = state.groups.find((g) => g.id === tab.group);
+    if (group?.name !== "From other apps" || !group.collapsed) throw new Error(`tab ${id} is in ${JSON.stringify(group)}`);
+    if (tab.session.kind !== "default") throw new Error(`tab ${id} is in session ${JSON.stringify(tab.session)}`);
+  }
+  // The row says so, and so does its tooltip (the active one is shown in its collapsed group).
+  const row = await ui.eval(`(() => { const r = document.querySelector('.row.tab[data-id="${state.active}"]'); return r ? { mark: !!r.querySelector('.program-mark'), title: r.title } : null; })()`);
+  if (ids.includes(state.active) && (!row?.mark || !row.title.includes("Opened by another program"))) throw new Error(`the row is ${JSON.stringify(row)}`);
+}
+
+/** Starts a second browser on the profile with `args` and waits for it to hand them over. */
+async function secondStart(args) {
   const logged = stderr.length;
   const env = { ...process.env, LD_LIBRARY_PATH: dirname(binary), ...display?.env };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
-  const second = spawn(binary, [`--user-data-dir=${profile}`, ...(display?.args ?? [])], { env, stdio: ["ignore", "ignore", "pipe"] });
+  const second = spawn(binary, [`--user-data-dir=${profile}`, ...(display?.args ?? []), ...args], { env, stdio: ["ignore", "ignore", "pipe"] });
   let err = "";
   second.stderr.on("data", (d) => { err += d; });
   const result = await Promise.race([
@@ -53,15 +179,8 @@ async function secondStart() {
   }
   if (result.code === 0) throw new Error(`the second browser exited with 0:\n${err}`);
   if (!err.includes("does not hold the run lock")) throw new Error(`the second browser did not say it lacks the run lock:\n${err}`);
-  // Chromium hands the start to the running browser, which says it opens nothing.
+  if (!err.includes("this start was handed to it")) throw new Error(`the second browser did not say it handed its start over:\n${err}`);
   await waitFor("the running browser told of the second start", () => stderr.slice(logged).includes("the browser was started again on this profile"));
-  await sleep(1000);
-  const after = await pages();
-  const chrome = (await allTargets()).map((t) => t.url).filter((u) => /^chrome(-untrusted)?:/.test(u));
-  if (chrome.length) throw new Error(`Chrome pages appeared: ${chrome.join(", ")}`);
-  if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`the targets changed: ${JSON.stringify(after.filter((t) => !before.includes(t)))}`);
-  if (child.exitCode !== null) throw new Error("the running browser exited");
-  if ((await uiState()).tabs.length !== tabs) throw new Error("the running browser's tabs changed");
 }
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {

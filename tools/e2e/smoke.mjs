@@ -373,7 +373,10 @@ await runSuite([
     marketplaces.addBrowseInstall,
   ]),
   chromium.optionWaitsForRestart,
+  shutdown.secondBrowserOpens,
   shutdown.secondBrowser,
+  shutdown.secondBrowserRefused,
+  shutdown.secondBrowserHostile,
   // Last before the exit: a site Chromium records again at exit (shutdown.noSitesInPreferences).
   files.pickedBeforeExit,
   shutdown.cleanExit,

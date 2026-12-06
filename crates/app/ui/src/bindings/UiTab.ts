@@ -21,4 +21,8 @@ devtools: boolean, workspace: number, group: number | null, session: Session,
 /**
  * Its page is bookmarked.
  */
-bookmarked: boolean, };
+bookmarked: boolean, 
+/**
+ * Another program handed its address over (`program_links`).
+ */
+from_program: boolean, };

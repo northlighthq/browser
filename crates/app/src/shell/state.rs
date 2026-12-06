@@ -74,6 +74,8 @@ pub(super) struct Shell {
     pub(super) new_tab_position: NewTabPosition,
     /// Where links opened from a tab go (see `spaces::link_landing`).
     pub(super) link_tabs: LinkTabs,
+    /// Links other programs hand over: the setting, the questions waiting, the rate.
+    pub(super) program_links: program_links::ProgramLinksState,
     /// What a page's request for files shows (see `upload_menu`).
     pub(super) file_chooser: settings::FileChooser,
     /// Whether the address takes its tints under the pointer (see `settings`).
@@ -498,6 +500,9 @@ pub(super) struct TabEntry {
     /// The tab it was opened from as a link, so links opened one after another from the
     /// same tab keep their order (see `spaces::link_landing`).
     pub(super) opener: Option<TabId>,
+    /// Another program handed its address to the browser (`program_links`): its row,
+    /// tooltip and lock card say so for as long as the tab is open.
+    pub(super) from_program: bool,
     /// The user typed into an editable field since the page last navigated.
     pub(super) user_input: bool,
     /// The last characters typed into the page's editable fields, compared with saved
@@ -548,6 +553,7 @@ impl TabEntry {
             workspace: 0,
             group: None,
             opener: None,
+            from_program: false,
             user_input: false,
             typed: Default::default(),
             lock_probe: None,

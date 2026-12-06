@@ -27,4 +27,8 @@ clearError: string | null,
  * The plugins changing the page, then those the user paused on its site
  * ([`plugins_on_page`]); none in private tabs.
  */
-plugins: Array<PluginOnPage>, };
+plugins: Array<PluginOnPage>, 
+/**
+ * Another program handed the tab's address to the browser (`shell::program_links`).
+ */
+fromProgram: boolean, };

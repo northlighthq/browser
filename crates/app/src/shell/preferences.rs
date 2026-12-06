@@ -143,6 +143,8 @@ pub(super) fn current_settings(s: &Shell) -> Settings {
         plugin_hotkeys: s.plugin_hotkeys.clone(),
         auto_lock_minutes: s.passwords.auto_lock_minutes(),
         restore_session: s.session_restore.mode,
+        program_links: s.program_links.mode,
+        program_links_per_minute: s.program_links.per_minute,
         onboarded: s.onboarded,
     }
 }

@@ -11,18 +11,21 @@ pub(super) fn lock_card_now(
     session: Session,
     token: u32,
 ) -> LockCard {
-    let (scheme, origin, url) = with_shell(|s| {
+    let (scheme, origin, url, from_program) = with_shell(|s| {
         s.win(w)
             .card
             .as_ref()
             .filter(|c| c.token == token)
             .map(|c| {
-                let url = s
-                    .entries
-                    .get(&c.tab)
-                    .map(|e| e.url.clone())
-                    .unwrap_or_default();
-                (c.address.scheme.clone(), c.address.origin.clone(), url)
+                let entry = s.entries.get(&c.tab);
+                let url = entry.map(|e| e.url.clone()).unwrap_or_default();
+                let from_program = entry.is_some_and(|e| e.from_program);
+                (
+                    c.address.scheme.clone(),
+                    c.address.origin.clone(),
+                    url,
+                    from_program,
+                )
             })
     })
     .unwrap_or_default();
@@ -50,6 +53,7 @@ pub(super) fn lock_card_now(
         cleared: false,
         clear_error: None,
         plugins: plugins_on_page(browser, &url, session),
+        from_program,
     }
 }
 

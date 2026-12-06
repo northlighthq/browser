@@ -7,6 +7,7 @@ use crate::input::menus::MenuTarget;
 use crate::input::regions::Region;
 use crate::navigation::search::EngineId;
 use crate::security::permissions::Permission;
+use crate::security::relaunch::ProgramLinks;
 use crate::security::shield::lists::FilterList;
 use crate::security::site_data::{PermissionState, SiteContext};
 use crate::security::sitecard::{CardKind, StorageType};
@@ -112,6 +113,22 @@ pub enum Command {
     /// kept.
     SetRestoreMode {
         mode: RestoreMode,
+    },
+    /// Answers the question about link `id` another program handed over: `open` opens
+    /// it, marked, in the group of such tabs. The address is the browser's: the page
+    /// names only the question.
+    AnswerProgramLink {
+        id: u32,
+        open: bool,
+    },
+    /// What links from other programs do: ask first, open, or refuse.
+    SetProgramLinks {
+        mode: ProgramLinks,
+    },
+    /// At most this many links from other programs a minute
+    /// (`relaunch::MIN_PER_MINUTE..=relaunch::MAX_PER_MINUTE`).
+    SetProgramLinksPerMinute {
+        limit: u32,
     },
     /// Hides the notice that the browser started in safe mode after failed starts;
     /// `start_normally` forgets those starts, so the next start is a normal one.
@@ -1492,6 +1509,13 @@ pub fn announced(command: &Command) -> Announced {
         Command::DismissCrashLoop { .. } => {
             Silent("about the browser's own starts; nothing in the window changes but a notice")
         }
+        // The tab opened for a link another program handed over reports itself.
+        Command::AnswerProgramLink { .. } => {
+            Emits(&[K::TabCreated, K::TabActivated, K::GroupCreated])
+        }
+        Command::SetProgramLinks { .. } | Command::SetProgramLinksPerMinute { .. } => Silent(
+            "what other programs may open is not in the event catalog: plugins have no say in it",
+        ),
         Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
             Emits(&[K::TabCreated, K::TabActivated])
         }
@@ -2314,6 +2338,22 @@ mod tests {
         );
         assert!(parse(r#"{"cmd":"set_link_tabs","links":"beside"}"#).is_err());
         assert_eq!(
+            parse(r#"{"cmd":"answer_program_link","id":3,"open":true}"#),
+            Ok(Command::AnswerProgramLink { id: 3, open: true })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"set_program_links","mode":"refuse"}"#),
+            Ok(Command::SetProgramLinks {
+                mode: ProgramLinks::Refuse
+            })
+        );
+        assert!(parse(r#"{"cmd":"set_program_links","mode":"always"}"#).is_err());
+        assert_eq!(
+            parse(r#"{"cmd":"set_program_links_per_minute","limit":20}"#),
+            Ok(Command::SetProgramLinksPerMinute { limit: 20 })
+        );
+        assert!(parse(r#"{"cmd":"set_program_links_per_minute","limit":-1}"#).is_err());
+        assert_eq!(
             parse(r#"{"cmd":"set_address_colours","on":false}"#),
             Ok(Command::SetAddressColours { on: false })
         );
@@ -2443,6 +2483,11 @@ mod tests {
             Command::SetRestoreMode {
                 mode: RestoreMode::AfterCrash,
             },
+            Command::AnswerProgramLink { id: 1, open: true },
+            Command::SetProgramLinks {
+                mode: ProgramLinks::Refuse,
+            },
+            Command::SetProgramLinksPerMinute { limit: 5 },
             Command::DismissCrashLoop {
                 start_normally: true,
             },

@@ -11,6 +11,7 @@ pub(crate) mod lookalike;
 pub(crate) mod permissions;
 pub(crate) mod privacy;
 pub(crate) mod prompts;
+pub(crate) mod relaunch;
 pub(crate) mod reuse;
 pub(crate) mod scam;
 pub(crate) mod shield;

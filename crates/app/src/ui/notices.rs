@@ -74,6 +74,9 @@ pub(crate) enum Topic {
     Extensions,
     /// Keyboard navigation and accessibility features that could not be turned on.
     Accessibility,
+    /// Links other programs handed to the browser that it refused
+    /// (`security::relaunch`).
+    OtherPrograms,
 }
 
 impl Topic {
@@ -91,7 +94,8 @@ impl Topic {
             | Topic::Session
             | Topic::Protection
             | Topic::Installation
-            | Topic::Accessibility => Placement::Tray,
+            | Topic::Accessibility
+            | Topic::OtherPrograms => Placement::Tray,
         }
     }
 }
@@ -147,6 +151,19 @@ impl Queue {
             self.items.remove(drop);
         }
         id
+    }
+
+    /// Replaces the text of message `id`, which keeps its place and id: a count that
+    /// grew ("3 links … were refused") is one message, not a new one each time. Returns
+    /// whether the message was still waiting.
+    pub(crate) fn update(&mut self, id: u32, text: impl Into<String>) -> bool {
+        match self.items.iter_mut().find(|n| n.id == id) {
+            Some(notice) => {
+                notice.text = text.into();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Removes message `id`; `None` removes the one shown first. Returns whether one was
@@ -206,6 +223,8 @@ pub(crate) enum Kind {
     PluginNotice,
     /// "Clear" closed the window's unpinned tabs a moment ago; its Undo reopens them.
     ClearNotice,
+    /// Another program handed the browser a link: open it or not (`UiState::program_link`).
+    ProgramLink,
 }
 
 /// Where in the window a notice is drawn (see the module's documentation).
@@ -254,6 +273,8 @@ pub(crate) struct Waiting<'a> {
     /// Plugins' notices, oldest first.
     pub(crate) plugin_notices: Vec<u32>,
     pub(crate) clear_notice: bool,
+    /// A link from another program waits for an answer.
+    pub(crate) program_link: bool,
 }
 
 /// The notices in the order each place shows them: the first slot of a placement is in
@@ -261,8 +282,9 @@ pub(crate) struct Waiting<'a> {
 ///
 /// - Page: a warning about the page before its question (a lookalike site asking for the
 ///   camera is warned about first), then messages about what the user just did there.
-/// - Tray: security first (a message about the browser's protection, a security
-///   update), then what the start offers (safe mode, tabs to restore), then failures,
+/// - Tray: security first (a message about the browser's protection), then a link
+///   another program handed over, which the user is waiting to see right now, then a
+///   security update, then what the start offers (safe mode, tabs to restore), then failures,
 ///   then information, and plugins' notices last, after the browser's own.
 /// - Toast: the notice that "Clear" closed tabs.
 pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
@@ -290,6 +312,9 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
     }
     // Tray.
     out.extend(notices(Placement::Tray, Level::Security));
+    if w.program_link {
+        out.push(slot(Kind::ProgramLink, Placement::Tray, None));
+    }
     if w.update == Some(true) {
         out.push(slot(Kind::Update, Placement::Tray, None));
     }
@@ -332,7 +357,7 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
 mod tests {
     use super::*;
 
-    const EVERY_TOPIC: [Topic; 11] = [
+    const EVERY_TOPIC: [Topic; 12] = [
         Topic::Address,
         Topic::Files,
         Topic::Downloads,
@@ -344,6 +369,7 @@ mod tests {
         Topic::Protection,
         Topic::Installation,
         Topic::Extensions,
+        Topic::OtherPrograms,
     ];
 
     fn kinds(slots: &[Slot], placement: Placement) -> Vec<(Kind, Option<u32>)> {
@@ -520,12 +546,14 @@ mod tests {
             update_stale: true,
             restart_update: true,
             plugin_notices: vec![7, 9],
+            program_link: true,
             ..Waiting::default()
         };
         assert_eq!(
             kinds(&arrange(&w), Placement::Tray),
             [
                 (Kind::Notice, Some(security)),
+                (Kind::ProgramLink, None),
                 (Kind::Update, None),
                 (Kind::RestartUpdate, None),
                 (Kind::CrashLoop, None),
@@ -590,12 +618,33 @@ mod tests {
             restart_update: true,
             plugin_notices: vec![1],
             clear_notice: true,
+            program_link: true,
         };
         let queued = w.notices.len();
         let slots = arrange(&w);
         assert_eq!(kinds(&slots, Placement::Toast), [(Kind::ClearNotice, None)]);
         // Every waiting notice has exactly one slot.
-        assert_eq!(slots.len(), 2 + queued + 8 + 1 + 1);
+        assert_eq!(slots.len(), 2 + queued + 9 + 1 + 1);
+    }
+
+    #[test]
+    fn a_message_whose_count_grew_keeps_its_place_and_id() {
+        let mut q = Queue::default();
+        let first = q.push(Level::Info, Topic::OtherPrograms, "A link was refused.");
+        let later = q.push(Level::Info, Topic::Passwords, "keyrings locked");
+        assert!(q.update(first, "2 links were refused."));
+        let shown: Vec<(u32, &str)> = q
+            .ordered()
+            .iter()
+            .map(|n| (n.id, n.text.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [(first, "2 links were refused."), (later, "keyrings locked")]
+        );
+        // Once dismissed there is nothing to update: the caller pushes a new one.
+        assert!(q.dismiss(Some(first)));
+        assert!(!q.update(first, "3 links were refused."));
     }
 
     #[test]

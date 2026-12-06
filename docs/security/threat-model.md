@@ -155,6 +155,17 @@ untrusted.
 | Resident, sync keyring locked | As for other keyrings; it can also change the connection's files in the profile, which then fail to open, so sync stops and says so. | Any synced record or credential; nothing is read or written while locked. |
 | Resident, sync keyring unlocked | Everything synced, and the power to write changes in this device's name that every device applies, as it can drive the browser's settings directly. A device that keeps its keyring unlocked and is then lost keeps reading new changes: the sync key cannot be rotated yet, so the remedy is to delete the synced data and start a new group with a new code. | The sync key in its memory (non-dumpable process). |
 
+## Links from other programs
+
+Source: `docs/adr/0062-links-from-other-programs.md`. A second start of the browser on
+the profile in use hands its command line to the running browser; any program running
+as the user can make one, as often as it likes.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| A program that can start the browser (resident infostealer, or any program of the user) | With "Ask before opening" (the default): up to the user's number of questions a minute (10 by default, at most 10 waiting), each naming a site; a page opened only if the user chooses Open. With "Open": up to that many tabs a minute, in the default session, activated, marked "Opened by another program" and kept in the collapsed group "From other apps". The window brought forward. | Any change to the running browser's switches, profile, sessions or windows; a non-web page (`javascript:`, `data:`, `file:`, internal pages, view-source); an address with a user name or password; a container's or private session's cookies; a tab that looks like one the user opened; more tabs or questions than the rate allows (`docs/security/claims.md`, "Links from other programs"). |
+| A program that can write the profile | The setting itself, like any profile setting: it can switch it to "Open" or raise the rate to 60 a minute. | Past the rate's ceiling, or unmarked tabs. |
+
 ## Not covered
 
 - Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,

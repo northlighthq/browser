@@ -56,6 +56,8 @@ struct UiState<'a> {
     install_offer: Option<installation::UiInstallOffer>,
     /// A newer version was installed under the running one: restart to use it.
     restart_update: Option<installation::UiRestart>,
+    /// The first link another program handed over that waits for an answer.
+    program_link: Option<program_links::UiProgramLink<'a>>,
     light: bool,
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
@@ -197,6 +199,9 @@ struct UiSettings<'a> {
     new_tab_position: NewTabPosition,
     /// Where links opened from a tab go.
     link_tabs: LinkTabs,
+    /// What links from other programs do, and at most how many a minute.
+    program_links: crate::security::relaunch::ProgramLinks,
+    program_links_per_minute: u32,
     /// What a page's request for files shows.
     file_chooser: settings::FileChooser,
     /// The address's pieces take their tints while the pointer is over the bar.
@@ -246,6 +251,8 @@ struct UiDefaults {
     sidebar_side: SidebarSide,
     new_tab_position: NewTabPosition,
     link_tabs: LinkTabs,
+    program_links: crate::security::relaunch::ProgramLinks,
+    program_links_per_minute: u32,
     file_chooser: settings::FileChooser,
     address_colours: bool,
     caret_browsing: bool,
@@ -296,6 +303,8 @@ fn ui_defaults(base: &theme::Look, variant: theme::Variant) -> UiDefaults {
         sidebar_side: d.sidebar_side,
         new_tab_position: d.new_tab_position,
         link_tabs: d.link_tabs,
+        program_links: d.program_links,
+        program_links_per_minute: d.program_links_per_minute,
         file_chooser: d.file_chooser,
         address_colours: d.address_colours,
         caret_browsing: d.caret_browsing,
@@ -493,6 +502,8 @@ struct UiTab<'a> {
     session: Session,
     /// Its page is bookmarked.
     bookmarked: bool,
+    /// Another program handed its address over (`program_links`).
+    from_program: bool,
 }
 
 /// Tabs' favicons that changed since the last push, sent before the state: a tab's
@@ -737,6 +748,7 @@ fn send_state(w: WindowId) {
                         group: e.group,
                         session: e.session,
                         bookmarked: bookmarks::contains(&s.bookmarks, &e.url),
+                        from_program: e.from_program,
                     })
                 })
                 .collect(),
@@ -794,6 +806,8 @@ fn send_state(w: WindowId) {
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
                 link_tabs: s.link_tabs,
+                program_links: s.program_links.mode,
+                program_links_per_minute: s.program_links.per_minute,
                 file_chooser: s.file_chooser,
                 address_colours: s.address_colours,
                 caret_browsing: s.caret_browsing,
@@ -919,6 +933,7 @@ fn send_state(w: WindowId) {
             update_stale: s.updates.stale_ui(),
             install_offer: s.installation.offer_ui(),
             restart_update: s.installation.restart_ui(),
+            program_link: s.program_links.ui(),
             prompt: s
                 .prompts
                 .iter()
@@ -1002,6 +1017,7 @@ fn waiting<'a>(state: &UiState<'a>) -> notices::Waiting<'a> {
         restart_update: state.restart_update.is_some(),
         plugin_notices: state.plugin_notices.iter().map(|n| n.id).collect(),
         clear_notice: state.clear_notice.is_some(),
+        program_link: state.program_link.is_some(),
     }
 }
 
@@ -1167,6 +1183,8 @@ mod tests {
         assert_eq!(d["customDownloadDir"], false);
         assert_eq!(d["updateCheck"], true);
         assert_eq!(d["linkTabs"], "in_group");
+        assert_eq!(d["programLinks"], "ask");
+        assert_eq!(d["programLinksPerMinute"], 10);
         assert_eq!(d["accent"], "theme");
         assert_eq!(d["corners"], "normal");
         assert_eq!(d["blockedPermissions"], serde_json::json!([]));

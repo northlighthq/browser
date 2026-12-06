@@ -7,7 +7,8 @@
 //   user answers it next.
 // - the tray: a stack rising over the footer for the browser's own messages. Only the first is
 //   drawn whole; up to two edges behind it say more wait, and dismissing it brings the
-//   next forward. It never takes the keyboard.
+//   next forward. It never takes the keyboard, except for the question about a link
+//   another program handed over, which the user is waiting to answer.
 //
 // They float over the tab list and never move it. In the compact sidebar a page or tray
 // notice keeps the sidebar peeking wide until it is answered (peek.ts), instead of
@@ -23,6 +24,7 @@ import {
   CrashLoopNotice,
   LockedSavesNotice,
   PluginNotice,
+  ProgramLinkNotice,
   PromptNotice,
   RestoreNotice,
   SessionNotice,
@@ -43,6 +45,8 @@ function keyOf(slot: NoticeSlot): string {
       return `warning:${ui.warning?.id ?? ""}`;
     case "container_restore":
       return `container_restore:${ui.restoreOffer?.container ?? ""}`;
+    case "program_link":
+      return `program_link:${ui.programLink?.id ?? ""}`;
     default:
       return `${slot.kind}:${slot.id ?? ""}`;
   }
@@ -86,6 +90,8 @@ function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
       return <Show when={plugin()}>{(n) => <PluginNotice notice={n()} more={props.more} />}</Show>;
     case "clear_notice":
       return <Show when={ui.clearNotice}>{(n) => <ClearToast notice={n()} />}</Show>;
+    case "program_link":
+      return <Show when={ui.programLink}>{(l) => <ProgramLinkNotice link={l()} more={props.more} />}</Show>;
   }
 }
 

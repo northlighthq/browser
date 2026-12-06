@@ -20,6 +20,7 @@ import type { UiPasswords } from "./UiPasswords";
 import type { UiPlugin } from "./UiPlugin";
 import type { UiPluginNotice } from "./UiPluginNotice";
 import type { UiPluginWidgets } from "./UiPluginWidgets";
+import type { UiProgramLink } from "./UiProgramLink";
 import type { UiPrompt } from "./UiPrompt";
 import type { UiRestart } from "./UiRestart";
 import type { UiRestoreOffer } from "./UiRestoreOffer";
@@ -90,7 +91,11 @@ installOffer: UiInstallOffer | null,
 /**
  * A newer version was installed under the running one: restart to use it.
  */
-restartUpdate: UiRestart | null, light: boolean, 
+restartUpdate: UiRestart | null, 
+/**
+ * The first link another program handed over that waits for an answer.
+ */
+programLink: UiProgramLink | null, light: boolean, 
 /**
  * The resolved look of the current variant.
  */

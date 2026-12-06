@@ -1,7 +1,7 @@
 // What each kind of notice says and offers, in the shared anatomy (card.tsx). Where it
 // is drawn is decided by the browser (`notices::arrange`) and drawn by host.tsx.
 
-import { createSignal, For, Show, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { shownAddress } from "../app/address";
 import { send } from "../app/bridge";
 import { ui } from "../app/store";
@@ -13,6 +13,7 @@ import type { SessionAnswer } from "../bindings/SessionAnswer";
 import type { NoticeTopic } from "../bindings/NoticeTopic";
 import type { UiLockedSaves } from "../bindings/UiLockedSaves";
 import type { UiPluginNotice } from "../bindings/UiPluginNotice";
+import type { UiProgramLink } from "../bindings/UiProgramLink";
 import type { UiPrompt } from "../bindings/UiPrompt";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
 import type { UiSessionOffer } from "../bindings/UiSessionOffer";
@@ -110,6 +111,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   installation: { title: "Installation", icon: () => <DownloadIcon /> },
   extensions: { title: "Chrome extensions", icon: () => <PuzzleIcon size={16} /> },
   accessibility: { title: "Keyboard navigation", icon: () => <KeyboardIcon /> },
+  other_programs: { title: "Links from other programs", icon: () => <AppWindowIcon /> },
 };
 
 /** The buttons of a page's dialog or request: the answer that refuses first, when there is one. */
@@ -507,5 +509,60 @@ export function ClearToast(props: { notice: UiClearNotice }) {
         </button>
       </Show>
     </div>
+  );
+}
+
+/** How long Open ignores the pointer and the keyboard after the card appears, in ms. */
+const PROGRAM_LINK_ARM_MS = 600;
+
+/**
+ * A link another program handed the browser, waiting for Open or Don't open
+ * (`program_links` in the browser). It names the site, in ASCII so that a lookalike shows
+ * as one, and the whole address on request. "Don't open" takes the keyboard and Open
+ * stays off for a moment, so a key or click meant for something else opens nothing.
+ */
+export function ProgramLinkNotice(props: { link: UiProgramLink; more?: number | undefined }) {
+  const [address, setAddress] = createSignal(false);
+  const [armed, setArmed] = createSignal(false);
+  let decline: HTMLButtonElement | undefined;
+  const answer = (open: boolean) => send({ cmd: "answer_program_link", id: props.link.id, open });
+  onMount(() => {
+    queueMicrotask(() => decline?.focus({ preventScroll: true }));
+    const timer = setTimeout(() => setArmed(true), PROGRAM_LINK_ARM_MS);
+    onCleanup(() => clearTimeout(timer));
+  });
+  const sub = () => {
+    const waiting = props.link.more === 1 ? " 1 more link waits." : props.link.more > 1 ? ` ${props.link.more} more links wait.` : "";
+    return `Another program wants to open this site.${waiting}`;
+  };
+  return (
+    <NoticeCard
+      class="program-link"
+      tone="accent"
+      role="alertdialog"
+      label={`Another program wants to open ${props.link.site}`}
+      onEscape={() => answer(false)}
+    >
+      <NoticeHead icon={<AppWindowIcon size={16} />} tone="accent" title={props.link.site} sub={sub()} />
+      <NoticeText>It opens in a tab marked as opened by another program, in the group "From other apps".</NoticeText>
+      <Show
+        when={address()}
+        fallback={
+          <button class="button notice-quiet program-link-show" onClick={() => setAddress(true)}>
+            Show the whole address
+          </button>
+        }
+      >
+        <p class="notice-text program-link-url">{props.link.url}</p>
+      </Show>
+      <NoticeActions more={props.more}>
+        <button ref={decline} class="button program-link-decline" onClick={() => answer(false)}>
+          Don't open
+        </button>
+        <button class="button primary program-link-open" disabled={!armed()} onClick={() => answer(true)}>
+          Open
+        </button>
+      </NoticeActions>
+    </NoticeCard>
   );
 }

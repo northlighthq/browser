@@ -62,6 +62,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       tab_governor.rs (freeze, compress, discard), lock_probe.rs (asks
                       a page about its locks before freezing); overlay/ (the surface;
                       snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
+                      program_links.rs (links a second start hands over: the question,
+                      the marked tab, the "From other apps" group, refusals),
                       passwords/ (cards, autofill, vault card, settings section, sealed
                       containers); inspector/ (DevTools; dock, bridge, theme),
                       pdf_viewer.rs (Chromium's PDF viewer in the theme, ADR 0042),
@@ -111,6 +113,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       (names and attributes, never values), prompts.rs (words for
                       permission requests; unknown ones are denied), web_store.rs (keeps
                       the Chrome Web Store from Chromium's installer, ADR 0059),
+                      relaunch.rs (a second start's command line: hostile input, the
+                      "Links from other programs" setting, its rate; ADR 0062),
                       site_data.rs and site_data/ (the sites a context keeps data for, as
                       Settings › Sites shows them), scam.rs and its checks (lookalike.rs,
                       confusables.rs, disguise.rs, clickfix/, flood.rs, reuse.rs; ADR
@@ -997,7 +1001,10 @@ let a human decide (for example a separate `style:` commit).
   `can_download` then cancels every download and `on_before_resource_load` returns
   `ReturnValue` 0, which is `CANCEL`. Return explicit values. Unhandled
   `on_already_running_app_relaunch` (a second start on the profile) makes CEF open a
-  Chrome-style window with Chrome's new tab page.
+  Chrome-style window with Chrome's new tab page. Its command line is the second
+  process's whole argv, the switches CEF and the browser's own start add included,
+  plus `--xdg-activation-token` when that process had one in its environment, which a
+  handled relaunch keeps Chromium from using (ADR 0062).
 - **The Chrome Web Store reaches Chromium's installer:** even with
   `--disable-extensions`, Chromium gives pages of `https://chromewebstore.google.com`
   `chrome.webstorePrivate` and `chrome.management`; with them "Add to Chrome" opens

@@ -7,6 +7,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Links from other programs. When a mail client, a chat or another program opens a
+  link while the browser runs, the browser asks first by default: a card names the
+  site, shows the whole address on request, and offers Open and Don't open ("Don't
+  open" has the keyboard). The tab opens marked "Opened by another program" (its row,
+  tooltip and lock card say so) in the collapsed group "From other apps", in the
+  default session. Settings, General, Tabs: "Links from other programs" (Ask before
+  opening, Open, Refuse) and at most how many a minute (10 unless changed); links past
+  that, more than 5 at once, and anything but http and https addresses without a user
+  name or password are refused, and a notice counts them. Switches of such a start are
+  ignored.
 - Plugins that change pages can be paused on a site. A mark next to the address shows
   when plugins change the page in the tab (their scripts or styles apply, or their
   lists or rules acted on its requests); it opens the lock card, whose "Plugins on
@@ -1200,8 +1210,9 @@ All notable changes to this project are documented in this file. The format is b
   it is black where white text would fall below 4.5:1, which is the case for every
   accent swatch, and stays white on High contrast's accent.
 - Starting the browser again while it runs on the same profile no longer opens a
-  window with Chrome's new tab page in the running browser; that start opens nothing.
-  Before, the stray window kept the browser running after its last tab was closed.
+  window with Chrome's new tab page in the running browser. Before, the stray window
+  kept the browser running after its last tab was closed. That start now says it was
+  handed to the running browser instead of "CEF failed to initialize".
 - Such a second start no longer deletes the running browser's Chromium history
   database or moves and deletes containers' data before it gives up; only the browser
   holding the profile does that cleanup.

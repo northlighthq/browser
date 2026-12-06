@@ -64,6 +64,9 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
       <Show when={security() !== "secure"}>
         <p class="card-summary">{l().connection.summary}</p>
       </Show>
+      <Show when={l().fromProgram}>
+        <p class="card-summary card-from-program">Opened by another program: you did not open this tab from the browser.</p>
+      </Show>
       <Show when={props.card.escape}>
         <div class="card-escape">
           <p>

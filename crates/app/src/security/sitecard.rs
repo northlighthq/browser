@@ -874,6 +874,8 @@ pub struct LockCard {
     /// The plugins changing the page, then those the user paused on its site
     /// ([`plugins_on_page`]); none in private tabs.
     pub plugins: Vec<PluginOnPage>,
+    /// Another program handed the tab's address to the browser (`shell::program_links`).
+    pub from_program: bool,
 }
 
 /// A plugin that changes the page in the tab, or that the user paused on its site, as

@@ -391,6 +391,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // For removing Chromium's history again after shutdown.
     let containers = settings.containers.clone();
+    // For saying what a start handed to the running browser becomes.
+    let program_links = settings.program_links;
     // Read before CEF starts, like the settings; the window takes them when it opens.
     if let Some(p) = &paths {
         shell::load_site_permissions(&p.root, &settings.containers);
@@ -439,7 +441,16 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         sandbox_info,
     ) != 1
     {
-        eprintln!("error: CEF failed to initialize (see the CEF log for details)");
+        if owns_profile {
+            eprintln!("error: CEF failed to initialize (see the CEF log for details)");
+        } else {
+            // Chromium's process singleton handed this start to the browser running on
+            // the profile, which checks its addresses (`security::relaunch`).
+            eprintln!(
+                "error: another browser runs on this profile; this start was handed to it, which {}",
+                handed_over_outcome(program_links)
+            );
+        }
         return FAILURE;
     }
     run_message_loop();
@@ -974,6 +985,19 @@ fn memory_policy(switches: &[security::guard::Switch]) -> Result<memory::governo
 }
 
 /// First positional argument (a URL from a launcher or `xdg-open`), else the default.
+/// What the running browser does with the addresses of a start handed to it, as the
+/// profile's "Links from other programs" setting says (`security::relaunch`).
+fn handed_over_outcome(mode: security::relaunch::ProgramLinks) -> &'static str {
+    use security::relaunch::ProgramLinks;
+    match mode {
+        ProgramLinks::Ask => "asks before opening its http and https addresses",
+        ProgramLinks::Open => {
+            "opens its http and https addresses in tabs marked as opened by another program"
+        }
+        ProgramLinks::Refuse => "refuses links from other programs and opens nothing",
+    }
+}
+
 fn start_url(raw_args: &[String]) -> String {
     raw_args
         .iter()
@@ -1047,6 +1071,14 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_start_handed_over_says_what_the_running_browser_does_with_it() {
+        use security::relaunch::ProgramLinks;
+        assert!(handed_over_outcome(ProgramLinks::Ask).starts_with("asks"));
+        assert!(handed_over_outcome(ProgramLinks::Open).starts_with("opens"));
+        assert!(handed_over_outcome(ProgramLinks::Refuse).contains("opens nothing"));
     }
 
     #[test]

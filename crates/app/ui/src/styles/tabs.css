@@ -241,6 +241,14 @@ body.light .list.moving .tabs > .row.active {
   color: var(--text-4);
 }
 
+/* A tab another program opened: a small window symbol after its title. */
+.tab .program-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-3);
+}
+
 .tab.waiting::after {
   content: "";
   position: absolute;

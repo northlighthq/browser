@@ -80,6 +80,9 @@ pub(super) fn run(w: WindowId, command: Command) {
         }
         Command::RestoreSession { answer } => session_restore::answer(w, answer),
         Command::SetRestoreMode { mode } => session_restore::set_mode(mode),
+        Command::AnswerProgramLink { id, open } => answer_program_link(w, id, open),
+        Command::SetProgramLinks { mode } => set_program_links(mode),
+        Command::SetProgramLinksPerMinute { limit } => set_program_links_per_minute(limit),
         Command::DismissCrashLoop { start_normally } => {
             session_restore::dismiss_crash_loop(start_normally)
         }

@@ -6,7 +6,7 @@ import type { Group } from "../../bindings/Group";
 import type { UiTab } from "../../bindings/UiTab";
 import { send } from "../../app/bridge";
 import { editInline } from "../../app/editinline";
-import { ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, IncognitoIcon, MutedIcon, PlusIcon, SpeakerIcon } from "../../components/icons";
+import { AppWindowIcon, ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, IncognitoIcon, MutedIcon, PlusIcon, SpeakerIcon } from "../../components/icons";
 import { draggable, target } from "../../app/interact";
 import { closeTab, closing, ui } from "../../app/store";
 import {
@@ -82,13 +82,19 @@ function Tab(props: { tab: UiTab }) {
       role="tab"
       aria-selected={active()}
       tabIndex={active() ? 0 : -1}
-      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}\nCtrl+click to select, Shift+click to select a range, right-click for more`}
+      title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}${props.tab.from_program ? "\nOpened by another program" : ""}\nCtrl+click to select, Shift+click to select a range, right-click for more`}
       onPointerDown={pointer.onPointerDown}
       onClick={pointer.onClick}
       onMouseDown={pointer.onMouseDown}
     >
       <TabIcon tab={props.tab} />
       <span class="title">{label()}</span>
+      {/* Another program handed its address over: said for as long as the tab is open. */}
+      <Show when={props.tab.from_program}>
+        <span class="program-mark" role="img" aria-label="Opened by another program" title="Opened by another program">
+          <AppWindowIcon size={12} />
+        </span>
+      </Show>
       <Show when={props.tab.audible || props.tab.muted}>
         <button
           class="icon small audio"
