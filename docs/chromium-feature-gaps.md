@@ -80,7 +80,7 @@ Ordered by impact per cost; the first rows are the ones to do first.
 
 | Feature | Source |
 |---|---|
-| Chrome extensions | ADR 0024 |
+| Chrome extensions | ADR 0059 (the Chrome Web Store's install buttons are turned off) |
 | Translate | Off so that no page text goes to Google (`security/privacy.rs:239-240`) |
 | Spelling service (misspelled words sent to Google) | `security/privacy.rs:241-242` |
 | Federated sign-in (FedCM) | Disabled: Alloy lacks its dialog and it crashed the browser (`system/tuning.rs`) |
