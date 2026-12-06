@@ -150,6 +150,7 @@ await runSuite([
   settings.generalCategory,
   settings.blockingAndSecurity,
   settings.importAndBackups,
+  settings.diagnosticsReport,
   security.noFedCm,
   security.newTabPhotoHidden,
   security.webStoreCannotInstall,

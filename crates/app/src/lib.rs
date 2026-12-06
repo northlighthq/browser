@@ -5,6 +5,7 @@
 
 mod backup;
 mod developer;
+mod diagnostics;
 #[cfg(target_os = "linux")]
 mod importing;
 mod input;

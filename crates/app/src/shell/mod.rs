@@ -173,6 +173,7 @@ use warnings::*;
 // Features behind the address bar, the settings and the hotkeys.
 mod caret;
 mod chromium;
+mod diagnostics;
 mod focus_regions;
 #[cfg(target_os = "linux")]
 mod importer;

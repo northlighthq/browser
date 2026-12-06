@@ -7,6 +7,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Diagnostics report for bug reports: Settings › Advanced › Diagnostics shows a
+  plain-text report and copies exactly what it shows. It names the version, the commit
+  it was built from, the CEF version, which libcef patches are present and how the
+  browser was installed; the kernel, distribution, session type, desktop and
+  compositor, GPU vendors; cgroup v2, the browser's own systemd scope, swap and zram,
+  zswap, the sandbox, and whether a TPM device and libfido2 are present (yes or no
+  only); safe mode and whether the last run closed properly; and the number of
+  plugins, with their ids only when "Include plugin ids" is ticked. It holds no
+  profile path, page address, history, account, sync identifier or key.
 - Links from other programs. When a mail client, a chat or another program opens a
   link, whether the browser runs or is started by it, the browser asks first by
   default: a card names the site, shows the whole address on request, and offers Open

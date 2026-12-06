@@ -999,6 +999,11 @@ pub enum Command {
     Installation {
         action: InstallAction,
     },
+    /// Settings, Advanced, Diagnostics: the report for a bug report, shown before it
+    /// is copied (`crate::diagnostics`); with the plugins' ids only when `plugin_ids`.
+    CollectDiagnostics {
+        plugin_ids: bool,
+    },
 }
 
 /// How releases reach an installation made from the AppImage, as the user chooses it
@@ -1723,6 +1728,9 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::Installation { .. } => Silent(
             "installing and updating the browser change the system, not the window; nothing of it is in the event catalog",
+        ),
+        Command::CollectDiagnostics { .. } => Silent(
+            "a report for the user to copy into a bug report; what it says about the system and the plugins is not passed on",
         ),
         Command::PlacePluginWidget { .. }
         | Command::ChangePluginWidget { .. }
@@ -2760,6 +2768,7 @@ mod tests {
             Command::Installation {
                 action: InstallAction::UpdateNow,
             },
+            Command::CollectDiagnostics { plugin_ids: false },
             Command::ResetSponsorBlockStats,
             Command::RunAction {
                 action: Action::Reload,

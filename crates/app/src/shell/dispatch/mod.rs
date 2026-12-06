@@ -496,6 +496,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::Backups { action } => backups::run(w, action),
         Command::Sync { action } => syncing::run(w, action),
         Command::Installation { action } => installation::run(w, action),
+        Command::CollectDiagnostics { plugin_ids } => diagnostics::collect(w, plugin_ids),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");

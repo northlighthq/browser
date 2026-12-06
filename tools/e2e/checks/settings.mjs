@@ -2,7 +2,8 @@
 // editor and the migration of the look from before themes, the keyboard focus when the
 // settings open and close, the sidebar's tree of sections and pages (folding, the
 // keyboard, plugins' categories, links into it), the search, and the pages that gathered
-// or split items (General, Ad blocking, Security, Import & backups).
+// or split items (General, Ad blocking, Security, Import & backups), and the
+// diagnostics report.
 //
 // Order: none, except that `oldAppearanceWritten` runs while the browser is stopped and
 // `oldAppearanceMigrated` right after it starts again. The checks put back what they
@@ -18,7 +19,7 @@
 // "Skip" (checks/onboarding.mjs), where nothing was chosen yet.
 
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { origin } from "../lib/fixtures.mjs";
@@ -723,6 +724,39 @@ export const importAndBackups = check("Settings › Import & backups has the imp
     if (restore !== "1Choose a file|2Unlock it|3Confirm") throw new Error(`the restore's steps: ${restore}`);
     await openSettingsPage("snapshots");
     if ((await shownKeys()).join() !== "snapshots/snapshots") throw new Error(`Snapshots shows ${(await shownKeys()).join(", ")}`);
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const diagnosticsReport = check("Settings › Diagnostics shows a report without the profile's path, the user's name or any address, lists plugin ids only when asked, and copies what it shows", async () => {
+  await openPage("diagnostics");
+  try {
+    if ((await shownKeys()).join() !== "diagnostics/report") throw new Error(`Diagnostics shows ${(await shownKeys()).join(", ")}`);
+    const shown = () => ui.eval(`document.querySelector(".diagnostics-report")?.textContent ?? null`);
+    if ((await shown()) !== null) throw new Error("a report is shown before it was asked for");
+    if (!(await ui.eval(`document.querySelector(".diagnostics-copy").disabled`))) throw new Error("Copy works before a report is shown");
+    await ui.eval(`document.querySelector(".diagnostics-show").click(); true`);
+    const report = await waitFor("the report", shown);
+    for (const line of ["Browser: ", "CEF: ", "Installed as: developer build", "Sandbox: on", "Plugin ids: not included"]) {
+      if (!report.includes(line)) throw new Error(`the report lacks ${JSON.stringify(line)}:\n${report}`);
+    }
+    const user = userInfo().username;
+    const forbidden = [profile, homedir(), origin, "http://", "https://", ...(user.length >= 3 ? [user] : [])];
+    for (const text of forbidden) {
+      if (report.includes(text)) throw new Error(`the report holds ${JSON.stringify(text)}:\n${report}`);
+    }
+    if (report.includes(pluginId)) throw new Error(`the report names ${pluginId} without being asked`);
+    // Ticked, the report on screen is gathered again with the ids; unticked, without.
+    await ui.eval(`document.querySelector(".diagnostics-plugin-ids").click(); true`);
+    await waitFor("the plugin ids", async () => (await shown())?.includes(pluginId));
+    await ui.eval(`document.querySelector(".diagnostics-plugin-ids").click(); true`);
+    await waitFor("the plugin ids gone", async () => (await shown())?.includes("Plugin ids: not included"));
+    // Copy puts exactly the text shown on the clipboard.
+    await ui.eval(`(() => { window.__diagnosticsCopied = null; window.addEventListener("copy", (e) => { window.__diagnosticsCopied = e.clipboardData.getData("text/plain"); }, { once: true }); document.querySelector(".diagnostics-copy").click(); return true; })()`);
+    const copied = await waitFor("the copy", () => ui.eval("window.__diagnosticsCopied"));
+    if (copied !== (await shown())) throw new Error(`copied something else than the preview:\n${copied}`);
+    await waitFor("Copied", () => ui.eval(`!!document.querySelector(".diagnostics-copied")`));
   } finally {
     await command({ cmd: "set_settings_open", open: false });
   }
