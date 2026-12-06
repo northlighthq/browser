@@ -23,6 +23,7 @@ export const tabsSection = (): SettingsSection => ({
         { value: "at_end", label: "At the end", note: "After the workspace's last tab, in no group" },
       ],
       value: () => ui.settings.linkTabs,
+      default: () => ui.defaults?.linkTabs,
       set: (links) => send({ cmd: "set_link_tabs", links: links as LinkTabs }),
     },
   ],

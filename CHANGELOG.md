@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Settings say which value is the default: a list of choices marks its default option,
+  and an item changed from its default names it ("Default: Off"). "Reset to default" in
+  an item's menu puts any setting back, including plugins' settings.
 - Finished downloads can be dragged out of the downloads sheet: the row carries the
   file itself, for a file manager, a chat or a page that takes dropped files. The
   dragged image shows the file's symbol and name.

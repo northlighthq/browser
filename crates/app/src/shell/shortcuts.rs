@@ -22,6 +22,8 @@ pub(super) struct UiGesture {
     pub(super) gesture: Gesture,
     pub(super) action: Option<actions::Action>,
     pub(super) customized: bool,
+    /// What it runs until the user changes it (`None`: off).
+    pub(super) default: Option<actions::Action>,
 }
 
 /// Why a recorded shortcut was not bound: another action has it (`conflict`, which

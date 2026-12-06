@@ -130,6 +130,7 @@ export const [ui, setUi] = createStore<UiState>({
   },
   settingsOpen: false,
   onboarding: false,
+  defaults: null,
   themes: null,
   chromium: null,
   backups: null,

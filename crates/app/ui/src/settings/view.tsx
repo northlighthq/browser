@@ -10,7 +10,7 @@ import { BackIcon, SearchIcon } from "../components/icons";
 import { PluginSheets } from "../plugins/card";
 import { PasswordSheetSlot } from "../sheets/passwords";
 import { Item, noteOf } from "./items";
-import { registry, type SettingItem, type SettingsCategory, type SettingsSection } from "./registry";
+import { atDefault, registry, type SettingItem, type SettingsCategory, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
 import { onPerform } from "../overlays/menu/actions";
 
@@ -91,7 +91,11 @@ function Page(props: { category: SettingsCategory; sections: SettingsSection[] }
             <div class="settings-card">
               <For each={section.items}>
                 {(item) => (
-                  <div class="setting-slot" data-setting={`${props.category.id}/${item.id}`}>
+                  <div
+                    class="setting-slot"
+                    data-setting={`${props.category.id}/${item.id}`}
+                    data-default={atDefault(item) === undefined ? undefined : String(atDefault(item))}
+                  >
                     <Item item={item} />
                   </div>
                 )}

@@ -396,6 +396,10 @@ function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
     layout: "segmented",
     options: GESTURE_CHOICES,
     value: () => current() ?? "off",
+    default: () => {
+      const entry = ui.gestures.find((x) => x.gesture === g.gesture);
+      return entry ? (entry.default ?? "off") : undefined;
+    },
     set: (value) => send({ cmd: "set_gesture", gesture: g.gesture, action: value === "off" ? null : (value as Action) }),
   };
 }
@@ -470,6 +474,7 @@ registerCategory({
           label: "Caret browsing",
           note: "A caret in the text of pages, moved with the arrow keys; Shift with them selects",
           value: () => ui.settings.caretBrowsing,
+          default: () => ui.defaults?.caretBrowsing,
           set: (on) => send({ cmd: "set_caret_browsing", on }),
         },
         {
@@ -477,6 +482,7 @@ registerCategory({
           id: "caret-browsing-ask",
           label: "Ask before F7 turns caret browsing on",
           value: () => ui.settings.caretBrowsingAsk,
+          default: () => ui.defaults?.caretBrowsingAsk,
           set: (ask) => send({ cmd: "set_caret_browsing_ask", ask }),
         },
       ],
@@ -490,6 +496,7 @@ registerCategory({
           label: "Vim mode",
           note: "Single keys act in pages, as in Vimium: never while typing in a field, and only keys the page leaves. i sends keys to the page until Escape",
           value: () => ui.settings.vimMode,
+          default: () => ui.defaults?.vimMode,
           set: (on) => send({ cmd: "set_vim_mode", on }),
         },
         ...ui.vimKeys.map((k) => vimItem(k.action)),

@@ -21,8 +21,14 @@ export interface Base {
   keywords?: string;
 }
 
+/**
+ * A settings item. Every kind that holds a value has its `default`, read from what the
+ * browser sends (`ui.defaults`, a plugin's schema, Chromium's baseline): the page never
+ * writes a default of its own. It is undefined until the browser has sent it. A folder's
+ * default is the system's (`chosen` false).
+ */
 export type SettingItem =
-  | (Base & { kind: "toggle"; value: () => boolean; set: (on: boolean) => void })
+  | (Base & { kind: "toggle"; value: () => boolean; default: () => boolean | undefined; set: (on: boolean) => void })
   | (Base & {
       kind: "choice";
       /** `list` shows one row per option with its note; `segmented` a compact control. */
@@ -30,6 +36,7 @@ export type SettingItem =
       /** `confirm` asks before the option is chosen, saying what choosing it removes. */
       options: { value: string; label: string; note?: string; confirm?: string }[];
       value: () => string;
+      default: () => string | undefined;
       set: (value: string) => void;
     })
   | (Base & {
@@ -39,7 +46,9 @@ export type SettingItem =
       step: number;
       format: (value: number) => string;
       value: () => number;
+      default: () => number | undefined;
       set: (value: number) => void;
+      /** Goes back to the default in place of `set(default())`. */
       reset?: () => void;
     })
   | (Base & {
@@ -52,6 +61,7 @@ export type SettingItem =
   | (Base & {
       kind: "string";
       value: () => string;
+      default: () => string | undefined;
       set: (value: string) => void;
       maxLength: number;
       /** `url` asks for an https address and checks it before saving. */
@@ -60,6 +70,7 @@ export type SettingItem =
   | (Base & {
       kind: "list";
       value: () => string[];
+      default: () => string[] | undefined;
       set: (value: string[]) => void;
       maxItems: number;
       input: "text" | "url";
@@ -120,6 +131,53 @@ export function itemByKey(key: string): SettingItem | undefined {
   return c?.sections().flatMap((s) => s.items).find((i) => i.id === id);
 }
 
+/** Whether `item` holds its default; undefined for a custom item, or while the default
+ * is not known. */
+export function atDefault(item: SettingItem): boolean | undefined {
+  switch (item.kind) {
+    case "custom":
+      return undefined;
+    case "folder":
+      return !item.chosen();
+    case "list": {
+      const d = item.default();
+      return d === undefined ? undefined : d.length === item.value().length && d.every((x, i) => x === item.value()[i]);
+    }
+    default: {
+      const d = item.default();
+      return d === undefined ? undefined : d === item.value();
+    }
+  }
+}
+
+/** Puts `item` back to its default, if it has one and it is known. */
+export function resetItem(item: SettingItem) {
+  const unknown = () => console.error(`the default of ${item.id} is not known`);
+  switch (item.kind) {
+    case "custom":
+      return;
+    case "folder":
+      return item.set(null);
+    case "range": {
+      if (item.reset) return item.reset();
+      const d = item.default();
+      return d === undefined ? unknown() : item.set(d);
+    }
+    case "toggle": {
+      const d = item.default();
+      return d === undefined ? unknown() : item.set(d);
+    }
+    case "list": {
+      const d = item.default();
+      return d === undefined ? unknown() : item.set(d);
+    }
+    default: {
+      const d = item.default();
+      return d === undefined ? unknown() : item.set(d);
+    }
+  }
+}
+
 /** What the browser needs to build an item's context menu. */
 export function settingTarget(key: string): MenuTarget | null {
   const item = itemByKey(key);
@@ -132,7 +190,7 @@ export function settingTarget(key: string): MenuTarget | null {
     on: item.kind === "toggle" && item.value(),
     choice: item.kind === "choice" ? item.value() : "",
     options: item.kind === "choice" ? item.options.map((o) => ({ value: o.value, label: o.label })) : [],
-    resettable: (item.kind === "range" && !!item.reset) || (item.kind === "folder" && item.chosen()),
+    resettable: atDefault(item) === false,
   };
 }
 
@@ -142,7 +200,6 @@ export function performSetting(action: string, key: string, value: string | null
   if (!item) return console.error(`no setting ${key}`);
   if (action === "setting.toggle" && item.kind === "toggle") item.set(!item.value());
   else if (action === "setting.choose" && item.kind === "choice" && value !== null) item.set(value);
-  else if (action === "setting.reset" && item.kind === "range") item.reset?.();
-  else if (action === "setting.reset" && item.kind === "folder") item.set(null);
+  else if (action === "setting.reset" && atDefault(item) === false) resetItem(item);
   else console.error(`setting ${key} has no ${action}`);
 }

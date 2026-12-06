@@ -30,6 +30,7 @@ export const memorySections = (): SettingsSection[] =>
               step: 128,
               format: (mib) => (mib >= 1024 ? `${(mib / 1024).toFixed(1)} GiB` : `${mib} MiB`),
               value: () => ui.settings.memoryBudgetMb ?? 1024,
+              default: () => ui.defaults?.memoryBudgetMb ?? undefined,
               set: (mib) => send({ cmd: "set_memory_budget", mib: Math.max(MIN_BUDGET_MB, Math.round(mib)) }),
               reset: () => send({ cmd: "set_memory_budget", mib: null }),
             },

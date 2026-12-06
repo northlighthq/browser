@@ -65,6 +65,8 @@ struct UiState<'a> {
     workspaces: &'a [Workspace],
     groups: &'a [Group],
     settings: UiSettings<'a>,
+    /// The settings' defaults; only while the settings are open.
+    defaults: Option<UiDefaults>,
     settings_open: bool,
     /// The settings are open for the first-run flow, which the UI page shows in their
     /// place until it is finished or skipped.
@@ -206,6 +208,102 @@ struct UiSettings<'a> {
     density: Density,
     corners: Option<Corners>,
     glass: bool,
+}
+
+/// The settings' default values, named as in `UiSettings`: what a new profile has, and
+/// what "Reset to default" goes back to. Built from `Settings::default()`, so the UI
+/// page never writes a default of its own; sent only while the settings are open.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+struct UiDefaults {
+    search: EngineId,
+    remote_suggestions: bool,
+    light: bool,
+    follow_system: bool,
+    follow_system_contrast: bool,
+    compact: bool,
+    ad_blocking: bool,
+    scriptlets: bool,
+    /// The filter lists that are on.
+    filter_lists: Vec<FilterList>,
+    privacy: crate::security::privacy::Choices,
+    blocked_permissions: Vec<Permission>,
+    scam: crate::security::scam::Choices,
+    sponsorblock: crate::media::sponsorblock::Choices,
+    update_check: bool,
+    /// Downloads go to the system's folder: none was chosen.
+    custom_download_dir: bool,
+    /// The governor's own budget in MiB; `None` where the platform has none.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    memory_budget_mb: Option<u64>,
+    address_bar: AddressBar,
+    sidebar_side: SidebarSide,
+    new_tab_position: NewTabPosition,
+    link_tabs: LinkTabs,
+    file_chooser: settings::FileChooser,
+    address_colours: bool,
+    caret_browsing: bool,
+    caret_browsing_ask: bool,
+    vim_mode: bool,
+    dock_side: DockSide,
+    restore_session: crate::workspace::saved_session::files::RestoreMode,
+    auto_lock_minutes: u32,
+    /// A keyring's options (`logins::options::Options`).
+    save_while_locked: bool,
+    hints_while_locked: bool,
+    /// The appearance controls without overrides: the chosen theme's own look.
+    accent: Option<Accent>,
+    density: Density,
+    corners: Option<Corners>,
+    glass: bool,
+}
+
+/// The defaults of the settings; the appearance controls' are those of `base`, the
+/// chosen theme's look in `variant`, without the user's overrides.
+fn ui_defaults(base: &theme::Look, variant: theme::Variant) -> UiDefaults {
+    let d = settings::Settings::default();
+    let appearance = Overrides::default().appearance(base, variant);
+    let keyring = crate::passwords::logins::options::Options::default();
+    UiDefaults {
+        search: d.search,
+        remote_suggestions: d.remote_suggestions,
+        light: d.light,
+        follow_system: d.follow_system,
+        follow_system_contrast: d.follow_system_contrast,
+        compact: d.compact,
+        ad_blocking: d.ad_blocking,
+        scriptlets: d.scriptlets,
+        filter_lists: d.filter_lists,
+        privacy: d.privacy,
+        blocked_permissions: crate::security::site_data::blocked_from_names(&d.blocked_permissions)
+            .0,
+        scam: d.scam,
+        sponsorblock: d.sponsorblock,
+        update_check: d.update_check,
+        custom_download_dir: d.download_dir.is_some(),
+        // `None` in the settings is the governor's own budget.
+        memory_budget_mb: cfg!(target_os = "linux")
+            .then_some(Policy::default().budget_bytes / (1024 * 1024)),
+        address_bar: d.address_bar,
+        sidebar_side: d.sidebar_side,
+        new_tab_position: d.new_tab_position,
+        link_tabs: d.link_tabs,
+        file_chooser: d.file_chooser,
+        address_colours: d.address_colours,
+        caret_browsing: d.caret_browsing,
+        caret_browsing_ask: d.caret_browsing_ask,
+        vim_mode: d.vim_mode,
+        dock_side: d.dock_side,
+        restore_session: d.restore_session,
+        auto_lock_minutes: d.auto_lock_minutes,
+        save_while_locked: keyring.save_while_locked,
+        hints_while_locked: keyring.hints,
+        accent: appearance.accent,
+        density: appearance.density,
+        corners: appearance.corners,
+        glass: appearance.glass,
+    }
 }
 
 /// What Settings, Appearance shows of themes: sent only while the settings are open.
@@ -569,9 +667,8 @@ fn send_state(w: WindowId) {
         let active = s.win(w).tabs.active();
         let current = active.and_then(|id| s.entries.get(&id));
         let variant = variant();
-        let appearance = s
-            .theme_overrides
-            .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
+        let theme_look = looks::theme_look(&s.themes, &s.theme, variant);
+        let appearance = s.theme_overrides.appearance(&theme_look, variant);
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let (mut plugins, plugin_notices) = plugins_for_ui();
         #[cfg(target_os = "linux")]
@@ -670,6 +767,10 @@ fn send_state(w: WindowId) {
                 corners: appearance.corners,
                 glass: appearance.glass,
             },
+            defaults: s
+                .win(w)
+                .settings_open
+                .then(|| ui_defaults(&theme_look, variant)),
             settings_open: s.win(w).settings_open,
             onboarding: s.win(w).settings_open && !s.onboarded,
             themes: s.win(w).settings_open.then(|| ui_themes(s, variant)),
@@ -703,6 +804,7 @@ fn send_state(w: WindowId) {
                     gesture,
                     action: s.gestures.action(gesture),
                     customized: s.gestures.is_customized(gesture),
+                    default: gesture.default_action(),
                 })
                 .collect(),
             recording: s.recording,
@@ -924,5 +1026,114 @@ mod tests {
         // A new subscriber gets every favicon again.
         pushes.restart();
         assert_eq!(pushes.favicon_changes(map(&[(1, 11), (3, 30)])), [1, 3]);
+    }
+
+    /// The keys of the object type `T` declares, read from its TypeScript declaration
+    /// (doc comments removed; commas inside nested types skipped).
+    fn declared_keys<T: ts_rs::TS>() -> Vec<String> {
+        let mut decl = T::decl(&ts_rs::Config::default());
+        while let Some(start) = decl.find("/**") {
+            let end = start + decl[start..].find("*/").unwrap() + 2;
+            decl.replace_range(start..end, "");
+        }
+        let body = &decl[decl.find('{').unwrap() + 1..decl.rfind('}').unwrap()];
+        let key = |field: &str| field.split(':').next().unwrap().trim().to_string();
+        let (mut keys, mut depth, mut field) = (Vec::new(), 0, String::new());
+        for c in body.chars() {
+            match c {
+                '{' | '[' | '<' | '(' => depth += 1,
+                '}' | ']' | '>' | ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    keys.push(key(&field));
+                    field.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            field.push(c);
+        }
+        if !field.trim().is_empty() {
+            keys.push(key(&field));
+        }
+        keys
+    }
+
+    #[test]
+    fn every_setting_the_ui_shows_has_a_default() {
+        // What `UiSettings` holds that the user does not choose, so it has no default:
+        // lists the user fills, states and counts.
+        const NOT_SETTINGS: [&str; 7] = [
+            // Engines the user added; which one searches is `search`.
+            "customEngines",
+            // Whether the system asks for more contrast now.
+            "systemContrast",
+            // Counts of what was skipped.
+            "sponsorblockStats",
+            // The update check's state; its switch is `updateCheck`.
+            "updates",
+            // The installation's state and the system updater's.
+            "installation",
+            // The lists' state; which are on is `filterLists` and `scriptlets`.
+            "filters",
+            // The folder in use; whether one was chosen is `customDownloadDir`.
+            "downloadDir",
+        ];
+        // Defaults of settings the UI page reads elsewhere than in `UiSettings`.
+        const ELSEWHERE: [&str; 9] = [
+            "light",
+            "compact",
+            "scriptlets",
+            "filterLists",
+            "updateCheck",
+            "restoreSession",
+            "autoLockMinutes",
+            "saveWhileLocked",
+            "hintsWhileLocked",
+        ];
+        let variant = theme::Variant::Dark;
+        let base = theme::builtin::default_look(variant);
+        let defaults = serde_json::to_value(ui_defaults(&base, variant)).unwrap();
+        let defaults = defaults.as_object().unwrap();
+        let settings = declared_keys::<UiSettings<'static>>();
+        // The reading of the declaration found the fields (`search` is the first).
+        assert_eq!(settings.first().map(String::as_str), Some("search"));
+        assert!(settings.contains(&"glass".to_string()), "{settings:?}");
+        for key in &settings {
+            assert_ne!(
+                defaults.contains_key(key),
+                NOT_SETTINGS.contains(&key.as_str()),
+                "{key}: a setting needs a default in `UiDefaults`; anything else is listed in \
+                 NOT_SETTINGS"
+            );
+        }
+        for key in defaults.keys() {
+            assert!(
+                settings.contains(key) || ELSEWHERE.contains(&key.as_str()),
+                "{key} is not a setting the UI page shows"
+            );
+        }
+    }
+
+    #[test]
+    fn defaults_are_those_of_a_new_profile() {
+        let variant = theme::Variant::Light;
+        let base = theme::builtin::default_look(variant);
+        let d = serde_json::to_value(ui_defaults(&base, variant)).unwrap();
+        // Values from `Settings::default()` and the governor's policy, by hand.
+        assert_eq!(d["adBlocking"], true);
+        assert_eq!(d["remoteSuggestions"], false);
+        assert_eq!(d["followSystemContrast"], true);
+        assert_eq!(d["customDownloadDir"], false);
+        assert_eq!(d["updateCheck"], true);
+        assert_eq!(d["linkTabs"], "in_group");
+        assert_eq!(d["accent"], "theme");
+        assert_eq!(d["corners"], "normal");
+        assert_eq!(d["blockedPermissions"], serde_json::json!([]));
+        let budget = if cfg!(target_os = "linux") {
+            serde_json::json!(1024)
+        } else {
+            serde_json::Value::Null
+        };
+        assert_eq!(d["memoryBudgetMb"], budget);
     }
 }

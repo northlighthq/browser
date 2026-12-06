@@ -583,6 +583,7 @@ const DEFAULT_ITEMS: SettingItem[] = DEFAULTABLE.map((d) => ({
     { value: "block", label: "Block" },
   ],
   value: () => (blocked(d.permission) ? "block" : "ask"),
+  default: () => ui.defaults ? (ui.defaults.blockedPermissions.includes(d.permission) ? "block" : "ask") : undefined,
   set: (value: string) => void run({ do: "set_default", permission: d.permission, block: value === "block" }),
 }));
 
