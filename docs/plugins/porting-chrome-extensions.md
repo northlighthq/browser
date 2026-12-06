@@ -1,6 +1,6 @@
 # Plugins: porting Chrome extensions
 
-Status: proposed design. Decision record: `docs/adr/0058-chrome-extensions-and-the-web-store.md`
+Status: proposed design. Decision record: `docs/adr/0059-chrome-extensions-and-the-web-store.md`
 (which supersedes ADR 0024 and records which `chrome.*` features 20 popular extensions
 need).
 

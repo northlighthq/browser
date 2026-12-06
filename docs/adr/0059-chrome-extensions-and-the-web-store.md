@@ -1,4 +1,4 @@
-# 0058. Chrome extensions: no runtime, no compatibility layer yet, and a store that cannot install
+# 0059. Chrome extensions: no runtime, no compatibility layer yet, and a store that cannot install
 
 Status: Proposed
 Date: 2026-12-06

@@ -1,6 +1,6 @@
 # 0024. No Chrome extension runtime; a porting guide and tool instead
 
-Status: Superseded by 0058 (`docs/adr/0058-chrome-extensions-and-the-web-store.md`)
+Status: Superseded by 0059 (`docs/adr/0059-chrome-extensions-and-the-web-store.md`)
 Date: 2026-11-30
 
 ## Context

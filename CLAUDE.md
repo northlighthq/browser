@@ -99,7 +99,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       certificate.rs (DER facts, fingerprint; hostile input), cookies.rs
                       (names and attributes, never values), prompts.rs (words for
                       permission requests; unknown ones are denied), web_store.rs (keeps
-                      the Chrome Web Store from Chromium's installer, ADR 0058); all pure
+                      the Chrome Web Store from Chromium's installer, ADR 0059); all pure
                       and tested except the shield's I/O and the renderer scripts
   src/passwords/      keys/ (the vault's worker thread: keyrings, unlock methods,
                       saved-login jobs; policy.rs method rules, throttle.rs, hints.rs,

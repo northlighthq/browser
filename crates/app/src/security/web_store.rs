@@ -1,4 +1,4 @@
-//! The Chrome Web Store in a browser that runs no Chrome extensions (ADR 0058).
+//! The Chrome Web Store in a browser that runs no Chrome extensions (ADR 0059).
 //!
 //! The browser turns Chromium's extension system off (`--disable-extensions`,
 //! `system::tuning`), yet Chromium 158 still gives the store's pages the private

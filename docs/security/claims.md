@@ -444,7 +444,7 @@ test proves it harmless.
 | Scriptlets run before the page's first script. | Verified when the page's renderer already showed the site (links within a site, reloads), and on the first page of a site in a new tab or after a navigation from another site in a tab that carries a current scriptlet index; not claimed for that first page in tabs created before blocking, scriptlets or a site's exception last changed, or while an exception exists, where they run late (ADR 0054) | "scriptlets run in the page's world, before its first script while its renderer stays and late in a new one of an older tab, only on the site their rules name", "a site's first page in a new tab, and after a cross-site navigation in it, runs its scriptlets before its first script, once" |
 | Scriptlets remove YouTube's video ads. | Not claimed | No repeatable test: the end-to-end test uses fixture scriptlets; the late cases above still apply to a first YouTube page in an older tab |
 
-## Chrome Web Store (`docs/adr/0058-chrome-extensions-and-the-web-store.md`)
+## Chrome Web Store (`docs/adr/0059-chrome-extensions-and-the-web-store.md`)
 
 | Claim | Status | Tests |
 |---|---|---|
