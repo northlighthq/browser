@@ -3,7 +3,8 @@
 //
 // Order: "settings items have menus" leaves the settings closed and the dark theme,
 // whatever failed. "pages get the browser's menus" closes every tab that shows
-// /two.html when it ends, not only the ones it opened. "the page's source" closes the
+// /two.html or /menu.html when it ends, not only the ones it opened, so it needs a tab
+// that shows neither, or closing the last tab ends the browser. "the page's source" closes the
 // tabs it opens, the private one included.
 
 import { origin } from "../lib/fixtures.mjs";

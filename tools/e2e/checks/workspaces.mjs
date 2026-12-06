@@ -2,7 +2,8 @@
 // reordering and deleting them, and dragging tabs and groups onto them.
 //
 // Order: "workspaces keep their own tabs" must start in the first workspace, and goes
-// back to it; so does "tab search", which removes the tab and workspace it adds. The last four checks are a sequence: "workspaces can be created" makes the
+// back to it; so does "tab search", which removes the tab and workspace it adds and gives
+// the active tab back. The last four checks are a sequence: "workspaces can be created" makes the
 // "Reading" workspace (kept in `reading`) and moves it first, the two drag checks move
 // tabs and a group from the first other workspace into it, and "deleting a workspace"
 // deletes it with them. The tab drag needs two unpinned tabs in that other workspace
@@ -48,7 +49,7 @@ export const keepOwnTabs = check("workspaces keep their own tabs", async () => {
 
 export const tabSearch = check("tab search finds a tab in another workspace and Enter shows it there", async () => {
   const url = `${origin}/one.html?tab-search`;
-  const first = (await uiState()).activeWorkspace;
+  const { activeWorkspace: first, active: was } = await uiState();
   await command({ cmd: "open_tab", url });
   const target = await waitFor("the tab to find", async () => (await uiState()).tabs.find((t) => t.url === url && t.workspace === first));
   await command({ cmd: "new_workspace" });
@@ -66,8 +67,11 @@ export const tabSearch = check("tab search finds a tab in another workspace and 
     await waitFor("the sheet closed", () => ui.eval("document.querySelector('.tab-search') === null || document.querySelector('.tab-search').classList.contains('closing')"));
   } finally {
     await command({ cmd: "delete_workspace", id: other });
+    // The tab that was active before is shown again before the found tab closes, so
+    // closing it selects no neighbour: later checks act on the active tab.
+    await command({ cmd: "activate", id: was, focus: true });
     await command({ cmd: "close_tab", id: target.id });
-    await waitFor("back as before", async () => { const st = await uiState(); return !st.workspaces.some((w) => w.id === other) && !st.tabs.some((t) => t.id === target.id) && st.activeWorkspace === first; });
+    await waitFor("back as before", async () => { const st = await uiState(); return !st.workspaces.some((w) => w.id === other) && !st.tabs.some((t) => t.id === target.id) && st.activeWorkspace === first && st.active === was; });
   }
 });
 
