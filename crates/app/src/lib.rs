@@ -406,6 +406,9 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         profile_notices,
         injection,
         first_links: first.handed,
+        wayland_session: security::permissions::wayland_session(|name| {
+            std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
+        }),
     };
     if launch.safe_mode {
         eprintln!(

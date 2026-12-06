@@ -17,10 +17,11 @@
 // deletes the container it made. Every check leaves the start tab active on a fixture
 // page.
 
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin, server, privateToken } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, step, ui, surf, uiState, command, profile, sleep, stderr, STOCK_LIBCEF, needsPatch } from "../lib/harness.mjs";
+import { targets, waitFor, Session, check, step, ui, surf, uiState, command, profile, sleep, stderr, STOCK_LIBCEF, needsPatch, Skipped, child, display, exited, relaunch, useProfile } from "../lib/harness.mjs";
 import { centerOf, leftClick, press } from "../lib/input.mjs";
 import { drawnCard, cardClosed } from "../lib/surface.mjs";
 import { clickInPasswordCard, drawnPassword, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
@@ -339,5 +340,66 @@ export const protectedStreamForgotten = check("forgetting a camera remembered in
     }
     await command({ cmd: "delete_container", id: added.id });
     await command({ cmd: "activate", id: startTab, focus: true });
+  }
+});
+
+// In a Wayland session the browser cannot give a page the screen (ADR 0064): Chromium
+// would ask the desktop portal from the browser process, which the portal cannot
+// identify. The session is what Chromium's screen capture reads from the environment
+// (`permissions::wayland_session`), so a Wayland session is simulated on the test's own
+// X server by `XDG_SESSION_TYPE` and a `WAYLAND_DISPLAY` that names no compositor: the
+// browser still draws on X11 (`--ozone-platform=x11`). Needs the browser stopped; runs on
+// a profile of its own, with the suite's filter lists, and leaves the browser stopped.
+export const screenInWayland = check("in a Wayland session a page asking for the screen is refused with a notice that says why, and in an X11 session it is asked", async () => {
+  if (child.exitCode === null) throw new Error("the browser is still running");
+  if (!display) throw new Skipped("needs the test's own X server: on the desktop's display the session is the desktop's");
+  const own = mkdtempSync(join(tmpdir(), "browser-e2e-screen-"));
+  cpSync(join(profile, "filter-lists"), join(own, "filter-lists"), { recursive: true });
+  // A settings file keeps the first-run flow from covering the window.
+  writeFileSync(join(own, "settings.json"), "{}");
+  const suite = useProfile(own);
+  const page = `${origin}/one.html`;
+  const stop = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await command({ cmd: "close_window" }).catch((e) => {
+      if (!e.message.includes("connection closed")) throw e;
+    });
+    await Promise.race([exited, sleep(15000)]);
+    if (child.exitCode !== 0) throw new Error(`the browser exited with ${child.exitCode} (signal ${child.signalCode})`);
+  };
+  const screen = `navigator.mediaDevices.getDisplayMedia({ video: true }).then((m) => { m.getTracks().forEach((t) => t.stop()); return "screen"; })`;
+  const pageSession = async () => {
+    const t = await waitFor("the page", async () => (await targets()).find((x) => x.url === page));
+    const s = new Session(t.webSocketDebuggerUrl);
+    await waitFor("the page loaded", () => s.eval("document.readyState === 'complete'"));
+    return s;
+  };
+  try {
+    const logged = stderr.length;
+    await relaunch(page, [], [], { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "browser-e2e-no-compositor" });
+    let s = await pageSession();
+    await start(s, screen);
+    if ((await outcome(s)) !== "error NotAllowedError") throw new Error(`the page got ${await s.eval("window.outcome")}`);
+    await noPrompt("the screen");
+    const notice = (await uiState()).notices.find((n) => n.topic === "screen_sharing");
+    if (!notice || !/isn't available in Wayland sessions/.test(notice.text) || !/not given your screen/.test(notice.text)) throw new Error(`the notice is ${JSON.stringify(notice)}`);
+    // Asked again, the same notice stays the only one.
+    await start(s, screen);
+    await outcome(s);
+    if ((await uiState()).notices.filter((n) => n.topic === "screen_sharing").length !== 1) throw new Error("a second notice was added");
+    if (!stderr.slice(logged).includes("refused a request for the screen")) throw new Error("the refusal was not logged");
+    await stop();
+    // Without a Wayland session the request is asked, as before; declined here.
+    await relaunch(page);
+    s = await pageSession();
+    await start(s, screen);
+    const prompt = await promptFor("see your screen");
+    await command({ cmd: "answer_prompt", id: prompt.id, accept: false, text: "" });
+    if ((await outcome(s)) !== "error NotAllowedError") throw new Error(`the page got ${await s.eval("window.outcome")}`);
+    if ((await uiState()).notices.some((n) => n.topic === "screen_sharing")) throw new Error("the Wayland notice was shown in an X11 session");
+  } finally {
+    await stop();
+    useProfile(suite);
+    rmSync(own, { recursive: true, force: true });
   }
 });

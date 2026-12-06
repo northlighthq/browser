@@ -2,7 +2,8 @@
 //! asked in the UI (see `prompt_queue`) unless the user remembered an answer for the
 //! site (`site_permissions`). A request that `prompts` cannot describe, for something
 //! the browser cannot provide, or one the page presses on the user
-//! (`permission_pressed`), is denied without asking.
+//! (`permission_pressed`), is denied without asking. A request for the screen in a
+//! Wayland session is one the browser cannot provide, and a notice says why.
 
 use super::*;
 
@@ -132,11 +133,15 @@ fn request(tab: Option<TabId>, origin: &str, kinds: Result<Vec<Permission>, u32>
     let Some(tab) = tab else {
         return Request::Deny;
     };
+    let wayland_session = with_shell(|s| s.wayland_session);
     if let Some((permission, why)) = kinds
         .iter()
-        .find_map(|p| p.unavailable().map(|why| (p, why)))
+        .find_map(|p| p.unavailable_in(wayland_session).map(|why| (p, why)))
     {
         remember_permission(tab, origin, permission.words(), false, true, Some(why));
+        if *permission == Permission::Screen {
+            screen_unavailable();
+        }
         return Request::Deny;
     }
     match remembered_verdict(tab, origin, &kinds) {
@@ -153,6 +158,24 @@ fn request(tab: Option<TabId>, origin: &str, kinds: Result<Vec<Permission>, u32>
         Verdict::Ask => Request::Ask(tab, kinds),
     }
 }
+
+/// Says why a page asking for the screen got nothing: Chromium would hand it a picture
+/// that ends at once, which looks like a broken site. The same text again keeps the
+/// notice already shown (`notices::Queue::push`).
+fn screen_unavailable() {
+    eprintln!(
+        "warning: refused a request for the screen: {}",
+        permissions::SCREEN_IN_WAYLAND
+    );
+    with_shell(|s| {
+        s.notices
+            .push(Level::Info, Topic::ScreenSharing, SCREEN_SHARING_NOTICE)
+    });
+    push_state();
+}
+
+/// The notice for a page that asked for the screen in a Wayland session.
+const SCREEN_SHARING_NOTICE: &str = "This page asked to share your screen, but screen sharing isn't available in Wayland sessions yet. To share a screen, the desktop has to recognise the app asking, and this browser keeps itself closed to other programs to protect your data, which also stops that check. The page was not given your screen.";
 
 /// What the lock card says a site asked for when the browser could not describe it.
 const UNDESCRIBED_PERMISSION: &str = "use something the browser cannot describe";

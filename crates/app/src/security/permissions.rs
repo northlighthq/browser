@@ -120,6 +120,34 @@ impl Permission {
             _ => None,
         }
     }
+
+    /// Why the browser cannot provide the permission in this desktop session, when it
+    /// cannot: what [`Permission::unavailable`] says, and in a Wayland session
+    /// ([`wayland_session`]) the screen. There Chromium asks the desktop portal for the
+    /// screen from the browser process, which keeps its memory closed to other programs
+    /// (`guard::deny_ptrace`); the portal identifies its callers through that process's
+    /// `/proc` files and so cannot, and the page would get a picture that ends at once
+    /// (ADR 0064).
+    pub fn unavailable_in(self, wayland_session: bool) -> Option<&'static str> {
+        match self {
+            Permission::Screen if wayland_session => Some(SCREEN_IN_WAYLAND),
+            _ => self.unavailable(),
+        }
+    }
+}
+
+/// Why the screen cannot be shared in a Wayland session, as the lock card says it.
+pub const SCREEN_IN_WAYLAND: &str = "screen sharing is not available in Wayland sessions yet";
+
+/// Whether the browser runs in a Wayland session as Chromium's screen capture decides
+/// it (`webrtc::DesktopCapturer::IsRunningUnderWayland`): `XDG_SESSION_TYPE` starts
+/// with `wayland` and `WAYLAND_DISPLAY` is set, whatever its value and whichever
+/// display platform the browser draws with (an X11 window on XWayland too). Chromium
+/// then captures the screen only through the desktop portal. `env` looks up an
+/// environment variable.
+pub fn wayland_session(env: impl Fn(&str) -> Option<String>) -> bool {
+    env("XDG_SESSION_TYPE").is_some_and(|t| t.starts_with("wayland"))
+        && env("WAYLAND_DISPLAY").is_some()
 }
 
 /// The phrase of a request: `a`, `a and b`, `a, b and c`, without repeats.
@@ -579,6 +607,40 @@ mod tests {
             if p.unavailable().is_some() {
                 assert!(!p.rememberable(), "{p:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_screen_is_unavailable_only_in_a_wayland_session() {
+        for p in Permission::ALL {
+            assert_eq!(p.unavailable_in(false), p.unavailable(), "{p:?}");
+            if p == Permission::Screen {
+                assert_eq!(p.unavailable_in(true), Some(SCREEN_IN_WAYLAND));
+            } else {
+                assert_eq!(p.unavailable_in(true), p.unavailable(), "{p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wayland_session_is_told_by_its_type_and_display_as_chromium_tells_it() {
+        let session = |kind: Option<&str>, display: Option<&str>| {
+            let (kind, display) = (kind.map(str::to_string), display.map(str::to_string));
+            wayland_session(move |name| match name {
+                "XDG_SESSION_TYPE" => kind.clone(),
+                "WAYLAND_DISPLAY" => display.clone(),
+                _ => None,
+            })
+        };
+        assert!(session(Some("wayland"), Some("wayland-0")));
+        // Chromium compares the first seven characters only, and any display value
+        // counts, even an empty one.
+        assert!(session(Some("wayland-something"), Some("")));
+        assert!(!session(Some("wayland"), None));
+        assert!(!session(None, Some("wayland-0")));
+        assert!(!session(None, None));
+        for kind in ["x11", "tty", "", "Wayland", "WAYLAND", " wayland", "waylan"] {
+            assert!(!session(Some(kind), Some("wayland-0")), "{kind:?}");
         }
     }
 

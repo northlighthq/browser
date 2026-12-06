@@ -140,8 +140,12 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
   picture. A helper probably cannot stand in here (an estimate from reading the
   capturer, not tried): the capture runs inside Chromium, which has no way to take a
   PipeWire stream opened by another process, so a fix likely needs a libcef change or
-  a dumpable browser process, which this decision rules out. In an X11 session the
-  capturer reads the X server directly (no portal) and the page gets the whole screen,
-  with no choice of screen or window.
+  a dumpable browser process, which this decision rules out. The browser therefore
+  refuses a page's request for the screen in a Wayland session without asking
+  (`permissions::Permission::unavailable_in`, as Chromium tells the session:
+  `permissions::wayland_session`), and a notice by the page says why, instead of
+  handing out a picture that ends at once. In an X11 session the capturer reads the X
+  server directly (no portal) and the page gets the whole screen, with no choice of
+  screen or window.
 - Revisit if CEF gains a working Linux file dialog for Alloy views, or if the portal
   stops identifying callers through `/proc/<pid>/root`.

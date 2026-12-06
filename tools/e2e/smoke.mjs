@@ -425,6 +425,8 @@ await runSuite([
   shutdown.windowCloseExits,
   // Local pages from other programs open on Linux only.
   ...(process.platform === "win32" ? [] : [shutdown.firstStartLinks]),
+  // Wayland sessions exist on Linux only.
+  ...(process.platform === "win32" ? [] : [permissions.screenInWayland]),
   // A start and a clean exit take a snapshot of the settings as they are now.
   shutdown.restart,
   shutdown.windowCloseExits,

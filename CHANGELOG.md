@@ -1257,6 +1257,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- In a Wayland session, a page asking to share the screen is refused at once, and a
+  notice explains that screen sharing isn't available in Wayland sessions yet and
+  why. Before, the browser asked, and after "Allow" the page got a picture that ended
+  at once. X11 sessions are unchanged.
 - File choosers work on desktops whose portal checks which program asks
   (such as xdg-desktop-portal 1.22); before, every chooser failed with "Portal
   operation not allowed: Unable to open /proc/<pid>/root" and nothing was chosen. The

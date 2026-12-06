@@ -112,6 +112,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   extensions: { title: "Chrome extensions", icon: () => <PuzzleIcon size={16} /> },
   accessibility: { title: "Keyboard navigation", icon: () => <KeyboardIcon /> },
   other_programs: { title: "Links from other programs", icon: () => <AppWindowIcon /> },
+  screen_sharing: { title: "Screen sharing", icon: () => <MonitorIcon /> },
 };
 
 /** The buttons of a page's dialog or request: the answer that refuses first, when there is one. */

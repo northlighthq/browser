@@ -284,6 +284,9 @@ pub(super) struct Shell {
     pub(super) visit_answers: Vec<(Session, String, ContentSettingTypes)>,
     /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
     pub(super) throwaway: bool,
+    /// The desktop session is Wayland (`permissions::wayland_session`): a page's request
+    /// for the screen is refused with a notice (`handlers::permission`).
+    pub(super) wayland_session: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).
     pub(super) keymap: Keymap,
     /// Whether plugins may replace pieces of the interface, and the pieces the user
