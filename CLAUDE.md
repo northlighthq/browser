@@ -513,7 +513,10 @@ cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" https:/
   which takes precedence over `RUNPATH`. Installed copies rely on the install directory
   being root-owned (ADR 0056).
 
-- The first positional argument is the start URL; without one the browser opens `about:blank`.
+- Positional arguments are links from another program (`security::relaunch`, ADR 0063):
+  asked about by default, in a tab of their own. With a DevTools port (throwaway profiles
+  only) the first one, if `http` or `https`, opens directly in the first tab; without
+  one the first tab is `about:blank`.
 - Without `--user-data-dir` the browser uses the real profile:
   `$XDG_DATA_HOME/northlight-browser` (only if `XDG_DATA_HOME` is absolute), otherwise
   `~/.local/share/northlight-browser`. `northlight-browser` is a working name. Tests and

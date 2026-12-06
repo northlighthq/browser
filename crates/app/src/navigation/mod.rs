@@ -6,7 +6,7 @@ pub(crate) mod downloads;
 pub(crate) mod error_page;
 pub(crate) mod external;
 pub(crate) mod fetch;
-// Its user, the file chooser's portal, is Linux's.
+// Its users, the file chooser's portal and links from other programs, are Linux's.
 #[cfg(target_os = "linux")]
 pub(crate) mod file_urls;
 pub(crate) mod history;

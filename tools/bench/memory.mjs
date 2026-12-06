@@ -505,8 +505,11 @@ const unit =`browser-bench-${Date.now()}`;
 const child = spawn("systemd-run", ["--user", "--scope", "--quiet", `--unit=${unit}`, "--",
   // The browser process makes itself non-dumpable, which hides its /proc files from
   // other processes of the user; --allow-ptrace (throwaway profiles only) keeps them
-  // readable so its memory can be measured. It changes nothing else.
-  binary, `--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--allow-ptrace", ...extra, urls[0]],
+  // readable so its memory can be measured. It changes nothing else. about:blank is
+  // the first tab of a start without an address, and the browser refuses it as a link
+  // from another program, so it is not passed.
+  binary, `--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--allow-ptrace", ...extra,
+  ...(urls[0] === "about:blank" ? [] : [urls[0]])],
   { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
 let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
 const t0 = Date.now();

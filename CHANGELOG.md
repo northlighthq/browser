@@ -8,15 +8,19 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - Links from other programs. When a mail client, a chat or another program opens a
-  link while the browser runs, the browser asks first by default: a card names the
-  site, shows the whole address on request, and offers Open and Don't open ("Don't
-  open" has the keyboard). The tab opens marked "Opened by another program" (its row,
-  tooltip and lock card say so) in the collapsed group "From other apps", in the
-  default session. Settings, General, Tabs & memory: "Links from other programs" (Ask
-  before opening, Open, Refuse) and at most how many a minute (10 unless changed);
-  links past that, more than 5 at once, and anything but http and https addresses
-  without a user name or password are refused, and a notice counts them. Switches of
-  such a start are ignored.
+  link, whether the browser runs or is started by it, the browser asks first by
+  default: a card names the site, shows the whole address on request, and offers Open
+  and Don't open ("Don't open" has the keyboard). The tab opens marked "Opened by
+  another program" (its row, tooltip and lock card say so) in the collapsed group "From
+  other apps", in the default session. Settings, General, Tabs & memory: "Links from
+  other programs" (Ask before opening, Open, Refuse) and at most how many a minute (10
+  unless changed); links past that, more than 5 at once, and anything but http and
+  https addresses without a user name or password are refused, and a notice counts
+  them. Switches of such a start are ignored. On Linux, an .html or .htm file opened
+  from a file manager opens too, always after a question that shows its whole path
+  (also with Open); a file inside the browser's profile, or a link leading into it, is
+  refused. A link that starts the browser now opens in a tab of its own after the
+  question, next to the browser's first tab, instead of in the first tab.
 - A plugin with many settings can spread them over pages grouped under categories
   (`categories` in its settings schema, with each setting naming its `page`). Its entry
   in the settings opens like the browser's own sections: an Overview page with its

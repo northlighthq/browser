@@ -120,7 +120,7 @@ async function measure(mode, tabs) {
   mkdirSync(join(profile, "filter-lists"));
   for (const file of Object.values(LISTS)) copyFileSync(join(listsDir, file), join(profile, "filter-lists", file));
   writeFileSync(join(profile, "settings.json"), JSON.stringify({ onboarded: true, scriptlets: mode === "on", filter_lists: Object.keys(LISTS) }));
-  const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--allow-ptrace", "--ozone-platform=x11", "about:blank"],
+  const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--allow-ptrace", "--ozone-platform=x11"],
     { env: { ...process.env, DISPLAY: `:${display}`, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (d) => { stderr += d; });

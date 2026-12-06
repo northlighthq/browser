@@ -1,17 +1,19 @@
 //! Links other programs hand to the browser: a second start on the profile in use,
-//! passed on by Chromium's process singleton (`system::app`), checked by
-//! `security::relaunch`.
+//! passed on by Chromium's process singleton (`system::app`), and the addresses of the
+//! browser's own start (`lib.rs`), checked by `security::relaunch`.
 //!
 //! What the user sees: with "Ask before opening" (the default) a card in the window's
 //! tray names the site and waits for Open or Don't open; with "Open" the tab opens at
-//! once. Either way the tab is marked as opened by another program (its row, its
-//! tooltip and its lock card say so) and joins the workspace's "From other apps"
+//! once. A local page (a `file://` URL of an HTML file) is always asked about, on a
+//! card that names its file and shows its whole path, once a worker thread has looked
+//! at it on disk. Either way the tab is marked as opened by another program (its row,
+//! its tooltip and its lock card say so) and joins the workspace's "From other apps"
 //! group, which is collapsed again whenever a link joins it, so such tabs never mix
 //! with the user's own. Refused links (the setting, the rate, the address) are counted
 //! in one notice. The address is never logged.
 
 use super::*;
-use crate::security::relaunch::{self, Decision, ProgramLinks, Refusal, Refused};
+use crate::security::relaunch::{self, Decision, Link, ProgramLinks, Refusal, Refused};
 use std::collections::{BTreeMap, VecDeque};
 
 /// Links from other programs: the setting, the rate, the questions waiting and the
@@ -21,12 +23,17 @@ pub(super) struct ProgramLinksState {
     pub(super) per_minute: u32,
     rate: relaunch::Rate,
     waiting: VecDeque<WaitingLink>,
+    /// Local pages being looked at on disk before they are asked about; they count as
+    /// waiting (`relaunch::MAX_WAITING`).
+    checking: usize,
     last_id: u32,
     /// The group of each workspace that such tabs join, while it exists.
     groups: BTreeMap<WorkspaceId, GroupId>,
     refused: Refused,
     /// The notice counting `refused`, while it waits.
     notice: Option<u32>,
+    /// The links of the browser's own start, until its first window is ready for them.
+    pub(super) first_start: Option<relaunch::Handed>,
 }
 
 impl Default for ProgramLinksState {
@@ -36,10 +43,12 @@ impl Default for ProgramLinksState {
             per_minute: relaunch::DEFAULT_PER_MINUTE,
             rate: relaunch::Rate::default(),
             waiting: VecDeque::new(),
+            checking: 0,
             last_id: 0,
             groups: BTreeMap::new(),
             refused: Refused::default(),
             notice: None,
+            first_start: None,
         }
     }
 }
@@ -48,6 +57,8 @@ struct WaitingLink {
     id: u32,
     url: String,
     site: String,
+    /// A local page: its path, resolved.
+    file: Option<String>,
 }
 
 /// The question about the first link waiting, as the UI page draws it.
@@ -55,10 +66,13 @@ struct WaitingLink {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 pub(super) struct UiProgramLink<'a> {
     id: u32,
-    /// The registrable domain, in ASCII (`relaunch::site`).
+    /// The registrable domain, in ASCII (`relaunch::site`); for a local page, its file
+    /// name.
     site: &'a str,
     /// The whole address, shown only when asked for.
     url: &'a str,
+    /// A local page: its whole path, always shown.
+    file: Option<&'a str>,
     /// Questions waiting behind this one.
     more: u32,
 }
@@ -70,6 +84,7 @@ impl ProgramLinksState {
             id: first.id,
             site: &first.site,
             url: &first.url,
+            file: first.file.as_deref(),
             more: u32::try_from(self.waiting.len() - 1).unwrap_or(u32::MAX),
         })
     }
@@ -125,32 +140,85 @@ fn receive(argv: &[String]) {
             handed.switches.join(", --")
         );
     }
-    let mut refused = handed.refused;
+    consider(handed.links, handed.refused, true);
+}
+
+/// The browser's first window is ready: the links of its own start, if it named any,
+/// are considered as a start handed over is (posted: the window is still being
+/// built).
+pub(super) fn first_window_ready() {
+    if with_shell(|s| s.program_links.first_start.is_none()) {
+        return;
+    }
+    let mut task = FirstStartTask::new();
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!(
+            "warning: the addresses this start named could not be handled; they open nothing"
+        );
+    }
+}
+
+wrap_task! {
+    struct FirstStartTask {}
+
+    impl Task {
+        fn execute(&self) {
+            let Some(handed) = with_shell(|s| s.program_links.first_start.take()) else {
+                return;
+            };
+            eprintln!(
+                "warning: the addresses this start named are links from another program: {} to consider, {} refused",
+                handed.links.len(),
+                handed.refused.len()
+            );
+            consider(handed.links, handed.refused, false);
+        }
+    }
+}
+
+/// Asks about, opens or refuses each of `links`, and counts `refused` in the notice.
+/// `raise`: a start handed over, which brings the window forward.
+fn consider(links: Vec<Link>, mut refused: Vec<Refusal>, raise_window: bool) {
     let Some(w) = with_shell(|s| s.focused_window()) else {
-        refused.extend(handed.links.iter().map(|_| Refusal::NoWindow));
+        refused.extend(links.iter().map(|_| Refusal::NoWindow));
         note_refused(&refused);
         return;
     };
     let now = Instant::now();
     let mut open = Vec::new();
+    let mut files = Vec::new();
     let asked = with_shell(|s| {
-        let links = &mut s.program_links;
+        let state = &mut s.program_links;
         let mut asked = false;
-        for url in handed.links {
-            let waiting = links.waiting.len();
-            match relaunch::decide(links.mode, links.per_minute, waiting, &mut links.rate, now) {
-                Decision::Open => open.push(url),
-                Decision::Ask => {
-                    links.last_id += 1;
+        for link in links {
+            let waiting = state.waiting.len() + state.checking;
+            let decision = relaunch::decide(
+                state.mode,
+                &link,
+                state.per_minute,
+                waiting,
+                &mut state.rate,
+                now,
+            );
+            match (decision, link) {
+                (Decision::Refuse(why), _) => refused.push(why),
+                // Looked at on disk first; asked about once it passes.
+                (Decision::Open | Decision::Ask, Link::File(path)) => {
+                    state.checking += 1;
+                    files.push(path);
+                }
+                (Decision::Open, Link::Web(url)) => open.push(url),
+                (Decision::Ask, Link::Web(url)) => {
+                    state.last_id += 1;
                     let site = relaunch::site(&url);
-                    links.waiting.push_back(WaitingLink {
-                        id: links.last_id,
+                    state.waiting.push_back(WaitingLink {
+                        id: state.last_id,
                         url,
                         site,
+                        file: None,
                     });
                     asked = true;
                 }
-                Decision::Refuse(why) => refused.push(why),
             }
         }
         asked
@@ -160,16 +228,97 @@ fn receive(argv: &[String]) {
             refused.push(why);
         }
     }
+    for path in files {
+        if let Err(why) = check_file(path) {
+            refused.push(why);
+        }
+    }
     note_refused(&refused);
     push_state();
     // Something to see, or a start with nothing to open (the launcher clicked again):
     // the window comes forward.
-    raise(w);
+    if raise_window {
+        raise(w);
+    }
     if asked {
-        // The question takes the keyboard; the card focuses "Don't open", so a key the
-        // user meant for something else does not open the link.
-        if let Some(view) = with_shell(|s| s.win(w).ui_view.clone()) {
-            View::from(&view).request_focus();
+        focus_question(w);
+    }
+}
+
+/// The question takes the keyboard; the card focuses "Don't open", so a key the user
+/// meant for something else does not open the link.
+fn focus_question(w: WindowId) {
+    if let Some(view) = with_shell(|s| s.win(w).ui_view.clone()) {
+        View::from(&view).request_focus();
+    }
+}
+
+/// Looks at the local page `path` on a worker thread (`relaunch::judge_file`), which
+/// posts the result back; it is then asked about or refused.
+fn check_file(path: String) -> Result<(), Refusal> {
+    let profile = with_shell(|s| s.data_dir.clone());
+    std::thread::Builder::new()
+        .name("program-link-file".into())
+        .spawn(move || {
+            let judged = relaunch::judge_file(
+                &path,
+                &profile,
+                |p: &std::path::Path| std::fs::canonicalize(p),
+                |p: &std::path::Path| std::fs::metadata(p).is_ok_and(|m| m.is_file()),
+            );
+            let mut task = FileJudgedTask::new(judged);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot post what a local page from another program is");
+            }
+        })
+        .map(drop)
+        .map_err(|e| {
+            eprintln!("error: cannot look at a local page from another program: {e}");
+            with_shell(|s| s.program_links.checking = s.program_links.checking.saturating_sub(1));
+            Refusal::Failed
+        })
+}
+
+wrap_task! {
+    struct FileJudgedTask {
+        judged: Result<String, Refusal>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            with_shell(|s| s.program_links.checking = s.program_links.checking.saturating_sub(1));
+            let url = self
+                .judged
+                .clone()
+                .and_then(|path| match downloads::file_url(std::path::Path::new(&path)) {
+                    Some(url) => Ok((path, url)),
+                    None => Err(Refusal::Malformed),
+                });
+            let (path, url) = match url {
+                Ok(found) => found,
+                Err(why) => {
+                    note_refused(&[why]);
+                    push_state();
+                    return;
+                }
+            };
+            let Some(w) = with_shell(|s| s.focused_window()) else {
+                note_refused(&[Refusal::NoWindow]);
+                push_state();
+                return;
+            };
+            with_shell(|s| {
+                let state = &mut s.program_links;
+                state.last_id += 1;
+                state.waiting.push_back(WaitingLink {
+                    id: state.last_id,
+                    url,
+                    site: relaunch::file_name(&path),
+                    file: Some(path),
+                });
+            });
+            push_state();
+            focus_question(w);
         }
     }
 }

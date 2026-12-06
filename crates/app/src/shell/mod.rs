@@ -261,6 +261,9 @@ pub struct Launch {
     /// Sync may use WebDAV over plain http to a loopback address
     /// (`--sync-allow-http-loopback`, throwaway profiles only).
     pub sync_allow_http_loopback: bool,
+    /// The addresses this start named, as links from another program
+    /// (`relaunch::first_start`), considered once the first window is ready.
+    pub first_links: crate::security::relaunch::Handed,
 }
 
 /// Says at start, in the window's tray, something that leaves the browser less
@@ -292,7 +295,11 @@ pub fn open(
         profile_notices,
         injection,
         sync_allow_http_loopback,
+        first_links,
     } = launch;
+    if !first_links.links.is_empty() || !first_links.refused.is_empty() {
+        with_shell(|s| s.program_links.first_start = Some(first_links));
+    }
     if let Some(host) = &sponsorblock_endpoint.test_host {
         eprintln!(
             "warning: --sponsorblock-api: SponsorBlock lookups go to {} and watch pages of {host} count as YouTube's",

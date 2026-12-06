@@ -206,6 +206,10 @@ To try it without touching that profile:
 cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
 ```
 
+An address on the command line is a link from another program, as when a mail client
+starts the browser: by default the browser asks before opening it
+(`docs/adr/0063-links-from-other-programs.md`).
+
 ## Packaging
 
 `packaging/` builds Linux packages (`.deb`, `.rpm`, an AUR `-bin` PKGBUILD and a tarball)

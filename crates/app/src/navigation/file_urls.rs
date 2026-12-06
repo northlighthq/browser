@@ -1,6 +1,7 @@
 //! Local paths of `file://` URIs that come from other programs, such as the desktop
-//! portal's answer to a file chooser (`system::portal`). A wrong decoding would name
-//! another file than the one meant, so the rules are strict.
+//! portal's answer to a file chooser (`system::portal`) or a link another program
+//! hands the browser (`security::relaunch`). A wrong decoding would name another file
+//! than the one meant, so the rules are strict.
 
 /// The local path a `file://` URI names, or why it is refused.
 ///

@@ -423,6 +423,8 @@ await runSuite([
   settings.oldAppearanceMigrated,
   passwords.everythingSiteDataAfterRestart,
   shutdown.windowCloseExits,
+  // Local pages from other programs open on Linux only.
+  ...(process.platform === "win32" ? [] : [shutdown.firstStartLinks]),
   // A start and a clean exit take a snapshot of the settings as they are now.
   shutdown.restart,
   shutdown.windowCloseExits,
