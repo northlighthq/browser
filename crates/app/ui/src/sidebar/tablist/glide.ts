@@ -165,8 +165,23 @@ export function captureRows(push = true): () => void {
     // Rows that left fade in place (the workspace shown changed), collapse as the row
     // below them comes up (a tab the browser closed, one moved to another workspace) or
     // fold up into their group's row (the group closed); dropped rows already left with
-    // the drag.
+    // the drag. Rows that left one after another collapse as one block: each also
+    // rises to the top of the first, so the row below, which comes up to there, never
+    // passes over any of them.
     const box = list.getBoundingClientRect();
+    const left = (key: string) => !after.has(key) && !dropped.has(key);
+    /** The first row below row `key` that stays, past the rows that left with it. */
+    const stayingBelow = (key: string) => {
+      let next = before.get(key)?.next ?? null;
+      for (let n = 0; next !== null && left(next) && n < before.size; n++) next = before.get(next)?.next ?? null;
+      return next === null || left(next) ? undefined : next;
+    };
+    /** Where each block of rows that left above a row that stays began, by that row. */
+    const blockTop = new Map<string, number>();
+    for (const [key, old] of before) {
+      const below = left(key) ? stayingBelow(key) : undefined;
+      if (below !== undefined) blockTop.set(below, Math.min(blockTop.get(below) ?? Infinity, old.seen.top));
+    }
     for (const [key, old] of before) {
       if (after.has(key) || dropped.has(key) || old.el.isConnected || !old.el.classList.contains("row")) continue;
       const ghost = old.el.cloneNode(true) as HTMLElement;
@@ -177,8 +192,10 @@ export function captureRows(push = true): () => void {
       ghost.style.setProperty("--w", `${old.seen.width}px`);
       list.append(ghost);
       const header = closed.get(old.group ?? "");
-      const below = old.next === null ? undefined : before.get(old.next);
+      const belowKey = stayingBelow(key);
+      const below = belowKey === undefined ? undefined : before.get(belowKey);
       const closesGap = below !== undefined && below.el.isConnected && below.el.offsetTop < below.layoutY;
+      const rise = (blockTop.get(belowKey ?? "") ?? old.seen.top) - old.seen.top;
       const fade = header
         ? ghost.animate(
             [
@@ -191,7 +208,7 @@ export function captureRows(push = true): () => void {
           ? ghost.animate(
               [
                 { opacity: old.opacity, height: `${old.seen.height}px` },
-                { opacity: 0, height: "0px", transform: "translate(calc(var(--x) - 8px), var(--y))" },
+                { opacity: 0, height: "0px", transform: `translate(calc(var(--x) - 8px), calc(var(--y) + ${rise}px))` },
               ],
               { duration: MOVE_MS, easing: SPRING, fill: "forwards" },
             )

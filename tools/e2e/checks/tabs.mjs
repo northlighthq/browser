@@ -172,56 +172,59 @@ export const closeSelection = check("Ctrl+W and the tab menu close every selecte
 });
 
 /**
- * Watches tab `id` close, frame by frame, from the moment `act` starts closing it until
- * the state no longer lists it and its last copy is gone: every element drawn for it
- * (its row, or the copy that collapses where it was), and the top of the row that was
- * below it (the new tab row after the last tab). Returns the frames.
+ * Watches tabs `ids` (next to each other, in list order) close, frame by frame, from
+ * the moment `act` starts closing them until the state no longer lists them and their
+ * last copies are gone: every element drawn for each (its row, or the copy that
+ * collapses where it was), and the top of the row that was below the last of them (the
+ * new tab row after the last tab). Returns the frames.
  */
-async function watchClose(id, act) {
-  await ui.call((id) => {
-    const row = document.querySelector(`.tabs > .tab[data-id="${id}"]`);
+async function watchClose(ids, act) {
+  await ui.call((ids) => {
+    const row = document.querySelector(`.tabs > .tab[data-id="${ids.at(-1)}"]`);
     const next = row?.nextElementSibling ?? document.querySelector(".tabs + .new-tab-row");
     const rec = { frames: [], on: true };
     globalThis.closeWatch = rec;
     const step = () => {
       if (!rec.on) return;
-      const drawn = [...document.querySelectorAll(`.list [data-id="${id}"]`)].map((e) => {
+      const drawn = ids.map((id) => [...document.querySelectorAll(`.list [data-id="${id}"]`)].map((e) => {
         const r = e.getBoundingClientRect();
         return { copy: e.classList.contains("row-ghost"), bottom: r.bottom, h: r.height, opacity: Number(getComputedStyle(e).opacity) };
-      }).filter((e) => e.h > 0.5 && e.opacity > 0.02);
+      }).filter((e) => e.h > 0.5 && e.opacity > 0.02));
       rec.frames.push({ drawn, nextTop: next?.isConnected ? next.getBoundingClientRect().top : null });
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
-  }, id);
+  }, ids);
   await act();
-  await waitFor(`tab ${id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === id));
+  await waitFor(`tabs ${ids} closed`, async () => !(await uiState()).tabs.some((t) => ids.includes(t.id)));
   await atRest(ui);
   return ui.eval("globalThis.closeWatch.on = false, globalThis.closeWatch.frames");
 }
 
 /**
- * What is wrong in `frames` (see `watchClose`): the tab drawn twice in one frame, seen
+ * What is wrong in `frames` (see `watchClose`): a tab drawn twice in one frame, seen
  * again after it had shrunk (its row coming back, or a copy appearing at full size), a
- * copy of it drawn where the row below it already is, or the row below moving down
- * while the gap closes.
+ * copy of it drawn where the row below already is, or the row below moving down while
+ * the gap closes.
  */
 function closeFlaws(frames) {
   const flaws = [];
-  let least = Infinity;
+  const least = [];
   /** The highest the row below has come up. */
   let nextTop = null;
   frames.forEach((f, at) => {
-    if (f.drawn.length > 1) flaws.push(`frame ${at}: drawn ${f.drawn.length} times`);
-    // How much of the tab is seen: its height times its opacity.
-    const seen = f.drawn.reduce((n, e) => n + e.h * e.opacity, 0);
-    if (seen > least + 4) flaws.push(`frame ${at}: ${seen.toFixed(1)} px seen again after ${least.toFixed(1)}`);
-    least = Math.min(least, seen);
-    for (const e of f.drawn) {
-      if (f.nextTop !== null && e.opacity > 0.1 && e.bottom > f.nextTop + 1) {
-        flaws.push(`frame ${at}: ${e.copy ? "a copy" : "the row"} at opacity ${e.opacity.toFixed(2)} reaches ${(e.bottom - f.nextTop).toFixed(1)} px into the row below`);
+    f.drawn.forEach((drawn, tab) => {
+      if (drawn.length > 1) flaws.push(`frame ${at}: tab ${tab + 1} drawn ${drawn.length} times`);
+      // How much of the tab is seen: its height times its opacity.
+      const seen = drawn.reduce((n, e) => n + e.h * e.opacity, 0);
+      if (seen > (least[tab] ?? Infinity) + 4) flaws.push(`frame ${at}: tab ${tab + 1} ${seen.toFixed(1)} px seen again after ${least[tab].toFixed(1)}`);
+      least[tab] = Math.min(least[tab] ?? Infinity, seen);
+      for (const e of drawn) {
+        if (f.nextTop !== null && e.opacity > 0.1 && e.bottom > f.nextTop + 1) {
+          flaws.push(`frame ${at}: ${e.copy ? "a copy" : "the row"} of tab ${tab + 1} at opacity ${e.opacity.toFixed(2)} reaches ${(e.bottom - f.nextTop).toFixed(1)} px into the row below`);
+        }
       }
-    }
+    });
     // The glide's curve overshoots by about a pixel and comes back; a row snapping back
     // or settling lower moves more.
     if (f.nextTop !== null && nextTop !== null && f.nextTop > nextTop + 2) {
@@ -245,34 +248,42 @@ async function clickCloseButton(id) {
   await click(ui, button, "left");
 }
 
-export const closedRowCollapsesOnce = check("a closed tab's row collapses once, never drawn again or twice, by its button, a middle click and Ctrl+W", async () => {
-  const { opened, done } = await openTabsToSelect(5);
+export const closedRowCollapsesOnce = check("a closed tab's row collapses once, never drawn again or twice, by its button, a middle click and Ctrl+W, alone or with the tab below", async () => {
+  const { opened, done } = await openTabsToSelect(7);
   try {
-    const [a, b, c, d, e] = opened;
+    const [a, b, c, d, e, f, g] = opened;
     const report = [];
-    const watch = async (how, id, act) => report.push(...closeFlaws(await watchClose(id, act)).slice(0, 2).map((f) => `${how}: ${f}`));
+    const watch = async (how, ids, act) => report.push(...closeFlaws(await watchClose(ids, act)).slice(0, 2).map((x) => `${how}: ${x}`));
     // A tab in the background, by its close button.
-    await watch("close button", c, () => clickCloseButton(c));
+    await watch("close button", [c], () => clickCloseButton(c));
     // The last tab of a group: the tab above it ends the group then.
     await command({ cmd: "new_group", tab: d });
-    const g = await waitFor("group", async () => (await uiState()).tabs.find((t) => t.id === d)?.group);
-    await command({ cmd: "move_tab", id: e, before: null, workspace: null, group: g });
-    await waitFor("two tabs in the group", async () => (await uiState()).tabs.filter((t) => t.group === g).length === 2);
+    const group = await waitFor("group", async () => (await uiState()).tabs.find((t) => t.id === d)?.group);
+    await command({ cmd: "move_tab", id: e, before: f, workspace: null, group });
+    await waitFor("two tabs in the group", async () => (await uiState()).tabs.filter((t) => t.group === group).length === 2);
     await atRest(ui);
-    await watch("close button, last tab of a group", e, () => clickCloseButton(e));
-    await command({ cmd: "ungroup", id: g });
+    await watch("close button, last tab of a group", [e], () => clickCloseButton(e));
+    await command({ cmd: "ungroup", id: group });
     await waitFor("ungrouped", async () => (await uiState()).tabs.find((t) => t.id === d)?.group === null);
     // The active tab, by a middle click.
-    await watch("middle click", a, async () => click(ui, await rowOf(a), "middle"));
+    await watch("middle click", [a], async () => click(ui, await rowOf(a), "middle"));
     // The active tab again, by Ctrl+W, which the browser carries out itself.
     await command({ cmd: "activate", id: b, focus: false });
     await waitFor(`tab ${b} shown`, async () => (await uiState()).active === b);
     await settleUiFocus();
-    await watch("Ctrl+W", b, async () => {
+    const ctrlW = async () => {
       for (const type of ["rawKeyDown", "keyUp"]) {
         await ui.send("Input.dispatchKeyEvent", { type, key: "w", code: "KeyW", windowsVirtualKeyCode: 0x57, nativeVirtualKeyCode: 0x57, modifiers: CTRL });
       }
-    });
+    };
+    await watch("Ctrl+W", [b], ctrlW);
+    // Two tabs next to each other, selected, by Ctrl+W: they collapse as one block.
+    await command({ cmd: "activate", id: f, focus: false });
+    await waitFor(`tab ${f} shown`, async () => (await uiState()).active === f);
+    await settleUiFocus();
+    await modifiedClick(ui, await rowOf(g), CTRL);
+    await waitFor(`selection ${f},${g}`, async () => (await selection()) === `${f},${g}`);
+    await watch("Ctrl+W on two tabs", [f, g], ctrlW);
     if (report.length) throw new Error(report.join("; "));
   } finally {
     await done();
