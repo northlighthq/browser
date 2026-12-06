@@ -36,6 +36,21 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     "ignore-certificate-errors",
     "ignore-certificate-errors-spki-list",
     "allow-running-insecure-content",
+    // Traffic redirection. `--host-resolver-rules` (the network service's resolver)
+    // and `--host-rules` (its connection mapping) send any host name to an address of
+    // the caller's choice: that address gets the user's plain-http traffic and, with a
+    // certificate valid for the name, the user's sessions. `--proxy-server` and
+    // `--proxy-pac-url` route every request through a proxy, or a PAC script that
+    // picks one per request, of the caller's choice, which learns every host the user
+    // visits and sees plain-http traffic. `--no-proxy-server` takes the traffic off a
+    // proxy the user set in the system's settings, revealing the user's address to
+    // every site. Proxies set in the system's settings, or on Linux in the
+    // `*_proxy` environment variables (not checked here), still apply.
+    "host-resolver-rules",
+    "host-rules",
+    "proxy-server",
+    "proxy-pac-url",
+    "no-proxy-server",
     // Activity reporting: prints tab, workspace and window events to stderr, which a
     // program that launches the browser could read.
     "log-events",
@@ -747,6 +762,37 @@ mod tests {
             "--user-data-dir=/tmp/throwaway",
             "--log-net-log=/tmp/n.json",
             "--net-log-capture-mode=Everything",
+        ]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+    }
+
+    #[test]
+    fn refuses_traffic_redirection_on_the_real_profile_however_it_is_written() {
+        for args in [
+            vec!["--host-resolver-rules=MAP * 127.0.0.1"],
+            vec!["--host-rules=MAP example.org 127.0.0.1"],
+            vec!["-host-rules=MAP * 127.0.0.1"],
+            vec!["--HOST-RESOLVER-RULES=MAP * 127.0.0.1"],
+            vec!["--proxy-server=socks5://127.0.0.1:1080"],
+            vec!["--PROXY-SERVER=http://127.0.0.1:8080"],
+            vec!["--proxy-server=", "--proxy-server=socks5://127.0.0.1:1080"],
+            vec!["--proxy-pac-url=file:///tmp/p.pac"],
+            vec!["--no-proxy-server"],
+            vec!["--user-data-dir=", "--host-resolver-rules=MAP * 127.0.0.1"],
+        ] {
+            let switches = parse_switches(&args);
+            assert!(
+                check_switches(&switches, &real_root()).is_err(),
+                "{args:?} must be refused"
+            );
+        }
+        // After `--` it is a positional argument (a URL), as in Chromium.
+        let switches = parse_switches(["--", "--proxy-server=socks5://127.0.0.1:1080"]);
+        assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+        // A throwaway profile may map names to local servers (the end-to-end test does).
+        let switches = parse_switches([
+            "--user-data-dir=/tmp/throwaway",
+            "--host-resolver-rules=MAP chromewebstore.google.com 127.0.0.1:8443",
         ]);
         assert_eq!(check_switches(&switches, &real_root()), Ok(()));
     }

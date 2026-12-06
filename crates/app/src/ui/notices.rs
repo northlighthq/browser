@@ -67,14 +67,18 @@ pub(crate) enum Topic {
     Protection,
     /// Installing this copy, or the installation's updates (ADR 0058).
     Installation,
+    /// Chrome extensions, which the browser cannot install: said on the Chrome Web
+    /// Store's pages, whose install buttons it turns off (`security::web_store`).
+    Extensions,
 }
 
 impl Topic {
     /// Where messages about this topic are shown: next to the page when they explain
-    /// what just happened there, in the tray otherwise.
+    /// what just happened there or what the page shows (the Web Store's turned-off
+    /// buttons), in the tray otherwise.
     pub(crate) fn placement(self) -> Placement {
         match self {
-            Topic::Address | Topic::Files => Placement::Page,
+            Topic::Address | Topic::Files | Topic::Extensions => Placement::Page,
             Topic::Downloads
             | Topic::Containers
             | Topic::Passwords
@@ -314,7 +318,7 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
 mod tests {
     use super::*;
 
-    const EVERY_TOPIC: [Topic; 10] = [
+    const EVERY_TOPIC: [Topic; 11] = [
         Topic::Address,
         Topic::Files,
         Topic::Downloads,
@@ -325,6 +329,7 @@ mod tests {
         Topic::Session,
         Topic::Protection,
         Topic::Installation,
+        Topic::Extensions,
     ];
 
     fn kinds(slots: &[Slot], placement: Placement) -> Vec<(Kind, Option<u32>)> {
@@ -338,7 +343,7 @@ mod tests {
     #[test]
     fn only_messages_about_what_happened_in_the_page_are_shown_next_to_it() {
         for topic in EVERY_TOPIC {
-            let expected = if matches!(topic, Topic::Address | Topic::Files) {
+            let expected = if matches!(topic, Topic::Address | Topic::Files | Topic::Extensions) {
                 Placement::Page
             } else {
                 Placement::Tray

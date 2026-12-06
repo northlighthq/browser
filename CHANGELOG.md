@@ -1006,6 +1006,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The Chrome Web Store no longer seems to install extensions: its "Add to Chrome"
+  buttons are turned off and a notice says that Chrome extensions cannot be installed,
+  that the browser runs plugins instead, and where extension authors find the porting
+  guide. Before, the button opened Chromium's own install dialog and, when accepted,
+  downloaded the extension, which Chromium then refused without telling the user while
+  the store waited forever.
 - The protection of an exported backup is chosen in a list like the other settings;
   its two radio buttons were drawn as large circles.
 - A window cannot be made smaller than 468 by 348, and a restored window comes back at
@@ -1201,6 +1207,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- The browser no longer starts on your profile with a command-line switch that maps
+  host names to other addresses or chooses or removes its proxy (`--host-resolver-rules`,
+  `--host-rules`, `--proxy-server`, `--proxy-pac-url`, `--no-proxy-server`), so a
+  program that launches it cannot send your traffic through a server of its choice
+  that way. A proxy set in the system's settings still applies; on a throwaway profile
+  the switches still work.
 - Dragging a private or container tab no longer hands its address to what it is
   dropped on (another window's page, a text field, another application); tabs of the
   default session still give theirs.

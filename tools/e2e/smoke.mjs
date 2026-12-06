@@ -143,6 +143,7 @@ await runSuite([
   settings.importAndBackups,
   security.noFedCm,
   security.newTabPhotoHidden,
+  security.webStoreCannotInstall,
   navigation.pdfViewer,
   navigation.pdfViewerTheme,
   navigation.pdfAnnotations,

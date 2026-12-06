@@ -1,18 +1,20 @@
 // Security of the process and of the pages: no component extension, no bridge,
-// FedCM or new tab photo in web content, the UI page stays put, clipboard access, and the browser
+// FedCM or new tab photo in web content, no way into Chromium's extension installer from
+// the Chrome Web Store, the UI page stays put, clipboard access, and the browser
 // process's /proc files.
 //
 // Order: "no component extension worker runs" must run within the first 30 s after
 // launch (the worker it looks for stops when idle). The bridge and FedCM checks need a
-// tab showing a fixture page. The two clipboard checks run while the gestures' own
-// workspace is shown (see gestures.mjs): copying presses empty sidebar space. So does
+// tab showing a fixture page; the store check leaves the tab on one. The two clipboard
+// checks run while the gestures' own workspace is shown (see gestures.mjs): copying
+// presses empty sidebar space. So does
 // "a disguised command a page copies", which reads the clipboard the same way and
 // leaves the tab on a fixture page.
 
 import { readFileSync } from "node:fs";
 import { copy, marker } from "../lib/clipboard.mjs";
-import { origin, clickfixInstall, clickfixHidden } from "../lib/fixtures.mjs";
-import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle } from "../lib/harness.mjs";
+import { origin, clickfixInstall, clickfixHidden, secure, certProblem } from "../lib/fixtures.mjs";
+import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle, stderr, noticeMatching } from "../lib/harness.mjs";
 import { fixturePage, click, centerOf } from "../lib/input.mjs";
 import { clickWarning, clipboardText } from "./passwords.mjs";
 
@@ -57,6 +59,36 @@ export const newTabPhotoHidden = check("web pages cannot load the new tab page's
   })()`);
   s.close();
   if (results.join() !== "failed,failed") throw new Error(`photo from a web page: ${results.join(", ")}`);
+});
+
+export const webStoreCannotInstall = check("the Chrome Web Store gets no install bindings and the browser says Chrome extensions cannot be installed", async () => {
+  if (!secure) throw new Error(certProblem);
+  const logged = stderr.length;
+  await command({ cmd: "navigate", input: "https://chromewebstore.google.com/detail/e2e/abcdefghijklmnopabcdefghijklmnop" });
+  await waitFor("the store fixture", async () => (await activeTitle()) === "Store fixture");
+  const target = await waitFor("its target", async () => (await targets()).find((t) => t.url.startsWith("https://chromewebstore.google.com/")));
+  const s = new Session(target.webSocketDebuggerUrl);
+  const bindings = await s.eval("window.storeBindings");
+  s.close();
+  // Chromium treated the page as the store and tried to add its bindings (it logs that
+  // it could not), and the installer's were kept out before the page's first script,
+  // in a frame the page adds too.
+  await waitFor("Chromium's attempt to add the store's bindings", () => stderr.slice(logged).includes("Failed to create API on Chrome object."));
+  for (const [where, kinds] of Object.entries(bindings)) {
+    if (kinds.webstorePrivate !== "undefined" || kinds.management !== "undefined") {
+      throw new Error(`the store's ${where} can reach the installer: ${JSON.stringify(kinds)}`);
+    }
+  }
+  // A message next to the page it explains, not in the tray.
+  const notice = await waitFor("the notice", () => noticeMatching("Chrome extensions cannot be installed"));
+  try {
+    const placed = (await uiState()).noticeOrder.find((s) => s.kind === "notice" && s.id === notice.id)?.placement;
+    if (notice.topic !== "extensions" || placed !== "page") throw new Error(`the notice is ${notice.topic} in ${placed}`);
+  } finally {
+    await command({ cmd: "dismiss_notice", id: notice.id });
+  }
+  await command({ cmd: "navigate", input: `${origin}/one.html` });
+  await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
 });
 
 export const uiPageStays = check("the UI page cannot be navigated away", async () => {
