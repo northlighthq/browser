@@ -213,3 +213,26 @@ export const pluginRulesApplyWhileGranted = check("a plugin's request rules bloc
     await closePage(opened);
   }
 });
+
+export const noListsOrRulesInPrivateTabs = check("a plugin's filter list and request rules never apply in private tabs", async () => {
+  await grant("shield.lists", true);
+  await grant("page.rules", true);
+  await switchList("lists/e2e", true);
+  const normal = await openPage(`${origin}/plugin-lists.html`);
+  let opened;
+  try {
+    // Both apply in an ordinary tab, so their absence below is the private tab's.
+    await listStateIs(normal.page, "the list and rules applying", (s) => s.list === "blocked" && s.rule === "blocked");
+    opened = await openPage(`${origin}/plugin-lists.html`, true);
+    const state = await listState(opened.page);
+    if (state.list !== "loaded" || state.rule !== "loaded" || state.header !== "none" || state.hidden) {
+      throw new Error(`applied in a private tab: ${JSON.stringify(state)}`);
+    }
+  } finally {
+    if (opened) await closePage(opened);
+    await closePage(normal);
+    await switchList("lists/e2e", false).catch(() => {});
+    await grant("shield.lists", false).catch(() => {});
+    await grant("page.rules", false).catch(() => {});
+  }
+});
