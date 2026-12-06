@@ -56,12 +56,26 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// Which plugins' lists, rules and style sheets may apply in a browser's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
-    /// None: a pop-up, whose opener's session is not known where its handlers are made.
+    /// None: a pop-up, whose opener's session is not known where its handlers are made,
+    /// or a protected container's tab, which exists for no plugin (ADR 0065).
     Off,
     /// Every plugin's: a tab that is not private.
     All,
     /// Only those of the plugins granted `tabs.private`: a private tab.
     Private,
+}
+
+impl Reach {
+    /// What applies in a tab that lives in `scope` for plugins
+    /// (`Containers::plugin_scope`).
+    pub fn of_tab(scope: plugins::scope::Scope) -> Reach {
+        use plugins::scope::Scope;
+        match scope {
+            Scope::Open => Reach::All,
+            Scope::Private => Reach::Private,
+            Scope::Protected(_) => Reach::Off,
+        }
+    }
 }
 
 /// Applies `lists` (per plugin id, the texts of its lists that are granted and turned
@@ -343,6 +357,16 @@ mod tests {
 
     fn ids(ids: &[&str]) -> BTreeSet<String> {
         ids.iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn no_plugin_applies_in_a_protected_containers_tab_whoever_holds_tabs_private() {
+        use plugins::scope::Scope;
+        let holders = Some(Arc::new(ids(&["org.example.held"])));
+        let reach = Reach::of_tab(Scope::Protected(3));
+        assert!(Applying::new(BTreeSet::new(), reach, holders).is_none());
+        assert_eq!(Reach::of_tab(Scope::Open), Reach::All);
+        assert_eq!(Reach::of_tab(Scope::Private), Reach::Private);
     }
 
     #[test]

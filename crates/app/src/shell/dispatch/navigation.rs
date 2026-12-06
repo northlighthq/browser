@@ -8,8 +8,8 @@ pub(super) fn navigate(w: WindowId, input: String) -> Result<(), String> {
     // A plugin's keyword input is the plugin's: its first row, never the typed text.
     #[cfg(target_os = "linux")]
     {
-        let private = with_shell(|s| active_tab_is_private(s, w));
-        if let Some(chosen) = super::super::plugin_omnibox::enter(w, &input, private) {
+        let hidden = with_shell(|s| super::super::plugin_omnibox::typing_is_hidden(s, w));
+        if let Some(chosen) = super::super::plugin_omnibox::enter(w, &input, hidden) {
             if let Some(url) = chosen? {
                 load_in_active_tab(w, &url);
             }
@@ -155,8 +155,8 @@ pub(super) fn update_suggestions(w: WindowId, input: String) -> Result<(), Strin
     // is not asked (the empty input supersedes a pending request).
     #[cfg(target_os = "linux")]
     {
-        let private = with_shell(|s| active_tab_is_private(s, w));
-        if super::super::plugin_omnibox::typed(w, &input, private) {
+        let hidden = with_shell(|s| super::super::plugin_omnibox::typing_is_hidden(s, w));
+        if super::super::plugin_omnibox::typed(w, &input, hidden) {
             with_shell(|s| s.suggestions.clear());
             ask_for_suggestions(w, "");
             push_state();

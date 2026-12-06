@@ -5,8 +5,9 @@
 //! asks no search engine for it, and the plugin's answer (`omnibox_suggestions`, at
 //! most six rows) replaces the list, attributed to it. An answer to older input is
 //! dropped. Choosing a row runs the plugin's command with the row's key, with no page
-//! data, or opens the row's `https` address. Nothing typed in a private tab enters
-//! keyword mode, and anything typed outside keyword mode never reaches a plugin.
+//! data, or opens the row's `https` address. Nothing typed in a private tab or a
+//! protected container's tab enters keyword mode, and anything typed outside keyword
+//! mode never reaches a plugin.
 
 use super::*;
 use crate::navigation::keyword;
@@ -80,12 +81,22 @@ fn keywords() -> Vec<keyword::Keyword> {
     used
 }
 
+/// Whether nothing typed in window `w` may reach a plugin: its active tab is private
+/// or a protected container's, or there is none.
+pub(super) fn typing_is_hidden(s: &Shell, w: WindowId) -> bool {
+    s.win(w)
+        .tabs
+        .active()
+        .and_then(|id| s.entries.get(&id))
+        .is_none_or(|e| s.containers.plugin_scope(e.session) != Scope::Open)
+}
+
 /// Called with each address-bar input of window `w`. True when it is in a plugin's
 /// keyword mode: the text after the keyword went to that plugin (when it is text a
 /// message may carry), and the caller asks nobody else. False otherwise, which ends
-/// keyword mode.
-pub(super) fn typed(w: WindowId, input: &str, private: bool) -> bool {
-    let found = if private {
+/// keyword mode; always while typing is `hidden` (`typing_is_hidden`).
+pub(super) fn typed(w: WindowId, input: &str, hidden: bool) -> bool {
+    let found = if hidden {
         None
     } else {
         let keywords = keywords();
@@ -127,13 +138,14 @@ pub(super) fn typed(w: WindowId, input: &str, private: bool) -> bool {
 /// Enter on address-bar input `input` in window `w`: `None` when it is not a plugin's
 /// keyword input, and the caller opens or searches it. Otherwise the typed text is
 /// never opened or searched: the plugin's first row is chosen (see `choose`), or
-/// nothing happens while it has not answered.
+/// nothing happens while it has not answered. Always `None` while typing is `hidden`
+/// (`typing_is_hidden`).
 pub(super) fn enter(
     w: WindowId,
     input: &str,
-    private: bool,
+    hidden: bool,
 ) -> Option<Result<Option<String>, String>> {
-    if private || keyword::split(input, &keywords()).is_none() {
+    if hidden || keyword::split(input, &keywords()).is_none() {
         return None;
     }
     let answered = MODE.with(|m| {

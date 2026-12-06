@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, sleep, capabilitiesPluginId, profile, atRest, allTargets } from "../lib/harness.mjs";
 import { centerOf, rightClick, leftClick } from "../lib/input.mjs";
-import { drawnPassword, clickInPasswordCard, passwordCardGone } from "./passwords.mjs";
+import { drawnPassword, clickInPasswordCard, passwordCardGone, newProtectedContainer } from "./passwords.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, surfaceAway, chooseItem, drawnCard, cardClosed } from "../lib/surface.mjs";
 
 const LOG = `plugin ${capabilitiesPluginId} log info: delivery `;
@@ -724,6 +724,73 @@ export const pluginListsDownloadsButNoPrivateOnes = check("a plugin lists this s
     if (JSON.stringify(listed).includes("/attachment")) throw new Error("an address was listed");
   } finally {
     await ok({ cmd: "suggest", input: "" });
+    await grant("omnibox.keyword", false);
+    await grant("downloads.read", false);
+  }
+});
+
+// A protected container's downloads do not exist for plugins, not even with
+// `tabs.private`: no event and no list entry names them. Needs the Passwords keyring
+// set up (the password checks); makes a protected container and deletes it, and
+// revokes what it granted and switched on.
+export const protectedContainerDownloadsReachNoPlugin = check("a protected container's downloads reach no plugin, not even their ids, while an ordinary tab's do", async () => {
+  const stamp = Date.now();
+  const visible = `plugin-open-${stamp}.txt`;
+  const hidden = `plugin-protected-${stamp}.txt`;
+  const downloaded = (name) => waitFor(`${name} downloaded`, async () =>
+    (await uiState()).downloads.find((d) => d.name.endsWith(name) && d.state === "done"), 30000);
+  /** Every download id the plugin was told of since `from`, by events or the list. */
+  const namedSince = (from) => deliveriesSince(from).flatMap((d) => [
+    ...(d.d === "events" ? d.events.map((e) => e.download) : []),
+    ...(d.d === "reply" && d.result?.ok?.res === "downloads" ? d.result.ok.downloads.map((x) => x.download) : []),
+  ]).filter((id) => id !== undefined);
+  const startTab = (await uiState()).active;
+  const container = await newProtectedContainer(`plugin-downloads-${stamp}`);
+  const switchEvent = (kind, on) => ok({ cmd: "plugin_event", plugin: capabilitiesPluginId, kind, on });
+  await grant("downloads.read", true);
+  await grant("omnibox.keyword", true);
+  await grant("tabs.private", true);
+  await switchEvent("download.started", true);
+  await switchEvent("download.completed", true);
+  const mark = stderr.length;
+  try {
+    await ok({ cmd: "new_container_tab", container: container.id });
+    await waitFor("the protected container's tab", async () => {
+      const s = await uiState();
+      return s.tabs.find((t) => t.id === s.active && t.session.kind === "container" && t.session.id === container.id);
+    });
+    await ok({ cmd: "navigate", input: `${origin}/attachment?name=${hidden}` });
+    const protectedId = (await downloaded(hidden)).id;
+    // The keyword sends nothing typed while a protected container's tab is shown, so
+    // the list is asked for while the ordinary tab is.
+    const opened = await openPage(`${origin}/menu.html`);
+    try {
+      await ok({ cmd: "navigate", input: `${origin}/attachment?name=${visible}` });
+      const openId = (await downloaded(visible)).id;
+      // The ordinary download's events arrive: the plugin is listening.
+      await waitFor("the ordinary download's completion delivered", () => deliveriesSince(mark)
+        .some((d) => d.d === "events" && d.events.some((e) => e.kind === "download.completed" && e.download === openId)), 15000);
+      await ok({ cmd: "suggest", input: "fx list-downloads" });
+      const reply = await waitFor("the download list", () => deliveriesSince(mark)
+        .find((d) => d.d === "reply" && d.result?.ok?.res === "downloads"), 15000);
+      if (!reply.result.ok.downloads.some((d) => d.download === openId)) throw new Error(`the ordinary download is not listed: ${JSON.stringify(reply.result.ok.downloads)}`);
+    } finally {
+      await ok({ cmd: "suggest", input: "" });
+      await closePage(opened);
+    }
+    const named = namedSince(mark);
+    if (named.includes(protectedId)) throw new Error(`the protected container's download ${protectedId} reached the plugin: ${JSON.stringify(named)}`);
+    if (stderr.slice(mark).includes(hidden)) throw new Error("the protected container's file name reached the plugin");
+  } finally {
+    await ok({ cmd: "suggest", input: "" });
+    for (const tab of (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === container.id)) {
+      await ok({ cmd: "close_tab", id: tab.id });
+    }
+    await ok({ cmd: "delete_container", id: container.id });
+    await ok({ cmd: "activate", id: startTab, focus: true });
+    await switchEvent("download.started", false);
+    await switchEvent("download.completed", false);
+    await grant("tabs.private", false);
     await grant("omnibox.keyword", false);
     await grant("downloads.read", false);
   }

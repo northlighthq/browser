@@ -1498,6 +1498,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Protected containers are hidden from every plugin, whatever it was granted, the
+  permission to see private tabs included. Before, plugins were told of their tabs
+  (opening, loading, moves, closing) and could list them; their menu entries,
+  shortcuts, filter lists, request rules and style sheets acted there; and plugins
+  allowed to read downloads learnt the names and origins of files downloaded, saved or
+  printed there. Now no plugin learns that a protected container's tab or file exists,
+  and nothing typed in one reaches a plugin's address-bar keyword.
 - A download folder is never the browser's profile or inside it, the root of the file
   system, a system folder (`/usr`, `/etc`, `/dev` and others) or a folder the browser
   cannot write to, also when a link leads there; before, any absolute path was taken,

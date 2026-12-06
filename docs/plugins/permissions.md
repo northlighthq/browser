@@ -51,7 +51,7 @@ events and shield sections.
 | `ui.html` | High | Draw the ordinary interface pieces it replaces with HTML, in a renderer of its own with an opaque origin and a browser-set CSP; never trust pieces ([ADR 0032](../adr/0032-experience-plugins-replace-interface-pieces.md)) | Install card, emphasised |
 | `page.read` | Critical | A structured snapshot of the tab the user invoked the plugin on, once per gesture | Install card, emphasised; used only after a gesture |
 | `clipboard.read` | Critical | Clipboard text, read by the UI page during a click on the plugin's own control | Install card, emphasised; used only during a gesture |
-| `tabs.private` | Critical | Private tabs and private groups exist for it as other tabs do, within its other grants: their events and requests, its menu entries and shortcuts there, and its scripts, styles, filter lists and request rules in their pages; never the address-bar keyword, downloads, `tab_open`, `credentials.fill`, `automation` or its new tab page there; what it learns can outlast the private session ([ADR 0062](../adr/0062-private-tabs-and-plugins.md)) | Install card, emphasised; always hold-to-confirm, on the card when required and in its settings when optional; revocable there at any time |
+| `tabs.private` | Critical | Private tabs and private groups exist for it as other tabs do, within its other grants: their events and requests, its menu entries and shortcuts there, and its scripts, styles, filter lists and request rules in their pages; never the address-bar keyword, downloads, `tab_open`, `credentials.fill`, `automation` or its new tab page there; never protected containers' tabs ([ADR 0065](../adr/0065-protected-containers-and-plugins.md)); what it learns can outlast the private session ([ADR 0062](../adr/0062-private-tabs-and-plugins.md)) | Install card, emphasised; always hold-to-confirm, on the card when required and in its settings when optional; revocable there at any time |
 | `files.write` | Critical | Write files in one folder the user granted, within a quota; implies `files.read` there (ADR 0034) | Per folder, in the chooser and a card naming it |
 | `device.hid`, `device.serial` | Critical | One HID device (never keyboards, mice or security keys) or one serial device, through a helper holding only it (ADR 0034) | Per device, in the browser's chooser |
 | `capture.camera`, `capture.microphone` | Critical | Frames or audio from Chromium's own capture, at bounded rates, with an indicator (ADR 0034) | Install card, emphasised; per use a card, then the system's consent if it asks |
@@ -83,7 +83,7 @@ text, the vault, other plugins' storage and grants, the keystroke stream, DevToo
 protocol access, process flags and switches, the profile directory, absolute file system
 paths and any file outside a folder or file the user granted (ADR 0034), descriptors and
 sockets inside a plugin host, browser `Command`s, script evaluation in pages outside the
-plugin's own isolated world (ADR 0035), private tabs without `tabs.private` (ADR 0062).
+plugin's own isolated world (ADR 0035), private tabs without `tabs.private` (ADR 0062), protected containers' tabs and files (ADR 0065).
 
 Any High, Critical or sensitive reading capability combined with any `net:` capability is shown
 as one sentence on the install card: "Tab counter can read the addresses of your tabs

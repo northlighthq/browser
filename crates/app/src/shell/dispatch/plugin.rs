@@ -4,10 +4,11 @@
 //! shell knows (the tab exists and is not private) and answers every request exactly
 //! once.
 //!
-//! Private tabs and private groups do not exist for plugins: reads leave them out and
-//! requests naming one get 404, the same answer as for an id that never existed. A
-//! plugin holding `tabs.private` knows of them as of other tabs, within its other
-//! grants (ADR 0062).
+//! Private tabs and private groups do not exist for plugins, nor protected containers'
+//! tabs and downloads: reads leave them out and requests naming one get 404, the same
+//! answer as for an id that never existed. A plugin holding `tabs.private` knows of
+//! private tabs and groups as of other tabs, within its other grants (ADR 0062); no
+//! grant reveals a protected container's (ADR 0065).
 
 use super::*;
 use ipc::events::Location;
@@ -44,10 +45,11 @@ fn done(result: Result<(), String>) -> CallResult {
     }
 }
 
-/// Whether a plugin holding `grants` may know of a tab of `session`: private tabs
-/// exist only for plugins holding `tabs.private`.
-fn plugins_see(session: Session, grants: &Grants) -> bool {
-    session.private_id().is_none() || grants.capabilities.contains(&Capability::TabsPrivate)
+/// Whether a plugin holding `grants` may know of a tab of `scope`
+/// (`Containers::plugin_scope`): private tabs exist only for plugins holding
+/// `tabs.private`, protected containers' for none.
+fn plugins_see(scope: Scope, grants: &Grants) -> bool {
+    Reach::of(&grants.capabilities).sees(scope)
 }
 
 /// Whether a plugin holding `grants` may know of `group`: private groups exist only
@@ -56,10 +58,10 @@ fn plugins_see_group(group: &Group, grants: &Grants) -> bool {
     group.private.is_none() || grants.capabilities.contains(&Capability::TabsPrivate)
 }
 
-/// What a plugin holding `grants` learns of a tab's location: `None` for a tab that
-/// does not exist for it, the fields of its grade otherwise.
-fn location_for(session: Session, url: &str, title: &str, grants: &Grants) -> Option<Location> {
-    if !plugins_see(session, grants) {
+/// What a plugin holding `grants` learns of the location of a tab of `scope`: `None`
+/// for a tab that does not exist for it, the fields of its grade otherwise.
+fn location_for(scope: Scope, url: &str, title: &str, grants: &Grants) -> Option<Location> {
+    if !plugins_see(scope, grants) {
         return None;
     }
     let mut location = Location::of(url, title);
@@ -67,13 +69,13 @@ fn location_for(session: Session, url: &str, title: &str, grants: &Grants) -> Op
     Some(location)
 }
 
-/// A tab a plugin holding `grants` may know of: it exists, and it is not private or
-/// the plugin holds `tabs.private`.
+/// A tab a plugin holding `grants` may know of: it exists, and it is neither a
+/// protected container's nor private, unless the plugin holds `tabs.private`.
 fn visible_tab(id: TabId, grants: &Grants) -> bool {
     with_shell(|s| {
         s.entries
             .get(&id)
-            .is_some_and(|e| plugins_see(e.session, grants))
+            .is_some_and(|e| plugins_see(s.containers.plugin_scope(e.session), grants))
     })
 }
 
@@ -185,7 +187,8 @@ pub(in crate::shell) fn carry(
             }
         }
         PluginRequest::DownloadsList {} => {
-            let downloads = with_shell(|s| plugin_downloads(&s.downloads));
+            let reach = Reach::of(&grants.capabilities);
+            let downloads = with_shell(|s| plugin_downloads(&s.downloads, &reach));
             match List::new(downloads) {
                 Ok(downloads) => CallResult::Ok(Response::Downloads { downloads }),
                 Err(e) => failed(format!("too many downloads for one answer: {e}")),
@@ -327,7 +330,8 @@ fn wire_value<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
 
 fn info_of(s: &Shell, grants: &Grants, id: TabId) -> Option<TabInfo> {
     let entry = s.entries.get(&id)?;
-    let location = location_for(entry.session, &entry.url, &entry.title, grants)?;
+    let scope = s.containers.plugin_scope(entry.session);
+    let location = location_for(scope, &entry.url, &entry.title, grants)?;
     Some(TabInfo {
         tab: id,
         workspace: entry.workspace,
@@ -526,18 +530,26 @@ mod tests {
 
     #[test]
     fn private_tabs_do_not_exist_for_plugins_whatever_they_were_granted() {
-        let private = Session::Private { id: 3 };
+        let private = Scope::Private;
         assert!(!plugins_see(private, &everything()));
         assert_eq!(location_for(private, URL, TITLE, &everything()), None);
-        for session in [Session::Default, Session::Container { id: 2 }] {
-            assert!(plugins_see(session, &everything()));
-            assert!(location_for(session, URL, TITLE, &everything()).is_some());
+        assert!(plugins_see(Scope::Open, &everything()));
+        assert!(location_for(Scope::Open, URL, TITLE, &everything()).is_some());
+    }
+
+    #[test]
+    fn protected_containers_tabs_do_not_exist_for_plugins_even_with_tabs_private() {
+        let mut holder = everything();
+        holder.capabilities.insert(Capability::TabsPrivate);
+        for grants in [everything(), holder] {
+            assert!(!plugins_see(Scope::Protected(2), &grants));
+            assert_eq!(location_for(Scope::Protected(2), URL, TITLE, &grants), None);
         }
     }
 
     #[test]
     fn private_tabs_exist_for_a_plugin_holding_tabs_private_within_its_grade() {
-        let private = Session::Private { id: 3 };
+        let private = Scope::Private;
         let with = |list: &[Capability]| {
             let mut g = grants(list);
             g.capabilities.insert(Capability::TabsPrivate);
@@ -585,7 +597,7 @@ mod tests {
     #[test]
     fn a_tabs_location_has_the_fields_of_the_plugins_grade() {
         let seen = |list: &[Capability]| {
-            let location = location_for(Session::Default, URL, TITLE, &grants(list)).unwrap();
+            let location = location_for(Scope::Open, URL, TITLE, &grants(list)).unwrap();
             let text = |t: Option<&str>| t.map(str::to_string);
             (
                 text(location.origin.as_ref().map(|t| t.as_str())),

@@ -15,6 +15,7 @@
 use crate::navigation::downloads;
 use crate::workspace::spaces::{COLORS, Color};
 use crate::workspace::tabs;
+use plugins::scope::Scope;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -425,6 +426,21 @@ impl Containers {
         };
         own.map(PathBuf::from)
             .or_else(|| browser.map(Path::to_path_buf))
+    }
+
+    /// Where a tab of `session` and its files live for plugins
+    /// (`plugins::scope`): private sessions are private, protected containers at
+    /// every level are protected, and so is a container that is not defined (it may
+    /// have been protected), so that nothing of it reaches a plugin.
+    pub fn plugin_scope(&self, session: Session) -> Scope {
+        match session {
+            Session::Default => Scope::Open,
+            Session::Private { .. } => Scope::Private,
+            Session::Container { id } => match self.get(id) {
+                Some(container) if container.protection().is_none() => Scope::Open,
+                _ => Scope::Protected(id),
+            },
+        }
     }
 
     /// Forgets a container; its id stays used. The caller closes its tabs; its directory
@@ -1097,6 +1113,36 @@ mod tests {
         let own = "0123456789abcdef0123456789abcdef".to_string();
         assert!(containers.unlock(2, std::slice::from_ref(&own)).is_ok());
         assert!(containers.bindable(2, &[own]).is_ok());
+    }
+
+    #[test]
+    fn protected_containers_at_every_level_and_unknown_ones_are_protected_for_plugins() {
+        let keyring = "00112233445566778899aabbccddeeff";
+        let mut containers = Containers::default();
+        let plain = containers.add().unwrap();
+        assert_eq!(
+            containers.plugin_scope(Session::Container { id: plain }),
+            Scope::Open
+        );
+        for level in [
+            Protection::Passwords,
+            Protection::Cookies,
+            Protection::Everything,
+        ] {
+            let id = containers.add_protected(keyring, level).unwrap();
+            assert_eq!(
+                containers.plugin_scope(Session::Container { id }),
+                Scope::Protected(id),
+                "{level:?}"
+            );
+        }
+        // A container that is not defined (deleted meanwhile) counts as protected.
+        assert_eq!(
+            containers.plugin_scope(Session::Container { id: 99 }),
+            Scope::Protected(99)
+        );
+        assert_eq!(containers.plugin_scope(Session::Default), Scope::Open);
+        assert_eq!(containers.plugin_scope(private(2)), Scope::Private);
     }
 
     #[test]

@@ -95,14 +95,15 @@ pub(super) fn is_web(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
-/// Plugins' context menu entries; when the menu's subject is a private tab, only those
-/// of plugins holding `tabs.private`, for which private tabs exist (ADR 0062).
-pub(super) fn plugin_menus(private: bool) -> Vec<menus::PluginMenu> {
+/// Plugins' context menu entries; when the menu's subject is tabs of `scopes`, only
+/// those of plugins every one of them exists for: private tabs for plugins holding
+/// `tabs.private` (ADR 0062), protected containers' tabs for none (ADR 0065).
+pub(super) fn plugin_menus(scopes: &[Scope]) -> Vec<menus::PluginMenu> {
     #[cfg(target_os = "linux")]
-    return plugin_hosts::menu_entries(private);
+    return plugin_hosts::menu_entries(scopes);
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = private;
+        let _ = scopes;
         Vec::new()
     }
 }
@@ -141,9 +142,8 @@ fn ui_menu_parts(
         ..MenuData::default()
     };
     let contexts = target.describe(&mut facts, &mut data);
-    // A tab's menu replaces these with those of plugins holding `tabs.private` when
-    // the tab is private.
-    data.plugins = plugin_menus(false);
+    // A tab's menu replaces these with those of the plugins its tabs exist for.
+    data.plugins = plugin_menus(&[]);
     facts.set("containers", !data.containers.is_empty());
     facts.set("widgets", plugin_widgets::offers_widgets());
     let page_url = s
@@ -221,7 +221,12 @@ fn ui_menu_parts(
                 })
                 .collect();
             facts.set("workspaces.others", !data.workspaces.is_empty());
-            data.plugins = plugin_menus(private || any(|e| e.session.private_id().is_some()));
+            let scopes: Vec<Scope> = entries
+                .iter()
+                .map(|e| s.containers.plugin_scope(e.session))
+                .chain(private.then_some(Scope::Private))
+                .collect();
+            data.plugins = plugin_menus(&scopes);
         }
         MenuTarget::Group { id } => {
             let group = s

@@ -13,6 +13,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { origin } from "../lib/fixtures.mjs";
 import { sleep, child, stderr, waitFor, check, uiState, command, pluginId } from "../lib/harness.mjs";
+import { newProtectedContainer } from "./passwords.mjs";
 
 /** Tabs these checks opened, closed by the last one. */
 const opened = [];
@@ -192,6 +193,37 @@ export const privateTabsReachAHolder = check("a plugin granted tabs.private is t
   await sleep(1500);
   const leaked = naming(mark, again);
   if (leaked.length) throw new Error(`a private tab reported once tabs.private was revoked: ${JSON.stringify(leaked)}`);
+});
+
+// Needs tabs.read granted by the checks before; makes a protected container (no vault
+// needed: it gets a keyring of its own) and deletes it, and revokes tabs.private.
+export const protectedTabsAreNotReported = check("a protected container's tabs reach no plugin, not even their ids, also with tabs.private", async () => {
+  await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "tabs.private", granted: true });
+  const startTab = (await uiState()).active;
+  const container = await newProtectedContainer(`plugin-events-${Date.now()}`);
+  mark = stderr.length;
+  let id;
+  try {
+    const before = new Set((await uiState()).tabs.map((t) => t.id));
+    await ok({ cmd: "new_container_tab", container: container.id });
+    id = (await waitFor("the protected container's tab", async () =>
+      (await uiState()).tabs.find((t) => !before.has(t.id) && t.session.kind === "container" && t.session.id === container.id))).id;
+    await ok({ cmd: "navigate", input: `${origin}/echo?plugin-protected` });
+    await waitFor("loaded in the protected container", async () =>
+      (await uiState()).tabs.find((t) => t.id === id && !t.loading && t.url.endsWith("/echo?plugin-protected")));
+    await ok({ cmd: "close_tab", id });
+    await waitFor("the protected container's tab closed", async () => !(await uiState()).tabs.some((t) => t.id === id));
+    // An ordinary tab opened after it is reported: the plugin is listening.
+    await openTab("/echo?plugin-after-protected");
+    await createdSince(mark);
+    await sleep(1500);
+    const leaked = naming(mark, id);
+    if (leaked.length) throw new Error(`the protected container's tab was reported: ${JSON.stringify(leaked)}`);
+  } finally {
+    await ok({ cmd: "delete_container", id: container.id });
+    await ok({ cmd: "activate", id: startTab, focus: true });
+    await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "tabs.private", granted: false });
+  }
 });
 
 export const revokedStopsEvents = check("revoking the grant stops the events", async () => {

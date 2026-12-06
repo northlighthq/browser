@@ -18,6 +18,7 @@
 
 use crate::capabilities::Capability;
 use crate::events::{self, Event, EventKind, EventRules, KindRules, Requirement};
+use crate::scope::Reach;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -59,6 +60,11 @@ impl Subscription {
             .copied()
             .unwrap_or_else(|| kind.on_by_default());
         permitted && switched_on && self.events.contains(&kind)
+    }
+
+    /// The tabs, groups and downloads that exist for this receiver (`scope`).
+    pub fn reach(&self) -> Reach {
+        Reach::of(&self.grants)
     }
 }
 
@@ -180,49 +186,45 @@ impl Bus {
     /// Queues the event built by `payload` for every receiver that gets `kind`.
     /// `payload` runs only if some receiver does. Returns whether anything was queued
     /// or dropped, so the caller schedules a flush. For an event that can be about a
-    /// private tab or group, use [`Bus::emit_views`].
+    /// tab, group or download that does not exist for every plugin, use
+    /// [`Bus::emit_views`].
     pub fn emit(&mut self, kind: EventKind, payload: impl FnOnce() -> Event) -> bool {
         self.emit_views(kind, || {
             let event = payload();
-            (event.clone(), Some(event))
+            move |_: &Reach| Some(event.clone())
         })
     }
 
-    /// As [`Bus::emit`], with `payload` building the event and what a receiver that
-    /// may not know of private tabs and groups learns of it
-    /// ([`events::public_view`]; `None`: nothing). A receiver holding `tabs.private`
-    /// gets the event itself; every other receiver gets that view.
-    pub fn emit_views(
+    /// As [`Bus::emit`], with `payload` building what a receiver of each reach learns
+    /// of the event ([`events::view`]; `None`: nothing). Each receiver gets the view
+    /// of its own reach (`Subscription::reach`), redacted by its grants.
+    pub fn emit_views<V: Fn(&Reach) -> Option<Event>>(
         &mut self,
         kind: EventKind,
-        payload: impl FnOnce() -> (Event, Option<Event>),
+        payload: impl FnOnce() -> V,
     ) -> bool {
         if !self.is_listening(kind) {
             return false;
         }
-        let (full, public) = payload();
-        if full.kind() != kind
-            || public.as_ref().is_some_and(|p| p.kind() != kind)
-            || kind.requirement() == Requirement::Internal
-        {
-            debug_assert!(false, "emitted {full:?} as {kind:?}");
+        if kind.requirement() == Requirement::Internal {
+            debug_assert!(false, "emitted {kind:?}");
             return false;
         }
+        let view = payload();
         let mut changed = false;
         for receiver in &mut self.receivers {
             let subscription = &receiver.subscription;
             if !subscription.receives(kind) {
                 continue;
             }
-            let seen = if subscription.grants.contains(&Capability::TabsPrivate) {
-                &full
-            } else {
-                match &public {
-                    Some(public) => public,
-                    None => continue,
-                }
+            let Some(seen) = view(&subscription.reach()) else {
+                continue;
             };
-            let Some(event) = events::redact(seen, &subscription.receiver, &subscription.grants)
+            if seen.kind() != kind {
+                debug_assert!(false, "emitted {seen:?} as {kind:?}");
+                continue;
+            }
+            let Some(event) = events::redact(&seen, &subscription.receiver, &subscription.grants)
             else {
                 continue;
             };
@@ -348,6 +350,13 @@ mod tests {
         assert!(bus.emit(EventKind::TabClosed, || Event::TabClosed { tab: 1 }));
     }
 
+    /// The views of an event about a private tab: the event itself for a receiver
+    /// holding `tabs.private`, nothing for others.
+    fn private_only(event: &Event) -> impl Fn(&Reach) -> Option<Event> + use<> {
+        let event = event.clone();
+        move |reach: &Reach| reach.private.then(|| event.clone())
+    }
+
     #[test]
     fn a_receiver_holding_tabs_private_gets_a_withheld_event_with_its_grades_fields() {
         let mut bus = Bus::new();
@@ -366,7 +375,7 @@ mod tests {
             &grants,
             &[EventKind::NavigationCommitted],
         ));
-        assert!(bus.emit_views(EventKind::NavigationCommitted, || (private.clone(), None)));
+        assert!(bus.emit_views(EventKind::NavigationCommitted, || private_only(&private)));
         let batches = deliver(&mut bus, start);
         assert_eq!(batches.len(), 1);
         let Event::NavigationCommitted { tab, location } = &batches[0].events[0] else {
@@ -377,13 +386,13 @@ mod tests {
         assert_eq!(location.url, None);
 
         // Revoked: nothing it had queued, and no private event from then on.
-        assert!(bus.emit_views(EventKind::NavigationCommitted, || (private.clone(), None)));
+        assert!(bus.emit_views(EventKind::NavigationCommitted, || private_only(&private)));
         bus.subscribe(subscription(
             "p",
             &grants[..2],
             &[EventKind::NavigationCommitted],
         ));
-        assert!(!bus.emit_views(EventKind::NavigationCommitted, || (private.clone(), None)));
+        assert!(!bus.emit_views(EventKind::NavigationCommitted, || private_only(&private)));
         assert!(deliver(&mut bus, at(start, 100)).is_empty());
     }
 
@@ -402,7 +411,7 @@ mod tests {
             if kind.requirement() == Requirement::Internal {
                 continue;
             }
-            assert!(!bus.emit_views(kind, || (event.clone(), None)), "{event:?}");
+            assert!(!bus.emit_views(kind, || private_only(&event)), "{event:?}");
         }
         assert!(deliver(&mut bus, start).is_empty());
     }

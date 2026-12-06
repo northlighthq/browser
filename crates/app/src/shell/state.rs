@@ -266,9 +266,10 @@ pub(super) struct Shell {
     pub(super) next_print: u32,
     /// Tabs whose next print job the user asked for, not the page (see `print_page`).
     pub(super) user_prints: HashSet<TabId>,
-    /// Files the browser is saving (pages, print jobs) from private tabs, by download
-    /// id: listed as downloads, never reported to plugins.
-    pub(super) hidden_saves: HashSet<u32>,
+    /// Where the tab of each file the browser is saving (pages, print jobs) lives for
+    /// plugins, by download id, until the file is listed; a file without one is never
+    /// reported to plugins.
+    pub(super) save_scopes: HashMap<u32, plugins::scope::Scope>,
     /// Counts the pages' fullscreens, so a hint's timer from an earlier one hides
     /// nothing (see `fullscreen`).
     pub(super) fullscreen_generation: u64,
@@ -629,37 +630,41 @@ impl Shell {
         }
     }
 
-    /// Adds tab `id` and records for the event bus whether it is private; every tab
-    /// enters the shell here, so no tab's events can reach a plugin unrecorded.
+    /// Adds tab `id` and records for the event bus where it lives for plugins
+    /// (`Containers::plugin_scope`); every tab enters the shell here, so no tab's
+    /// events can reach a plugin unrecorded.
     pub(super) fn insert_tab(&mut self, id: TabId, entry: TabEntry) {
-        event_bus::note_tab(id, entry.session.private_id().is_some());
+        event_bus::note_tab(id, self.containers.plugin_scope(entry.session));
         self.entries.insert(id, entry);
     }
 
     /// Adds a group (`Spaces::add_group`) and records for the event bus whether it is
-    /// private; every group is made here.
+    /// private; every group is made here. A group belongs to no container: the tabs of
+    /// a protected container in it are hidden from plugins one by one.
     pub(super) fn add_group(
         &mut self,
         workspace: WorkspaceId,
         private: Option<PrivateId>,
     ) -> Result<GroupId, String> {
         let id = self.spaces.add_group(workspace, private)?;
-        event_bus::note_group(id, private.is_some());
+        let scope = match private {
+            Some(_) => plugins::scope::Scope::Private,
+            None => plugins::scope::Scope::Open,
+        };
+        event_bus::note_group(id, scope);
         Ok(id)
     }
 
-    /// Where `before` puts a tab for a plugin that does not know of private tabs: the
-    /// first tab at or after `before` in window `w` that is not private, `None` for the
-    /// end of the list.
-    pub(super) fn public_before(&self, w: WindowId, before: Option<TabId>) -> Option<TabId> {
-        let before = before?;
+    /// The tabs of window `w` from `before` to the end of the list, in order
+    /// (`events::About::following`): where `before` puts a tab for a plugin that does
+    /// not know of `before` is the first of them it knows of. Empty for the end of the
+    /// list.
+    pub(super) fn following(&self, w: WindowId, before: Option<TabId>) -> Vec<TabId> {
         let ids = self.win(w).tabs.ids();
-        let at = ids.iter().position(|t| *t == before)?;
-        ids[at..].iter().copied().find(|t| {
-            self.entries
-                .get(t)
-                .is_some_and(|e| e.session.private_id().is_none())
-        })
+        before
+            .and_then(|before| ids.iter().position(|t| *t == before))
+            .map(|at| ids[at..].to_vec())
+            .unwrap_or_default()
     }
 
     /// The tabs of window `w`'s split, the active one first; empty without a split.
@@ -827,15 +832,6 @@ pub(super) fn records_history(s: &Shell, session: Session) -> bool {
     session.records_history() && !protected
 }
 
-/// Whether tab `id` belongs to a private session, whose pages events never describe.
-pub(super) fn is_private_tab(id: TabId) -> bool {
-    with_shell(|s| {
-        s.entries
-            .get(&id)
-            .is_some_and(|e| e.session.private_id().is_some())
-    })
-}
-
 /// The tab that owns `browser`.
 pub(super) fn tab_of(browser: &Browser) -> Option<TabId> {
     let browser_id = browser.identifier();
@@ -944,23 +940,15 @@ mod tests {
     }
 
     #[test]
-    fn a_move_before_a_private_tab_is_before_the_next_public_one_for_plugins() {
+    fn a_move_names_the_tabs_from_its_place_to_the_end_of_the_list() {
         let mut s = Shell::default();
         let w = s.add_window_state(window_with(&[1, 2, 3, 4, 5], 1, None));
-        for id in 1..=5 {
-            let session = if matches!(id, 2 | 3 | 5) {
-                Session::Private { id: 1 }
-            } else {
-                Session::Default
-            };
-            s.insert_tab(id, TabEntry::new("https://a.example/", session));
-        }
-        assert_eq!(s.public_before(w, Some(1)), Some(1));
-        assert_eq!(s.public_before(w, Some(2)), Some(4));
-        assert_eq!(s.public_before(w, Some(3)), Some(4));
-        // Only private tabs after it: the end of the list.
-        assert_eq!(s.public_before(w, Some(5)), None);
-        assert_eq!(s.public_before(w, None), None);
+        assert_eq!(s.following(w, Some(1)), [1, 2, 3, 4, 5]);
+        assert_eq!(s.following(w, Some(3)), [3, 4, 5]);
+        assert_eq!(s.following(w, Some(5)), [5]);
+        // The end of the list, or a tab that is not in the window.
+        assert_eq!(s.following(w, None), Vec::<TabId>::new());
+        assert_eq!(s.following(w, Some(9)), Vec::<TabId>::new());
     }
 
     #[test]

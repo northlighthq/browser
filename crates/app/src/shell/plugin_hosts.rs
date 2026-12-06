@@ -601,24 +601,25 @@ fn menu_entries_of(manifest: &package::manifest::Manifest) -> Vec<menus::PluginE
         .collect()
 }
 
-/// Whether `plugin` is loaded and holds `tabs.private`, so that private tabs exist for
-/// it (ADR 0062).
-pub(super) fn sees_private(plugin: &str) -> bool {
+/// Whether `plugin` is loaded and every tab of `scopes` exists for it: private tabs
+/// only while it holds `tabs.private` (ADR 0062), protected containers' never (ADR
+/// 0065).
+pub(super) fn sees(plugin: &str, scopes: &[Scope]) -> bool {
     PLUGINS.with(|p| {
         p.borrow()
             .get(plugin)
-            .is_some_and(|found| found.grants.contains(&Capability::TabsPrivate))
+            .is_some_and(|found| Reach::of(&found.grants).sees_all(scopes.iter().copied()))
     })
 }
 
-/// The menu entries of every running plugin, by plugin id; for a menu about a private
-/// tab (`private`), only those of plugins holding `tabs.private`.
-pub(super) fn menu_entries(private: bool) -> Vec<menus::PluginMenu> {
+/// The menu entries of every running plugin, by plugin id; for a menu about tabs of
+/// `scopes`, only those of plugins every one of them exists for (`sees`).
+pub(super) fn menu_entries(scopes: &[Scope]) -> Vec<menus::PluginMenu> {
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
             .filter(|(_, plugin)| !plugin.menus.is_empty())
-            .filter(|(_, plugin)| !private || plugin.grants.contains(&Capability::TabsPrivate))
+            .filter(|(_, plugin)| Reach::of(&plugin.grants).sees_all(scopes.iter().copied()))
             .map(|(id, plugin)| menus::PluginMenu {
                 plugin: id.clone(),
                 name: plugin.name.clone(),
@@ -911,9 +912,9 @@ fn granted_scripts(plugin: &Plugin) -> impl Iterator<Item = &plugins::scripts::S
 /// What each loaded plugin does in a page at `url` of a tab in `session`: whether its
 /// scripts (not in a protected container, as `page_scripts`) and style sheets apply to
 /// the top document, the page's requests it acted on (`counts`), and whether the user
-/// paused it on the page's site. For the lock card and the address bar's mark; in a
-/// private tab only the plugins granted `tabs.private` are listed, the others not
-/// knowing of it.
+/// paused it on the page's site. For the lock card and the address bar's mark; only
+/// the plugins the tab exists for are listed (in a private tab those granted
+/// `tabs.private`, in a protected container's none), the others not knowing of it.
 pub(super) fn facts_on_page(
     s: &Shell,
     url: &str,
@@ -923,21 +924,13 @@ pub(super) fn facts_on_page(
     let paused = shield::site(url)
         .map(|site| s.paused.plugins_at(&site))
         .unwrap_or_default();
-    let scripts_here = match session {
-        Session::Default | Session::Private { .. } => true,
-        Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_none()),
-    };
-    let private = session.private_id().is_some();
-    let reach = if private {
-        shield::plugin_lists::Reach::Private
-    } else {
-        shield::plugin_lists::Reach::All
-    };
-    let styling = shield::plugin_lists::styling(url, reach);
+    let scope = s.containers.plugin_scope(session);
+    let scripts_here = !matches!(scope, Scope::Protected(_));
+    let styling = shield::plugin_lists::styling(url, shield::plugin_lists::Reach::of_tab(scope));
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
-            .filter(|(_, plugin)| !private || plugin.grants.contains(&Capability::TabsPrivate))
+            .filter(|(_, plugin)| Reach::of(&plugin.grants).sees(scope))
             .map(|(id, plugin)| crate::security::sitecard::PluginFacts {
                 plugin: id.clone(),
                 name: plugin.name.clone(),

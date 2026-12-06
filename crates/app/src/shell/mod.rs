@@ -76,6 +76,7 @@ use ipc::text::Text;
 use plugins::bus::{self, Bus, Subscription};
 use plugins::capabilities::Capability;
 use plugins::events::{Event, EventKind, Location, Setting};
+use plugins::scope::{Reach, Scope};
 use serde::Serialize;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};

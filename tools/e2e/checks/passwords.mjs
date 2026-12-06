@@ -151,6 +151,22 @@ export const openLogin = async (url = loginUrl, title = "Login") => {
   return pageSession(url);
 };
 
+/**
+ * Makes a protected container at `protection` whose keyring opens with `passphrase`,
+ * through the browser's card; returns it as the UI state lists it (unlocked).
+ */
+export const newProtectedContainer = async (passphrase, protection = "passwords") => {
+  const before = (await uiState()).containers.map((c) => c.id);
+  await command({ cmd: "passwords", action: { do: "new_protected_container", protection } });
+  await waitFor("method choice", async () => (await drawnPassword())?.text.includes("New protected container"));
+  await clickInPasswordCard(".vault-method", "Password");
+  await typeInPasswordCard(0, passphrase);
+  await typeInPasswordCard(1, passphrase);
+  await clickInPasswordCard("button", "Continue");
+  await passwordCardGone();
+  return waitFor("protected container", async () => (await uiState()).containers.find((c) => !before.includes(c.id) && c.keyring));
+};
+
 export const passwordsKeyring = async () => (await uiState()).passwords.keyrings.find((k) => k.passwords);
 
 /** Nothing is drawn for `ms`: no card, no dropdown. */

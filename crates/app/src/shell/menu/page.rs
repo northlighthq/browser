@@ -22,9 +22,9 @@ pub(in crate::shell) struct PageMenu {
     pub(super) image: bool,
     /// The tab the page belongs to.
     pub(super) tab: TabId,
-    /// The tab is private: only plugins holding `tabs.private` get anything from its
-    /// menu.
-    pub(super) private: bool,
+    /// Where the tab lives for plugins: only those it exists for get anything from its
+    /// menu (`plugin_hosts::sees`).
+    pub(super) scope: Scope,
 }
 
 /// Opens the menu for a page from CEF's context menu parameters.
@@ -68,12 +68,12 @@ pub(in crate::shell) fn open_page_menu(
             tab.and_then(|(id, e)| Some((*id, e.view.clone()?))),
             tab.map(|(&id, e)| {
                 let active = s.win(w).tabs.active() == Some(id);
-                let private = e.session.private_id().is_some();
-                (e.loading, e.can_go_back, e.can_go_forward, active, private)
+                let scope = s.containers.plugin_scope(e.session);
+                (e.loading, e.can_go_back, e.can_go_forward, active, scope)
             }),
         )
     });
-    let Some((loading, can_go_back, can_go_forward, active, private)) = tab else {
+    let Some((loading, can_go_back, can_go_forward, active, scope)) = tab else {
         return eprintln!("error: context menu for a browser that is not a tab");
     };
     let mut facts = Facts::default();
@@ -140,7 +140,7 @@ pub(in crate::shell) fn open_page_menu(
             .collect(),
         containers,
         keymap,
-        plugins: plugin_menus(private),
+        plugins: plugin_menus(&[scope]),
         ..Default::default()
     };
     let mut contexts = menus::page_contexts(&facts, throwaway);
@@ -169,7 +169,7 @@ pub(in crate::shell) fn open_page_menu(
         point: Point { x, y },
         image,
         tab: tab_id,
-        private,
+        scope,
     };
     show_menu(
         w,

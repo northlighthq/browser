@@ -4,14 +4,17 @@
 //! into the bus and are delivered later by a posted task, never from inside the code that
 //! emitted them.
 //!
-//! Private tabs and private groups do not exist for plugins that do not hold
-//! `tabs.private` (`events::public_view`, ADR 0062).
-//! Whether an id is private is read from a record kept beside the bus, not from the
-//! shell state, which may be borrowed while an event is emitted; an id missing from
-//! it counts as private, so a tab created past `Shell::insert_tab` reaches no plugin.
+//! Private tabs and groups do not exist for plugins that do not hold `tabs.private`
+//! (ADR 0062), and protected containers' tabs and every private or protected download
+//! for none (ADR 0065): each plugin gets the view of its reach (`events::view`).
+//! Where each tab, group and download lives (`plugins::scope::Scope`) is read from a
+//! record kept beside the bus, not from the shell state, which may be borrowed while an
+//! event is emitted; an id missing from it counts as hidden, so a tab created past
+//! `Shell::insert_tab` or a download never recorded reaches no plugin.
 
 use super::*;
-use plugins::events::{About, Privacy};
+use plugins::events::{About, Scopes};
+use plugins::scope::Scope;
 
 thread_local! {
     /// The event bus, apart from `SHELL` so that events can be emitted while the shell
@@ -19,37 +22,53 @@ thread_local! {
     pub(super) static BUS: RefCell<Bus> = RefCell::new(Bus::new());
     /// A flush of the bus is posted and has not run yet.
     static FLUSH_POSTED: Cell<bool> = const { Cell::new(false) };
-    /// Whether each tab and group of this run is private. Ids last one run and are
-    /// never reused, so an id stays after its tab or group is gone: the events that
-    /// report that still need it.
+    /// Where each tab, group and download of this run lives. Ids last one run and are
+    /// never reused, so an id stays after its tab, group or download is gone: the
+    /// events that report that still need it.
     static KNOWN: RefCell<Known> = RefCell::new(Known::default());
 }
 
-/// Tabs and groups by id, and whether each is private.
+/// Tabs, groups and downloads by id, and where each lives.
 #[derive(Default)]
 struct Known {
-    tabs: HashMap<TabId, bool>,
-    groups: HashMap<GroupId, bool>,
+    tabs: HashMap<TabId, Scope>,
+    groups: HashMap<GroupId, Scope>,
+    downloads: HashMap<u32, Scope>,
 }
 
-impl Privacy for Known {
-    fn private_tab(&self, id: TabId) -> bool {
-        self.tabs.get(&id).copied().unwrap_or(true)
+impl Scopes for Known {
+    fn tab(&self, id: TabId) -> Option<Scope> {
+        self.tabs.get(&id).copied()
     }
-
-    fn private_group(&self, id: GroupId) -> bool {
-        self.groups.get(&id).copied().unwrap_or(true)
+    fn group(&self, id: GroupId) -> Option<Scope> {
+        self.groups.get(&id).copied()
+    }
+    fn download(&self, id: u32) -> Option<Scope> {
+        self.downloads.get(&id).copied()
     }
 }
 
-/// Records whether tab `id` is private; `Shell::insert_tab` calls it for every tab.
-pub(super) fn note_tab(id: TabId, private: bool) {
-    KNOWN.with(|k| k.borrow_mut().tabs.insert(id, private));
+/// Records where tab `id` lives; `Shell::insert_tab` calls it for every tab.
+pub(super) fn note_tab(id: TabId, scope: Scope) {
+    KNOWN.with(|k| k.borrow_mut().tabs.insert(id, scope));
 }
 
-/// Records whether group `id` is private; `Shell::add_group` calls it for every group.
-pub(super) fn note_group(id: GroupId, private: bool) {
-    KNOWN.with(|k| k.borrow_mut().groups.insert(id, private));
+/// Records where group `id` lives; `Shell::add_group` calls it for every group.
+pub(super) fn note_group(id: GroupId, scope: Scope) {
+    KNOWN.with(|k| k.borrow_mut().groups.insert(id, scope));
+}
+
+/// Records where download `id` (a file the browser saves itself included) came from,
+/// when it is first listed; `None` for a page the browser could not place, which keeps
+/// it from every plugin.
+pub(super) fn note_download(id: u32, scope: Option<Scope>) {
+    KNOWN.with(|k| {
+        let mut known = k.borrow_mut();
+        match scope {
+            Some(scope) => known.downloads.insert(id, scope),
+            None => known.downloads.remove(&id),
+        }
+    });
 }
 
 /// Name of the built-in event receiver that prints events (`--log-events`).
@@ -64,14 +83,16 @@ pub(super) fn emit(kind: EventKind, payload: impl FnOnce() -> Event) {
 }
 
 /// As `emit`, with what the event's fields do not say: the tabs of a split for
-/// `split.closed` and `split.resized`, and where a tab or group moved before a private
-/// tab sits among the others (`About`). Without it such events reach no plugin.
+/// `split.closed` and `split.resized`, and the tabs that follow where a tab or group
+/// moved, for a plugin that does not know of the tab it moved before (`About`).
+/// Without it such events reach no plugin.
 pub(super) fn emit_about(kind: EventKind, about: About, payload: impl FnOnce() -> Event) {
     debug_assert_ne!(currently_on(ThreadId::UI), 0);
     let views = || {
         let event = payload();
-        let public = KNOWN.with(|k| plugins::events::public_view(&event, &*k.borrow(), &about));
-        (event, public)
+        move |reach: &plugins::scope::Reach| {
+            KNOWN.with(|k| plugins::events::view(&event, &*k.borrow(), &about, reach))
+        }
     };
     if BUS.with(|bus| bus.borrow_mut().emit_views(kind, views)) {
         post_flush(0);
@@ -168,32 +189,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_tab_or_group_counts_as_private_until_recorded_otherwise() {
+    fn a_tab_group_or_download_is_unknown_until_recorded() {
         let known = Known::default();
-        assert!(known.private_tab(1));
-        assert!(known.private_group(1));
+        assert_eq!(known.tab(1), None);
+        assert_eq!(known.group(1), None);
+        assert_eq!(known.download(1), None);
     }
 
     #[test]
-    fn the_shell_records_every_tab_and_group_it_adds_as_private_or_not() {
+    fn the_shell_records_where_every_tab_and_group_it_adds_lives() {
         let mut s = Shell::default();
         let workspace = s.spaces.workspaces()[0].id;
+        let plain = s.containers.add().unwrap();
+        let sealed = s
+            .containers
+            .add_protected(
+                "00112233445566778899aabbccddeeff",
+                session::Protection::Cookies,
+            )
+            .unwrap();
         s.insert_tab(901, TabEntry::new("https://a.example/", Session::Default));
         s.insert_tab(
             902,
             TabEntry::new("https://a.example/", Session::Private { id: 1 }),
         );
-        let container = Session::Container { id: 1 };
+        let container = Session::Container { id: plain };
         s.insert_tab(903, TabEntry::new("https://a.example/", container));
+        let protected = Session::Container { id: sealed };
+        s.insert_tab(904, TabEntry::new("https://a.example/", protected));
         let public = s.add_group(workspace, None).unwrap();
         let private = s.add_group(workspace, Some(1)).unwrap();
         KNOWN.with(|k| {
             let k = k.borrow();
-            assert!(!k.private_tab(901));
-            assert!(k.private_tab(902));
-            assert!(!k.private_tab(903));
-            assert!(!k.private_group(public));
-            assert!(k.private_group(private));
+            assert_eq!(k.tab(901), Some(Scope::Open));
+            assert_eq!(k.tab(902), Some(Scope::Private));
+            assert_eq!(k.tab(903), Some(Scope::Open));
+            assert_eq!(k.tab(904), Some(Scope::Protected(sealed)));
+            assert_eq!(k.group(public), Some(Scope::Open));
+            assert_eq!(k.group(private), Some(Scope::Private));
         });
     }
 }

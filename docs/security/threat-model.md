@@ -196,6 +196,16 @@ of the profile, and inherits no descriptor but its standard streams.
 |---|---|---|
 | Resident as the user, while a chooser is open | Through `ptrace` or `/proc/<pid>/mem` on the helper: the request, and the power to make the helper report files the user did not choose, so that the page receives them. It could read those files itself and can drive the browser's interface anyway (above). | The browser process's memory. A path the browser's checks refuse (not `file://`, `.` or `..` segments, an encoded `/`, NUL, not UTF-8, several files where one was asked for), an unchecked message or a message over 4 MiB (`docs/security/claims.md`, "File choosers"). |
 
+## Plugins and protected containers
+
+Source: `docs/adr/0065-protected-containers-and-plugins.md`. A plugin the user installed
+can keep whatever it learns, in its storage or at the hosts it was granted, and it
+outlives a container's lock. Protected containers therefore do not exist for plugins.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| A hostile or compromised plugin, whatever it was granted (`tabs.private`, `downloads.read` and every tab grade included) | What it gets elsewhere: ordinary tabs within its grants, and private tabs only with `tabs.private`. | Anything about a protected container's tabs or files at any protection level: no event names them, not even by id, so their number and timing are not visible either; requests naming them get 404 and lists leave them out, the download list included; its menu entries, shortcuts, address-bar keyword, filter lists, request rules, style sheets and content scripts do not act there (`docs/security/claims.md`, "Plugin host" and "Plugins and downloads"). A tab, group or download the browser did not record, or a container it does not know, counts as hidden. |
+
 ## Not covered
 
 - Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,

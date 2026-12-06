@@ -20,8 +20,8 @@ pub(super) struct PageSave {
     message: i32,
     /// The file the page is saved as.
     name: String,
-    /// Saved from a private tab: plugins never learn of the file.
-    hidden: bool,
+    /// Where its tab lives for plugins (`plugins::scope`).
+    scope: Option<Scope>,
     /// The tab's download folder when the save began (`download_folder`); the tab may
     /// be gone when the snapshot comes.
     dir: Option<std::path::PathBuf>,
@@ -34,7 +34,6 @@ pub(super) struct PageSave {
 pub(super) fn save_page(browser: &Browser) -> Result<(), String> {
     let tab = tab_of(browser).ok_or("the page is not a tab")?;
     let title = with_shell(|s| s.entries.get(&tab).map(|e| e.title.clone())).unwrap_or_default();
-    let hidden = is_private_tab(tab);
     let host = browser.host().ok_or("the page has no browser")?;
     let observer = host.add_dev_tools_message_observer(Some(&mut SaveObserver::new()));
     if observer.is_none() {
@@ -50,7 +49,10 @@ pub(super) fn save_page(browser: &Browser) -> Result<(), String> {
         let replaced = s.page_save.replace(PageSave {
             message: n,
             name: saved_page::file_name(&title),
-            hidden,
+            scope: s
+                .entries
+                .get(&tab)
+                .map(|e| s.containers.plugin_scope(e.session)),
             dir: download_folder(s, s.entries.get(&tab).map(|e| e.session)),
             _observer: observer,
         });
@@ -76,7 +78,7 @@ fn answer(message: i32, success: bool, result: &[u8]) {
     let Some(save) = ended else {
         return;
     };
-    let (name, hidden, dir) = (save.name.clone(), save.hidden, save.dir.clone());
+    let (name, scope, dir) = (save.name.clone(), save.scope, save.dir.clone());
     drop(save);
     let parsed = success
         .then(|| serde_json::from_slice::<serde_json::Value>(result).ok())
@@ -85,7 +87,7 @@ fn answer(message: i32, success: bool, result: &[u8]) {
         return page_not_saved("the page did not answer");
     };
     match saved_page::snapshot(&parsed) {
-        Ok(text) => save_page_file(name, text.to_string(), hidden, dir),
+        Ok(text) => save_page_file(name, text.to_string(), scope, dir),
         Err(why) => page_not_saved(&why),
     }
 }

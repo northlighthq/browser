@@ -7,12 +7,14 @@
 //! the only way an event leaves the browser: it drops the event for a receiver without
 //! the base capability and removes every field the receiver may not see.
 //!
-//! Private tabs and private groups do not exist for plugins that do not hold
-//! `tabs.private` (ADR 0062): [`public_view`] decides, for every kind, what of an event
-//! such a plugin may learn when it names one, before its other grants are looked at.
-//! A plugin holding `tabs.private` gets the event itself (`bus::Bus::emit_views`).
+//! Some tabs, groups and downloads do not exist for a plugin (`scope`): private ones
+//! without `tabs.private` (ADR 0062), protected containers' for every plugin (ADR
+//! 0065). [`public_view`] decides, for every kind, what of an event a plugin may learn
+//! when it names one of them, before its other grants are looked at; [`view`] applies
+//! it with what the browser recorded of each item and the plugin's reach.
 
 use crate::capabilities::{Capability, Grade};
+use crate::scope::{Reach, Scope};
 pub use ipc::events::{Event, EventKind, Location, Setting, origin_of};
 use ipc::{GroupId, TabId};
 use std::collections::BTreeSet;
@@ -136,13 +138,50 @@ impl EventRules for Event {
     }
 }
 
-/// Which tabs and groups are private, as the browser knows them when it emits an event.
+/// Which tabs, groups and downloads do not exist for one plugin.
 pub trait Privacy {
-    /// Whether tab `id` is private. A tab the browser does not know of counts as
-    /// private, so an event about it reaches no plugin.
-    fn private_tab(&self, id: TabId) -> bool;
-    /// Whether group `id` is private; an unknown group counts as private.
-    fn private_group(&self, id: GroupId) -> bool;
+    /// Whether tab `id` is hidden. A tab the browser does not know of counts as
+    /// hidden, so an event about it reaches no plugin.
+    fn hidden_tab(&self, id: TabId) -> bool;
+    /// Whether group `id` is hidden; an unknown group counts as hidden.
+    fn hidden_group(&self, id: GroupId) -> bool;
+    /// Whether download `id` is hidden; an unknown download counts as hidden.
+    fn hidden_download(&self, id: u32) -> bool;
+}
+
+/// Where each tab, group and download lives, as the browser recorded it when it first
+/// saw it; `None` for one it did not record.
+pub trait Scopes {
+    fn tab(&self, id: TabId) -> Option<Scope>;
+    fn group(&self, id: GroupId) -> Option<Scope>;
+    fn download(&self, id: u32) -> Option<Scope>;
+}
+
+/// The items `scopes` records, hidden or not for a plugin of reach `reach`.
+struct Seen<'a, S: Scopes> {
+    scopes: &'a S,
+    reach: &'a Reach,
+}
+
+impl<S: Scopes> Privacy for Seen<'_, S> {
+    fn hidden_tab(&self, id: TabId) -> bool {
+        !self.scopes.tab(id).is_some_and(|s| self.reach.sees(s))
+    }
+    fn hidden_group(&self, id: GroupId) -> bool {
+        !self.scopes.group(id).is_some_and(|s| self.reach.sees(s))
+    }
+    fn hidden_download(&self, id: u32) -> bool {
+        !self
+            .scopes
+            .download(id)
+            .is_some_and(|s| self.reach.sees_files_of(s))
+    }
+}
+
+/// What a plugin of reach `reach` learns of `event`, with `scopes` what the browser
+/// recorded of the items it names ([`public_view`]).
+pub fn view(event: &Event, scopes: &impl Scopes, about: &About, reach: &Reach) -> Option<Event> {
+    public_view(event, &Seen { scopes, reach }, about)
 }
 
 /// What the browser knows about an event that its fields do not say.
@@ -150,24 +189,29 @@ pub trait Privacy {
 pub struct About {
     /// The tabs a `split.closed` or `split.resized` is about: the two halves.
     pub split: Option<Vec<TabId>>,
-    /// For `tab.moved` and `group.moved` whose `before` is a private tab: the first tab
-    /// after it that is not private, or `None` for the end of the list. That is where
-    /// the tab or group sits for a plugin that does not know of private tabs.
-    pub public_before: Option<Option<TabId>>,
+    /// For `tab.moved` and `group.moved` with a `before`: the tabs of the list from
+    /// `before` to its end, in order. A plugin for which `before` is hidden is told of
+    /// the first of them it knows of, or of the end of the list: where the tab or group
+    /// sits among the tabs it knows.
+    pub following: Option<Vec<TabId>>,
 }
 
-/// What a plugin that may not know of private tabs learns of `event`: `None` when the
-/// event is about a private tab or group, or names one in a way that cannot be left
-/// out; otherwise the event, with a private opener dropped and a private `before`
-/// replaced by the first public tab after it (`About::public_before`). Events whose
-/// fields do not say what they are about (`split.closed`, `split.resized`) need
-/// `About::split`, and are withheld without it.
+/// What a plugin learns of `event` when the items `privacy` hides do not exist for it:
+/// `None` when the event is about a hidden tab, group or download, or names one in a
+/// way that cannot be left out; otherwise the event, with a hidden opener dropped and a
+/// hidden `before` replaced by the first tab after it that is not hidden
+/// (`About::following`). Events whose fields do not say what they are about
+/// (`split.closed`, `split.resized`) need `About::split`, and are withheld without it.
 pub fn public_view(event: &Event, privacy: &impl Privacy, about: &About) -> Option<Event> {
-    let tab = |id: &TabId| privacy.private_tab(*id);
-    let group = |id: &GroupId| privacy.private_group(*id);
-    // A private `before`: where the tab or group sits among the tabs a plugin knows.
+    let tab = |id: &TabId| privacy.hidden_tab(*id);
+    let group = |id: &GroupId| privacy.hidden_group(*id);
+    let download = |id: &u32| privacy.hidden_download(*id);
+    // A hidden `before`: where the tab or group sits among the tabs a plugin knows.
     let before = |b: &Option<TabId>| match b {
-        Some(b) if tab(b) => about.public_before.filter(|p| !p.is_some_and(|p| tab(&p))),
+        Some(b) if tab(b) => about
+            .following
+            .as_ref()
+            .map(|after| after.iter().copied().find(|t| !tab(t))),
         other => Some(*other),
     };
     let mut event = event.clone();
@@ -225,6 +269,10 @@ pub fn public_view(event: &Event, privacy: &impl Privacy, about: &About) -> Opti
             _ => false,
         },
         Event::SplitOpened { left, right } => !tab(left) && !tab(right),
+        Event::DownloadStarted { download: id, .. }
+        | Event::DownloadProgressed { download: id, .. }
+        | Event::DownloadCompleted { download: id }
+        | Event::DownloadCanceled { download: id } => !download(id),
         Event::SplitClosed {} | Event::SplitResized { .. } => about
             .split
             .as_ref()
@@ -235,10 +283,6 @@ pub fn public_view(event: &Event, privacy: &impl Privacy, about: &About) -> Opti
         | Event::WorkspaceMoved { .. }
         | Event::WorkspaceDeleted { .. }
         | Event::WorkspaceStyled { .. }
-        | Event::DownloadStarted { .. }
-        | Event::DownloadProgressed { .. }
-        | Event::DownloadCompleted { .. }
-        | Event::DownloadCanceled { .. }
         | Event::WindowFocused {}
         | Event::WindowBlurred {}
         | Event::WindowThemeChanged { .. }
@@ -389,47 +433,51 @@ mod tests {
         }
     }
 
-    /// Tabs and groups by id: the ids listed are private, every other one is not.
+    /// Tabs, groups and downloads by id: the ids listed are hidden, every other one is
+    /// not.
     struct Private {
         tabs: Vec<TabId>,
         groups: Vec<GroupId>,
+        downloads: Vec<u32>,
     }
 
     impl Privacy for Private {
-        fn private_tab(&self, id: TabId) -> bool {
+        fn hidden_tab(&self, id: TabId) -> bool {
             self.tabs.contains(&id)
         }
-        fn private_group(&self, id: GroupId) -> bool {
+        fn hidden_group(&self, id: GroupId) -> bool {
             self.groups.contains(&id)
+        }
+        fn hidden_download(&self, id: u32) -> bool {
+            self.downloads.contains(&id)
         }
     }
 
     const NONE_PRIVATE: Private = Private {
         tabs: Vec::new(),
         groups: Vec::new(),
+        downloads: Vec::new(),
     };
 
-    /// Every id the samples use, tabs and groups alike.
+    /// Every id the samples use, tabs, groups and downloads alike.
     fn all_private() -> Private {
         Private {
             tabs: (0..16).collect(),
             groups: (0..16).collect(),
+            downloads: (0..16).collect(),
         }
     }
 
-    /// The kinds that name no tab or group, from the catalog (events-and-contributions,
-    /// section 1.2): the only ones a private tab or group cannot withhold.
-    const NAME_NO_TAB_OR_GROUP: [EventKind; 22] = [
+    /// The kinds that name no tab, group or download, from the catalog
+    /// (events-and-contributions, section 1.2): the only ones a hidden item cannot
+    /// withhold.
+    const NAME_NO_ITEM: [EventKind; 18] = [
         EventKind::WorkspaceCreated,
         EventKind::WorkspaceSwitched,
         EventKind::WorkspaceRenamed,
         EventKind::WorkspaceMoved,
         EventKind::WorkspaceDeleted,
         EventKind::WorkspaceStyled,
-        EventKind::DownloadStarted,
-        EventKind::DownloadProgressed,
-        EventKind::DownloadCompleted,
-        EventKind::DownloadCanceled,
         EventKind::WindowFocused,
         EventKind::WindowBlurred,
         EventKind::WindowThemeChanged,
@@ -445,15 +493,15 @@ mod tests {
     ];
 
     #[test]
-    fn no_event_of_any_kind_about_a_private_tab_or_group_reaches_a_plugin() {
+    fn no_event_of_any_kind_about_a_hidden_tab_group_or_download_reaches_a_plugin() {
         let split = About {
             split: Some(vec![1, 3]),
-            public_before: None,
+            following: None,
         };
         for event in sample_events() {
             let kind = event.kind();
-            let names_none = NAME_NO_TAB_OR_GROUP.contains(&kind);
-            // Everything private: only the kinds that name no tab or group get through.
+            let names_none = NAME_NO_ITEM.contains(&kind);
+            // Everything hidden: only the kinds that name no item get through.
             assert_eq!(
                 public_view(&event, &all_private(), &split).is_some(),
                 names_none,
@@ -474,11 +522,12 @@ mod tests {
             assert_eq!(public_view(&event, &NONE_PRIVATE, &About::default()), None);
             let one_private = About {
                 split: Some(vec![1, 2]),
-                public_before: None,
+                following: None,
             };
             let private = Private {
                 tabs: vec![2],
                 groups: Vec::new(),
+                downloads: Vec::new(),
             };
             assert_eq!(public_view(&event, &private, &one_private), None);
             assert_eq!(
@@ -490,6 +539,7 @@ mod tests {
         let right = Private {
             tabs: vec![2],
             groups: Vec::new(),
+            downloads: Vec::new(),
         };
         assert_eq!(public_view(&opened, &right, &About::default()), None);
     }
@@ -505,6 +555,7 @@ mod tests {
         let private = Private {
             tabs: vec![2],
             groups: Vec::new(),
+            downloads: Vec::new(),
         };
         assert_eq!(
             public_view(&created(Some(2)), &private, &About::default()),
@@ -521,6 +572,7 @@ mod tests {
         let private = Private {
             tabs: vec![5, 6],
             groups: Vec::new(),
+            downloads: Vec::new(),
         };
         let moved = |before| Event::TabMoved {
             tab: 1,
@@ -533,9 +585,9 @@ mod tests {
             before,
             workspace: 0,
         };
-        let after = |p| About {
+        let after = |p: &[TabId]| About {
             split: None,
-            public_before: Some(p),
+            following: Some(p.to_vec()),
         };
         for event in [moved as fn(Option<TabId>) -> Event, group_moved] {
             let expect = event;
@@ -544,22 +596,18 @@ mod tests {
                 public_view(&event(Some(4)), &private, &About::default()),
                 Some(expect(Some(4)))
             );
-            // Before a private tab: before the next public one, or at the end.
+            // Before a hidden tab: before the next one that is not, or at the end.
             assert_eq!(
-                public_view(&event(Some(5)), &private, &after(Some(7))),
+                public_view(&event(Some(5)), &private, &after(&[5, 6, 7, 8])),
                 Some(expect(Some(7)))
             );
             assert_eq!(
-                public_view(&event(Some(5)), &private, &after(None)),
+                public_view(&event(Some(5)), &private, &after(&[5, 6])),
                 Some(expect(None))
             );
-            // Without that answer, or with a private one, the move is withheld.
+            // Without the tabs that follow, the move is withheld.
             assert_eq!(
                 public_view(&event(Some(5)), &private, &About::default()),
-                None
-            );
-            assert_eq!(
-                public_view(&event(Some(5)), &private, &after(Some(6))),
                 None
             );
         }
@@ -573,11 +621,100 @@ mod tests {
         let group = Private {
             tabs: Vec::new(),
             groups: vec![9],
+            downloads: Vec::new(),
         };
         assert_eq!(
             public_view(&in_private_group, &group, &About::default()),
             None
         );
+    }
+
+    #[test]
+    fn a_hidden_download_withholds_exactly_the_kinds_that_need_downloads_read() {
+        // Every kind about a download names it, so that a new one is withheld from the
+        // start; no other kind is withheld by a hidden download.
+        let downloads = Private {
+            tabs: Vec::new(),
+            groups: Vec::new(),
+            downloads: (0..16).collect(),
+        };
+        for event in sample_events() {
+            let about_download =
+                event.kind().requirement() == Requirement::Capability(Capability::DownloadsRead);
+            let split = About {
+                split: Some(vec![1, 3]),
+                following: None,
+            };
+            assert_eq!(
+                public_view(&event, &downloads, &split).is_none(),
+                about_download,
+                "{event:?}"
+            );
+        }
+    }
+
+    /// Every tab, group and download in `0`, or none recorded with `None`.
+    struct All(Option<Scope>);
+
+    impl Scopes for All {
+        fn tab(&self, _: TabId) -> Option<Scope> {
+            self.0
+        }
+        fn group(&self, _: GroupId) -> Option<Scope> {
+            self.0
+        }
+        fn download(&self, _: u32) -> Option<Scope> {
+            self.0
+        }
+    }
+
+    #[test]
+    fn no_event_about_a_protected_container_reaches_any_plugin_whatever_it_holds() {
+        let split = About {
+            split: Some(vec![1, 3]),
+            following: Some(vec![1, 2, 3]),
+        };
+        for set in every_grant_set() {
+            let reach = Reach::of(&set);
+            for event in sample_events() {
+                let names_none = NAME_NO_ITEM.contains(&event.kind());
+                for hidden in [All(Some(Scope::Protected(3))), All(None)] {
+                    assert_eq!(
+                        view(&event, &hidden, &split, &reach).is_some(),
+                        names_none,
+                        "{event:?} {set:?}"
+                    );
+                }
+                assert_eq!(
+                    view(&event, &All(Some(Scope::Open)), &split, &reach),
+                    Some(event.clone()),
+                    "{event:?} {set:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn private_items_reach_only_holders_of_tabs_private_and_their_downloads_nobody() {
+        let split = About {
+            split: Some(vec![1, 3]),
+            following: Some(vec![1, 2, 3]),
+        };
+        for set in every_grant_set() {
+            let reach = Reach::of(&set);
+            let holds = set.contains(&Capability::TabsPrivate);
+            for event in sample_events() {
+                let kind = event.kind();
+                let download =
+                    kind.requirement() == Requirement::Capability(Capability::DownloadsRead);
+                let expected = NAME_NO_ITEM.contains(&kind) || (holds && !download);
+                assert_eq!(
+                    view(&event, &All(Some(Scope::Private)), &split, &reach).is_some(),
+                    expected,
+                    "{event:?} {set:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -35,10 +35,12 @@ pub(in crate::shell) struct DownloadEntry {
     /// Where the file is on disk, as CEF reports it.
     #[serde(skip)]
     pub(in crate::shell) path: std::path::PathBuf,
-    /// Plugins never learn of it: it came from a private tab, or from a tab the browser
-    /// did not know when it started (fail closed).
+    /// Where the page it came from lives for plugins (`plugins::scope`), decided when
+    /// it was first seen; `None` for a page the browser could not place, which keeps
+    /// it from every plugin (fail closed). Plugins never learn of a file from a private
+    /// tab or a protected container (`Reach::sees_files_of`).
     #[serde(skip)]
-    pub(in crate::shell) hidden: bool,
+    pub(in crate::shell) scope: Option<Scope>,
     /// The origin of the address it came from, the most plugins learn of it; `None`
     /// for a file the browser saved itself and for an address that is not `http(s)`.
     #[serde(skip)]
@@ -63,14 +65,18 @@ pub(in crate::shell) enum DownloadState {
 /// that long) is left out, so that `MAX_LISTED_DOWNLOADS` entries fit one message.
 const MAX_LISTED_ORIGIN: usize = 300;
 
-/// The downloads plugins may know of (`downloads_list`), oldest first: the newest
-/// `MAX_LISTED_DOWNLOADS`, without those from private tabs, with the file name and the
-/// origin only.
+/// The downloads a plugin of reach `reach` may know of (`downloads_list`), oldest
+/// first: the newest `MAX_LISTED_DOWNLOADS`, without those from private tabs, protected
+/// containers or unplaced pages, with the file name and the origin only.
 pub(in crate::shell) fn plugin_downloads(
     downloads: &[DownloadEntry],
+    reach: &Reach,
 ) -> Vec<ipc::request::DownloadInfo> {
     use ipc::request::{DownloadInfo, DownloadStatus};
-    let visible: Vec<&DownloadEntry> = downloads.iter().filter(|d| !d.hidden).collect();
+    let visible: Vec<&DownloadEntry> = downloads
+        .iter()
+        .filter(|d| d.scope.is_some_and(|scope| reach.sees_files_of(scope)))
+        .collect();
     let skip = visible
         .len()
         .saturating_sub(ipc::limits::MAX_LISTED_DOWNLOADS);
@@ -491,18 +497,19 @@ fn next_saved_id(s: &mut Shell) -> u32 {
 
 /// Saves the snapshot `text` of a page as `name` in `dir`, the download folder of its
 /// tab when the save began (`download_folder`; `None`: the default folder), where it
-/// shows as a finished download; the file is written on the downloads thread. A
-/// failure is said in a notice.
+/// shows as a finished download; the file is written on the downloads thread. `scope`
+/// is where its tab lives for plugins (`None`: no plugin learns of it). A failure is
+/// said in a notice.
 pub(in crate::shell) fn save_page_file(
     name: String,
     text: String,
-    hidden: bool,
+    scope: Option<Scope>,
     dir: Option<std::path::PathBuf>,
 ) {
     let id = with_shell(|s| {
         let id = next_saved_id(s);
-        if hidden {
-            s.hidden_saves.insert(id);
+        if let Some(scope) = scope {
+            s.save_scopes.insert(id, scope);
         }
         id
     });
@@ -537,7 +544,7 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let size = i64::try_from(size).unwrap_or(i64::MAX);
-    let hidden = with_shell(|s| s.hidden_saves.remove(&id));
+    let scope = with_shell(|s| s.save_scopes.remove(&id));
     let entry = DownloadEntry {
         id,
         name: name.clone(),
@@ -549,15 +556,14 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
         warning: None,
         control: None,
         path: path.to_path_buf(),
-        hidden,
+        scope,
         origin: None,
         session: None,
     };
     with_shell(|s| s.downloads.push(entry));
+    // Its events reach only the plugins that may know of its tab's files.
+    event_bus::note_download(id, scope);
     push_state();
-    if hidden {
-        return;
-    }
     emit(EventKind::DownloadStarted, || Event::DownloadStarted {
         download: id,
         name: Text::truncated(&name),
@@ -570,21 +576,21 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
 /// Saves a print job, rendered by CEF into the PDF at `source`, as `name` in the
 /// download folder of the tab it printed (`tab`, see `download_folder`), where it shows
 /// as a finished download. The copy runs on the downloads thread; `callback` runs once
-/// it is done, which lets CEF delete `source`. A failure is said in a notice.
+/// it is done, which lets CEF delete `source`. Plugins learn of it as of the tab's
+/// downloads (nothing of a page that is no tab). A failure is said in a notice.
 pub(in crate::shell) fn save_print_job(
     name: String,
     source: std::path::PathBuf,
     callback: PrintJobCallback,
-    hidden: bool,
     tab: Option<TabId>,
 ) {
     let (id, dir) = with_shell(|s| {
         let id = next_saved_id(s);
         s.print_jobs.insert(id, callback.clone());
-        if hidden {
-            s.hidden_saves.insert(id);
-        }
         let session = tab.and_then(|tab| s.entries.get(&tab)).map(|e| e.session);
+        if let Some(session) = session {
+            s.save_scopes.insert(id, s.containers.plugin_scope(session));
+        }
         (id, download_folder(s, session))
     });
     if let Err(e) = queue_file_job(FileJob::SavePrint {
@@ -878,7 +884,7 @@ wrap_download_handler! {
                 warning: None,
                 control: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
                 path: full,
-                hidden: true,
+                scope: None,
                 origin: ipc::events::origin_of(&CefString::from(&item.url()).to_string())
                     .filter(|o| o.starts_with("https://") || o.starts_with("http://")),
                 session: None,
@@ -888,28 +894,25 @@ wrap_download_handler! {
             // Decided when the download started (`on_before_download`), or else when it
             // is first seen: a pop-up window may be gone by then.
             let page = browser.as_deref().and_then(session_of_page);
-            let (previous, hidden) = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
+            let previous = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
                 Some(existing) => {
                     entry.warning = existing.warning.take();
-                    entry.hidden = existing.hidden;
+                    entry.scope = existing.scope;
                     entry.session = existing.session;
-                    let hidden = entry.hidden;
-                    (Some(std::mem::replace(existing, entry).state), hidden)
+                    Some(std::mem::replace(existing, entry).state)
                 }
                 None => {
                     entry.warning = s.download_warnings.remove(&entry.id);
                     let session = s.download_sessions.remove(&entry.id).or(page);
-                    entry.hidden = session.is_none_or(|session| session.private_id().is_some());
+                    entry.scope = session.map(|session| s.containers.plugin_scope(session));
                     entry.session = session;
-                    let hidden = entry.hidden;
+                    // Its events reach only the plugins that may know of its tab's files.
+                    event_bus::note_download(entry.id, entry.scope);
                     s.downloads.push(entry);
-                    (None, hidden)
+                    None
                 }
             });
             push_state();
-            if hidden {
-                return;
-            }
             if previous.is_none() {
                 emit(EventKind::DownloadStarted, || Event::DownloadStarted { download: id, name: Text::truncated(&started) });
             }
@@ -934,6 +937,7 @@ mod tests {
     use super::*;
     use ipc::request::DownloadStatus;
 
+    /// A download from a private tab when `hidden`, from an ordinary one otherwise.
     fn entry(id: u32, state: DownloadState, hidden: bool) -> DownloadEntry {
         DownloadEntry {
             id,
@@ -946,7 +950,7 @@ mod tests {
             warning: None,
             control: None,
             path: std::path::PathBuf::from(format!("/home/someone/Downloads/file-{id}.zip")),
-            hidden,
+            scope: Some(if hidden { Scope::Private } else { Scope::Open }),
             origin: Some("https://files.example.org".to_string()),
             session: Some(Session::Default),
         }
@@ -994,7 +998,7 @@ mod tests {
             entry(5, DownloadState::Canceled, false),
             long,
         ];
-        let listed = plugin_downloads(&downloads);
+        let listed = plugin_downloads(&downloads, &Reach::default());
         let summary: Vec<(u32, DownloadStatus, Option<&str>)> = listed
             .iter()
             .map(|d| (d.download, d.state, d.origin.as_ref().map(|o| o.as_str())))
@@ -1028,7 +1032,7 @@ mod tests {
                 d
             })
             .collect();
-        let listed = plugin_downloads(&longest);
+        let listed = plugin_downloads(&longest, &Reach::default());
         assert!(listed.iter().all(|d| d.origin.is_some()));
         let answer = ipc::request::Response::Downloads {
             downloads: ipc::text::List::new(listed).unwrap(),
@@ -1042,11 +1046,31 @@ mod tests {
     }
 
     #[test]
+    fn protected_containers_private_tabs_and_unplaced_pages_downloads_are_never_listed() {
+        let mut protected = entry(2, DownloadState::Done, false);
+        protected.scope = Some(Scope::Protected(5));
+        let mut unplaced = entry(4, DownloadState::Done, false);
+        unplaced.scope = None;
+        let downloads = [
+            entry(1, DownloadState::Done, false),
+            protected,
+            entry(3, DownloadState::Done, true),
+            unplaced,
+        ];
+        // Whatever the plugin holds, `tabs.private` included.
+        for private in [false, true] {
+            let listed = plugin_downloads(&downloads, &Reach { private });
+            let ids: Vec<u32> = listed.iter().map(|d| d.download).collect();
+            assert_eq!(ids, [1], "tabs.private: {private}");
+        }
+    }
+
+    #[test]
     fn only_the_newest_downloads_are_listed() {
         let many: Vec<DownloadEntry> = (0..ipc::limits::MAX_LISTED_DOWNLOADS as u32 + 5)
             .map(|id| entry(id, DownloadState::Done, false))
             .collect();
-        let listed = plugin_downloads(&many);
+        let listed = plugin_downloads(&many, &Reach::default());
         assert_eq!(listed.len(), ipc::limits::MAX_LISTED_DOWNLOADS);
         assert_eq!(listed[0].download, 5);
         assert_eq!(

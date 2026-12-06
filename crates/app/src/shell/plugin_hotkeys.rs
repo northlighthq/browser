@@ -81,10 +81,18 @@ pub(super) fn switch(plugin: &str, command: &str, on: bool) -> Result<(), String
 }
 
 /// A pressed chord the keymap gave to `plugin`'s `command`, in window `w`: runs it
-/// unless a private tab is shown and the plugin does not hold `tabs.private`. True when
-/// the key was used.
+/// unless the tab shown does not exist for the plugin (a private tab without
+/// `tabs.private`, a protected container's tab). True when the key was used.
 pub(super) fn pressed(w: WindowId, plugin: &str, command: &str) -> bool {
-    if with_shell(|s| active_tab_is_private(s, w)) && !plugin_hosts::sees_private(plugin) {
+    // A window without an active tab counts as showing a private one (fail closed).
+    let scope = with_shell(|s| {
+        s.win(w)
+            .tabs
+            .active()
+            .and_then(|id| s.entries.get(&id))
+            .map_or(Scope::Private, |e| s.containers.plugin_scope(e.session))
+    });
+    if !plugin_hosts::sees(plugin, &[scope]) {
         return false;
     }
     let ran = ipc::names::Key::new(command)

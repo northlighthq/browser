@@ -51,17 +51,18 @@ fn edit_frame(w: WindowId, target: &MenuSubject) -> Option<Frame> {
     }
 }
 
-/// Runs a plugin's command for its menu entry, about a private tab when `private`:
-/// refused unless the plugin holds `tabs.private`.
+/// Runs a plugin's command for its menu entry, about a tab of `scope` (`None`: a tab
+/// the browser does not know): refused unless the tab exists for the plugin
+/// (`plugin_hosts::sees`).
 #[cfg(target_os = "linux")]
 fn run_plugin_command(
     plugin: &str,
     command: &str,
     context: ipc::delivery::CommandContext,
-    private: bool,
+    scope: Option<Scope>,
 ) -> Result<(), String> {
-    if private && !plugin_hosts::sees_private(plugin) {
-        return Err("plugins get nothing from a private tab".to_string());
+    if !scope.is_some_and(|scope| plugin_hosts::sees(plugin, &[scope])) {
+        return Err("plugins get nothing from this tab".to_string());
     }
     plugin_hosts::run_command(plugin, command, context)
 }
@@ -71,7 +72,7 @@ fn run_plugin_command(
     _plugin: &str,
     _command: &str,
     _context: ipc::delivery::CommandContext,
-    _private: bool,
+    _scope: Option<Scope>,
 ) -> Result<(), String> {
     Err(format!(
         "plugins are not supported on {}",
@@ -144,21 +145,22 @@ pub(super) fn perform(
                 return Err("a plugin's menu entry without its plugin".to_string());
             };
             let tab_url = |id: TabId| with_shell(|s| s.entries.get(&id).map(|e| e.url.clone()));
-            // Tabs' own menus: the tab and its address. Nothing of a private tab but to
-            // a plugin holding `tabs.private`, whose entries alone its menus show;
+            // Tabs' own menus: the tab and its address. Nothing of a tab but to a
+            // plugin it exists for (a private tab to one holding `tabs.private`, a
+            // protected container's to none), whose entries alone its menus show;
             // checked again here.
-            let (offered_tab, offered_url, private) = match (page, tab) {
-                (Some(p), _) => (Some(p.tab), Some(p.page_url.clone()), p.private),
+            let (offered_tab, offered_url, scope) = match (page, tab) {
+                (Some(p), _) => (Some(p.tab), Some(p.page_url.clone()), Some(p.scope)),
                 (None, Some(id)) => (
                     Some(id),
                     tab_url(id),
                     with_shell(|s| {
                         s.entries
                             .get(&id)
-                            .is_none_or(|e| e.session.private_id().is_some())
+                            .map(|e| s.containers.plugin_scope(e.session))
                     }),
                 ),
-                _ => (None, None, false),
+                _ => (None, None, Some(Scope::Open)),
             };
             let offered = menus::Offered {
                 link_url: page.map(|p| p.link.as_str()).filter(|l| !l.is_empty()),
@@ -168,7 +170,7 @@ pub(super) fn perform(
                 image_url: page.filter(|p| p.image).map(|p| p.source.as_str()),
             };
             let context = menus::command_context(&choice.receives, &offered);
-            run_plugin_command(&choice.plugin, &choice.command, context, private)?;
+            run_plugin_command(&choice.plugin, &choice.command, context, scope)?;
         }
         MenuAction::PluginItem => {
             let (

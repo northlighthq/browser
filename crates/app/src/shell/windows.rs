@@ -319,20 +319,20 @@ pub(super) fn move_tabs_to_window(
         }
     }
     for &tab in &moved {
-        if let Some((workspace, before, public_before)) = with_shell(|s| {
+        if let Some((workspace, before, following)) = with_shell(|s| {
             let ids = s.win(to).tabs.ids();
             let at = ids.iter().position(|t| *t == tab)?;
             let before = ids.get(at + 1).copied();
             Some((
                 s.entries.get(&tab)?.workspace,
                 before,
-                s.public_before(to, before),
+                s.following(to, before),
             ))
         }) {
             let group = with_shell(|s| s.entries.get(&tab).and_then(|e| e.group));
             let about = plugins::events::About {
                 split: None,
-                public_before: Some(public_before),
+                following: Some(following),
             };
             emit_about(EventKind::TabMoved, about, || Event::TabMoved {
                 tab,
@@ -348,7 +348,7 @@ pub(super) fn move_tabs_to_window(
             EventKind::SplitClosed,
             plugins::events::About {
                 split: Some(split),
-                public_before: None,
+                following: None,
             },
             || Event::SplitClosed {},
         );

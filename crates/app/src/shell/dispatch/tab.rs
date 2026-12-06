@@ -82,7 +82,7 @@ pub(super) fn place_tab(
             if let Some(to) = with_shell(|s| s.entries.get(&id).map(|e| e.workspace)) {
                 let about = plugins::events::About {
                     split: None,
-                    public_before: Some(with_shell(|s| s.public_before(w, before))),
+                    following: Some(with_shell(|s| s.following(w, before))),
                 };
                 emit_about(EventKind::TabMoved, about, || Event::TabMoved {
                     tab: id,
@@ -154,7 +154,7 @@ pub(super) fn resize_split(w: WindowId, screen_x: Option<i32>) -> Result<(), Str
         let split = with_shell(|s| s.split_tabs(w));
         let about = plugins::events::About {
             split: Some(split),
-            public_before: None,
+            following: None,
         };
         emit_about(EventKind::SplitResized, about, || Event::SplitResized {
             // The ratio is clamped to [MIN_SPLIT, 1 - MIN_SPLIT].
@@ -181,7 +181,7 @@ pub(super) fn close_split(w: WindowId) -> Result<(), String> {
             EventKind::SplitClosed,
             plugins::events::About {
                 split: Some(split),
-                public_before: None,
+                following: None,
             },
             || Event::SplitClosed {},
         );
