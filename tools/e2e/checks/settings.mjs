@@ -11,12 +11,15 @@
 // (lib/keyboard.mjs); it leaves the active tab on Fixture One. The theme switch samples
 // the screen with ImageMagick on the isolated display, and says so when it cannot. The
 // category checks put back every switch they turn and confirm nothing that removes data.
+// `defaultsOnNewProfile` runs on the first-run checks' second profile, right after
+// "Skip" (checks/onboarding.mjs), where nothing was chosen yet.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { child, display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session } from "../lib/harness.mjs";
-import { fixturePage } from "../lib/input.mjs";
+import { centerOf, fixturePage, rightClick } from "../lib/input.mjs";
+import { chooseItem, openMenu } from "../lib/surface.mjs";
 import { keyReaches, nativeKeyboard } from "../lib/keyboard.mjs";
 
 export const settingsOverWindow = check("settings open over the window, change the search engine and the download folder", async () => {
@@ -411,6 +414,58 @@ export const importAndBackups = check("Settings › Import & backups shows the i
     await ui.eval(`document.querySelectorAll(".backups-export [role=radio]")[0].click(); true`);
     await waitFor("the passphrase fields gone", () => ui.eval(`!document.querySelector(".backups-export input[name=backup_passphrase]")`));
   } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+// Runs on the first-run checks' second profile, new and past "Skip": nothing was chosen,
+// so every item holds the default the browser sends. Leaves the settings closed and what
+// it changes at its default.
+export const defaultsOnNewProfile = check("on a new profile every setting shows its default; one changed says so and its menu resets it", async () => {
+  await command({ cmd: "set_settings_open", open: true });
+  await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+  await waitFor("the defaults", async () => (await uiState()).defaults !== null);
+  try {
+    // Every item of every category, and whether it holds its default (none for custom
+    // items, which have no single value).
+    const items = [];
+    for (const title of await listedCategories()) {
+      await openCategory(title);
+      items.push(...JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".settings-page .setting-slot")].map((s) => [s.dataset.setting, s.dataset.default ?? null]))`)));
+    }
+    if (items.length < 40) throw new Error(`only ${items.length} items: ${items.map(([key]) => key).join(", ")}`);
+    const changed = items.filter(([, atDefault]) => atDefault === "false").map(([key]) => key);
+    if (changed.length) throw new Error(`not at their default on a new profile: ${changed.join(", ")}`);
+    // A few of each kind, from each source of defaults, know theirs.
+    const known = ["general/link-tabs", "general/memory-budget", "blocking/ad-blocking", "privacy/webrtc", "appearance/density", "appearance/glass", "chromium/", "gesture-", "sites/default-"];
+    for (const key of known) {
+      const found = items.filter(([k]) => k.includes(key));
+      if (key === "general/memory-budget" && (await uiState()).settings.memoryBudgetMb === null) continue;
+      if (!found.some(([, atDefault]) => atDefault === "true")) throw new Error(`${key}: ${JSON.stringify(found)}`);
+    }
+    // A list of choices marks its default option.
+    await openCategory("General");
+    const slot = `[data-setting='general/link-tabs']`;
+    const tagged = await ui.eval(`[...document.querySelectorAll("${slot} .choice")].filter((c) => c.querySelector(".setting-default")).map((c) => c.querySelector(".setting-label").firstChild.textContent).join("|")`);
+    if (tagged !== "In a group with it") throw new Error(`the default option is marked on ${tagged || "none"}`);
+    // Changed, the item is no longer at its default, and its menu puts it back.
+    await command({ cmd: "set_link_tabs", links: "at_end" });
+    await waitFor("changed", () => ui.eval(`document.querySelector("${slot}")?.dataset.default === "false"`));
+    await rightClick(ui, await centerOf(ui, `${slot} .setting-text`));
+    const menu = await openMenu("setting");
+    await chooseItem(menu, "Reset to default");
+    await waitFor("back to the default", async () => (await uiState()).settings.linkTabs === "in_group");
+    await waitFor("shown as the default", () => ui.eval(`document.querySelector("${slot}")?.dataset.default === "true"`));
+    // A switch changed names its default.
+    await openCategory("Privacy");
+    const toggle = `[data-setting='privacy/do-not-track']`;
+    await ui.eval(`document.querySelector("${toggle} input").click(); true`);
+    const hint = await waitFor("the default named", () => ui.eval(`document.querySelector("${toggle} .setting-default-hint")?.textContent ?? null`));
+    if (hint !== "Default: Off") throw new Error(`the switch says ${hint}`);
+    await ui.eval(`document.querySelector("${toggle} input").click(); true`);
+    await waitFor("the switch back", () => ui.eval(`document.querySelector("${toggle}")?.dataset.default === "true"`));
+  } finally {
+    await command({ cmd: "set_link_tabs", links: "in_group" });
     await command({ cmd: "set_settings_open", open: false });
   }
 });

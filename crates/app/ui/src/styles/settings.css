@@ -283,6 +283,18 @@ label.setting:hover {
   line-height: 1.35;
 }
 
+/* The default option of a list of choices: a quiet tag after its label. */
+.setting-default {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--tag);
+  color: var(--text-3);
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 400;
+  vertical-align: 1px;
+}
+
 .setting-row {
   display: flex;
   align-items: center;

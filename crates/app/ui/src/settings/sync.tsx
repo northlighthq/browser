@@ -553,6 +553,7 @@ function sections(): SettingsSection[] {
         label: c.label,
         note: c.note,
         value: () => !!y()?.choices[c.key],
+        default: () => ui.defaults?.syncChoices[c.key],
         set: (on: boolean) => {
           const current = y()?.choices;
           if (current) run({ do: "set_choices", choices: { ...current, [c.key]: on } });

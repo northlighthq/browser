@@ -456,6 +456,7 @@ await runSuite([
   shutdown.restart,
   onboarding.shownAgainAfterQuit,
   onboarding.skipEnds,
+  settings.defaultsOnNewProfile,
   shutdown.windowCloseExits,
   onboarding.backToProfile,
   // Not a check: chooses a Chromium feature in settings.json while the browser is stopped.

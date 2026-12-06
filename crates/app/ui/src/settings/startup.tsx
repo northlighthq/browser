@@ -84,6 +84,7 @@ export const startupSection = (): SettingsSection => ({
         },
       ],
       value: () => ui.sessionRestore.mode,
+      default: () => ui.defaults?.restoreSession,
       set: (mode) => send({ cmd: "set_restore_mode", mode: mode as RestoreMode }),
     },
     {

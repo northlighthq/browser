@@ -153,7 +153,7 @@ body {
   --danger-fill: rgba(201, 82, 77, 0.85);
   --on-danger: #fff;
   --error: #e2716c;
-  --on-accent: #fff;
+  --on-accent: #000;
   --listen: color-mix(in srgb, var(--ui-accent) 35%, transparent);
   --bookmark: #f2b632;
   --knob: #fff;

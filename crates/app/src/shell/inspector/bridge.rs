@@ -114,7 +114,7 @@ pub(super) fn start_bridge(tab: TabId, point: Option<Point>, attempt: u32) -> Re
             port,
             token: token.clone(),
             page: entry.browser.clone(),
-            next_id: devtools::ID_OFFSET,
+            next_id: i64::from(*devtools_ids::INSPECTOR.start()),
             inspect: point,
             ..Bridge::default()
         });

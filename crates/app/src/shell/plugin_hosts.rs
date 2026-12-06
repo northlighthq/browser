@@ -1495,6 +1495,7 @@ fn ui_setting(setting: &plugins::settings::Setting, value: Option<&Value>) -> Ui
         section: setting.section.clone(),
         kind: "",
         value: value.map(Value::to_string).unwrap_or_default(),
+        default: setting.kind.default_value().to_string(),
         options: Vec::new(),
         min: None,
         max: None,

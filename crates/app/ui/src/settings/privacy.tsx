@@ -76,6 +76,7 @@ registerCategory({
           label: "Block third-party cookies",
           note: "Embedded sites cannot use cookies; some sign-ins may break. Always on in private tabs",
           value: () => privacy().block_third_party_cookies,
+          default: () => ui.defaults?.privacy.block_third_party_cookies,
           set: (block_third_party_cookies) => setPrivacy({ block_third_party_cookies }),
         },
         {
@@ -101,6 +102,7 @@ registerCategory({
           label: "Remove tracking parameters from links",
           note: "Removes fbclid, gclid and similar from links to other sites; the shield can keep them",
           value: () => privacy().strip_tracking,
+          default: () => ui.defaults?.privacy.strip_tracking,
           set: (strip_tracking) => setPrivacy({ strip_tracking }),
         },
         {
@@ -109,6 +111,7 @@ registerCategory({
           label: "Also remove campaign parameters (utm_)",
           note: () => (privacy().strip_tracking ? "They tell a site where you found a link" : "Only while tracking parameters are removed"),
           value: () => privacy().strip_campaign,
+          default: () => ui.defaults?.privacy.strip_campaign,
           set: (strip_campaign) => setPrivacy({ strip_campaign }),
         },
       ],
@@ -122,6 +125,7 @@ registerCategory({
           label: "Ask sites not to sell or share my data",
           note: "Global Privacy Control: a legal opt-out in some US states. Always on in private tabs",
           value: () => privacy().gpc,
+          default: () => ui.defaults?.privacy.gpc,
           set: (gpc) => setPrivacy({ gpc }),
         },
         {
@@ -130,6 +134,7 @@ registerCategory({
           label: "Send Do Not Track (deprecated)",
           note: "An older signal that most sites ignore. It makes the browser easier to tell apart",
           value: () => privacy().do_not_track,
+          default: () => ui.defaults?.privacy.do_not_track,
           set: (do_not_track) => setPrivacy({ do_not_track }),
         },
       ],
@@ -148,6 +153,7 @@ registerCategory({
             { value: "proxy_only", label: "Only through a proxy", note: "No address is revealed; calls without a proxy fail" },
           ],
           value: () => privacy().webrtc,
+          default: () => ui.defaults?.privacy.webrtc,
           set: (webrtc) => setPrivacy({ webrtc: webrtc as WebRtc }),
         },
       ],
@@ -161,6 +167,7 @@ registerCategory({
           label: "Download components from Google",
           note: "CRLSet and ~20 others, partly over plain HTTP; off means no CRLSet. Applies at restart",
           value: () => privacy().component_updates,
+          default: () => ui.defaults?.privacy.component_updates,
           set: (component_updates) => setPrivacy({ component_updates }),
         },
         {
@@ -169,6 +176,7 @@ registerCategory({
           label: "Check spelling",
           note: "Downloads a dictionary for each language from Google",
           value: () => privacy().spellcheck,
+          default: () => ui.defaults?.privacy.spellcheck,
           set: (spellcheck) => setPrivacy({ spellcheck }),
         },
         {
@@ -177,6 +185,7 @@ registerCategory({
           label: "Check for updates",
           note: updateCheckNote,
           value: () => updates().enabled,
+          default: () => ui.defaults?.updateCheck,
           set: (enabled) => send({ cmd: "set_update_check", enabled }),
         },
         { kind: "custom", id: "update-status", label: "Version", render: () => <UpdateStatus /> },

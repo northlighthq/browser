@@ -39,6 +39,11 @@ function parsed(setting: UiPluginSetting): unknown {
   }
 }
 
+/** The schema's default of `setting`, which the browser sends with it. */
+function fallback(setting: UiPluginSetting): unknown {
+  return JSON.parse(setting.default);
+}
+
 function set(plugin: string, key: string, value: unknown) {
   send({ cmd: "plugin_setting", plugin, key, value: JSON.stringify(value) });
 }
@@ -50,7 +55,13 @@ function settingItem(plugin: string, s: UiPluginSetting): SettingItem {
   const current = () => pluginOf(plugin)?.settings.find((x) => x.key === s.key) ?? s;
   switch (s.kind) {
     case "bool":
-      return { ...base, kind: "toggle", value: () => parsed(current()) === true, set: (on) => set(plugin, s.key, on) };
+      return {
+        ...base,
+        kind: "toggle",
+        value: () => parsed(current()) === true,
+        default: () => fallback(current()) === true,
+        set: (on) => set(plugin, s.key, on),
+      };
     case "enum":
       return {
         ...base,
@@ -58,6 +69,7 @@ function settingItem(plugin: string, s: UiPluginSetting): SettingItem {
         layout: s.options.length > 3 ? "list" : "segmented",
         options: s.options.map((o) => ({ value: o.value, label: o.label })),
         value: () => String(parsed(current()) ?? ""),
+        default: () => String(fallback(current())),
         set: (value) => set(plugin, s.key, value),
       };
     case "integer":
@@ -69,6 +81,7 @@ function settingItem(plugin: string, s: UiPluginSetting): SettingItem {
         step: s.step ?? 1,
         format: (n) => (s.unit ? `${n} ${s.unit}` : String(n)),
         value: () => Number(parsed(current()) ?? s.min ?? 0),
+        default: () => Number(fallback(current())),
         set: (n) => set(plugin, s.key, Math.round(n)),
       };
     case "list":
@@ -81,6 +94,10 @@ function settingItem(plugin: string, s: UiPluginSetting): SettingItem {
           const v = parsed(current());
           return Array.isArray(v) ? v.map(String) : [];
         },
+        default: () => {
+          const v = fallback(current());
+          return Array.isArray(v) ? v.map(String) : undefined;
+        },
         set: (items) => set(plugin, s.key, items),
       };
     default:
@@ -92,6 +109,7 @@ function settingItem(plugin: string, s: UiPluginSetting): SettingItem {
         maxLength: s.maxLength ?? (s.kind === "url" ? 2048 : 64),
         input: s.kind === "url" ? "url" : "text",
         value: () => String(parsed(current()) ?? ""),
+        default: () => String(fallback(current())),
         set: (text) => set(plugin, s.key, text),
       };
   }

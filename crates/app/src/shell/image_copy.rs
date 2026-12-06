@@ -4,8 +4,8 @@
 //! The image is fetched in the tab's request context, then three DevTools messages go
 //! to the tab: its frame tree, an isolated world in the main frame, and the script that
 //! decodes the image and writes the clipboard. Their ids run from `FIRST_MESSAGE_ID` to
-//! `LAST_MESSAGE_ID`, apart from CEF's own (which count up from 1), the PDF viewer's and
-//! the lock questions', and go out through `send_dev_tools_message`, so a message's id
+//! `LAST_MESSAGE_ID`, apart from CEF's own (which count up from 1) and every other
+//! feature's (`devtools_ids`), and go out through `send_dev_tools_message`, so a message's id
 //! is recorded before it is sent: CEF can answer inside the call. Answers are taken in
 //! a posted task. One copy runs at a time; a new one replaces it. A failure is shown to
 //! the user as a notice.
@@ -15,8 +15,8 @@ use crate::navigation::copied_image::{self, Source};
 use crate::navigation::fetch;
 
 /// First and last id of the copy's DevTools messages; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 28;
-const LAST_MESSAGE_ID: i32 = (1 << 29) - 1;
+const FIRST_MESSAGE_ID: i32 = *devtools_ids::IMAGE_COPY.start();
+const LAST_MESSAGE_ID: i32 = *devtools_ids::IMAGE_COPY.end();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {

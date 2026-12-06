@@ -12,7 +12,11 @@ kind: string,
 /**
  * The value as JSON text.
  */
-value: string, options: Array<UiSettingOption>, min: number | null, max: number | null, step: number | null, unit: string | null, maxLength: number | null, maxItems: number | null, 
+value: string, 
+/**
+ * The schema's default as JSON text.
+ */
+default: string, options: Array<UiSettingOption>, min: number | null, max: number | null, step: number | null, unit: string | null, maxLength: number | null, maxItems: number | null, 
 /**
  * A list's items: `string` or `url`.
  */

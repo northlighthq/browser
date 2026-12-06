@@ -135,6 +135,10 @@ refused, never adjusted.
 A refusal reads like `light: text-2 has a contrast of 2.10:1 against ground, below the
 4.5:1 required`.
 
+Text on the accent (link hints, drag badges) is not a token: the browser writes it
+white where white has 4.5:1 against the accent, black otherwise, so every accent gets
+readable text (`Look::on_accent` in `crates/theme/src/resolve.rs`).
+
 ## Layouts
 
 A theme may also arrange the window: `layout` in `theme.json` is a tree of regions

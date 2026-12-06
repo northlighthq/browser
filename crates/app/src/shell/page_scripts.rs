@@ -29,9 +29,9 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// First id of the content script sessions' DevTools messages; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 28;
+const FIRST_MESSAGE_ID: i32 = *devtools_ids::PAGE_SCRIPTS.start();
 /// The ids end below the PDF viewer's first one (`pdf_viewer`).
-const LAST_MESSAGE_ID: i32 = (1 << 29) - 1;
+const LAST_MESSAGE_ID: i32 = *devtools_ids::PAGE_SCRIPTS.end();
 // The range stays clear of ordinary ids and below the PDF viewer's, which starts at
 // 1 << 29.
 const _: () = assert!(
@@ -579,7 +579,9 @@ mod tests {
 
     #[test]
     fn only_answers_in_the_range_and_tracked_events_are_parsed() {
-        assert!(wanted(br#"{"id":268435456,"result":{}}"#));
+        // 3 << 27 to (1 << 29) - 1; the id below is the copied images' last.
+        assert!(wanted(br#"{"id":402653184,"result":{}}"#));
+        assert!(!wanted(br#"{"id":402653183,"result":{}}"#));
         assert!(wanted(br#"{"id":536870911,"result":{}}"#));
         assert!(!wanted(br#"{"id":536870912,"result":{}}"#));
         assert!(!wanted(br#"{"id":7,"result":{}}"#));

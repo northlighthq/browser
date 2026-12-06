@@ -28,6 +28,12 @@ pub const ORIGIN: &str = "devtools://devtools";
 /// frontend uses, so that their answers are told apart.
 pub const ID_OFFSET: i64 = 1 << 30;
 
+/// The ids the frontend may use. Its messages go to the inspected page's browser, whose
+/// observers also see the answers to the browser's own features' messages, which use
+/// ids from the end of this range up (`shell::devtools_ids`); the frontend counts up
+/// from 1, far below it.
+pub const FRONTEND_IDS: std::ops::Range<i64> = 0..1 << 22;
+
 /// The frontend's URL for a bridge listening on `port` with `token` in its path.
 pub fn frontend_url(port: u16, token: &str) -> String {
     format!("{ORIGIN}/bundled/devtools_app.html?ws=127.0.0.1:{port}/{token}")
@@ -100,7 +106,7 @@ pub struct ToPage {
 }
 
 /// Prepares a message from the frontend for the page: a JSON object with an id in
-/// `0..ID_OFFSET` and an allowed method name (`method_allowed`); anything else is
+/// [`FRONTEND_IDS`] and an allowed method name (`method_allowed`); anything else is
 /// refused. A message without a session goes to DevTools' session `session`; one naming
 /// a session (a frame or a worker DevTools attached to themselves) keeps it.
 pub fn to_page(data: &[u8], session: &str) -> Result<ToPage, Refusal> {
@@ -113,7 +119,7 @@ pub fn to_page(data: &[u8], session: &str) -> Result<ToPage, Refusal> {
     let id = message
         .get("id")
         .and_then(Value::as_i64)
-        .filter(|id| (0..ID_OFFSET).contains(id))
+        .filter(|id| FRONTEND_IDS.contains(id))
         .ok_or_else(|| refuse(None, "no id in range"))?;
     let method = message
         .get("method")
@@ -254,6 +260,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(json(out.message.as_bytes())["sessionId"], "W9");
+        // The frontend's last id is below the browser's own features' first.
+        let out = to_page(br#"{"id":4194303,"method":"DOM.enable"}"#, SESSION).unwrap();
+        assert_eq!(out.id, 4_194_303);
     }
 
     #[test]
@@ -264,6 +273,8 @@ mod tests {
             br#"{"method":"DOM.enable"}"#,
             br#"{"id":-1,"method":"DOM.enable"}"#,
             br#"{"id":1073741824,"method":"DOM.enable"}"#,
+            // The first id of the browser's own features' messages (`devtools_ids`).
+            br#"{"id":4194304,"method":"DOM.enable"}"#,
             br#"{"id":"7","method":"DOM.enable"}"#,
             br#"{"id":7.5,"method":"DOM.enable"}"#,
             br#"{"id":7}"#,

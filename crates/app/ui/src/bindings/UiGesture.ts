@@ -5,4 +5,8 @@ import type { Gesture } from "./Gesture";
 /**
  * A sidebar gesture and the action it runs (`None`: off).
  */
-export type UiGesture = { gesture: Gesture, action: Action | null, customized: boolean, };
+export type UiGesture = { gesture: Gesture, action: Action | null, customized: boolean, 
+/**
+ * What it runs until the user changes it (`None`: off).
+ */
+default: Action | null, };

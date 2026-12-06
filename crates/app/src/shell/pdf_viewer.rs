@@ -9,9 +9,9 @@
 //! session per run, never auto-attaching, so no other frame or worker of the page is
 //! touched.
 //!
-//! The messages carry ids from `FIRST_MESSAGE_ID` up, below the lock questions' range
-//! (`lock_probe`) and far above the ids CEF gives `execute_dev_tools_method` calls and
-//! the ones DevTools' frontend uses; they go out through `send_dev_tools_message`, so
+//! The messages carry ids from the viewer's range (`devtools_ids`), apart from every
+//! other feature's and from the ids CEF gives `execute_dev_tools_method` calls and the
+//! ones DevTools' frontend uses; they go out through `send_dev_tools_message`, so
 //! that an id is recorded before it is sent (CEF can answer inside the call). Answers
 //! are taken in a posted task. A failed step leaves Chromium's appearance and says why.
 
@@ -20,9 +20,9 @@ use crate::ui::pdf_viewer;
 use serde_json::{Value, json};
 
 /// First id of the viewer's DevTools messages; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 29;
-/// The ids end below the lock questions' first one (`lock_probe`).
-const LAST_MESSAGE_ID: i32 = (1 << 30) - 1;
+const FIRST_MESSAGE_ID: i32 = *devtools_ids::PDF_VIEWER.start();
+/// The ids end below the dock bridge's own (`devtools_ids`).
+const LAST_MESSAGE_ID: i32 = *devtools_ids::PDF_VIEWER.end();
 
 /// The PDF viewer a tab shows.
 pub(super) struct PdfViewer {

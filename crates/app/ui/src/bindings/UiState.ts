@@ -10,6 +10,7 @@ import type { UiBackups } from "./UiBackups";
 import type { UiCardRef } from "./UiCardRef";
 import type { UiChromium } from "./UiChromium";
 import type { UiClearNotice } from "./UiClearNotice";
+import type { UiDefaults } from "./UiDefaults";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiInstallOffer } from "./UiInstallOffer";
@@ -97,7 +98,11 @@ theme: UiTheme, suggestions: Array<UiSuggestion>,
 /**
  * The plugin whose keyword mode the address bar is in, by name.
  */
-keyword: string | null, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
+keyword: string | null, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, 
+/**
+ * The settings' defaults; only while the settings are open.
+ */
+defaults: UiDefaults | null, settingsOpen: boolean, 
 /**
  * The settings are open for the first-run flow, which the UI page shows in their
  * place until it is finished or skipped.
