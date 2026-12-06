@@ -396,6 +396,13 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | In keyword mode the typed text is never opened or searched and no search engine is asked for suggestions; Enter chooses the plugin's first row, or does nothing until it answers. A chosen row runs one of the plugin's declared commands with an empty context, or opens an `https` address the protocol checked. | Verified (no engine request: code path only, `update_suggestions`) | end to end: same check (Enter chooses the first row, the page's address is unchanged); `request::tests::suggestion_rows_have_a_key_or_an_https_address` |
 | Plugins with `omnibox.keyword` cannot use local storage, which is kept for plugins that receive no browsing data. | Verified | `ui::manifests::tests::every_capability_name_is_known_and_graded` |
 
+## Plugins and downloads (`crates/app/src/shell/handlers/download.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| `downloads_list` gives file names and origins, never paths or addresses, and never lists a download hidden from plugins. | Verified | `shell::handlers::download::tests::plugins_get_names_states_and_origins_never_paths_or_private_downloads`, `supervisor::tests::requests::the_download_list_needs_downloads_read_and_is_carried_to_the_browser` |
+| Downloads, saved pages and prints from private tabs, or from a tab the browser could not place, are hidden from plugins: neither listed nor reported in `download.*` events. | Verified (code path only) | `DownloadHandler::on_download_updated`, `list_saved_file`; no end-to-end check |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

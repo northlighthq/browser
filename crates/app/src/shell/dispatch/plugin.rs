@@ -106,6 +106,13 @@ pub(in crate::shell) fn carry(
                 Err(why) => refused(ErrorCode::NotFound, &why),
             }
         }
+        PluginRequest::DownloadsList {} => {
+            let downloads = with_shell(|s| plugin_downloads(&s.downloads));
+            match List::new(downloads) {
+                Ok(downloads) => CallResult::Ok(Response::Downloads { downloads }),
+                Err(e) => failed(format!("too many downloads for one answer: {e}")),
+            }
+        }
         PluginRequest::OmniboxSuggestions { input, rows } => {
             plugin_omnibox::answer(plugin, input, rows.into_vec());
             CallResult::Ok(Response::Done {})

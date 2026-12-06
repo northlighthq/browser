@@ -371,9 +371,11 @@ impl Supervisor {
                 }
                 carry(Carrier::Browser, request, None, &p.grants, out)
             }
-            R::TabsList { .. } | R::TabGet { .. } | R::WorkspacesList {} | R::GroupsList {} => {
-                carry(Carrier::Browser, request, None, &p.grants, out)
-            }
+            R::TabsList { .. }
+            | R::TabGet { .. }
+            | R::WorkspacesList {}
+            | R::GroupsList {}
+            | R::DownloadsList {} => carry(Carrier::Browser, request, None, &p.grants, out),
             R::TabOpen { .. } => {
                 if let Err(refused) = window(&mut r.tab_open, "10 tabs opened per minute") {
                     return refused;
@@ -478,7 +480,6 @@ impl Supervisor {
             other @ (R::EventsSet { .. }
             | R::WidgetBadge { .. }
             | R::CapabilityRequest { .. }
-            | R::DownloadsList {}
             | R::HistoryQuery { .. }
             | R::ShieldPage { .. }
             | R::PageSnapshot { .. }) => Answer(CallResult::Err(broker::not_available(&other))),

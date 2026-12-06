@@ -8,7 +8,7 @@
   "publisher": { "name": "End-to-end test" },
   "icon": "icon.png",
   "logic": { "module": "logic.js" },
-  "capabilities": { "optional": ["shield.lists", "page.rules", "page.styles", "page.scripts", "page.scripts.main", "theme.apply", "omnibox.keyword"] },
+  "capabilities": { "optional": ["shield.lists", "page.rules", "page.styles", "page.scripts", "page.scripts.main", "theme.apply", "omnibox.keyword", "downloads.read"] },
   "scopes": { "page.rules": { "sites": ["*"] } },
   "contributes": {
     "omnibox": { "keyword": "fx" },

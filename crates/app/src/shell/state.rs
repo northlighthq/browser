@@ -229,6 +229,9 @@ pub(super) struct Shell {
     pub(super) next_print: u32,
     /// Tabs whose next print job the user asked for, not the page (see `print_page`).
     pub(super) user_prints: HashSet<TabId>,
+    /// Files the browser is saving (pages, print jobs) from private tabs, by download
+    /// id: listed as downloads, never reported to plugins.
+    pub(super) hidden_saves: HashSet<u32>,
     /// Counts the pages' fullscreens, so a hint's timer from an earlier one hides
     /// nothing (see `fullscreen`).
     pub(super) fullscreen_generation: u64,

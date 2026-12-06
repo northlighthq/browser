@@ -35,6 +35,9 @@ All notable changes to this project are documented in this file. The format is b
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.
+- Plugins allowed to read downloads can list this session's downloads: file names,
+  sizes, progress and the site each came from, never where the file is saved, and
+  never downloads from private tabs.
 - Plugins can have an address-bar keyword. Type the keyword and a space and the address
   bar shows the plugin's name: what you type after it goes to that plugin alone, and
   its suggestions, marked with its name, replace the usual list. Enter chooses the
@@ -1319,6 +1322,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Plugins allowed to read downloads were told of downloads, saved pages and printed
+  PDFs from private tabs, by file name. They no longer learn of anything downloaded or
+  saved from a private tab, or from a tab the browser could not place.
 - A site that opened a file with the File System Access API shortly before the browser
   exited was still named in Chromium's `Preferences` file afterwards: Chromium wrote
   its record of the site again while shutting down, after the browser had emptied it.

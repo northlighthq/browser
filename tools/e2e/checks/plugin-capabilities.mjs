@@ -592,3 +592,40 @@ export const keywordInputReachesOnlyItsPlugin = check("a plugin's address-bar ke
   if ((await uiState()).keyword !== null || inputsSince(mark).length) throw new Error("keyword mode after revoking");
   await ok({ cmd: "suggest", input: "" });
 });
+
+export const pluginListsDownloadsButNoPrivateOnes = check("a plugin lists this session's downloads by name and origin, never a private tab's", async () => {
+  const stamp = Date.now();
+  const visible = `plugin-visible-${stamp}.txt`;
+  const hidden = `plugin-private-${stamp}.txt`;
+  const downloaded = (name) => waitFor(`${name} downloaded`, async () =>
+    (await uiState()).downloads.find((d) => d.name.endsWith(name) && d.state === "done"), 30000);
+  await grant("downloads.read", true);
+  await grant("omnibox.keyword", true);
+  try {
+    for (const [name, privately] of [[visible, false], [hidden, true]]) {
+      const opened = await openPage(`${origin}/menu.html`, privately);
+      try {
+        await ok({ cmd: "navigate", input: `${origin}/attachment?name=${name}` });
+        await downloaded(name);
+      } finally {
+        await closePage(opened);
+      }
+    }
+    // The fixture asks for the list when "list-downloads" follows its keyword.
+    const mark = stderr.length;
+    await ok({ cmd: "suggest", input: "fx list-downloads" });
+    const reply = await waitFor("the download list", () => deliveriesSince(mark)
+      .find((d) => d.d === "reply" && d.result?.ok?.res === "downloads"), 15000);
+    const listed = reply.result.ok.downloads;
+    const mine = listed.find((d) => d.name.endsWith(visible));
+    if (!mine) throw new Error(`${visible} not listed: ${JSON.stringify(listed)}`);
+    if (mine.state !== "completed" || mine.origin !== origin.toLowerCase()) throw new Error(`listed as ${JSON.stringify(mine)}`);
+    if (Object.keys(mine).sort().join() !== "download,name,origin,received,state,total") throw new Error(`fields ${JSON.stringify(mine)}`);
+    if (listed.some((d) => d.name.includes("plugin-private-"))) throw new Error(`a private tab's download listed: ${JSON.stringify(listed)}`);
+    if (JSON.stringify(listed).includes("/attachment")) throw new Error("an address was listed");
+  } finally {
+    await ok({ cmd: "suggest", input: "" });
+    await grant("omnibox.keyword", false);
+    await grant("downloads.read", false);
+  }
+});

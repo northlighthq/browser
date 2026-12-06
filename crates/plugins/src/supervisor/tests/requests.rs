@@ -1054,7 +1054,6 @@ fn requests_not_carried_out_yet_are_answered_503() {
         &[],
     );
     for request in [
-        PluginRequest::DownloadsList {},
         PluginRequest::HistoryQuery {
             text: None,
             limit: 5,
@@ -1068,6 +1067,25 @@ fn requests_not_carried_out_yet_are_answered_503() {
             Some(ErrorCode::Unavailable)
         );
     }
+}
+
+#[test]
+fn the_download_list_needs_downloads_read_and_is_carried_to_the_browser() {
+    let (mut w, host, instance) = loaded();
+    let list = || PluginRequest::DownloadsList {};
+    grant(
+        &mut w,
+        A,
+        &[Capability::TabsRead, Capability::TabsUrls],
+        &[],
+    );
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, list())),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::DownloadsRead], &[]);
+    let out = ask(&mut w, host, instance, 2, list());
+    assert_eq!(carried(&out), Some((Carrier::Browser, list())));
 }
 
 #[test]

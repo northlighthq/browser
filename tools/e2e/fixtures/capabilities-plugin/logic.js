@@ -6,7 +6,8 @@
 // can find the answer. It answers each message of its content script with
 // "pong:<path>" in the frame it came from. It answers each address-bar input after its
 // keyword with two rows: one that runs its "suggestion" command, and one that opens an
-// https address.
+// https address; the input "list-downloads" also asks for the download list, whose
+// reply it logs like every delivery.
 
 let nextCall = 1;
 const log = (text) => nl.log(1, text);
@@ -30,6 +31,7 @@ export function handle(json) {
   if (d.d === "command" && d.command === "apply-theme") {
     send({ req: "theme_apply", theme: (d.context["selection.text"] ?? "").trim() });
   }
+  if (d.d === "omnibox_input" && d.text === "list-downloads") send({ req: "downloads_list" });
   if (d.d === "omnibox_input") {
     send({
       req: "omnibox_suggestions",

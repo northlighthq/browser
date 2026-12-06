@@ -333,6 +333,7 @@ await runSuite([
     pluginCapabilities.pluginMainWorldScriptsNeedTheirOwnGrant,
     pluginCapabilities.pluginScriptsMakeFillsAsk,
     pluginCapabilities.keywordInputReachesOnlyItsPlugin,
+    pluginCapabilities.pluginListsDownloadsButNoPrivateOnes,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,
