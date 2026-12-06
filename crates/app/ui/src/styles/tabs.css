@@ -70,7 +70,7 @@
 
 /* The keyboard's place in the tab list (arrows, F6): a ring inside the row, so the
    rows' spacing and the group cards' edges stay as they are. */
-.row:focus-visible {
+.list .row:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--focus);
   color: var(--text);
