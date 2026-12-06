@@ -154,6 +154,8 @@ struct UiSettings<'a> {
     follow_system: bool,
     ad_blocking: bool,
     privacy: crate::security::privacy::Choices,
+    /// The permissions denied to every site without asking (Settings, Sites).
+    blocked_permissions: &'a [Permission],
     /// Which scam protections are on.
     scam: crate::security::scam::Choices,
     /// Whether SponsorBlock is on and what it does with each category.
@@ -604,6 +606,7 @@ fn send_state(w: WindowId) {
                 follow_system: s.follow_system,
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
+                blocked_permissions: &s.sites.blocked,
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
                 sponsorblock_stats: s.sponsorblock.stats,

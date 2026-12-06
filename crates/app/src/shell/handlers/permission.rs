@@ -108,8 +108,9 @@ enum Request {
     Ask(TabId, Vec<Permission>),
     /// Allowed without asking: every permission is remembered as allowed.
     Allow,
-    /// Denied without asking: something remembered as blocked, something the browser
-    /// cannot describe or provide, or a request from a browser that is not a tab.
+    /// Denied without asking: something remembered as blocked or blocked for every site,
+    /// something the browser cannot describe or provide, or a request from a browser
+    /// that is not a tab.
     Deny,
 }
 
@@ -141,6 +142,14 @@ fn request(tab: Option<TabId>, origin: &str, kinds: Result<Vec<Permission>, u32>
     match remembered_verdict(tab, origin, &kinds) {
         Verdict::Allow => Request::Allow,
         Verdict::Block => Request::Deny,
+        // Blocked for every site in the settings: denied without asking. A default can
+        // only deny; nothing is ever allowed without a remembered answer.
+        Verdict::Ask if blocked_by_default(&kinds) => {
+            for p in &kinds {
+                remember_permission(tab, origin, p.words(), false, true, None);
+            }
+            Request::Deny
+        }
         Verdict::Ask => Request::Ask(tab, kinds),
     }
 }

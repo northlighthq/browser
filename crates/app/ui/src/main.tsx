@@ -28,6 +28,7 @@ import "./settings/shortcuts";
 import "./plugins/settings";
 import { onPlugins } from "./plugins/installed";
 import { onImport } from "./settings/import";
+import { onSites } from "./settings/sites";
 import "./settings/plugins";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
@@ -109,6 +110,8 @@ subscribe((message) => {
     onPlugins(message);
   } else if (message.type === "import") {
     onImport(message);
+  } else if (message.type === "sites") {
+    onSites(message);
   } else if (message.type === "perform") {
     perform(message.action, message.target, message.value);
   } else if (message.type === "copy") {

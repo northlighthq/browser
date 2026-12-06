@@ -321,6 +321,12 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
                   <span class="card-done">Site data cleared</span>
                 </Show>
                 <Show when={l().clearError}>{(e) => <span class="card-problem card-done">{e()}</span>}</Show>
+                {/* Private tabs' sites are not listed in the settings: this card is their place. */}
+                <Show when={props.card.session.kind !== "private"}>
+                  <button class="button" onClick={() => send({ cmd: "sites", action: { do: "from_card", card: props.card.token } })}>
+                    Site settings
+                  </button>
+                </Show>
                 <button class="button" onClick={() => setConfirming(true)}>
                   Clear site data…
                 </button>

@@ -112,6 +112,7 @@ pub(super) fn save_settings() {
                 sponsorblock: s.sponsorblock.choices,
                 sponsorblock_stats: s.sponsorblock.stats,
                 update_check: s.updates.enabled,
+                blocked_permissions: crate::security::site_data::blocked_names(&s.sites.blocked),
                 chromium: s.chromium.clone(),
                 filter_lists: s.filter_lists.clone(),
                 scriptlets: s.scriptlets,

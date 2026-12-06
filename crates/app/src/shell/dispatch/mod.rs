@@ -418,6 +418,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             "importing from other browsers is not supported on {}",
             std::env::consts::OS
         )),
+        Command::Sites { action } => run_sites(w, action),
         Command::Backups { action } => backups::run(w, action),
         Command::Installation { action } => installation::run(w, action),
     };

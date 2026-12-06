@@ -10,6 +10,7 @@ import type { EngineId } from "./EngineId";
 import type { FilterStatus } from "./FilterStatus";
 import type { LinkTabs } from "./LinkTabs";
 import type { NewTabPosition } from "./NewTabPosition";
+import type { Permission } from "./Permission";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
@@ -21,6 +22,10 @@ import type { UiUpdates } from "./UiUpdates";
  * The settings as the UI shows them.
  */
 export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, adBlocking: boolean, privacy: Choices, 
+/**
+ * The permissions denied to every site without asking (Settings, Sites).
+ */
+blockedPermissions: Array<Permission>, 
 /**
  * Which scam protections are on.
  */

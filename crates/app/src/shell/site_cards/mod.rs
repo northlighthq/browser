@@ -441,6 +441,21 @@ pub(super) fn layout_site_card(
     Ok(())
 }
 
+/// The session of the tab lock card `token` describes, and the host of its site, while
+/// the card is open: what its "Site settings" button opens.
+pub(super) fn card_site(w: WindowId, token: u32) -> Result<(Session, String), String> {
+    with_shell(|s| {
+        let card = s
+            .win(w)
+            .card
+            .as_ref()
+            .filter(|c| c.token == token && c.open && c.kind == CardKind::Lock)?;
+        let session = s.entries.get(&card.tab)?.session;
+        Some((session, card.address.host.clone()))
+    })
+    .ok_or_else(|| format!("lock card {token} is not open"))
+}
+
 /// Marks site card `token` closed; the UI page plays its closing animation and releases
 /// the surface (or the browser does after `SURFACE_RELEASE_MS`). With `refocus` the
 /// keyboard focus goes back to where the card was opened. Everything the card held is

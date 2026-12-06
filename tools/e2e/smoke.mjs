@@ -61,6 +61,7 @@ import * as settings from "./checks/settings.mjs";
 import * as shield from "./checks/shield.mjs";
 import * as shutdown from "./checks/shutdown.mjs";
 import * as sitecards from "./checks/sitecards.mjs";
+import * as sites from "./checks/sites.mjs";
 import * as sponsorblock from "./checks/sponsorblock.mjs";
 import * as surface from "./checks/surface.mjs";
 import * as tabs from "./checks/tabs.mjs";
@@ -162,6 +163,11 @@ await runSuite([
   permissions.rememberedBlock,
   permissions.privateRemembered,
   permissions.blockedPopups,
+  sites.listsCookiesAndStorage,
+  sites.deletesOneCookie,
+  sites.deletesSiteData,
+  sites.blockAndReset,
+  sites.blockedForEverySite,
   privacy.gpcEverywhere,
   privacy.privacySettingsApply,
   privacy.privacySettingsPage,
@@ -243,6 +249,7 @@ await runSuite([
   sessions.deletedContainerData,
   sessions.containerCookies,
   sessions.workspaceContainer,
+  sites.containersApart,
   sessions.protectedContainerRefused,
   notices.placements,
   notices.questionBeforeMessage,
