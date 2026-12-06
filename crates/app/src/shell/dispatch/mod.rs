@@ -363,6 +363,14 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::UnbindShortcut { action, chord } => unbind_chord(action, chord),
         Command::SetCaretBrowsing { on } => set_caret_browsing(on),
         Command::SetCaretBrowsingAsk { ask } => set_caret_browsing_ask(ask),
+        Command::SetVimMode { on } => set_vim_mode(on),
+        Command::BindVimKeys {
+            action,
+            keys,
+            replace,
+        } => bind_vim_keys(action, keys, replace),
+        Command::UnbindVimKeys { action, keys } => unbind_vim_keys(action, keys),
+        Command::ResetVimKeys { action } => reset_vim_keys(action),
         Command::ResetShortcuts { action } => reset_shortcuts(action),
         Command::SetGesture { gesture, action } => set_gesture(gesture, action),
         Command::OpenMenu {

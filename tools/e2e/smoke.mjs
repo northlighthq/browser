@@ -298,6 +298,8 @@ await runSuite([
   keyboard.pageHints,
   keyboard.pageHintsUnderCsp,
   keyboard.uiHints,
+  keyboard.vimMode,
+  keyboard.vimSettings,
   // Plugin hosts exist on Linux only.
   ...(process.platform === "win32" ? [] : [
     plugins.nothingWithoutAGrant,

@@ -75,6 +75,13 @@ pub(super) struct LinkHints {
     _observer: Option<Registration>,
 }
 
+impl LinkHints {
+    /// The window the labels are shown in.
+    pub(super) fn window(&self) -> WindowId {
+        self.window
+    }
+}
+
 /// The hint hotkeys: starts a session in window `w`, or ends the one shown there.
 pub(super) fn toggle_hints(w: WindowId, new_tab: bool) -> Result<(), String> {
     if with_shell(|s| s.link_hints.as_ref().is_some_and(|h| h.window == w)) {

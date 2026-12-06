@@ -2,6 +2,7 @@
 //! user records in the settings (see `keymap`).
 
 use super::*;
+use crate::input::vim::Scroll;
 
 /// An action's hotkeys as the settings show them.
 #[derive(Serialize)]
@@ -34,6 +35,22 @@ pub(super) struct UiShortcutNotice {
     reason: Option<String>,
 }
 
+impl UiShortcutNotice {
+    pub(super) fn new(
+        action: actions::Action,
+        chord: String,
+        conflict: Option<actions::Action>,
+        reason: Option<String>,
+    ) -> Self {
+        Self {
+            action,
+            chord,
+            conflict,
+            reason,
+        }
+    }
+}
+
 /// Runs a bindable action. The clipboard action needs the text a gesture supplies
 /// (`Command::Gesture`) and is refused here.
 /// F11: the window fills the screen or gets its size back. A page that has the window
@@ -59,6 +76,9 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
         actions::Action::ZoomIn | actions::Action::ZoomOut | actions::Action::ZoomReset
     ) {
         leave_fullscreen(w);
+    }
+    if let Some(scroll) = Scroll::of(action) {
+        return vim_scroll(w, scroll);
     }
     match (action, action.command()) {
         (_, Some(command)) => {
@@ -110,6 +130,7 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
         (actions::Action::ToggleCaretBrowsing, None) => toggle_caret_browsing(w),
         (actions::Action::ShowHints, None) => toggle_hints(w, false),
         (actions::Action::ShowHintsNewTab, None) => toggle_hints(w, true),
+        (actions::Action::PassKeysToPage, None) => enter_insert(w),
         (other, None) => Err(format!(
             "cannot run {other:?} without a gesture: it needs the clipboard"
         )),

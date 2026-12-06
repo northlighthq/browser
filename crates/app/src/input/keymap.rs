@@ -827,7 +827,7 @@ impl Keymap {
 }
 
 /// A value from the profile, quoted and cut short for a warning.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let cut: String = text.chars().take(MAX_CHORD_TEXT).collect();
     if cut.len() < text.len() {
         format!("{cut:?}...")
@@ -836,7 +836,7 @@ fn shown(text: &str) -> String {
     }
 }
 
-fn action_name(action: Action) -> String {
+pub(crate) fn action_name(action: Action) -> String {
     match serde_json::to_value(action) {
         Ok(serde_json::Value::String(name)) => name,
         // Unit variants always serialize to their name (see the `actions` tests).
@@ -844,7 +844,7 @@ fn action_name(action: Action) -> String {
     }
 }
 
-fn action_from_name(name: &str) -> Option<Action> {
+pub(crate) fn action_from_name(name: &str) -> Option<Action> {
     serde_json::from_value(serde_json::Value::String(name.to_string())).ok()
 }
 

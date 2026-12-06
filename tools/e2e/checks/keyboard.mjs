@@ -1,6 +1,6 @@
 // Keyboard navigation: F6 between the window's regions, the tab list with the arrow
 // keys, Escape giving the page the focus back, caret browsing, link hints in pages and
-// in the interface.
+// in the interface, Vim mode (which these checks leave off, with its default keys).
 //
 // Order: after the focus checks, which leave a tab of the default session active with
 // the settings closed. These checks need the isolated display and xdotool
@@ -320,4 +320,102 @@ export const uiHints = check("link hints reach the interface: a tab's label show
     first.close();
     second.close();
   }
+});
+
+/** Presses `key` and waits until the page's scroll position satisfies `ok`. */
+const scrollsTo = async (keyboard, page, key, what, ok) => {
+  keyboard.press(key);
+  await waitFor(`${what} after ${key}`, async () => ok(await page.eval("scrollY")), 5000).catch(async () => {
+    throw new Error(`after ${key} the page is at ${await page.eval("scrollY")}, not ${what}`);
+  });
+};
+
+/** Presses `key` and checks that the page did not scroll. */
+const staysAt = async (keyboard, page, key, why) => {
+  const before = await page.eval("scrollY");
+  keyboard.press(key);
+  await sleep(500);
+  const after = await page.eval("scrollY");
+  if (after !== before) throw new Error(`${key} scrolled the page from ${before} to ${after} ${why}`);
+};
+
+export const vimMode = check("Vim mode is off by default; on, its keys scroll pages, except in fields, in insert mode or when the page takes the key", async () => {
+  const keyboard = nativeKeyboard();
+  if ((await uiState()).settings.vimMode) throw new Error("Vim mode is on before the check");
+  const page = await openPage("/keys.html", "Fixture Keys");
+  const tab = (await uiState()).active;
+  try {
+    await focusPage(page);
+    await staysAt(keyboard, page, "j", "with Vim mode off");
+    await command({ cmd: "set_vim_mode", on: true });
+    await waitFor("Vim mode on", async () => (await uiState()).settings.vimMode);
+    await scrollsTo(keyboard, page, "j", "a line down", (y) => y >= 50);
+    await scrollsTo(keyboard, page, "shift+g", "the bottom", (y) => y > 3000);
+    keyboard.press("g");
+    await scrollsTo(keyboard, page, "g", "the top", (y) => y === 0);
+    const half = await page.eval("innerHeight / 2");
+    await scrollsTo(keyboard, page, "d", "half a page down", (y) => Math.abs(y - half) <= 2);
+    await scrollsTo(keyboard, page, "u", "the top again", (y) => y === 0);
+    // A key the page takes is the page's.
+    await page.eval(`addEventListener("keydown", (e) => { if (window.blockJ && e.key === "j") e.preventDefault(); }); window.blockJ = true`);
+    await staysAt(keyboard, page, "j", "though the page took the key");
+    await page.eval("window.blockJ = false");
+    // In a field, keys type.
+    await page.eval(`document.querySelector("#field").focus()`);
+    await staysAt(keyboard, page, "j", "while typing in a field");
+    const typed = await page.eval(`document.querySelector("#field").value`);
+    if (typed !== "j") throw new Error(`the field holds ${JSON.stringify(typed)}, not "j"`);
+    await page.eval("document.activeElement.blur()");
+    // Insert mode: i passes keys to the page until Escape.
+    keyboard.press("i");
+    await waitFor("insert mode in the status", () => ui.eval(`document.querySelector(".status")?.textContent.startsWith("Insert mode") ?? false`), 3000);
+    await staysAt(keyboard, page, "j", "in insert mode");
+    keyboard.press("Escape");
+    await scrollsTo(keyboard, page, "j", "a line down after Escape", (y) => y >= 50);
+    // f shows link hints.
+    keyboard.press("f");
+    await waitFor("link hints from f", () => page.eval(`!!document.querySelector("link-hints")`));
+    keyboard.press("Escape");
+    await noTrace(page);
+  } finally {
+    await command({ cmd: "set_vim_mode", on: false });
+    await command({ cmd: "close_tab", id: tab });
+    page.close();
+  }
+});
+
+export const vimSettings = check("Vim keys are shown and changed in Settings, Shortcuts, with clashes reported", async () => {
+  const row = (label) =>
+    `[...document.querySelectorAll(".shortcut")].find((r) => r.closest("section")?.textContent.includes("Vim mode") && r.querySelector(".setting-label")?.textContent === ${JSON.stringify(label)})`;
+  const add = (label, keys) =>
+    ui.eval(`(async () => {
+      ${row(label)}.querySelector(".chord-add").click();
+      await new Promise((r) => setTimeout(r, 50));
+      const input = ${row(label)}.querySelector(".vim-keys-input");
+      input.value = ${JSON.stringify(keys)};
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      return true;
+    })()`);
+  const keysOf = async (action) => (await uiState()).vimKeys.find((k) => k.action === action)?.chords ?? [];
+  await command({ cmd: "set_settings_open", open: true });
+  try {
+    await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Shortcuts")).click(), 1`);
+    await waitFor("the Vim rows", () => ui.eval(`${row("Scroll down")}?.querySelector("kbd.vim-keys")?.textContent === "j"`));
+    await add("Scroll down", "e");
+    await waitFor("e bound", async () => (await keysOf("scroll_down")).includes("e"));
+    // k is Scroll up's: the row says so and offers to replace it.
+    await add("Scroll down", "k");
+    const notice = await waitFor("the clash", async () => (await uiState()).vimNotice);
+    if (notice.conflict !== "scroll_up" || notice.chord !== "k") throw new Error(`notice ${JSON.stringify(notice)}`);
+    const shown = await waitFor("the clash shown", () => ui.eval(`${row("Scroll down")}.querySelector(".shortcut-notice")?.textContent ?? false`));
+    if (!shown.includes("Scroll up")) throw new Error(`the row says ${JSON.stringify(shown)}`);
+    // Keys that are no Vim keys are refused.
+    await add("Scroll down", " ");
+    await waitFor("the refusal", async () => (await uiState()).vimNotice?.reason?.includes("not a Vim key"));
+  } finally {
+    await command({ cmd: "reset_vim_keys", action: null });
+    await command({ cmd: "set_settings_open", open: false });
+  }
+  if ((await keysOf("scroll_down")).join() !== "j") throw new Error("Restore all did not bring j back");
 });

@@ -134,6 +134,8 @@ pub(super) fn save_settings() {
                 gestures: s.gestures.saved(),
                 caret_browsing: s.caret_browsing,
                 caret_browsing_ask: s.caret_browsing_ask,
+                vim_mode: s.vim_mode,
+                vim_keys: s.vim.saved(),
                 replacements: s.consent.enabled(),
                 replaced_pieces: s.consent.saved(),
                 plugin_widgets: plugin_widgets::saved_placements(),

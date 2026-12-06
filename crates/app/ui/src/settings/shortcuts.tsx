@@ -74,6 +74,13 @@ export const ACTION_LABELS: Record<Action, string> = {
   toggle_caret_browsing: "Caret browsing on or off",
   show_hints: "Show link hints",
   show_hints_new_tab: "Show link hints, opening links in a new tab",
+  scroll_down: "Scroll down",
+  scroll_up: "Scroll up",
+  scroll_half_page_down: "Scroll half a page down",
+  scroll_half_page_up: "Scroll half a page up",
+  scroll_to_top: "Scroll to the top",
+  scroll_to_bottom: "Scroll to the bottom",
+  pass_keys_to_page: "Insert mode: keys go to the page",
 };
 
 /** Shortcut groups; `folded` actions are alike and shown behind one row. */
@@ -107,7 +114,12 @@ const GROUPS: { title: string; actions: Action[]; folded?: { label: string; acti
     },
   },
   { title: "Interface", actions: ["new_window", "quit", "toggle_compact", "toggle_fullscreen", "open_settings", "toggle_dev_tools", "lock_everything"] },
-  { title: "Keyboard navigation", actions: ["focus_next_region", "focus_previous_region", "toggle_caret_browsing", "show_hints", "show_hints_new_tab"] },
+  { title: "Keyboard navigation", actions: ["focus_next_region", "focus_previous_region", "toggle_caret_browsing", "show_hints", "show_hints_new_tab"],
+    folded: {
+      label: "Scrolling and insert mode",
+      actions: ["scroll_down", "scroll_up", "scroll_half_page_down", "scroll_half_page_up", "scroll_to_top", "scroll_to_bottom", "pass_keys_to_page"],
+    },
+  },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [
@@ -250,6 +262,123 @@ function ShortcutRow(props: { action: Action }) {
   );
 }
 
+/**
+ * An action's Vim keys (`vim.rs`): plain characters, typed into a small field rather
+ * than recorded by the browser, since this page sees them as text. The browser checks
+ * them and reports a clash, which this row offers to resolve.
+ */
+function VimRow(props: { action: Action }) {
+  const entry = createMemo(() => ui.vimKeys.find((s) => s.action === props.action));
+  const [adding, setAdding] = createSignal(false);
+  const [dismissed, setDismissed] = createSignal<unknown>(null);
+  const notice = () => (ui.vimNotice?.action === props.action && ui.vimNotice !== dismissed() ? ui.vimNotice : null);
+  const label = ACTION_LABELS[props.action];
+  const add = (input: HTMLInputElement) => {
+    const keys = input.value;
+    setAdding(false);
+    if (keys) send({ cmd: "bind_vim_keys", action: props.action, keys, replace: false });
+  };
+  return (
+    <div class="setting shortcut">
+      <span class="setting-text">
+        <span class="setting-label">{label}</span>
+        <Show when={entry()?.customized}>
+          <span class="setting-note">Changed</span>
+        </Show>
+      </span>
+      <div class="chords">
+        <For each={entry()?.chords ?? []}>
+          {(keys) => (
+            <span class="chord" title={keys}>
+              <kbd class="vim-keys">{keys}</kbd>
+              <button
+                class="chord-remove"
+                title={`Remove ${keys}`}
+                aria-label={`Remove ${keys} from ${label}`}
+                onClick={() => send({ cmd: "unbind_vim_keys", action: props.action, keys })}
+              >
+                <CloseIcon size={9} />
+              </button>
+            </span>
+          )}
+        </For>
+        <Show
+          when={adding()}
+          fallback={
+            <button class="chord-add" title="Add Vim keys" aria-label={`Add Vim keys for ${label}`} onClick={() => setAdding(true)}>
+              <PlusIcon />
+            </button>
+          }
+        >
+          <input
+            ref={(el) => queueMicrotask(() => el.focus())}
+            class="vim-keys-input"
+            maxLength={2}
+            spellcheck={false}
+            autocomplete="off"
+            placeholder="keys"
+            aria-label={`Vim keys for ${label}: one or two keys, then Enter`}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") add(e.currentTarget);
+              else if (e.key === "Escape") {
+                e.stopPropagation();
+                setAdding(false);
+              }
+            }}
+            onBlur={() => setAdding(false)}
+          />
+        </Show>
+        <Show when={entry()?.customized}>
+          <button class="button small" onClick={() => send({ cmd: "reset_vim_keys", action: props.action })}>
+            Reset
+          </button>
+        </Show>
+      </div>
+      <Show when={notice()} keyed>
+        {(n) => (
+          <div class="shortcut-notice" role="status">
+            <Show
+              when={n.conflict}
+              fallback={
+                <>
+                  <span>{n.reason}</span>
+                  <button class="button small" onClick={() => setDismissed(n)}>
+                    OK
+                  </button>
+                </>
+              }
+            >
+              {(other) => (
+                <>
+                  <span>
+                    {n.chord} clashes with <b>{ACTION_LABELS[other()]}</b>
+                  </span>
+                  <button class="button small primary" onClick={() => send({ cmd: "bind_vim_keys", action: n.action, keys: n.chord, replace: true })}>
+                    Replace
+                  </button>
+                  <button class="button small" onClick={() => setDismissed(n)}>
+                    Cancel
+                  </button>
+                </>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+function vimItem(action: Action): SettingItem {
+  return {
+    kind: "custom",
+    id: `vim-${action}`,
+    label: ACTION_LABELS[action],
+    note: () => ui.vimKeys.find((s) => s.action === action)?.chords.join(" ") ?? "",
+    render: () => <VimRow action={action} />,
+  };
+}
+
 function gestureItem(g: (typeof GESTURES)[number]): SettingItem {
   const current = () => ui.gestures.find((x) => x.gesture === g.gesture)?.action ?? null;
   return {
@@ -346,6 +475,35 @@ registerCategory({
           label: "Ask before F7 turns caret browsing on",
           value: () => ui.settings.caretBrowsingAsk,
           set: (ask) => send({ cmd: "set_caret_browsing_ask", ask }),
+        },
+      ],
+    },
+    {
+      title: "Vim mode",
+      items: [
+        {
+          kind: "toggle",
+          id: "vim-mode",
+          label: "Vim mode",
+          note: "Single keys act in pages, as in Vimium: never while typing in a field, and only keys the page leaves. i sends keys to the page until Escape",
+          value: () => ui.settings.vimMode,
+          set: (on) => send({ cmd: "set_vim_mode", on }),
+        },
+        ...ui.vimKeys.map((k) => vimItem(k.action)),
+        {
+          kind: "custom",
+          id: "vim-reset",
+          label: "Restore default Vim keys",
+          render: () => (
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">Restore default Vim keys</span>
+              </span>
+              <button class="button" disabled={!ui.vimKeys.some((k) => k.customized)} onClick={() => send({ cmd: "reset_vim_keys", action: null })}>
+                Restore all
+              </button>
+            </div>
+          ),
         },
       ],
     },

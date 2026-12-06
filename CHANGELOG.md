@@ -28,6 +28,12 @@ All notable changes to this project are documented in this file. The format is b
   the theme's accent, follow reduced motion and are announced to screen readers. A
   second action, without a default shortcut, always opens links in a new tab. Pages
   cannot see or change the labels, which leave nothing behind in the page.
+- Vim mode, off by default (Settings › Shortcuts): j and k scroll a line, d and u half
+  a page, gg and G to the top and bottom, H and L go back and forward, J and K show
+  the previous and next tab, f and F show link hints, / finds, x closes the tab, o
+  focuses the address bar and t opens a tab. Keys never act while typing in a field,
+  while a page is fullscreen, or when the page handles the key itself; i passes every
+  key to the page until Escape. Each key can be changed or removed in the settings.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.

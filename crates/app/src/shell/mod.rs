@@ -176,6 +176,7 @@ mod privacy;
 mod session_restore;
 mod shortcuts;
 mod sponsorblock;
+mod vim_mode;
 pub(crate) use sponsorblock::renderer_switch as sponsorblock_renderer_switch;
 mod suggestions;
 mod update_check;
@@ -184,6 +185,7 @@ use chromium::*;
 use focus_regions::*;
 pub use installation::InstallLaunch;
 use link_hints::*;
+use vim_mode::*;
 // Snapshots, export and import of the profile's state.
 mod backups;
 pub use backups::finish_backups;
@@ -360,6 +362,7 @@ pub fn open(
         s.gestures = Gestures::restore(&prefs.gestures).0;
         s.caret_browsing = prefs.caret_browsing;
         s.caret_browsing_ask = prefs.caret_browsing_ask;
+        restore_vim(s, &prefs);
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;

@@ -700,6 +700,26 @@ pub enum Command {
     SetCaretBrowsingAsk {
         ask: bool,
     },
+    /// Turns Vim mode on or off (see `vim`).
+    SetVimMode {
+        on: bool,
+    },
+    /// Binds Vim keys `keys` (one or two characters) to `action`; with `replace`, takes
+    /// them from the action that has them.
+    BindVimKeys {
+        action: Action,
+        keys: String,
+        replace: bool,
+    },
+    /// Removes Vim keys `keys` from `action`.
+    UnbindVimKeys {
+        action: Action,
+        keys: String,
+    },
+    /// Restores the default Vim keys of `action`, or of every action.
+    ResetVimKeys {
+        action: Option<Action>,
+    },
     /// Removes `chord` from `action`.
     UnbindShortcut {
         action: Action,
@@ -1436,6 +1456,10 @@ pub fn announced(command: &Command) -> Announced {
         | Command::BindShortcut { .. }
         | Command::SetCaretBrowsing { .. }
         | Command::SetCaretBrowsingAsk { .. }
+        | Command::SetVimMode { .. }
+        | Command::BindVimKeys { .. }
+        | Command::UnbindVimKeys { .. }
+        | Command::ResetVimKeys { .. }
         | Command::UnbindShortcut { .. }
         | Command::ResetShortcuts { .. }
         | Command::SetGesture { .. } => Emits(&[K::SettingsChanged]),
@@ -2382,6 +2406,17 @@ mod tests {
             Command::RecordShortcut { action: None },
             Command::SetCaretBrowsing { on: true },
             Command::SetCaretBrowsingAsk { ask: false },
+            Command::SetVimMode { on: true },
+            Command::BindVimKeys {
+                action: Action::Reload,
+                keys: "r".into(),
+                replace: false,
+            },
+            Command::UnbindVimKeys {
+                action: Action::ScrollDown,
+                keys: "j".into(),
+            },
+            Command::ResetVimKeys { action: None },
             Command::BindShortcut {
                 action: Action::Reload,
                 chord: "F7".into(),

@@ -117,11 +117,25 @@ pub enum Action {
     ShowHints,
     /// The same, but a chosen link opens in a new tab.
     ShowHintsNewTab,
+    /// Scrolls the page a line down (see `vim`).
+    ScrollDown,
+    /// Scrolls the page a line up.
+    ScrollUp,
+    /// Scrolls the page half its height down.
+    ScrollHalfPageDown,
+    /// Scrolls the page half its height up.
+    ScrollHalfPageUp,
+    /// Scrolls to the top of the page.
+    ScrollToTop,
+    /// Scrolls to the bottom of the page.
+    ScrollToBottom,
+    /// Vim mode's insert mode: keys go to the page until Escape.
+    PassKeysToPage,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 59] = [
+    pub const ALL: [Action; 66] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -181,6 +195,13 @@ impl Action {
         Action::ToggleCaretBrowsing,
         Action::ShowHints,
         Action::ShowHintsNewTab,
+        Action::ScrollDown,
+        Action::ScrollUp,
+        Action::ScrollHalfPageDown,
+        Action::ScrollHalfPageUp,
+        Action::ScrollToTop,
+        Action::ScrollToBottom,
+        Action::PassKeysToPage,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -255,7 +276,14 @@ impl Action {
             | Action::FocusPreviousRegion
             | Action::ToggleCaretBrowsing
             | Action::ShowHints
-            | Action::ShowHintsNewTab => None,
+            | Action::ShowHintsNewTab
+            | Action::ScrollDown
+            | Action::ScrollUp
+            | Action::ScrollHalfPageDown
+            | Action::ScrollHalfPageUp
+            | Action::ScrollToTop
+            | Action::ScrollToBottom
+            | Action::PassKeysToPage => None,
         }
     }
 
@@ -320,6 +348,13 @@ mod tests {
                     | Action::ToggleCaretBrowsing
                     | Action::ShowHints
                     | Action::ShowHintsNewTab
+                    | Action::ScrollDown
+                    | Action::ScrollUp
+                    | Action::ScrollHalfPageDown
+                    | Action::ScrollHalfPageUp
+                    | Action::ScrollToTop
+                    | Action::ScrollToBottom
+                    | Action::PassKeysToPage
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

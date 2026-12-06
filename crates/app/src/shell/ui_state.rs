@@ -92,6 +92,10 @@ struct UiState<'a> {
     /// The action waiting for a new shortcut (`Command::RecordShortcut`).
     recording: Option<actions::Action>,
     shortcut_notice: Option<UiShortcutNotice>,
+    /// The actions Vim mode can run, with their keys (in `chords`; see `vim_mode`):
+    /// those with default keys and any the user gave keys.
+    vim_keys: Vec<UiShortcut>,
+    vim_notice: Option<UiShortcutNotice>,
     /// Blocking in the active tab.
     shield: UiShield,
     /// The context menu on screen.
@@ -181,6 +185,8 @@ struct UiSettings<'a> {
     /// Caret browsing is on, and whether F7 asks before turning it on (`caret`).
     caret_browsing: bool,
     caret_browsing_ask: bool,
+    /// Vim mode is on (`vim_mode`).
+    vim_mode: bool,
     dock_side: DockSide,
     /// The appearance controls' choices; `None` where the theme editor set values no
     /// choice of the control gives.
@@ -625,6 +631,7 @@ fn send_state(w: WindowId) {
                 address_colours: s.address_colours,
                 caret_browsing: s.caret_browsing,
                 caret_browsing_ask: s.caret_browsing_ask,
+                vim_mode: s.vim_mode,
                 dock_side: s.win(w).dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,
@@ -668,6 +675,20 @@ fn send_state(w: WindowId) {
                 .collect(),
             recording: s.recording,
             shortcut_notice: s.shortcut_notice.clone(),
+            vim_keys: actions::Action::ALL
+                .into_iter()
+                .filter(|&a| {
+                    a.bindable_to_keys()
+                        && (crate::input::vim::default_actions().contains(&a)
+                            || !s.vim.keys(a).is_empty())
+                })
+                .map(|action| UiShortcut {
+                    action,
+                    chords: s.vim.keys(action),
+                    customized: s.vim.is_customized(action),
+                })
+                .collect(),
+            vim_notice: s.vim_notice.clone(),
             shield: {
                 let site = current.and_then(|e| shield::site(&e.url));
                 UiShield {

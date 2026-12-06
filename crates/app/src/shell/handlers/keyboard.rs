@@ -112,6 +112,13 @@ wrap_keyboard_handler! {
                     1
                 }
                 None => {
+                    // A Vim key: the page hears it first, as for `PAGE_FIRST`, and
+                    // `on_key_event` runs it if the page left it (see `vim_mode`).
+                    if vim_may_take(w, browser.as_deref(), event)
+                        && let Some(shortcut) = is_keyboard_shortcut
+                    {
+                        *shortcut = 1;
+                    }
                     // Typing into a page's form: protect the tab from being discarded.
                     if event.focus_on_editable_field == 1 {
                         mark_tab(browser, |e| e.user_input = true);
@@ -139,7 +146,8 @@ wrap_keyboard_handler! {
                     post_action(w, action);
                     1
                 }
-                _ => 0,
+                Some(_) => 0,
+                None => i32::from(vim_key(w, browser.as_deref(), event)),
             }
         }
     }

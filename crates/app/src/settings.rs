@@ -7,6 +7,7 @@
 
 use crate::developer::dock::{self, DockSide};
 use crate::input::keymap::{Gestures, Keymap};
+use crate::input::vim::VimMap;
 use crate::navigation::bookmarks::{self, Bookmark};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::security::shield::lists::FilterList;
@@ -72,6 +73,11 @@ pub struct Settings {
     pub caret_browsing: bool,
     /// F7 asks before it turns caret browsing on, until the user says not to.
     pub caret_browsing_ask: bool,
+    /// Vim mode: single keys (`j`, `gg`) run actions in pages (see `input::vim`).
+    pub vim_mode: bool,
+    /// The user's Vim keys by action name, replacing that action's defaults
+    /// (`"reload": ["r"]`), validated by `vim::VimMap::restore`.
+    pub vim_keys: BTreeMap<String, Vec<String>>,
     /// Names, colours and keyring ids of the containers, but nothing of what they hold
     /// (see `session::Container`).
     pub containers: Vec<Container>,
@@ -222,6 +228,8 @@ impl Default for Settings {
             gestures: BTreeMap::new(),
             caret_browsing: false,
             caret_browsing_ask: true,
+            vim_mode: false,
+            vim_keys: BTreeMap::new(),
         }
     }
 }
@@ -336,6 +344,9 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        let (vim, vim_warnings) = VimMap::restore(&self.vim_keys);
+        warnings.extend(vim_warnings);
+        self.vim_keys = vim.saved();
         let (chromium, chromium_warnings) = crate::system::flags::restore(&self.chromium);
         warnings.extend(chromium_warnings);
         self.chromium = chromium;
@@ -588,6 +599,21 @@ mod tests {
         // Scriptlets download uBlock Origin's code: only after the user turns them on.
         assert!(!Settings::default().scriptlets);
         assert!(!parse("{}").unwrap().scriptlets);
+    }
+
+    #[test]
+    fn vim_mode_is_off_by_default_and_bad_vim_keys_are_dropped() {
+        assert!(!Settings::default().vim_mode);
+        assert!(!parse("{}").unwrap().vim_mode);
+        let clean = parse(r#"{"vim_mode":true,"vim_keys":{"reload":["r","\t"],"no_such":["q"]}}"#)
+            .unwrap()
+            .sanitized();
+        assert!(clean.0.vim_mode);
+        assert_eq!(
+            clean.0.vim_keys,
+            [("reload".to_string(), vec!["r".to_string()])].into()
+        );
+        assert_eq!(clean.1.len(), 2, "{:?}", clean.1);
     }
 
     #[test]
@@ -1017,6 +1043,8 @@ mod tests {
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
             caret_browsing: true,
             caret_browsing_ask: false,
+            vim_mode: true,
+            vim_keys: [("reload".to_string(), vec!["r".to_string()])].into(),
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));

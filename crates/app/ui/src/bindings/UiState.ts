@@ -137,6 +137,11 @@ shortcuts: Array<UiShortcut>, gestures: Array<UiGesture>,
  */
 recording: Action | null, shortcutNotice: UiShortcutNotice | null, 
 /**
+ * The actions Vim mode can run, with their keys (in `chords`; see `vim_mode`):
+ * those with default keys and any the user gave keys.
+ */
+vimKeys: Array<UiShortcut>, vimNotice: UiShortcutNotice | null, 
+/**
  * Blocking in the active tab.
  */
 shield: UiShield, 

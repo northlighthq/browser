@@ -60,7 +60,11 @@ addressColours: boolean,
 /**
  * Caret browsing is on, and whether F7 asks before turning it on (`caret`).
  */
-caretBrowsing: boolean, caretBrowsingAsk: boolean, dockSide: DockSide, 
+caretBrowsing: boolean, caretBrowsingAsk: boolean, 
+/**
+ * Vim mode is on (`vim_mode`).
+ */
+vimMode: boolean, dockSide: DockSide, 
 /**
  * The appearance controls' choices; `None` where the theme editor set values no
  * choice of the control gives.

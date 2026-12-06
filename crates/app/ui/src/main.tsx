@@ -68,6 +68,9 @@ createRoot(() =>
   }),
 );
 
+/** The status line while Vim mode's insert mode lasts. */
+const INSERT_MODE = "Insert mode: keys go to the page. Escape leaves it";
+
 subscribe((message) => {
   if (message.type === "state") {
     globalThis.state = message;
@@ -144,6 +147,10 @@ subscribe((message) => {
     endHints();
   } else if (message.type === "hints-none") {
     noHints();
+  } else if (message.type === "vim-insert") {
+    // Vim mode's insert mode, in the status line while it lasts.
+    if (message.on) setStatus(INSERT_MODE);
+    else setStatus((now) => (now === INSERT_MODE ? "" : now));
   } else {
     requestAddressFocus();
   }
