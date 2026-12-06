@@ -955,7 +955,9 @@ let a human decide (for example a separate `style:` commit).
   crate. Preferences reach Alloy-style views (renderer preferences included).
 - **cef-rs defaults are not CEF's defaults:** trait methods return `Default::default()`.
   `can_download` then cancels every download and `on_before_resource_load` returns
-  `ReturnValue` 0, which is `CANCEL`. Return explicit values.
+  `ReturnValue` 0, which is `CANCEL`. Return explicit values. Unhandled
+  `on_already_running_app_relaunch` (a second start on the profile) makes CEF open a
+  Chrome-style window with Chrome's new tab page.
 - **The Chrome Web Store reaches Chromium's installer:** even with
   `--disable-extensions`, Chromium gives pages of `https://chromewebstore.google.com`
   `chrome.webstorePrivate` and `chrome.management`; with them "Add to Chrome" opens

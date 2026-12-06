@@ -487,7 +487,9 @@ const CHURN: &str = r#"
 
 #[test]
 fn an_unloaded_instance_frees_its_engine_and_the_host_keeps_serving() {
-    let mut host = loaded("unload", &on_delivery(CHURN));
+    // A deadline the churn cannot reach on a loaded machine: past it, the invocation is
+    // a fuel trap, reported after the log line and before the pong this test waits for.
+    let mut host = loaded_with("unload", &on_delivery(CHURN), 10 * PATIENT_FUEL);
     host.send(&deliver(TIMER), None);
     assert_eq!(log(&mut host), "churned 1048576");
     host.send(

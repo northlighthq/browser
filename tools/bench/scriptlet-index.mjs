@@ -21,6 +21,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { DEVTOOLS_PORT_SWITCH, ownEndpoint } from "../e2e/lib/devtools-endpoint.mjs";
 
 const argv = process.argv.slice(2);
 const opts = Object.fromEntries(argv.reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1]]] : acc), []));
@@ -119,13 +120,13 @@ async function measure(mode, tabs) {
   mkdirSync(join(profile, "filter-lists"));
   for (const file of Object.values(LISTS)) copyFileSync(join(listsDir, file), join(profile, "filter-lists", file));
   writeFileSync(join(profile, "settings.json"), JSON.stringify({ onboarded: true, scriptlets: mode === "on", filter_lists: Object.keys(LISTS) }));
-  const port = 9800 + Math.floor(Math.random() * 150);
-  const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--allow-ptrace", "--ozone-platform=x11", "about:blank"],
+  const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--allow-ptrace", "--ozone-platform=x11", "about:blank"],
     { env: { ...process.env, DISPLAY: `:${display}`, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (d) => { stderr += d; });
   let ui;
   try {
+    const { port } = await ownEndpoint(profile, { running: () => child.exitCode === null && child.signalCode === null });
     const uiTarget = await waitFor("UI target", async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.title === "Browser UI"));
     ui = new Session(uiTarget.webSocketDebuggerUrl);
     await waitFor("UI state", () => ui.eval("typeof state === 'object' && state.tabs.length === 1"));

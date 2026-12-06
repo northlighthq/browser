@@ -312,7 +312,8 @@ pub const CHROMIUM_HISTORY_FILES: &[&str] = &["History", "History-journal"];
 /// registry's names): a list of the sites visited, kept on disk although the browser's
 /// history is memory-only (`docs/adr/0003-*`). Chromium 158 has no switch, feature or
 /// preference that stops recording them, so the browser empties them when a context is
-/// ready and again before CEF shuts down.
+/// ready and again before CEF shuts down, and takes them out of the files before CEF
+/// starts and after it shut down ([`remove_site_records`]).
 pub const CHROMIUM_SITE_RECORDS: &[&str] = &[
     // A score per visited origin, raised by navigations and input (observed after one
     // visit with clicks and key presses).
@@ -349,6 +350,35 @@ pub fn first_run_preferences(prefs: &[(&str, Pref)]) -> serde_json::Value {
         insert(&mut root, &parts, value);
     }
     serde_json::Value::Object(root)
+}
+
+/// Takes Chromium's per-site records (`CHROMIUM_SITE_RECORDS`) out of the JSON of a
+/// `Preferences` file; Chromium reads a missing record as an empty one. Returns whether
+/// anything was taken out. Everything else, remembered answers included, stays.
+///
+/// Emptying the records through CEF is not enough: Chromium's chooser permissions keep
+/// a copy of each origin they touched in memory and write it back, as a record with no
+/// objects that still names the origin, whenever a save of theirs is due, also while
+/// the profile shuts down after the browser's last clear
+/// (`components/permissions/object_permission_context_base.cc`:
+/// `RevokeObjectPermissions` keeps the origin's entry, `FlushScheduledSaveSettingsCalls`
+/// runs from `Shutdown` and the destructor). The file is therefore cleaned once no
+/// writer is left.
+pub fn remove_site_records(prefs: &mut serde_json::Value) -> bool {
+    let mut removed = false;
+    for name in CHROMIUM_SITE_RECORDS {
+        let parts: Vec<&str> = name.split('.').collect();
+        let Some((last, parents)) = parts.split_last() else {
+            continue;
+        };
+        let parent = parents
+            .iter()
+            .try_fold(&mut *prefs, |node, part| node.get_mut(*part));
+        if let Some(map) = parent.and_then(serde_json::Value::as_object_mut) {
+            removed |= map.remove(*last).is_some();
+        }
+    }
+    removed
 }
 
 /// Puts `value` at the path `parts` of `node`. A name that is also a prefix of another
@@ -659,6 +689,93 @@ mod tests {
             ("a", Pref::Int(2)),
         ]);
         assert_eq!(json["a"]["b"], true);
+    }
+
+    /// A `Preferences` file as Chromium leaves it after a session: every site record
+    /// naming a visited origin (the chooser's one with no objects left, as Chromium
+    /// writes it back at shutdown), a remembered answer and unrelated preferences.
+    fn preferences_with_records() -> serde_json::Value {
+        let mut prefs = serde_json::json!({
+            "browser": { "enable_spellchecking": false },
+            "profile": { "content_settings": { "exceptions": {
+                "notifications": { "https://remembered.example:443,*": { "setting": 2 } },
+            } } },
+        });
+        for name in CHROMIUM_SITE_RECORDS {
+            let mut node = &mut prefs;
+            for part in name.split('.') {
+                node = node
+                    .as_object_mut()
+                    .unwrap()
+                    .entry(part)
+                    .or_insert_with(|| serde_json::json!({}));
+            }
+            *node = serde_json::json!({
+                "http://127.0.0.1:35353,*": {
+                    "last_modified": "13440989930180061",
+                    "setting": { "chosen-objects": [] },
+                },
+            });
+        }
+        prefs
+    }
+
+    #[test]
+    fn every_site_record_is_taken_out_of_the_preferences_file() {
+        let mut prefs = preferences_with_records();
+        assert!(remove_site_records(&mut prefs));
+        let exceptions = &prefs["profile"]["content_settings"]["exceptions"];
+        for name in CHROMIUM_SITE_RECORDS {
+            let last = name.rsplit('.').next().unwrap();
+            assert!(exceptions.get(last).is_none(), "{name} stayed");
+        }
+        assert!(!prefs.to_string().contains("127.0.0.1"), "{prefs}");
+    }
+
+    #[test]
+    fn remembered_answers_and_other_preferences_stay() {
+        let mut prefs = preferences_with_records();
+        remove_site_records(&mut prefs);
+        assert_eq!(
+            prefs["profile"]["content_settings"]["exceptions"]["notifications"],
+            serde_json::json!({ "https://remembered.example:443,*": { "setting": 2 } })
+        );
+        assert_eq!(prefs["browser"]["enable_spellchecking"], false);
+    }
+
+    #[test]
+    fn preferences_without_site_records_are_left_as_they_are() {
+        for json in [
+            serde_json::json!({}),
+            serde_json::json!({ "profile": 3 }),
+            serde_json::json!({ "profile": { "content_settings": [] } }),
+            serde_json::json!({ "profile": { "content_settings": { "exceptions": {
+                "notifications": { "https://a.example:443,*": { "setting": 1 } },
+            } } } }),
+            serde_json::json!([1, 2]),
+        ] {
+            let mut prefs = json.clone();
+            assert!(!remove_site_records(&mut prefs), "{json}");
+            assert_eq!(prefs, json);
+        }
+    }
+
+    #[test]
+    fn one_site_record_alone_is_taken_out() {
+        for name in CHROMIUM_SITE_RECORDS {
+            let mut prefs = serde_json::json!({});
+            let mut node = &mut prefs;
+            for part in name.split('.') {
+                node = node
+                    .as_object_mut()
+                    .unwrap()
+                    .entry(part)
+                    .or_insert_with(|| serde_json::json!({}));
+            }
+            *node = serde_json::json!({ "http://localhost:1,*": {} });
+            assert!(remove_site_records(&mut prefs), "{name}");
+            assert!(!prefs.to_string().contains("localhost"), "{name}: {prefs}");
+        }
     }
 
     /// Tracking and campaign parameters both removed.

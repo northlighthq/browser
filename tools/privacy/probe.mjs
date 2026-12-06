@@ -16,6 +16,7 @@ import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEVTOOLS_PORT_SWITCH, ownEndpoint } from "../e2e/lib/devtools-endpoint.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../..");
@@ -41,7 +42,6 @@ if (opt("prefs")) {
   copyFileSync(opt("prefs"), join(profile, "Default", "Preferences"));
 }
 const port = 18000 + (process.pid % 1000);
-const devtools = 9800 + (process.pid % 100);
 const jsonl = join(out, "probe.jsonl");
 const server = spawn(process.execPath, [join(here, "probe-server.mjs"), String(port), jsonl], { stdio: "ignore" });
 let display = 140 + (process.pid % 40);
@@ -50,15 +50,15 @@ const xvfb = spawn("Xvfb", [`:${display}`, "-screen", "0", "1400x900x24", "-noli
 for (let i = 0; i < 50 && !existsSync(`/tmp/.X11-unix/X${display}`); i++) await sleep(100);
 const env = { ...process.env, LD_LIBRARY_PATH: dirname(binary), DISPLAY: `:${display}` };
 delete env.WAYLAND_DISPLAY;
-const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${devtools}`, "--ozone-platform=x11", ...extra, `http://127.0.0.1:${port}/page`], { env, stdio: ["ignore", "ignore", "pipe"] });
+const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--ozone-platform=x11", ...extra, `http://127.0.0.1:${port}/page`], { env, stdio: ["ignore", "ignore", "pipe"] });
 let stderr = "";
 child.stderr.on("data", (d) => { stderr += d; });
 const exited = new Promise((r) => child.on("exit", r));
 // The page reports after about 4 s and then navigates to the third party.
 await sleep(20000);
 try {
-  const v = await (await fetch(`http://127.0.0.1:${devtools}/json/version`)).json();
-  const ws = new WebSocket(v.webSocketDebuggerUrl);
+  const { browserUrl } = await ownEndpoint(profile, { running: () => child.exitCode === null && child.signalCode === null });
+  const ws = new WebSocket(browserUrl);
   await new Promise((r) => { ws.onopen = r; });
   ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
 } catch (e) {

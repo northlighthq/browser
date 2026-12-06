@@ -1215,3 +1215,113 @@ fn a_command_delivers_the_context_the_browser_built_unchanged() {
             .any(|d| matches!(d, Delivery::Command { context: c, .. } if *c == context))
     );
 }
+
+/// Wakes `plugin` and acknowledges its waking batch; returns its host and instance.
+fn wake_loaded(w: &mut World, plugin: &str) -> (HostId, InstanceId) {
+    w.wake(plugin);
+    let host = w.sup.host_of(plugin).unwrap();
+    let instance = w.instance_of(plugin);
+    let out = w.sup.message(
+        host,
+        HostMessage::Ack {
+            instance,
+            batch: w.batch,
+        },
+        w.now,
+    );
+    w.run(out);
+    (host, instance)
+}
+
+/// The plugin a carried request was handed on for.
+fn carried_for(out: &[Action]) -> Option<String> {
+    out.iter().find_map(|a| match a {
+        Action::Carry { plugin, .. } => Some(plugin.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn one_plugins_grant_never_answers_another_in_the_same_host() {
+    let mut w = World::new();
+    let (host_a, a) = wake_loaded(&mut w, A);
+    let (host_b, b) = wake_loaded(&mut w, B);
+    assert_eq!(host_a, host_b, "both run in the shared host");
+    grant(&mut w, A, &[Capability::Notify], &[]);
+    // The same call id from both instances: each is judged by its own plugin's grants.
+    let out = ask(&mut w, host_b, b, 1000003, notify("from b", None));
+    assert_eq!(code(&out), Some(ErrorCode::Denied));
+    assert_eq!(carried_for(&out), None);
+    let out = ask(&mut w, host_a, a, 1000003, notify("from a", None));
+    assert_eq!(carried_for(&out).as_deref(), Some(A));
+    answer_carried(&mut w, a, &out);
+    // A's notice window is A's own: B is still refused for the grant, not the rate.
+    let out = ask(&mut w, host_b, b, 1000004, notify("from b", None));
+    assert_eq!(code(&out), Some(ErrorCode::Denied));
+}
+
+#[test]
+fn a_new_instance_is_judged_by_the_plugins_grants_of_the_moment() {
+    let mut w = World::new();
+    let (host, first) = wake_loaded(&mut w, A);
+    grant(&mut w, A, &[Capability::Notify], &[]);
+    let out = ask(&mut w, host, first, 1000003, notify("granted", None));
+    assert!(carried(&out).is_some());
+    answer_carried(&mut w, first, &out);
+    grant(&mut w, A, &[], &[]);
+    let out = w.sup.unload_plugin(A, UnloadReason::Idle, w.now);
+    w.run(out);
+    // Woken again: a new instance, counting its calls from the start again, holds what
+    // the plugin holds now, not what the old instance had.
+    w.now += Duration::from_secs(11);
+    let (host, second) = wake_loaded(&mut w, A);
+    assert_ne!(first, second);
+    let out = ask(&mut w, host, second, 1000003, notify("revoked", None));
+    assert_eq!(code(&out), Some(ErrorCode::Denied));
+    // Granted while unloaded, the next instance holds it from its first request.
+    let out = w.sup.unload_plugin(A, UnloadReason::Idle, w.now);
+    w.run(out);
+    grant(&mut w, A, &[Capability::Notify], &[]);
+    let (host, third) = wake_loaded(&mut w, A);
+    let out = ask(&mut w, host, third, 1000003, notify("granted again", None));
+    assert_eq!(carried_for(&out).as_deref(), Some(A));
+}
+
+#[test]
+fn a_request_of_a_retired_instance_is_neither_answered_nor_carried() {
+    let mut w = World::new();
+    let (host, old) = wake_loaded(&mut w, A);
+    let out = w.sup.unload_plugin(A, UnloadReason::Idle, w.now);
+    w.run(out);
+    let (_, new) = wake_loaded(&mut w, A);
+    assert_ne!(old, new);
+    grant(&mut w, A, &[Capability::Notify], &[]);
+    let out = ask(&mut w, host, old, 1000003, notify("late", None));
+    assert_eq!(reply(&out), None);
+    assert_eq!(carried(&out), None);
+}
+
+#[test]
+fn grants_for_a_plugin_that_was_never_added_change_nothing() {
+    let mut w = World::new();
+    let (host, a) = wake_loaded(&mut w, A);
+    for other in ["org.example.a.other", "org.example", "ORG.EXAMPLE.A", ""] {
+        grant(&mut w, other, &[Capability::Notify], &[]);
+    }
+    let out = ask(&mut w, host, a, 1, notify("hi", None));
+    assert_eq!(code(&out), Some(ErrorCode::Denied));
+}
+
+#[test]
+fn a_stopped_plugin_added_again_holds_only_the_grants_it_is_added_with() {
+    let mut w = World::new();
+    grant(&mut w, A, &[Capability::Notify], &[]);
+    let out = w.sup.stop_plugin(A, UnloadReason::Disabled, w.now);
+    w.run(out);
+    w.sup
+        .add_plugin(spec(A, HostKind::Shared), Grants::default())
+        .unwrap();
+    let (host, a) = wake_loaded(&mut w, A);
+    let out = ask(&mut w, host, a, 1000003, notify("hi", None));
+    assert_eq!(code(&out), Some(ErrorCode::Denied));
+}

@@ -33,6 +33,7 @@ import { createServer } from "node:http";
 import { cpus, homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEVTOOLS_PORT_SWITCH, ownEndpoint } from "../e2e/lib/devtools-endpoint.mjs";
 
 process.chdir(resolve(dirname(fileURLToPath(import.meta.url)), "../.."));
 
@@ -407,13 +408,6 @@ const whileRunning = (b, promise) =>
   Promise.race([promise, b.exited.then(({ code, signal }) => {
     throw new Error(`the browser exited during the run (code ${code}, signal ${signal})`);
   })]);
-async function freePort() {
-  const s = createServer();
-  await new Promise((r) => s.listen(0, "127.0.0.1", r));
-  const { port } = s.address();
-  await new Promise((r) => s.close(r));
-  return port;
-}
 
 // ------------------------------------------------------------------ display
 // Processes to kill if the harness exits early: Weston and the running browser.
@@ -460,9 +454,8 @@ async function launch(target, url) {
   // Settings of their own, so our first-run flow does not cover the window (it hides
   // the pages); `{}` keeps every default and is read by older builds too.
   if (t.kind === "ours") writeFileSync(join(profile, "settings.json"), "{}");
-  const port = await freePort();
   const args = [...(t.kind === "chromium" ? CHROMIUM_ARGS : []), `--user-data-dir=${profile}`,
-                `--remote-debugging-port=${port}`, ...t.switches, ...extra, url];
+                DEVTOOLS_PORT_SWITCH, ...t.switches, ...extra, url];
   const env = t.kind === "ours" ? { ...process.env, LD_LIBRARY_PATH: dirname(resolve(t.binary)) } : process.env;
   const spawnEpoch = Date.now();
   const spawnAt = performance.now();
@@ -470,10 +463,18 @@ async function launch(target, url) {
   let stderr = "";
   child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-65536); });
   const exited = new Promise((r) => child.on("exit", (code, signal) => r({ code, signal })));
-  const devtools = (path) => fetch(`http://127.0.0.1:${port}${path}`).then((r) => r.json());
+  // Looked up on first use, so that polling for it does not load the browser while a
+  // measurement of its startup runs.
+  let endpoint;
+  const devtools = async (path) => {
+    endpoint ??= ownEndpoint(profile, { running: () => child.exitCode === null && child.signalCode === null })
+      .catch((e) => { endpoint = undefined; throw e; });
+    const { port } = await endpoint;
+    return (await fetch(`http://127.0.0.1:${port}${path}`)).json();
+  };
   const self = processTable().get(child.pid);
   if (self) owned.add(self);
-  return { child, self, profile, port, spawnEpoch, spawnAt, exited, devtools, stderr: () => stderr };
+  return { child, self, profile, spawnEpoch, spawnAt, exited, devtools, stderr: () => stderr };
 }
 
 // The tab showing `prefix`, matched on our server's origin so another program's

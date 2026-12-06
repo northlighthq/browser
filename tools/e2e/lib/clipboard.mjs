@@ -1,6 +1,6 @@
 // The system clipboard, written from the UI page.
 
-import { devtoolsPort, ui } from "./harness.mjs";
+import { ui } from "./harness.mjs";
 import { click } from "./input.mjs";
 import { emptySpace } from "./sidebar.mjs";
 
@@ -19,4 +19,4 @@ export const copy = async (text) => {
   if (!(await ui.eval("window.__copied"))) throw new Error("copy refused");
 };
 
-export const marker = `clip-${devtoolsPort}`;
+export const marker = `clip-${process.pid}`;

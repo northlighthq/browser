@@ -20,6 +20,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DEVTOOLS_PORT_SWITCH, ownEndpoint } from "./lib/devtools-endpoint.mjs";
 
 const binary = resolve(process.argv[2] ?? "target/debug/browser");
 // A small budget, and discards allowed for any tab left 10 s whatever the tab count:
@@ -174,15 +175,23 @@ async function waitFor(what, fn, timeout = 15000) {
 }
 
 async function launch(extraArgs, startUrl) {
-  const port = 9300 + Math.floor(Math.random() * 500);
   const profile = mkdtempSync(join(tmpdir(), "browser-e2e-"));
   // Settings of their own, so the first-run flow does not cover the window (it hides
   // the pages); `{}` keeps every default and is read by older builds too.
   writeFileSync(join(profile, "settings.json"), "{}");
-  const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, ...(display?.args ?? []), ...extraArgs, startUrl],
+  const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, ...(display?.args ?? []), ...extraArgs, startUrl],
     { env: { ...process.env, ...display?.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
   const exited = new Promise((r) => child.on("exit", r));
+  let port;
+  try {
+    ({ port } = await ownEndpoint(profile, { running: () => child.exitCode === null && child.signalCode === null }));
+  } catch (e) {
+    child.kill("SIGTERM");
+    await Promise.race([exited, sleep(5000)]);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    throw new Error(`${e.message}\n${stderr}`);
+  }
   const allTargets = async () => (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   const targets = async () => (await allTargets()).filter((t) => t.type === "page");
   const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"));
