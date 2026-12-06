@@ -1,6 +1,6 @@
 /* Notices (notices/host.tsx): the page card under the address bar, the tray stack rising
-   over the footer and the toast above it. They float over the tab list, so nothing moves under them,
-   and animate only transform and opacity. */
+   over the footer and the toast above it. They float over the tab list, so nothing
+   moves under them, and animate only transform and opacity. */
 
 .notice-region {
   position: fixed;

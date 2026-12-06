@@ -110,6 +110,7 @@ const MOVED: Record<string, string> = {
   "privacy/scriptlets": "blocking/scriptlets",
   "privacy/scriptlets-status": "blocking/scriptlets-status",
   "import/import": "backups/import",
+  "privacy/sponsorblock": "sponsorblock/enabled",
 };
 
 /** The item registered under `key` (`category/item`, or a key it had before it moved). */

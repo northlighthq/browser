@@ -8,7 +8,6 @@
 // - the tray: a stack rising over the footer for the browser's own messages. Only the first is
 //   drawn whole; up to two edges behind it say more wait, and dismissing it brings the
 //   next forward. It never takes the keyboard.
-// - the toast: a short line above the tray for what just happened (a skipped segment).
 //
 // They float over the tab list and never move it. In the compact sidebar a page or tray
 // notice keeps the sidebar peeking wide until it is answered (peek.ts), instead of
@@ -27,7 +26,6 @@ import {
   PromptNotice,
   RestoreNotice,
   SessionNotice,
-  SkipToast,
   UpdateNotice,
   UpdateStaleNotice,
   WarningNotice,
@@ -52,7 +50,7 @@ const slotsIn = (placement: NoticeSlot["placement"]) => ui.noticeOrder.filter((s
 
 /** A page or tray notice is waiting (the compact sidebar peeks while one is). */
 export const noticeWaiting = () =>
-  ui.noticeOrder.some((s) => s.placement !== "toast") || (sheetCard() !== null && !ui.settingsOpen);
+  ui.noticeOrder.length > 0 || (sheetCard() !== null && !ui.settingsOpen);
 
 /** The card for `slot`, or nothing when what it names is gone. */
 function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
@@ -79,8 +77,6 @@ function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
       return <Show when={ui.updateStale}>{(s) => <UpdateStaleNotice stale={s()} more={props.more} />}</Show>;
     case "plugin_notice":
       return <Show when={plugin()}>{(n) => <PluginNotice notice={n()} more={props.more} />}</Show>;
-    case "skip_notice":
-      return <Show when={ui.skipNotice}>{(n) => <SkipToast notice={n()} />}</Show>;
     case "clear_notice":
       return <Show when={ui.clearNotice}>{(n) => <ClearToast notice={n()} />}</Show>;
   }

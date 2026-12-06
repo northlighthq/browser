@@ -282,3 +282,20 @@ body.fade {
     transition: none;
   }
 }
+
+/* SponsorBlock's category colours, the same in both themes: they are SponsorBlock's own
+   palette, which the player's progress bar draws (`media::sponsorblock::Category::colour`;
+   a cargo test keeps the two equal). */
+:root {
+  --sb-sponsor: #00d400;
+  --sb-selfpromo: #ffff00;
+  --sb-exclusive_access: #008a5c;
+  --sb-interaction: #cc00ff;
+  --sb-intro: #00ffff;
+  --sb-outro: #0202ed;
+  --sb-preview: #008fd6;
+  --sb-hook: #395699;
+  --sb-filler: #7300ff;
+  --sb-music_offtopic: #ff9900;
+  --sb-poi_highlight: #ff1684;
+}

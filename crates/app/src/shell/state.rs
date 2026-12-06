@@ -174,7 +174,7 @@ pub(super) struct Shell {
     pub(super) privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub(super) scam: crate::security::scam::Choices,
-    /// SponsorBlock's choices, answers, what each tab was sent and the skip notice.
+    /// SponsorBlock's choices, totals, answers and what each tab was sent.
     pub(super) sponsorblock: sponsorblock::SponsorBlock,
     /// The update check: its setting, the last manifest accepted and the notice.
     pub(super) updates: update_check::UpdateCheck,

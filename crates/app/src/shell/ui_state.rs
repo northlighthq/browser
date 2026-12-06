@@ -46,8 +46,6 @@ struct UiState<'a> {
     prompt: Option<UiPrompt<'a>>,
     /// The oldest scam warning about the active tab's page.
     warning: Option<UiWarning<'a>>,
-    /// The active tab skipped a SponsorBlock segment a moment ago.
-    skip_notice: Option<sponsorblock::UiSkipNotice>,
     /// This window's "Clear" closed tabs a moment ago; its Undo reopens them.
     clear_notice: Option<UiClearNotice>,
     /// A newer release exists (see `update_check`).
@@ -154,8 +152,10 @@ struct UiSettings<'a> {
     privacy: crate::security::privacy::Choices,
     /// Which scam protections are on.
     scam: crate::security::scam::Choices,
-    /// Whether SponsorBlock is on and which segments it skips.
+    /// Whether SponsorBlock is on and what it does with each category.
     sponsorblock: crate::media::sponsorblock::Choices,
+    /// What SponsorBlock skipped so far: two totals.
+    sponsorblock_stats: crate::media::sponsorblock::Stats,
     /// The update check: the setting, whether it can run, and its last result.
     updates: update_check::UiUpdates,
     /// The filter lists and their state.
@@ -597,6 +597,7 @@ fn send_state(w: WindowId) {
                 privacy: s.privacy,
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
+                sponsorblock_stats: s.sponsorblock.stats,
                 updates: s.updates.ui(),
                 filters: &s.filters,
                 download_dir: s
@@ -692,7 +693,6 @@ fn send_state(w: WindowId) {
                     card: c.kind,
                 }),
             warning: ui_warning(s, active),
-            skip_notice: s.sponsorblock.notice_for(active),
             clear_notice: s
                 .cleared
                 .as_ref()
@@ -784,7 +784,6 @@ fn waiting<'a>(state: &UiState<'a>) -> notices::Waiting<'a> {
             .map(update_check::UiUpdateNotice::required),
         update_stale: state.update_stale.is_some(),
         plugin_notices: state.plugin_notices.iter().map(|n| n.id).collect(),
-        skip_notice: state.skip_notice.is_some(),
         clear_notice: state.clear_notice.is_some(),
     }
 }

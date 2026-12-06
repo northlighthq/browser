@@ -3,7 +3,7 @@
 //!
 //! A notice used to rise from the bottom of the sidebar whatever it was about, one at a
 //! time, and a new browser message replaced one the user had not read. Notices now take
-//! one of three places by what they are about, so that a question about the page is seen
+//! one of two places by what they are about, so that a question about the page is seen
 //! next to the page and a message about the browser does not cover the tabs:
 //!
 //! - [`Placement::Page`]: under the address bar, at the top of the sidebar. Questions and
@@ -190,8 +190,6 @@ pub(crate) enum Kind {
     UpdateStale,
     /// A plugin's notice (`UiState::plugin_notices`, by id).
     PluginNotice,
-    /// A SponsorBlock segment was skipped a moment ago.
-    SkipNotice,
     /// "Clear" closed the window's unpinned tabs a moment ago; its Undo reopens them.
     ClearNotice,
 }
@@ -239,7 +237,6 @@ pub(crate) struct Waiting<'a> {
     pub(crate) update_stale: bool,
     /// Plugins' notices, oldest first.
     pub(crate) plugin_notices: Vec<u32>,
-    pub(crate) skip_notice: bool,
     pub(crate) clear_notice: bool,
 }
 
@@ -251,7 +248,7 @@ pub(crate) struct Waiting<'a> {
 /// - Tray: security first (a message about the browser's protection, a security
 ///   update), then what the start offers (safe mode, tabs to restore), then failures,
 ///   then information, and plugins' notices last, after the browser's own.
-/// - Toast: the skip notice, then the notice that "Clear" closed tabs.
+/// - Toast: the notice that "Clear" closed tabs.
 pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
     let slot = |kind, placement, id| Slot {
         kind,
@@ -306,9 +303,6 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
             .map(|id| slot(Kind::PluginNotice, Placement::Tray, Some(*id))),
     );
     // Toast.
-    if w.skip_notice {
-        out.push(slot(Kind::SkipNotice, Placement::Toast, None));
-    }
     if w.clear_notice {
         out.push(slot(Kind::ClearNotice, Placement::Toast, None));
     }
@@ -552,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_skip_and_clear_notices_are_toasts_skip_first() {
+    fn only_the_clear_notice_is_a_toast() {
         let mut q = Queue::default();
         for topic in EVERY_TOPIC {
             q.push(Level::Info, topic, format!("{topic:?}"));
@@ -568,17 +562,13 @@ mod tests {
             update: Some(false),
             update_stale: true,
             plugin_notices: vec![1],
-            skip_notice: true,
             clear_notice: true,
         };
         let queued = w.notices.len();
         let slots = arrange(&w);
-        assert_eq!(
-            kinds(&slots, Placement::Toast),
-            [(Kind::SkipNotice, None), (Kind::ClearNotice, None)]
-        );
+        assert_eq!(kinds(&slots, Placement::Toast), [(Kind::ClearNotice, None)]);
         // Every waiting notice has exactly one slot.
-        assert_eq!(slots.len(), 2 + queued + 6 + 1 + 2);
+        assert_eq!(slots.len(), 2 + queued + 6 + 1 + 1);
     }
 
     #[test]
