@@ -24,7 +24,7 @@ mod workspace;
 
 use cef::{args::Args, *};
 
-const DEFAULT_START_URL: &str = "about:blank";
+const DEFAULT_START_URL: &str = security::relaunch::BLANK_START;
 
 /// Process exit status for every failure the browser reports itself.
 pub const FAILURE: u8 = 1;

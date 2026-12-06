@@ -339,6 +339,34 @@ pub fn judge_file(
     Ok(text.to_string())
 }
 
+/// The page a start without an address of its own opens in its first tab. It is never
+/// a link (`about:` is refused), so a first tab showing it was not opened for a link.
+pub const BLANK_START: &str = "about:blank";
+
+/// The first window's initial tab as it is when a link from another program opens
+/// ([`initial_tab_gives_way`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InitialTab {
+    /// The address it shows now.
+    pub url: String,
+    /// It has a page to go back or forward to.
+    pub navigated: bool,
+    /// The user typed into its page or into the window's address bar.
+    pub typed: bool,
+    /// It is in the window and workspace the link opened in.
+    pub beside: bool,
+}
+
+/// Whether the first window's initial tab closes for the tab of a link from another
+/// program that just opened (asked and answered Open, or opened by the setting), so
+/// that a link that started the browser does not leave an empty tab behind. Only a tab
+/// nothing happened in gives way: still [`BLANK_START`], never navigated, never typed
+/// in, next to the link's tab. `None`: the tab is gone. A link declined or refused
+/// opens no tab, so the initial one stays and the window always has a tab.
+pub fn initial_tab_gives_way(tab: Option<&InitialTab>) -> bool {
+    tab.is_some_and(|t| t.url == BLANK_START && !t.navigated && !t.typed && t.beside)
+}
+
 /// The name a card shows for the local page at `path`: its file name.
 pub fn file_name(path: &str) -> String {
     Path::new(path)
@@ -599,6 +627,45 @@ impl Refused {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_untouched_blank_first_tab_gives_way_to_an_opened_link() {
+        let untouched = InitialTab {
+            url: BLANK_START.to_string(),
+            navigated: false,
+            typed: false,
+            beside: true,
+        };
+        assert!(initial_tab_gives_way(Some(&untouched)));
+        // Anything the user did there keeps it.
+        let touched = [
+            InitialTab {
+                url: "https://example.org/".to_string(),
+                ..untouched.clone()
+            },
+            InitialTab {
+                navigated: true,
+                ..untouched.clone()
+            },
+            InitialTab {
+                typed: true,
+                ..untouched.clone()
+            },
+            InitialTab {
+                beside: false,
+                ..untouched.clone()
+            },
+            // Another address, even the blank page with a fragment.
+            InitialTab {
+                url: "about:blank#x".to_string(),
+                ..untouched.clone()
+            },
+        ];
+        for tab in &touched {
+            assert!(!initial_tab_gives_way(Some(tab)), "{tab:?}");
+        }
+        assert!(!initial_tab_gives_way(None));
+    }
 
     fn web(url: &str) -> Link {
         Link::Web(url.to_string())

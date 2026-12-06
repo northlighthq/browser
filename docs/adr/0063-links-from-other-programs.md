@@ -120,9 +120,13 @@ the second start's switches never apply. Details (`security::relaunch`, pure and
 - Links clicked in other programs take one more step by default. Users who find that
   tiresome choose "Open".
 - A link clicked while the browser is closed now asks too: the window opens with the
-  page a start without an address opens and the question in front of it; after "Open",
-  that first tab stays next to the link's tab. On a profile that has not finished
-  onboarding, the onboarding view covers the window until it is done.
+  blank page a start without an address opens and the question in front of it. When
+  the first link opens (answered "Open", or opened by the setting), that blank tab
+  closes and the link's tab is shown, as long as nothing happened in it: never
+  navigated, nothing typed into its page or the window's address bar, and in the
+  window and workspace the link opened in (`relaunch::initial_tab_gives_way`). A link
+  declined or refused leaves it, so the window always has a tab. On a profile that has
+  not finished onboarding, the onboarding view covers the window until it is done.
 - A local HTML file always takes one more step. Only `.html` and `.htm` files open: other
   local files (PDFs, images, text) and relative or bare paths are refused, because the
   second start's directory is not known and a decision on which file types may open is

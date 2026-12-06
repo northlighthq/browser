@@ -19,8 +19,9 @@ All notable changes to this project are documented in this file. The format is b
   them. Switches of such a start are ignored. On Linux, an .html or .htm file opened
   from a file manager opens too, always after a question that shows its whole path
   (also with Open); a file inside the browser's profile, or a link leading into it, is
-  refused. A link that starts the browser now opens in a tab of its own after the
-  question, next to the browser's first tab, instead of in the first tab.
+  refused. A link that starts the browser opens after the question in place of the
+  blank first tab, which stays only if the link is declined or refused, or if the
+  user already used that tab.
 - A plugin with many settings can spread them over pages grouped under categories
   (`categories` in its settings schema, with each setting naming its `page`). Its entry
   in the settings opens like the browser's own sections: an Overview page with its

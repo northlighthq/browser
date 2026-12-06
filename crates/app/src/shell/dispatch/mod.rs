@@ -226,7 +226,10 @@ pub(super) fn run(w: WindowId, command: Command) {
             text,
             remember,
         } => answer_prompt(id, accept, &text, remember),
-        Command::Suggest { input } => update_suggestions(w, input),
+        Command::Suggest { input } => {
+            address_typed(w, &input);
+            update_suggestions(w, input)
+        }
         #[cfg(target_os = "linux")]
         Command::ChooseSuggestion { index } => choose_suggestion(w, index as usize),
         #[cfg(not(target_os = "linux"))]

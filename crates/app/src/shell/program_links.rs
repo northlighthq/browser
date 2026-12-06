@@ -34,6 +34,17 @@ pub(super) struct ProgramLinksState {
     notice: Option<u32>,
     /// The links of the browser's own start, until its first window is ready for them.
     pub(super) first_start: Option<relaunch::Handed>,
+    /// The first window's initial tab, from a start that named links, until the first
+    /// link opens (see `give_way`).
+    initial_tab: Option<InitialTab>,
+}
+
+/// The first window's initial tab while a link may still take its place.
+struct InitialTab {
+    window: WindowId,
+    tab: TabId,
+    /// The user typed into the window's address bar since.
+    address_typed: bool,
 }
 
 impl Default for ProgramLinksState {
@@ -49,6 +60,7 @@ impl Default for ProgramLinksState {
             refused: Refused::default(),
             notice: None,
             first_start: None,
+            initial_tab: None,
         }
     }
 }
@@ -166,6 +178,19 @@ wrap_task! {
             let Some(handed) = with_shell(|s| s.program_links.first_start.take()) else {
                 return;
             };
+            // The tab the window opened with, which an opened link may replace.
+            with_shell(|s| {
+                let w = s.focused_window()?;
+                let [tab] = s.win(w).tabs.ids() else {
+                    return None;
+                };
+                s.program_links.initial_tab = Some(InitialTab {
+                    window: w,
+                    tab: *tab,
+                    address_typed: false,
+                });
+                Some(())
+            });
             eprintln!(
                 "warning: the addresses this start named are links from another program: {} to consider, {} refused",
                 handed.links.len(),
@@ -224,8 +249,9 @@ fn consider(links: Vec<Link>, mut refused: Vec<Refusal>, raise_window: bool) {
         asked
     });
     for url in open {
-        if let Err(why) = open_link(w, &url) {
-            refused.push(why);
+        match open_link(w, &url) {
+            Ok(()) => give_way(w),
+            Err(why) => refused.push(why),
         }
     }
     for path in files {
@@ -393,6 +419,43 @@ fn open_link(w: WindowId, url: &str) -> Result<(), Refusal> {
     }
 }
 
+/// A link just opened in window `w`: the first window's initial tab closes if nothing
+/// happened in it (`relaunch::initial_tab_gives_way`), so a link that started the
+/// browser leaves no empty tab behind. Decided once, for the first link that opens.
+fn give_way(w: WindowId) {
+    let closing = with_shell(|s| {
+        let initial = s.program_links.initial_tab.take()?;
+        let tab = s.entries.get(&initial.tab).map(|e| relaunch::InitialTab {
+            url: e.url.clone(),
+            navigated: e.can_go_back || e.can_go_forward,
+            typed: e.user_input || initial.address_typed,
+            beside: initial.window == w && e.workspace == s.win(w).active_workspace,
+        });
+        relaunch::initial_tab_gives_way(tab.as_ref()).then_some(initial.tab)
+    });
+    if let Some(tab) = closing {
+        close_tab_unprompted(tab);
+    }
+}
+
+/// The user typed `input` into window `w`'s address bar: its initial tab no longer
+/// gives way to a link (see `give_way`).
+pub(super) fn address_typed(w: WindowId, input: &str) {
+    if input.is_empty() {
+        return;
+    }
+    with_shell(|s| {
+        if let Some(initial) = s
+            .program_links
+            .initial_tab
+            .as_mut()
+            .filter(|i| i.window == w)
+        {
+            initial.address_typed = true;
+        }
+    });
+}
+
 /// Counts `refused` in the notice that says links were refused: the one still waiting
 /// gets the new count, otherwise a new one starts from these.
 fn note_refused(refused: &[Refusal]) {
@@ -435,8 +498,11 @@ pub(super) fn answer_program_link(w: WindowId, id: u32, open: bool) -> Result<()
         waiting.remove(at)
     })
     .ok_or_else(|| format!("no link from another program waits as {id}"))?;
-    if open && let Err(why) = open_link(w, &link.url) {
-        note_refused(&[why]);
+    if open {
+        match open_link(w, &link.url) {
+            Ok(()) => give_way(w),
+            Err(why) => note_refused(&[why]),
+        }
     }
     push_state();
     Ok(())
