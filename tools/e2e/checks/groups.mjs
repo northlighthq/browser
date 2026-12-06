@@ -1,9 +1,10 @@
 // Tab groups: grouping, renaming, collapsing and colouring, and dragging a group by its
-// header.
+// header; the folder row's count, keyboard and drags.
 //
 // Order: "tabs can be grouped" ends by checking that no group is left at all, so no
 // earlier check may leave one. The checks open the tabs they need and leave them open;
-// the workspace and drag checks after them use those tabs.
+// the workspace and drag checks after them use those tabs. The folder checks ungroup
+// the groups they make.
 
 import { origin } from "../lib/fixtures.mjs";
 import { sleep, waitFor, check, ui, uiState, command } from "../lib/harness.mjs";
@@ -121,6 +122,125 @@ export const highlightStaysForGroup = check("the active row keeps the highlight 
     return shown.indexOf("g") === shown.indexOf(t0) - 2;
   });
   await highlightSettles();
+  await command({ cmd: "ungroup", id: g });
+  await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
+});
+
+// ---------------------------------------------------------------- folders
+
+/** Moves the pointer off the sidebar, so no row shows its hover state. */
+const pointerAway = () => ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1300, y: 880 });
+
+const KEYS = { Enter: 13, " ": 32, ArrowLeft: 37, ArrowRight: 39, F2: 113 };
+/** Presses `key` in the UI page, where the focus is. */
+const key = async (k) => {
+  for (const type of ["keyDown", "keyUp"]) {
+    await ui.send("Input.dispatchKeyEvent", { type, key: k, code: k === " " ? "Space" : k, windowsVirtualKeyCode: KEYS[k] });
+  }
+};
+
+const groupOf = async (g) => (await uiState()).groups.find((x) => x.id === g);
+/** The folder row's count as drawn: its text and whether it shows. */
+const drawnCount = (g) => ui.call((g) => {
+  const c = document.querySelector(`.group-header[data-group="${g}"] .group-count`);
+  return c && { text: c.textContent.trim(), opacity: getComputedStyle(c).opacity };
+}, g);
+
+export const folderCollapse = check("a collapsed folder counts its tabs and keeps its active tab in sight; it unfolds with a glide", async () => {
+  const { g } = await groupOfLastTwo(4);
+  const members = (await uiState()).tabs.filter((t) => t.group === g).map((t) => t.id);
+  await command({ cmd: "activate", id: members[1], focus: true });
+  await waitFor("member active", async () => (await uiState()).active === members[1]);
+  await pointerAway();
+  await command({ cmd: "set_group_collapsed", id: g, collapsed: true });
+  await waitFor("collapsed", async () => (await groupOf(g))?.collapsed === true);
+  // The count shows once the fold has settled; the active tab stays under the folder.
+  await waitFor("the count of 2 shown", async () => { const c = await drawnCount(g); return c?.text === "2" && c.opacity === "1"; }, 3000);
+  const rows = await ui.call((ids) => ids.map((id) => !!document.querySelector(`.tabs > .tab[data-id="${id}"]`)), members);
+  if (rows[0] || !rows[1]) throw new Error(`collapsed, the rows shown are ${JSON.stringify(rows)} (want only the active tab)`);
+  // Expanded, the count goes and the other tab unfolds from under the folder row.
+  await command({ cmd: "set_group_collapsed", id: g, collapsed: false });
+  await waitFor("the hidden tab unfolds", () => ui.call((id) => {
+    const row = document.querySelector(`.tabs > .tab[data-id="${id}"]`);
+    return !!row && row.getAnimations().some((a) => a.id === "glide");
+  }, members[0]), 2000);
+  await waitFor("the count hidden", async () => (await drawnCount(g))?.opacity === "0", 3000);
+  // With reduced motion the folder opens and closes at once.
+  await ui.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  try {
+    await command({ cmd: "set_group_collapsed", id: g, collapsed: true });
+    await waitFor("collapsed again", async () => (await groupOf(g))?.collapsed === true);
+    await sleep(50);
+    const moving = await ui.eval(`document.getAnimations().filter((a) => a.id === "glide" && a.playState === "running").length`);
+    if (moving !== 0) throw new Error(`${moving} rows glide with reduced motion`);
+  } finally {
+    await ui.send("Emulation.setEmulatedMedia", { features: [] });
+  }
+  await command({ cmd: "ungroup", id: g });
+  await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
+});
+
+export const folderKeyboard = check("a folder row opens, closes and is renamed from the keyboard", async () => {
+  const { g } = await groupOfLastTwo(4);
+  const collapsed = async () => (await groupOf(g))?.collapsed;
+  await ui.call((g) => document.querySelector(`.group-header[data-group="${g}"]`).focus(), g);
+  await key("Enter");
+  await waitFor("Enter closes it", async () => (await collapsed()) === true);
+  await key(" ");
+  await waitFor("Space opens it", async () => (await collapsed()) === false);
+  await key("ArrowLeft");
+  await waitFor("ArrowLeft closes it", async () => (await collapsed()) === true);
+  await key("ArrowRight");
+  await waitFor("ArrowRight opens it", async () => (await collapsed()) === false);
+  const focused = await ui.call((g) => document.activeElement?.matches(`.group-header[data-group="${g}"]`), g);
+  if (!focused) throw new Error("the folder row lost the focus");
+  await key("F2");
+  await waitFor("the name field", () => ui.eval(`document.activeElement?.tagName === "INPUT"`));
+  await ui.send("Input.insertText", { text: "Reading" });
+  await key("Enter");
+  await waitFor("renamed", async () => (await groupOf(g))?.name === "Reading");
+  await command({ cmd: "ungroup", id: g });
+  await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
+});
+
+export const folderDrags = check("dragged tabs rest on a collapsed folder to open it, join it there, and leave it when dragged out", async () => {
+  const { g, ids } = await groupOfLastTwo(4);
+  const outsider = ids.at(-3);
+  await command({ cmd: "set_group_collapsed", id: g, collapsed: true });
+  await waitFor("collapsed", async () => (await groupOf(g))?.collapsed === true);
+  const from = await rectOf(`.tab[data-id="${outsider}"]`);
+  const held = await heldDrag(from);
+  // Rows make room while the drag moves, so the folder row may move from under the
+  // pointer: follow it, as a hand would, to the lower part of where it is drawn.
+  const headerNow = () => ui.call((g) => {
+    const r = document.querySelector(`.group-header[data-group="${g}"]`).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height * 0.8 };
+  }, g);
+  await held.over(from);
+  let over = from;
+  for (let i = 0; i < 16; i++) {
+    over = await headerNow();
+    await held.over(over);
+    await sleep(80);
+  }
+  const opened = (await groupOf(g))?.collapsed === false;
+  await held.drop(over);
+  if (!opened) throw new Error("resting on the collapsed folder did not open it");
+  await waitFor("joined as the folder's first tab", async () => {
+    const x = await uiState();
+    const members = shownIn(x, x.activeWorkspace).filter((t) => t.group === g).map((t) => t.id);
+    return members.length === 3 && members[0] === outsider;
+  });
+  // Dragged onto the upper half of the tab before the folder, it leaves the group.
+  await sleep(400);
+  const before = ids.at(-4);
+  const target = await rectOf(`.tab[data-id="${before}"]`);
+  await nativeDrag(await rectOf(`.tab[data-id="${outsider}"]`), { x: target.x, y: target.y - target.h * 0.25 }, { via: [{ ...target, rest: 200 }] });
+  await waitFor("out of the group, before the other tab", async () => {
+    const x = await uiState();
+    const order = shownIn(x, x.activeWorkspace).map((t) => t.id);
+    return x.tabs.find((t) => t.id === outsider)?.group === null && order.indexOf(outsider) === order.indexOf(before) - 1;
+  });
   await command({ cmd: "ungroup", id: g });
   await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
 });

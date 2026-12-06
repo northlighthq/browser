@@ -769,6 +769,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Tab groups are folders in the sidebar: a folder in the group's colour, its name, and
+  its tabs indented along a line in that colour. Over the row the folder turns into a
+  chevron and a button opens a new tab in the group; a collapsed folder shows how many
+  tabs it holds, and keeps its active tab in sight. Opening a folder unfolds its tabs
+  from under its row and closing it folds them back (at once with reduced motion).
+  Tabs dragged onto a collapsed folder open it after a moment. The folder row takes
+  the keyboard focus: Enter or Space opens or closes it, the left and right arrows
+  close and open it, F2 renames it.
 - From the compact sidebar, the history, downloads and workspaces sheets wait for the
   sidebar to widen before they rise, and when the last of them goes down the sidebar
   becomes compact again, unless it was changed meanwhile.
