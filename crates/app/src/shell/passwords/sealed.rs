@@ -218,7 +218,7 @@ pub(super) fn site_data_arrived(id: ContainerId, data: Option<SiteData>) {
                     .containers
                     .get(id)
                     .map_or_else(|| format!("container {id}"), |c| format!("\"{}\"", c.name));
-                s.notice = Some(format!(
+                s.notices.push(Level::Info, Topic::Containers, format!(
                     "Site data saved earlier for {name} comes back at its next unlock; until then its site data is not saved."
                 ));
             });
@@ -327,9 +327,11 @@ pub(super) fn seal_failed(id: ContainerId, why: &str) {
             .containers
             .get(id)
             .map_or_else(|| format!("container {id}"), |c| format!("\"{}\"", c.name));
-        s.notice = Some(format!(
-            "The cookies and tabs of {name} could not be saved: {why}."
-        ));
+        s.notices.push(
+            Level::Error,
+            Topic::Containers,
+            format!("The cookies and tabs of {name} could not be saved: {why}."),
+        );
     });
     push_state();
 }
@@ -468,7 +470,7 @@ fn restored(id: ContainerId, refused: usize) {
                 .get(id)
                 .map_or_else(|| format!("container {id}"), |c| format!("\"{}\"", c.name));
             eprintln!("warning: {refused} cookies of container {id} could not be set again");
-            s.notice = Some(format!(
+            s.notices.push(Level::Error, Topic::Containers, format!(
                 "{refused} saved cookies of {name} could not be restored; some sites may ask you to sign in again."
             ));
         }
@@ -1044,12 +1046,12 @@ wrap_task! {
             // handed over: those are sealed before the keyrings lock.
             let only_site_data = pending.targets.iter().all(|id| pending.cookies.contains(id));
             with_shell(|s| {
-                s.notice = Some(if only_site_data {
+                s.notices.push(Level::Error, Topic::Containers, if only_site_data {
                     "The keyrings were locked, but the latest site data of a protected container could not be saved in time. Its cookies and tabs were saved; the site data saved before, if any, comes back when it is unlocked."
                 } else {
                     "The keyrings were locked, but the latest tabs and cookies of a protected container could not be saved first."
                 }
-                .into());
+                );
             });
             finish_lock(pending.keyring);
         }

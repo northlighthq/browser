@@ -57,6 +57,8 @@ pub(super) struct Installation {
     result: Option<Result<String, String>>,
     /// The executable was moved or replaced: a newer version waits for a restart.
     restart: bool,
+    /// The user put the restart off: its notice stays hidden until the next start.
+    restart_later: bool,
 }
 
 /// The install card.
@@ -174,7 +176,7 @@ impl Installation {
     }
 
     pub(super) fn restart_ui(&self) -> Option<UiRestart> {
-        self.restart.then(|| UiRestart {
+        (self.restart && !self.restart_later).then(|| UiRestart {
             version: self.managed().map(|m| m.state.version.clone()),
         })
     }
@@ -187,7 +189,7 @@ impl Installation {
                 "It is installed automatically within a day; the browser asks for a restart then."
             }
             package::installation::Mode::Ask | package::installation::Mode::Notify => {
-                "Install it with Update now (Settings, Privacy, Version); the administrator's password is asked for."
+                "Install it with Update now here or in Settings, Privacy, \"Connections the browser makes\"; the administrator's password is asked for."
             }
         })
     }
@@ -309,10 +311,13 @@ fn run_job(
         .spawn(move || {
             let result = job();
             to_ui(Box::new(move || {
-                if let Err(e) = &result {
-                    eprintln!("warning: {e}");
-                }
                 with_shell(|s| {
+                    // Settings show the result; a failure is also a message of its own,
+                    // since "Update now" can be clicked in the update notice.
+                    if let Err(e) = &result {
+                        eprintln!("warning: {e}");
+                        s.notices.push(Level::Error, Topic::Installation, e.clone());
+                    }
                     s.installation.busy = None;
                     s.installation.result = Some(result);
                 });
@@ -350,6 +355,11 @@ pub(super) fn run(w: WindowId, action: InstallAction) -> Result<(), String> {
             })
         }
         InstallAction::Restart => restart(w),
+        InstallAction::RestartLater => {
+            with_shell(|s| s.installation.restart_later = true);
+            push_state();
+            Ok(())
+        }
         InstallAction::CheckNow => update_check::check_now(),
         InstallAction::Dismiss => {
             with_shell(|s| s.installation.result = None);
@@ -433,8 +443,19 @@ fn run_portable(remember: bool) -> Result<(), String> {
             .name("installation".into())
             .spawn(move || {
                 let path = profile.join(inst::PORTABLE_MARKER);
-                if let Err(e) = std::fs::write(&path, b"The user chose to run this copy without installing it.\n") {
-                    eprintln!("warning: cannot write {}: {e}; the install card shows again at the next start", path.display());
+                if let Err(e) = std::fs::write(
+                    &path,
+                    b"The user chose to run this copy without installing it.\n",
+                ) {
+                    let text = format!(
+                        "cannot write {}: {e}; the install card shows again at the next start",
+                        path.display()
+                    );
+                    eprintln!("warning: {text}");
+                    to_ui(Box::new(move || {
+                        with_shell(|s| s.notices.push(Level::Error, Topic::Installation, text));
+                        push_state();
+                    }));
                 }
             })
             .map_err(|e| format!("cannot keep the choice: {e}"))?;

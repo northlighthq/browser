@@ -81,9 +81,11 @@ struct UiState<'a> {
     /// when fewer than two are (see `tabs::Selection`).
     selection: Vec<TabId>,
     containers: &'a [Container],
-    /// A message for the user, such as why a container cannot be opened; shown until
-    /// the UI dismisses it.
-    notice: Option<&'a str>,
+    /// The browser's messages, such as why a container cannot be opened, in the order
+    /// they are shown; each stays until the UI dismisses it.
+    notices: Vec<&'a notices::Notice>,
+    /// Every notice waiting in the window, in its place and order (`notices::arrange`).
+    notice_order: Vec<notices::Slot>,
     /// Every action a hotkey can run, with its chords.
     shortcuts: Vec<UiShortcut>,
     gestures: Vec<UiGesture>,
@@ -525,7 +527,7 @@ fn send_state(w: WindowId) {
             .theme_overrides
             .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
         let (plugins, plugin_notices) = plugins_for_ui();
-        let state = UiState {
+        let mut state = UiState {
             kind: "state",
             plugins,
             plugin_notices,
@@ -620,7 +622,8 @@ fn send_state(w: WindowId) {
             selection: selected(s, w),
             window_buttons: FRAMELESS,
             containers: s.containers.list(),
-            notice: s.notice.as_deref(),
+            notices: s.notices.ordered(),
+            notice_order: Vec::new(),
             shortcuts: actions::Action::ALL
                 .into_iter()
                 .filter(|a| a.bindable_to_keys())
@@ -707,6 +710,7 @@ fn send_state(w: WindowId) {
                     permissions: p.permissions(),
                 }),
         };
+        state.notice_order = notices::arrange(&waiting(&state));
         let current = s
             .entries
             .iter()
@@ -752,6 +756,29 @@ fn send_state(w: WindowId) {
             .state_changed(hash_of(&json))
     }) {
         deliver(&subscriber, &json);
+    }
+}
+
+/// What `state` has waiting to be shown, for `notices::arrange`.
+fn waiting<'a>(state: &UiState<'a>) -> notices::Waiting<'a> {
+    let (crash_loop, session_offer) = state.session_restore.waiting();
+    notices::Waiting {
+        prompt: state.prompt.is_some(),
+        warning: state.warning.is_some(),
+        notices: state.notices.clone(),
+        crash_loop,
+        session_offer,
+        install_offer: state.install_offer.is_some(),
+        container_restore: state.restore_offer.is_some(),
+        locked_saves: state.locked_saves.is_some(),
+        update: state
+            .update
+            .as_ref()
+            .map(update_check::UiUpdateNotice::required),
+        update_stale: state.update_stale.is_some(),
+        restart_update: state.restart_update.is_some(),
+        plugin_notices: state.plugin_notices.iter().map(|n| n.id).collect(),
+        skip_notice: state.skip_notice.is_some(),
     }
 }
 

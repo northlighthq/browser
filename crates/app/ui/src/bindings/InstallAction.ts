@@ -5,4 +5,4 @@ import type { UpdateMode } from "./UpdateMode";
  * What the user asks of the installation (the install card, Settings, the update and
  * restart sheets).
  */
-export type InstallAction = { "do": "install", mode: UpdateMode, } | { "do": "run_portable", remember: boolean, } | { "do": "open_installed" } | { "do": "set_mode", mode: UpdateMode, } | { "do": "update_now" } | { "do": "uninstall" } | { "do": "restart" } | { "do": "check_now" } | { "do": "dismiss" };
+export type InstallAction = { "do": "install", mode: UpdateMode, } | { "do": "run_portable", remember: boolean, } | { "do": "open_installed" } | { "do": "set_mode", mode: UpdateMode, } | { "do": "update_now" } | { "do": "uninstall" } | { "do": "restart" } | { "do": "restart_later" } | { "do": "check_now" } | { "do": "dismiss" };

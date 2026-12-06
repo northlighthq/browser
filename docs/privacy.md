@@ -30,11 +30,11 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | `www.google.com/async/folae` | "AI mode" eligibility check (`aim_eligibility_fetch`) | At start | Feature `AimEnabled` | Stops it |
 | `www.google.com` (connections only) | Preconnections to the default search engine (Google, Chromium's default; our address bar does not use it) | At start, after each navigation, at close | Pref `net.network_prediction_options` = 2 | Stops it |
 | `safebrowsing.googleapis.com` | Safe Browsing list update (`safe_browsing_v4_update`); Google answers **HTTP 400**; the request carries the placeholder key `dummytoken` (response body not captured) | Minutes after start (298 s in `baseline`) | Pref `safebrowsing.enabled`; `--disable-background-networking` | Both together stop it over 7 minutes; the pref alone stopped it over 4 minutes, shorter than the latest update seen (UNVERIFIED alone) |
-| `easylist.to` | Our own filter-list download (ADR 0011), outside Chromium's network stack: invisible in the NetLog, seen in `strace` | First start, then daily | Settings, Privacy, filter lists | Ours |
-| `malware-filter.gitlab.io` | Our own threat-list download (ADR 0033), like the filter lists: the Phishing URL Blocklist, on by default since 2026-12-02, after these runs | First start, then daily | Settings, Privacy, threat lists | Ours (UNVERIFIED in a run: the idle check allows it as a catalog host) |
-| `cdn.jsdelivr.net`, and `malware-filter.gitlab.io` for the Malicious URL Blocklist | The other threat lists' downloads, off by default | Daily, only once the user turns one on | Settings, Privacy, threat lists | Ours |
-| `raw.githubusercontent.com` | Scriptlets (ADR 0054): uBlock Origin's resource files at one reviewed commit (`/gorhill/uBlock/<commit>/src/js/...`, 35 files), off by default, outside Chromium's network stack | When the user turns scriptlets on, then only when a newer reviewed release is accepted (never while the pinned one is in use) | Settings, Privacy, "Remove video ads and anti-blocker walls with scriptlets"; also the first-run flow's last step | Ours (not in the idle runs: off by default) |
-| `ublockorigin.github.io` | uBlock filters and Quick fixes lists, off by default; turning scriptlets on turns both on | Daily, once on | Settings, Privacy, filter lists | Ours |
+| `easylist.to` | Our own filter-list download (ADR 0011), outside Chromium's network stack: invisible in the NetLog, seen in `strace` | First start, then daily | Settings, Ad blocking, filter lists | Ours |
+| `malware-filter.gitlab.io` | Our own threat-list download (ADR 0033), like the filter lists: the Phishing URL Blocklist, on by default since 2026-12-02, after these runs | First start, then daily | Settings, Security, malicious sites | Ours (UNVERIFIED in a run: the idle check allows it as a catalog host) |
+| `cdn.jsdelivr.net`, and `malware-filter.gitlab.io` for the Malicious URL Blocklist | The other threat lists' downloads, off by default | Daily, only once the user turns one on | Settings, Security, malicious sites | Ours |
+| `raw.githubusercontent.com` | Scriptlets (ADR 0054): uBlock Origin's resource files at one reviewed commit (`/gorhill/uBlock/<commit>/src/js/...`, 35 files), off by default, outside Chromium's network stack | When the user turns scriptlets on, then only when a newer reviewed release is accepted (never while the pinned one is in use) | Settings, Ad blocking, "Remove video ads and anti-blocker walls with scriptlets"; also the first-run flow's last step | Ours (not in the idle runs: off by default) |
+| `ublockorigin.github.io` | uBlock filters and Quick fixes lists, off by default; turning scriptlets on turns both on | Daily, once on | Settings, Ad blocking, filter lists | Ours |
 | The project's release host (not chosen yet) | Our own update check (ADR 0056), outside Chromium's network stack: `GET` of the signed release manifest and of its signature (`<url>.sig`), carrying only `Host`: no cookie, user agent, `Accept`, `Accept-Encoding` or `Referer`, no version, no redirect followed; the URL is the same for every copy of a channel and architecture, which is all it tells the host | Only once the maintainers configure the release root key and the manifest's address (none in this build, so no request is made): 10 minutes after start plus up to an hour at random, then every 24 hours plus up to an hour, and at most once a day across restarts; never in a developer build | Settings, Privacy, "Check for updates" (on once configured) | Ours (off in this build) |
 | The project's release host (not chosen yet), from the root-owned updater | The updater of a copy installed from the AppImage (ADR 0058), run by root, not by the browser: the same two bare requests as the update check, then the new release's AppImage when there is one | Only once the maintainers configure the release root key and the manifest's address (none in this build): daily at a random time within 6 hours of midnight, or soon after boot when a run was missed, in the silent update mode only; and when the user clicks "Update now" | The update mode in Settings, Privacy (installed copies only); the browser's "Check for updates" does not stop it | Ours (off in this build) |
 | `sponsor.ajay.app` | Our own SponsorBlock lookup (ADR 0055), off by default, outside Chromium's network stack like the filter lists: `GET /api/skipSegments/<5 hex characters of SHA-256(video id)>?categories=[...]`, no cookie, `Referer` or `Origin` | Only once the user turns it on: when a tab's main frame shows a YouTube watch page whose video was not looked up in the last 30 minutes (60 s after a failure), and for open watch pages when it is turned on | Settings, Privacy, "Sponsored segments on YouTube" | Ours (added after these runs) |
@@ -243,7 +243,7 @@ Always (no setting):
 Exceptions, each justified:
 
 1. **Filter lists** (`easylist.to` and the others the user enabled), at first start,
-   then daily. The user sees and controls them in Settings, Privacy; they carry no
+   then daily. The user sees and controls them in Settings, Ad blocking and Security; they carry no
    identifier but the IP address and a fixed User-Agent. The Phishing URL Blocklist
    (`malware-filter.gitlab.io`) is a threat list on by default and is downloaded the
    same way; the other threat lists (`malware-filter.gitlab.io`, `cdn.jsdelivr.net`
@@ -286,14 +286,15 @@ Settings defaults: GPC on, DNT off, third-party cookies blocked, WebRTC
 removed, component updates off, spell checking off, the ad, tracker and phishing
 lists on.
 
-## 5. Settings (Settings, Privacy)
+## 5. Settings (Settings, Privacy, Ad blocking and Security)
 
-Below "Blocking" and before "Filter lists" (`ui/src/settings/privacy.tsx`; label, then
-note, then default). Notes are kept to one line, so each switch stays beside its label:
+Each group says which settings category holds it (`ui/src/settings/`; label, then note,
+then default). Notes are kept to one line, so each switch stays beside its label:
 
-**Scam protection** (`docs/adr/0033-scam-prevention.md`)
+**Scam protection** (Settings › Security; `docs/adr/0033-scam-prevention.md`)
 
-- *Warn when a saved password is typed on another site* — "Compared in this browser,
+- *Warn when a saved password is typed on another site* (Settings › Passwords & keys) —
+  "Compared in this browser,
   never sent; while locked, by short tags that can match wrongly". On. Typed characters are kept in memory per tab
   (at most 128) and compared with the saved passwords in the passwords' worker thread;
   dismissals last until the browser closes and are never written to the profile. For
@@ -319,13 +320,15 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   that the escape chord can tell a page that flooded the tab), and the permission
   requests the user refused there (origin and what was asked, at most 32), forgotten
   when the tab shows another site or closes.
-- *Mark downloads that are programs in disguise* — "Judged from the file's name and
+- *Mark downloads that are programs in disguise* (Settings › General, Downloads) —
+  "Judged from the file's name and
   the site; the file is saved all the same and never opened". On. While it is on, the
   browser keeps the origins of the saved logins of the unlocked keyrings in memory, as
   for look-alike addresses (no user names), to tell whether the site is one the user
   uses.
 
-**Blocking** (first; `docs/adr/0054-scriptlets-downloaded-on-request.md` for scriptlets)
+**Ad blocking** (Settings › Ad blocking, with the filter lists;
+`docs/adr/0054-scriptlets-downloaded-on-request.md` for scriptlets)
 
 - *Block ads and trackers* — On.
 - *Remove video ads and anti-blocker walls with scriptlets* — the note says that it
@@ -338,7 +341,8 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   key is configured. Off deletes the downloaded files; the two lists stay on until
   turned off. The same switch is in the first-run flow's last step.
 
-**Threat lists** (after "Filter lists"; `docs/adr/0033-scam-prevention.md`)
+**Malicious sites** (Settings › Security, before "Scam protection";
+`docs/adr/0033-scam-prevention.md`)
 
 - One switch per list: *Phishing URL Blocklist (malware-filter)* (on),
   *Malicious URL Blocklist (malware-filter)* (off), *HaGeZi Threat Intelligence Feeds*
@@ -349,8 +353,11 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   hosts the user continued to are remembered per tab until the browser closes. A
   profile created before the phishing list became a default keeps the lists its
   settings name.
+- A line without a switch: "Safe Browsing is not available — Google refuses its updates
+  in this browser; the lists above block some malicious sites". Below the group, each
+  list's source, licence and why it is on or off by default.
 
-**Signals to sites**
+**Signals to sites** (Settings › Privacy, as are the groups below)
 
 - *Ask sites not to sell or share my data* — "Global Privacy Control: a legal opt-out
   in some US states. Always on in private tabs". On.
@@ -394,8 +401,6 @@ note, then default). Notes are kept to one line, so each switch stays beside its
   change: such a program can hide the notices.
 - A line without a switch: "This copy: <version>, <how it was installed>", with the
   newest release the last check found, or why the last check failed.
-- A line without a switch: "Safe Browsing is not available — Google refuses its updates
-  in this browser. The filter lists block some malicious sites".
 
 **Sponsored segments on YouTube** (ADR 0055; last)
 

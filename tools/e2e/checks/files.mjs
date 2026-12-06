@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin, privateToken } from "../lib/fixtures.mjs";
-import { Session, Skipped, check, command, sleep, targets, uiState, waitFor } from "../lib/harness.mjs";
+import { Session, Skipped, check, command, sleep, targets, uiState, waitFor, noticeMatching, dismissNotices } from "../lib/harness.mjs";
 import { nativeKeyboard } from "../lib/keyboard.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
 
@@ -58,14 +58,13 @@ export const noPortalNotice = check("a file chooser without a portal is cancelle
   try {
     const event = await choose(s, "one");
     if (event !== "one:cancel") throw new Error(`the page got ${event}`);
-    const notice = await waitFor("notice", async () => (await uiState()).notice);
-    if (!notice.includes("xdg-desktop-portal")) throw new Error(`the notice says: ${notice}`);
+    await waitFor("notice", () => noticeMatching("xdg-desktop-portal"));
     // The file system pickers end as a cancel does, not in a hang.
     const picker = await s.eval(`showOpenFilePicker().then(() => "picked", (e) => e.name)`, true);
     if (picker !== "AbortError") throw new Error(`showOpenFilePicker ended with ${picker}`);
   } finally {
     await close();
-    await command({ cmd: "dismiss_notice" });
+    await dismissNotices({ topic: "files" });
   }
 });
 
@@ -144,9 +143,8 @@ export const portalChooses = check("files chosen in the portal reach the page; r
       answerWith(answers, { response: 0, uris: [refused] });
       event = await choose(s, "other");
       if (event !== "other:cancel") throw new Error(`for ${refused} the page got ${event}`);
-      const notice = await waitFor("notice", async () => (await uiState()).notice);
-      if (!notice.startsWith("The file chooser failed")) throw new Error(`for ${refused} the notice says ${notice}`);
-      await command({ cmd: "dismiss_notice" });
+      const notice = await waitFor(`the notice for ${refused}`, () => noticeMatching(/^The file chooser failed/));
+      await command({ cmd: "dismiss_notice", id: notice.id });
     }
 
     // A private tab's folder stays in its session: Chromium remembers the last folder
@@ -193,7 +191,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
   } finally {
     fake.stop();
     await close();
-    await command({ cmd: "dismiss_notice" });
+    await dismissNotices({ topic: "files" });
     rmSync(dir, { recursive: true, force: true });
   }
 });

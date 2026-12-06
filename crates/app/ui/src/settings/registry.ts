@@ -14,7 +14,11 @@ import type { MenuTarget } from "../bindings/MenuTarget";
 export interface Base {
   id: string;
   label: string;
+  /** One line under the label: what the item does or what it is now. */
   note?: string | (() => string);
+  /** More words the search finds the item by, for what its label and note do not say
+   * (the text of a custom item's own controls, other names for the same thing). */
+  keywords?: string;
 }
 
 export type SettingItem =
@@ -23,7 +27,8 @@ export type SettingItem =
       kind: "choice";
       /** `list` shows one row per option with its note; `segmented` a compact control. */
       layout: "list" | "segmented";
-      options: { value: string; label: string; note?: string }[];
+      /** `confirm` asks before the option is chosen, saying what choosing it removes. */
+      options: { value: string; label: string; note?: string; confirm?: string }[];
       value: () => string;
       set: (value: string) => void;
     })
@@ -64,6 +69,9 @@ export type SettingItem =
 export interface SettingsSection {
   title?: string;
   items: SettingItem[];
+  /** Small print under the section's card: sources, licences and how things work, which
+   * the items' one-line notes leave out. The search finds it. */
+  footer?: string;
 }
 
 export interface SettingsCategory {
@@ -86,9 +94,27 @@ export function registerCategory(category: SettingsCategory): () => void {
   return () => setRegistry((all) => all.filter((c) => c.id !== category.id));
 }
 
-/** The item registered under `key` (`category/item`). */
+/**
+ * Items that moved to another category, by the key they had before. Other parts of the
+ * interface name items by key (the first-run flow shows some of them), and a key that
+ * names nothing shows nothing, so the old keys keep finding the items.
+ */
+const MOVED: Record<string, string> = {
+  "startup/restore-session": "general/restore-session",
+  "startup/session-status": "general/session-status",
+  "startup/waiting-tabs": "general/waiting-tabs",
+  "downloads/download-dir": "general/download-dir",
+  "downloads/scam-disguised-downloads": "general/scam-disguised-downloads",
+  "memory/memory-budget": "general/memory-budget",
+  "privacy/ad-blocking": "blocking/ad-blocking",
+  "privacy/scriptlets": "blocking/scriptlets",
+  "privacy/scriptlets-status": "blocking/scriptlets-status",
+  "import/import": "backups/import",
+};
+
+/** The item registered under `key` (`category/item`, or a key it had before it moved). */
 export function itemByKey(key: string): SettingItem | undefined {
-  const [category, id] = key.split("/");
+  const [category, id] = (MOVED[key] ?? key).split("/");
   const c = registry().find((c) => c.id === category);
   return c?.sections().flatMap((s) => s.items).find((i) => i.id === id);
 }

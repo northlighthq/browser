@@ -247,8 +247,8 @@ pub(super) struct Shell {
     pub(super) deleted_containers: Vec<ContainerId>,
     /// Root of the profile, where containers keep their data.
     pub(super) data_dir: std::path::PathBuf,
-    /// A message for the user that the UI shows until it is dismissed.
-    pub(super) notice: Option<String>,
+    /// The browser's messages for the user, shown until dismissed (see `ui::notices`).
+    pub(super) notices: notices::Queue,
     /// Saved passwords and keyrings (see `passwords`).
     pub(super) passwords: passwords::Passwords,
 }

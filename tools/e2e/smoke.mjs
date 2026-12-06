@@ -54,6 +54,7 @@ import * as privacy from "./checks/privacy.mjs";
 import * as restore from "./checks/restore.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
+import * as notices from "./checks/notices.mjs";
 import * as sessions from "./checks/sessions.mjs";
 import * as settings from "./checks/settings.mjs";
 import * as shield from "./checks/shield.mjs";
@@ -136,6 +137,10 @@ await runSuite([
   sitecards.escapeChordCompact,
   settings.settingsOverWindow,
   settings.settingsTakeFocus,
+  settings.settingsSearch,
+  settings.generalCategory,
+  settings.blockingAndSecurity,
+  settings.importAndBackups,
   security.noFedCm,
   security.newTabPhotoHidden,
   navigation.pdfViewer,
@@ -218,6 +223,8 @@ await runSuite([
   sessions.containerCookies,
   sessions.workspaceContainer,
   sessions.protectedContainerRefused,
+  notices.placements,
+  notices.questionBeforeMessage,
   sessions.deleteContainer,
   sessions.shieldInSessions,
   sessions.dragsKeepSessionAddresses,

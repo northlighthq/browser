@@ -6,8 +6,9 @@
 // (--simulate-no-userns): it must stop before CEF with the reason. The install card is
 // offered on a start, "Install" fails visibly without an AppImage, "Run without
 // installing" closes it and, remembered, keeps it closed at the next start. Settings,
-// Privacy shows the installation's version, newest release and update mode, and a mode
-// change the updater refuses leaves the mode shown as it was.
+// Privacy ("Connections the browser makes") shows the installation's version, newest
+// release and update mode, and a mode change the updater refuses leaves the mode shown
+// as it was and leaves a message in the notice tray.
 //
 // Order: last (after the update checks, whose switch the restarts here drop). The
 // first step stops the browser; each check starts it again with the switches it needs,
@@ -84,13 +85,16 @@ export const installCardOffered = check("appimage: the install card offers the u
   await startAsAppImage();
   const offer = await waitFor("the install card", async () => (await uiState()).installOffer, 10000);
   if (offer.step !== "offered" || offer.error) throw new Error(`offer: ${JSON.stringify(offer)}`);
+  // An offer made at start: it waits in the notice tray, not next to the page.
+  const slot = (await uiState()).noticeOrder.find((s) => s.kind === "install_offer");
+  if (slot?.placement !== "tray") throw new Error(`slot: ${JSON.stringify(slot)}`);
   const sheet = await waitFor("the sheet", () => ui.eval(`(() => {
-    const s = document.querySelector(".install-sheet");
+    const s = document.querySelector(".notice-tray .install-sheet");
     if (!s) return null;
     return {
       title: s.getAttribute("aria-label"),
       modes: [...s.querySelectorAll(".update-mode input")].map((i) => i.value + (i.checked ? "*" : "")),
-      buttons: [...s.querySelectorAll(".prompt-actions button")].map((b) => b.innerText.trim()),
+      buttons: [...s.querySelectorAll(".notice-actions button")].map((b) => b.innerText.trim()),
     };
   })()`));
   if (sheet.title !== "Install Northlight Browser") throw new Error(`title ${sheet.title}`);
@@ -114,8 +118,8 @@ export const installCardOffered = check("appimage: the install card offers the u
 export const portableRemembered = check("appimage: Run without installing, remembered, keeps the card closed at the next start", async () => {
   await startAsAppImage();
   await waitFor("the install card again", async () => (await uiState()).installOffer?.step === "offered", 10000);
-  await waitFor("the sheet", () => ui.eval("!!document.querySelector('.install-sheet .prompt-remember input')"));
-  await ui.eval(`document.querySelector(".install-sheet .prompt-remember input").click()`);
+  await waitFor("the sheet", () => ui.eval("!!document.querySelector('.install-sheet .notice-remember input')"));
+  await ui.eval(`document.querySelector(".install-sheet .notice-remember input").click()`);
   await ui.eval(`[...document.querySelectorAll(".install-sheet button")].find((b) => b.innerText.trim() === "Run without installing").click()`);
   await waitFor("the card closed", async () => !(await uiState()).installOffer);
   await waitFor("the choice kept", () => existsSync(join(profile, MARKER)), 5000);
@@ -163,6 +167,12 @@ export const settingsShowInstallation = check("appimage: Settings show the insta
   if (!after.result.includes("test installation") || after.mode !== "ask") throw new Error(`after: ${JSON.stringify(after)}`);
   await waitFor("the reason shown", () => ui.eval(`document.querySelector(".installation-result")?.innerText.includes("test installation")`));
   if ((await modes()) !== "silent,ask*,notify") throw new Error(`the buttons show ${await modes()}`);
+  // The failure is also a message in the notice tray, since "Update now" can be clicked
+  // in the update notice too.
+  const message = (await uiState()).notices.find((n) => n.topic === "installation" && n.text.includes("test installation"));
+  if (!message) throw new Error(`no installation message: ${JSON.stringify((await uiState()).notices)}`);
+  if ((await uiState()).noticeOrder.find((s) => s.id === message.id)?.placement !== "tray") throw new Error("the message is not in the tray");
+  await command({ cmd: "dismiss_notice", id: message.id });
   await command({ cmd: "installation", action: { do: "dismiss" } });
   await command({ cmd: "set_settings_open", open: false });
   rmSync(installation, { recursive: true, force: true });

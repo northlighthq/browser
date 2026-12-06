@@ -96,6 +96,13 @@ pub(super) struct UiUpdateNotice {
     pub(super) how: &'static str,
 }
 
+impl UiUpdateNotice {
+    /// This copy has a security problem the release fixes.
+    pub(super) fn required(&self) -> bool {
+        self.required
+    }
+}
+
 impl UpdateCheck {
     pub(super) fn ui(&self) -> UiUpdates {
         UiUpdates {

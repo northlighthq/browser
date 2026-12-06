@@ -38,12 +38,12 @@ const importCommand = async (action) => {
 };
 const idle = () => waitFor("import idle", async () => { const s = await importState(); return s && !s.busy && s; });
 
-/** Runs `inside` with the settings open on the "Import" category, and closes them. */
+/** Runs `inside` with the settings open on the "Import & backups" category, and closes them. */
 const inImportSettings = async (inside) => {
   await command({ cmd: "set_settings_open", open: true });
   try {
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.trim().split("\\n")[0] === "Import").click()`);
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.trim().split("\\n")[0] === "Import & backups").click()`);
     return await inside();
   } finally {
     await command({ cmd: "set_settings_open", open: false });

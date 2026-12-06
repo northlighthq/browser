@@ -74,7 +74,8 @@ and its state in `/var/lib/northlight-browser/state.json`, all owned by root.
 **The running browser.** The previous tree stays in the staging directory while any
 process runs from it, with its `chrome-sandbox` setuid bit cleared at once, and is
 removed by a later run when none does. The browser notices that its executable moved
-and offers "Restart to update".
+and offers "Restart to update" in the notice tray, which can be put off until the next
+start.
 
 **Updates.** `update` (Settings, "Update now") and `timer` (the systemd service) fetch
 the manifest and its signature themselves over HTTPS without redirects, proxy or
@@ -82,7 +83,10 @@ identifying headers, verify delegation, signature and freshness, refuse a manife
 serial or delegation serial below the floors kept in the state, download the newest
 release's AppImage, and install it with the code above. `timer` acts only in the
 silent mode; in the other modes it makes no request, and the browser's own update
-check (ADR 0056) tells the user, whose "Update now" runs `update`. The mode changes only through `set-mode`, which asks for the password.
+check (ADR 0056) tells the user, whose "Update now" (in the update notice or in
+Settings, Privacy, beside the update check) runs `update`. The mode changes only
+through `set-mode`, which asks for the password. A step that fails is reported in
+Settings and as a message in the notice tray.
 
 **Package installs.** The updater ships in every format's tree, so that all formats
 carry the same files, but refuses any installation without its state file. A copy
@@ -94,9 +98,10 @@ kernel's settings (AppArmor's restriction, `unprivileged_userns_clone`,
 `max_user_namespaces`) and then probes creating user and network namespaces. Where the
 sandbox is unavailable it starts the installed copy, or asks through `pkexec` to
 install itself in the silent mode and starts it, with a desktop notification saying
-why; `--portable` is refused with the reason. Otherwise the window shows the install
-card ("Install Northlight Browser", the three modes, "Run without installing"; the last
-can be remembered in the profile).
+why (there is no window to show a notice in yet); `--portable` is refused with the
+reason. Otherwise the notice tray offers the install card ("Install Northlight
+Browser", the three modes, "Run without installing"; the last can be remembered in the
+profile).
 
 **Portable copies** use `<data dir>/northlight-browser-portable`, never the installed
 copy's profile.

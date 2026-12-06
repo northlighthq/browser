@@ -1,7 +1,7 @@
-// The installation beside the update check (Settings, Privacy, "Version"): the update
-// mode of a copy installed from the AppImage, the root-owned updater's last check,
-// "Update now", "Check now" and uninstalling; what happens to the updates of a package
-// manager's installation. Every change asks for the administrator's password.
+// The installation beside the update check (Settings, Privacy, "Connections the
+// browser makes"): the update mode of a copy installed from the AppImage, the
+// root-owned updater's last check, "Update now", "Check now" and uninstalling; what
+// happens to the updates of a package manager's installation. Every change asks for the administrator's password.
 
 import { For, Show } from "solid-js";
 import type { UpdateMode } from "../bindings/UpdateMode";
