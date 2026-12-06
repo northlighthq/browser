@@ -8,6 +8,8 @@
 //! registered for the world, in which the theme's colours and the stylesheet travel as
 //! JSON data, never spliced into code.
 
+pub mod veil;
+
 use serde_json::Value;
 use theme::{Colour, Look, Variant};
 

@@ -6,9 +6,9 @@
    not the one it knows.
 
    Geometry shared with the veil the browser's interface draws over the page area
-   (ui/src/overlays/search/veil.css): column at 56px from the left, at most 680px wide;
-   search field 28px from the top, 44px high; results from 104px; skeleton rows 92px
-   apart; the sources card 40px right of the column, 300px wide. */
+   (navigation/search_skin/veil.rs): column at 56px from the left, at most 680px wide;
+   search field 28px from the top, 44px high, then two 128px filters 8px apart;
+   results from 104px; skeleton rows 92px apart. */
 
 html {
   background: var(--nl-ground) !important;
@@ -20,6 +20,17 @@ html {
 html:not(.nl-revealed) .serp__results,
 html:not(.nl-revealed) .zci-wrapper {
   opacity: 0;
+}
+
+/* The hidden results are taller than the page area: without this a scroll bar would
+   appear while the skeleton, which has none, is still shown. */
+html.nl-skin:not(.nl-revealed) {
+  overflow: hidden;
+}
+
+html.nl-skin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--nl-fill-active) transparent;
 }
 
 html.nl-skin body {
@@ -100,13 +111,20 @@ html.nl-skin .search__button {
   cursor: pointer;
 }
 
+/* The filters: fixed widths, so the field's width is the veil's (veil.rs). */
 html.nl-skin .frm__select {
+  box-sizing: border-box;
+  flex: none;
+  width: 128px !important;
+  height: 44px;
+  margin: 0 !important;
   border: 1px solid var(--nl-hairline) !important;
   border-radius: 10px !important;
   background: var(--nl-surface) !important;
 }
 
 html.nl-skin .frm__select select {
+  width: 100%;
   height: 42px;
   padding: 0 12px;
   border: 0;

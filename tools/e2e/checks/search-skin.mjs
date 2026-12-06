@@ -6,9 +6,12 @@
 // to Search and puts DuckDuckGo back as the default when it ends. Needs openssl, like the
 // other HTTPS checks (see fixtures.mjs).
 
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { certProblem, secure } from "../lib/fixtures.mjs";
 import { ddgLog, RESULTS_DELAY_MS } from "../lib/ddg-fixture.mjs";
-import { check, command, shownTarget, sleep, uiState, waitFor } from "../lib/harness.mjs";
+import { check, command, display, shownTarget, Skipped, sleep, uiState, waitFor } from "../lib/harness.mjs";
 
 const RESULTS_PAGE = "https://html.duckduckgo.com/html/";
 
@@ -78,7 +81,99 @@ export const searchSkin = check("Search shows DuckDuckGo's own page in the brows
     } finally {
       plain.close();
     }
+    // After a theme change, the next search is drawn in the new theme.
+    const light = (await uiState()).light;
+    const lightness = (rgb) => rgb.match(/\d+/g).slice(0, 3).reduce((a, v) => a + Number(v), 0) / 3;
+    const first = await (async () => {
+      await command({ cmd: "navigate", input: "theme before" });
+      const t = await resultsTab("theme before");
+      try {
+        await waitFor("revealed", () => t.eval(`document.documentElement.classList.contains("nl-revealed")`), RESULTS_DELAY_MS + 8000);
+        return lightness(await t.eval(`getComputedStyle(document.body).backgroundColor`));
+      } finally {
+        t.close();
+      }
+    })();
+    await command({ cmd: "set_theme", light: !light });
+    try {
+      await command({ cmd: "navigate", input: "theme after" });
+      const t = await resultsTab("theme after");
+      try {
+        await waitFor("revealed", () => t.eval(`document.documentElement.classList.contains("nl-revealed")`), RESULTS_DELAY_MS + 8000);
+        const after = lightness(await t.eval(`getComputedStyle(document.body).backgroundColor`));
+        if (light ? after >= first : after <= first) throw new Error(`the page kept the old theme: lightness ${first} then ${after}`);
+      } finally {
+        t.close();
+      }
+    } finally {
+      await command({ cmd: "set_theme", light });
+    }
   } finally {
     await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
   }
 });
+
+/**
+ * With BROWSER_E2E_RECORD=<directory>: records the display while Search runs, in the
+ * dark and the light theme, as PNG frames (`<dir>/<theme>/NNNN.png`, 30 per second, the
+ * whole display, never a clipped page snapshot) and a timeline (`<dir>/<theme>.json`)
+ * of each frame's page area: how many distinct colours a grid of samples has (1 is a
+ * blank frame) and how many samples changed since the frame before. Skipped without it,
+ * or on the shared desktop, which it never records.
+ */
+export const searchRecording = check("Search's veil and reveal are recorded frame by frame", async () => {
+  const out = process.env.BROWSER_E2E_RECORD;
+  if (!out) throw new Skipped("BROWSER_E2E_RECORD is not set");
+  if (!display) throw new Skipped("no display of the test's own to record");
+  if (!secure) throw new Error(certProblem || "no HTTPS fixture");
+  const light = (await uiState()).light;
+  await command({ cmd: "set_search_engine", engine: "search" });
+  try {
+    for (const theme of ["dark", "light"]) {
+      await command({ cmd: "set_theme", light: theme === "light" });
+      await sleep(800);
+      const dir = join(out, theme);
+      mkdirSync(dir, { recursive: true });
+      const SIZE = [1400, 900];
+      const FPS = 30;
+      const SECONDS = 4;
+      const raw = join(out, `${theme}.rgb`);
+      const ffmpeg = spawn("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-framerate", String(FPS), "-video_size", SIZE.join("x"),
+        "-i", display.env.DISPLAY, "-t", String(SECONDS), "-f", "rawvideo", "-pix_fmt", "rgb24", raw], { stdio: ["ignore", "ignore", "inherit"] });
+      const recorded = new Promise((r) => ffmpeg.on("exit", r));
+      const startedAt = Date.now();
+      await sleep(400);
+      const submitAt = Date.now() - startedAt;
+      await command({ cmd: "navigate", input: `rust ${theme} frames` });
+      await recorded;
+      // The page area is right of the sidebar; samples on a 24 px grid.
+      const frame = SIZE[0] * SIZE[1] * 3;
+      const bytes = readFileSync(raw);
+      const timeline = [];
+      let previous = null;
+      for (let i = 0; (i + 1) * frame <= bytes.length; i++) {
+        const samples = [];
+        for (let y = 60; y < SIZE[1] - 20; y += 24) {
+          for (let x = 300; x < SIZE[0] - 20; x += 24) {
+            const o = i * frame + (y * SIZE[0] + x) * 3;
+            samples.push((bytes[o] << 16) | (bytes[o + 1] << 8) | bytes[o + 2]);
+          }
+        }
+        const changed = previous ? samples.filter((v, j) => v !== previous[j]).length : 0;
+        timeline.push({ frame: i, ms: Math.round((i * 1000) / FPS), colours: new Set(samples).size, changed });
+        previous = samples;
+      }
+      // PNG frames for people to look at.
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-video_size", SIZE.join("x"), "-framerate", String(FPS),
+        "-i", raw, join(dir, "%04d.png")]);
+      rmSync(raw);
+      writeFileSync(join(out, `${theme}.json`), JSON.stringify({ fps: FPS, submitAtMs: submitAt, frames: timeline }, null, 1) + "\n");
+      const blank = timeline.filter((f) => f.ms > submitAt && f.colours === 1);
+      if (blank.length) throw new Error(`${theme}: ${blank.length} blank frame(s) after the search, first at ${blank[0].ms} ms`);
+      await sleep(1500);
+    }
+  } finally {
+    await command({ cmd: "set_theme", light });
+    await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
+  }
+}, 120000);

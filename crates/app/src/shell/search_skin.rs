@@ -57,6 +57,8 @@ struct TabSkin {
     world: String,
     /// The registration was answered: new documents get the skin.
     registered: bool,
+    /// The theme's tokens the registered skin carries (`search_skin::tokens_rule`).
+    tokens: String,
     /// A search waiting for the registration.
     waiting: Option<String>,
     pending: BTreeMap<i32, Pending>,
@@ -66,7 +68,18 @@ struct TabSkin {
 thread_local! {
     static TABS: RefCell<BTreeMap<TabId, TabSkin>> = const { RefCell::new(BTreeMap::new()) };
     static NEXT_ID: Cell<i32> = const { Cell::new(0) };
+    /// The skeleton veil shown: its window, the tab it covers and its number, which a
+    /// deadline compares so that it hides only the veil it was set for.
+    static VEIL: Cell<Option<(WindowId, TabId, u64)>> = const { Cell::new(None) };
+    static VEILS: Cell<u64> = const { Cell::new(0) };
 }
+
+/// The window's veil token while it shows Search's skeleton; surface uses count up
+/// from 1 and never reach it.
+const VEIL_TOKEN: u32 = u32::MAX;
+
+/// Longest the skeleton covers a page that does not report it has painted.
+const VEIL_DEADLINE_MS: i64 = 6_000;
 
 /// Called with a search the address bar is about to load in window `w`'s active tab.
 /// Returns `true` when `url` is one of Search's results pages and this module loads it,
@@ -85,16 +98,25 @@ pub(super) fn prepare(w: WindowId, url: &str) -> bool {
     }) else {
         return false;
     };
-    let ready = TABS.with(|t| {
-        t.borrow()
-            .get(&tab)
-            .is_some_and(|s| s.browser == browser.identifier() && s.registered)
+    show_veil(w, tab);
+    let tokens = with_shell(|s| search_skin::tokens_rule(&look_of(s)));
+    let (ready, stale) = TABS.with(|t| {
+        t.borrow().get(&tab).map_or((false, false), |s| {
+            let current = s.browser == browser.identifier() && s.registered;
+            (current && s.tokens == tokens, current && s.tokens != tokens)
+        })
     });
     if ready {
         load(&browser, url);
         return true;
     }
+    // The theme changed since the skin was registered: a new session registers it in
+    // the current look, and detaching the old one removes the old registration.
+    if stale {
+        stop(tab, &browser);
+    }
     if !start(tab, &browser, Some(url.to_string())) {
+        hide_veil_of(tab);
         return false;
     }
     let mut task = DeadlineTask::new(tab, browser.identifier());
@@ -119,7 +141,10 @@ pub(super) fn address_changed(browser: &Browser, url: &str) {
         (true, false) => {
             start(tab, browser, None);
         }
-        (false, true) => stop(tab, browser),
+        (false, true) => {
+            hide_veil_of(tab);
+            stop(tab, browser);
+        }
         _ => {}
     }
 }
@@ -135,8 +160,105 @@ pub(super) fn browser_closed(browser: i32) {
             .collect();
         ids.into_iter().filter_map(|id| tabs.remove(&id)).collect()
     });
+    // The tab's veil goes with its browser.
+    if let Some((_, tab, _)) = VEIL.get()
+        && with_shell(|s| {
+            s.entries
+                .get(&tab)
+                .and_then(|e| e.browser.as_ref().map(Browser::identifier))
+        })
+        .is_none_or(|id| id == browser)
+    {
+        hide_veil_of(tab);
+    }
     // Dropped outside the borrow: dropping a registration calls CEF.
     drop(gone);
+}
+
+/// Another tab became the active one in window `w`: a skeleton over the page area
+/// belongs to the tab it was shown for.
+pub(super) fn tab_shown(w: WindowId) {
+    if let Some((window, tab, _)) = VEIL.get()
+        && window == w
+        && with_shell(|s| s.win(w).tabs.active()) != Some(tab)
+    {
+        hide_veil_of(tab);
+    }
+}
+
+/// Covers the page area of window `w` with the skeleton (`search_skin::veil`), at once:
+/// the image is drawn here, in this task. A veil that cannot be drawn is skipped with a
+/// warning; the search goes on without it.
+fn show_veil(w: WindowId, tab: TabId) {
+    let found = with_shell(|s| {
+        let view = s.entries.get(&tab)?.view.as_ref().map(View::from)?;
+        let cover = area_in_window(s, w, &view);
+        let scale = s
+            .win(w)
+            .window
+            .as_ref()
+            .and_then(|w| w.display())
+            .map_or(1.0, |d| d.device_scale_factor());
+        Some((cover, scale, look_of(s)))
+    });
+    let Some((cover, scale, look)) = found else {
+        return;
+    };
+    if cover.width <= 0 || cover.height <= 0 {
+        return;
+    }
+    let colours = search_skin::veil::Colours {
+        ground: look.colour(theme::Colour::Ground),
+        surface: look.colour(theme::Colour::Surface),
+        hairline: look.colour(theme::Colour::Hairline),
+        fill: look.colour(theme::Colour::Fill),
+    };
+    // Whole device pixels covering the area, drawn at the window's scale.
+    let (pw, ph) = (
+        (cover.width as f32 * scale).ceil() as u32,
+        (cover.height as f32 * scale).ceil() as u32,
+    );
+    let pixels = search_skin::veil::paint(pw, ph, scale, &colours);
+    let shown = (|| {
+        let mut image = image_create().ok_or("cannot create an image")?;
+        let width = i32::try_from(pw).map_err(|_| "too wide")?;
+        let height = i32::try_from(ph).map_err(|_| "too high")?;
+        let added = image.add_bitmap(
+            scale,
+            width,
+            height,
+            ColorType::RGBA_8888,
+            AlphaType::OPAQUE,
+            Some(&pixels),
+        );
+        if added == 0 {
+            return Err("cannot build the image".to_string());
+        }
+        veil_image(w, VEIL_TOKEN, &cover, &mut image)
+    })();
+    if let Err(e) = shown {
+        return eprintln!(
+            "warning: cannot show Search's skeleton: {e}; the page shows as it loads"
+        );
+    }
+    let number = VEILS.get() + 1;
+    VEILS.set(number);
+    VEIL.set(Some((w, tab, number)));
+    let mut task = VeilDeadlineTask::new(number);
+    if post_delayed_task(ThreadId::UI, Some(&mut task), VEIL_DEADLINE_MS) != 1 {
+        eprintln!("error: cannot schedule the end of Search's skeleton; it goes now");
+        hide_veil_of(tab);
+    }
+}
+
+/// Hides the skeleton if it covers tab `tab`.
+fn hide_veil_of(tab: TabId) {
+    if let Some((w, shown, _)) = VEIL.get()
+        && shown == tab
+    {
+        VEIL.set(None);
+        hide_veil(w, Some(VEIL_TOKEN));
+    }
 }
 
 /// Starts the tab's session; `false` when it cannot be started.
@@ -161,6 +283,7 @@ fn start(tab: TabId, browser: &Browser, waiting: Option<String>) -> bool {
                 binding: format!("b{binding}"),
                 world: format!("w{world}"),
                 registered: false,
+                tokens: String::new(),
                 waiting,
                 pending: BTreeMap::new(),
                 _observer: observer,
@@ -323,16 +446,17 @@ fn take(tab: TabId, raw: &[u8]) {
                 eprintln!("warning: Search's skin: no session for the tab");
                 return load_waiting(tab, &browser);
             };
+            let look = with_shell(|s| look_of(s));
             let names = TABS.with(|t| {
                 t.borrow_mut().get_mut(&tab).map(|s| {
                     s.session = Some(session.clone());
+                    s.tokens = search_skin::tokens_rule(&look);
                     (s.world.clone(), s.binding.clone())
                 })
             });
             let Some((world, binding)) = names else {
                 return;
             };
-            let look = with_shell(|s| look_of(s));
             // Binding calls are reported only with the Runtime domain on.
             for method in ["Page.enable", "Runtime.enable"] {
                 send(
@@ -390,6 +514,9 @@ fn painted(tab: TabId, browser: &Browser, value: &Value) {
     let (Some(session), Some(context)) = (ours, params["executionContextId"].as_i64()) else {
         return;
     };
+    // The page under the veil draws the same skeleton at the same place: the veil goes,
+    // then the results replace the page's skeleton.
+    hide_veil_of(tab);
     send(
         tab,
         browser,
@@ -443,6 +570,25 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             take(self.tab, &self.raw);
+        }
+    }
+}
+
+wrap_task! {
+    struct VeilDeadlineTask {
+        number: u64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if let Some((_, tab, number)) = VEIL.get()
+                && number == self.number
+            {
+                eprintln!(
+                    "warning: Search's page did not report that it painted within {VEIL_DEADLINE_MS} ms; it is shown as it is"
+                );
+                hide_veil_of(tab);
+            }
         }
     }
 }

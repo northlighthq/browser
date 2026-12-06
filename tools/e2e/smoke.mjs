@@ -231,6 +231,7 @@ await runSuite([
   search.remoteSuggestions,
   search.defaultEngineRemoved,
   searchSkin.searchSkin,
+  searchSkin.searchRecording,
   downloads.sanitizedName,
   downloads.downloadDrags,
   files.noPortalNotice,

@@ -9,7 +9,9 @@ All notable changes to this project are documented in this file. The format is b
 
 - "Search", a built-in search engine: DuckDuckGo's own results page
   (`html.duckduckgo.com`) in the browser's look. The address bar shows DuckDuckGo's
-  real address; the page gets the theme's colours and font, a results column that
+  real address. A skeleton of the results covers the page the moment a search starts,
+  and the page takes its place when it is ready; the page gets the theme's colours
+  and font, a results column that
   rises into place one result after another, a highlight that the arrow keys (or j
   and k) move and Enter opens, `/` for the search field, and a fade when DuckDuckGo's
   own buttons leave for the next page. Results link straight to their sites
