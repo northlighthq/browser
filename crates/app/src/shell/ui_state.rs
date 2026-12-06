@@ -46,8 +46,6 @@ struct UiState<'a> {
     prompt: Option<UiPrompt<'a>>,
     /// The oldest scam warning about the active tab's page.
     warning: Option<UiWarning<'a>>,
-    /// The active tab skipped a SponsorBlock segment a moment ago.
-    skip_notice: Option<sponsorblock::UiSkipNotice>,
     /// A newer release exists (see `update_check`).
     update: Option<update_check::UiUpdateNotice>,
     /// No current release manifest could be had for too long (see `update_check`).
@@ -77,9 +75,11 @@ struct UiState<'a> {
     /// when fewer than two are (see `tabs::Selection`).
     selection: Vec<TabId>,
     containers: &'a [Container],
-    /// A message for the user, such as why a container cannot be opened; shown until
-    /// the UI dismisses it.
-    notice: Option<&'a str>,
+    /// The browser's messages, such as why a container cannot be opened, in the order
+    /// they are shown; each stays until the UI dismisses it.
+    notices: Vec<&'a notices::Notice>,
+    /// Every notice waiting in the window, in its place and order (`notices::arrange`).
+    notice_order: Vec<notices::Slot>,
     /// Every action a hotkey can run, with its chords.
     shortcuts: Vec<UiShortcut>,
     gestures: Vec<UiGesture>,
@@ -138,8 +138,10 @@ struct UiSettings<'a> {
     privacy: crate::security::privacy::Choices,
     /// Which scam protections are on.
     scam: crate::security::scam::Choices,
-    /// Whether SponsorBlock is on and which segments it skips.
+    /// Whether SponsorBlock is on and what it does with each category.
     sponsorblock: crate::media::sponsorblock::Choices,
+    /// What SponsorBlock skipped so far: two totals.
+    sponsorblock_stats: crate::media::sponsorblock::Stats,
     /// The update check: the setting, whether it can run, and its last result.
     updates: update_check::UiUpdates,
     /// The filter lists and their state.
@@ -518,7 +520,7 @@ fn send_state(w: WindowId) {
             .theme_overrides
             .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
         let (plugins, plugin_notices) = plugins_for_ui();
-        let state = UiState {
+        let mut state = UiState {
             kind: "state",
             plugins,
             plugin_notices,
@@ -581,6 +583,7 @@ fn send_state(w: WindowId) {
                 privacy: s.privacy,
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
+                sponsorblock_stats: s.sponsorblock.stats,
                 updates: s.updates.ui(),
                 filters: &s.filters,
                 download_dir: s
@@ -612,7 +615,8 @@ fn send_state(w: WindowId) {
             selection: selected(s, w),
             window_buttons: FRAMELESS,
             containers: s.containers.list(),
-            notice: s.notice.as_deref(),
+            notices: s.notices.ordered(),
+            notice_order: Vec::new(),
             shortcuts: actions::Action::ALL
                 .into_iter()
                 .filter(|a| a.bindable_to_keys())
@@ -675,7 +679,6 @@ fn send_state(w: WindowId) {
                     card: c.kind,
                 }),
             warning: ui_warning(s, active),
-            skip_notice: s.sponsorblock.notice_for(active),
             update: s.updates.notice_ui(),
             update_stale: s.updates.stale_ui(),
             prompt: s
@@ -692,6 +695,7 @@ fn send_state(w: WindowId) {
                     permissions: p.permissions(),
                 }),
         };
+        state.notice_order = notices::arrange(&waiting(&state));
         let current = s
             .entries
             .iter()
@@ -737,6 +741,26 @@ fn send_state(w: WindowId) {
             .state_changed(hash_of(&json))
     }) {
         deliver(&subscriber, &json);
+    }
+}
+
+/// What `state` has waiting to be shown, for `notices::arrange`.
+fn waiting<'a>(state: &UiState<'a>) -> notices::Waiting<'a> {
+    let (crash_loop, session_offer) = state.session_restore.waiting();
+    notices::Waiting {
+        prompt: state.prompt.is_some(),
+        warning: state.warning.is_some(),
+        notices: state.notices.clone(),
+        crash_loop,
+        session_offer,
+        container_restore: state.restore_offer.is_some(),
+        locked_saves: state.locked_saves.is_some(),
+        update: state
+            .update
+            .as_ref()
+            .map(update_check::UiUpdateNotice::required),
+        update_stale: state.update_stale.is_some(),
+        plugin_notices: state.plugin_notices.iter().map(|n| n.id).collect(),
     }
 }
 

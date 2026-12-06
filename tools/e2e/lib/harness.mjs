@@ -177,18 +177,39 @@ export let keyboardLockNotice = null;
 
 /**
  * With a stock libcef, waits for the window's notice that pages can lock the keyboard
- * and dismisses it when it stands alone, so that checks waiting for a notice of their
- * own do not take it for theirs. Joined to a notice of the profile's, it stays for the
- * check that relaunched the browser to read.
+ * and dismisses it, so that checks waiting for a notice of their own do not take it for
+ * theirs.
  */
 async function dismissKeyboardLockNotice() {
   if (!stderr.includes(STOCK_LIBCEF.keyboardLock)) return;
-  const notice = await waitFor("the keyboard lock notice", async () => {
-    const n = (await uiState()).notice;
-    return n?.includes("lock the keyboard") ? n : null;
-  });
-  keyboardLockNotice ??= notice;
-  if (notice.startsWith("This libcef lets pages lock the keyboard")) await command({ cmd: "dismiss_notice" });
+  const notice = await waitFor("the keyboard lock notice", async () =>
+    (await uiState()).notices.find((n) => n.text.includes("lock the keyboard")) ?? null,
+  );
+  keyboardLockNotice ??= notice.text;
+  await command({ cmd: "dismiss_notice", id: notice.id });
+}
+
+/**
+ * Whether queued browser message `n` (`UiState::notices`) matches `match`: text it
+ * includes, a regular expression its text matches, or `{ topic }`.
+ */
+const noticeMatches = (n, match) =>
+  typeof match === "string" ? n.text.includes(match) : match instanceof RegExp ? match.test(n.text) : n.topic === match.topic;
+
+/**
+ * The browser's queued message that matches `match` (see `noticeMatches`), or `null`.
+ * Messages queue until dismissed, so a check looks for its own instead of reading
+ * whichever is shown first, and dismisses it by id.
+ */
+export async function noticeMatching(match) {
+  return (await uiState()).notices.find((n) => noticeMatches(n, match)) ?? null;
+}
+
+/** Dismisses every queued browser message that matches `match`. */
+export async function dismissNotices(match) {
+  for (const n of (await uiState()).notices) {
+    if (noticeMatches(n, match)) await command({ cmd: "dismiss_notice", id: n.id });
+  }
 }
 
 /**

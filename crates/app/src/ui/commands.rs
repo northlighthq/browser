@@ -89,8 +89,12 @@ pub enum Command {
         id: WorkspaceId,
         container: Option<ContainerId>,
     },
-    /// Hides the message the UI shows (see `UiState::notice`).
-    DismissNotice,
+    /// Removes one of the browser's messages (see `UiState::notices`): `id`, or the one
+    /// shown first when it is absent.
+    DismissNotice {
+        #[serde(default)]
+        id: Option<u32>,
+    },
     /// Answers the offer to bring back the tabs a protected container had open when it
     /// was last locked or the browser closed: `restore` opens them; otherwise they stay
     /// sealed and are offered again at the next unlock.
@@ -607,7 +611,7 @@ pub enum Command {
         id: u32,
         answer: crate::security::scam::WarningAnswer,
     },
-    /// Replaces the scam-protection choices (Settings, Privacy); they apply at once.
+    /// Replaces the scam-protection choices (Settings, Security); they apply at once.
     SetScamProtection {
         scam: crate::security::scam::Choices,
     },
@@ -617,14 +621,12 @@ pub enum Command {
     },
     /// Hides the update notice until the next check or start (see `UiState::update`).
     DismissUpdateNotice,
-    /// Replaces the SponsorBlock choices (Settings, Privacy); they apply at once.
+    /// Replaces the SponsorBlock choices (Settings, SponsorBlock); they apply at once.
     SetSponsorBlock {
         sponsorblock: crate::media::sponsorblock::Choices,
     },
-    /// Plays the segment a skip notice is about after all (its Undo).
-    UndoSkip {
-        notice: u32,
-    },
+    /// Sets SponsorBlock's time-saved totals back to zero.
+    ResetSponsorBlockStats,
     /// Runs a bindable action, as a hotkey or a menu entry bound to it does. Actions
     /// that need data only a gesture supplies (the clipboard) are refused.
     RunAction {
@@ -1167,7 +1169,7 @@ pub fn announced(command: &Command) -> Announced {
             "containers are not in the event catalog: which identities the user keeps apart is not passed on",
         ),
         Command::DeleteContainer { .. } => Emits(&[K::TabClosed]),
-        Command::DismissNotice | Command::DismissUpdateNotice => {
+        Command::DismissNotice { .. } | Command::DismissUpdateNotice => {
             Silent("hides a message in the UI page; nothing in the browser changes")
         }
         Command::RestoreContainerTabs { .. } => Emits(&[K::TabCreated, K::TabActivated]),
@@ -1363,8 +1365,8 @@ pub fn announced(command: &Command) -> Announced {
         Command::AnswerWarning { .. } => {
             Silent("scam warnings would reveal which sites the user uses and was warned about")
         }
-        Command::UndoSkip { .. } => {
-            Silent("which videos the user watches and seeks in is not in the event catalog")
+        Command::ResetSponsorBlockStats => {
+            Silent("the time-saved totals say when the user watches videos; not a setting")
         }
         Command::RunAction { .. } => {
             Silent("runs the action's own command, which reports its events")
@@ -1948,7 +1950,7 @@ mod tests {
                 id: 1,
                 container: None,
             },
-            Command::DismissNotice,
+            Command::DismissNotice { id: Some(1) },
             Command::RestoreContainerTabs {
                 container: 1,
                 restore: true,
@@ -2152,7 +2154,7 @@ mod tests {
             },
             Command::SetUpdateCheck { enabled: false },
             Command::DismissUpdateNotice,
-            Command::UndoSkip { notice: 1 },
+            Command::ResetSponsorBlockStats,
             Command::RunAction {
                 action: Action::Reload,
             },

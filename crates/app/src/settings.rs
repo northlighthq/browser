@@ -107,9 +107,11 @@ pub struct Settings {
     pub privacy: crate::security::privacy::Choices,
     /// Which scam protections are on (see `scam`).
     pub scam: crate::security::scam::Choices,
-    /// Whether SponsorBlock segments are looked up and which are skipped (see
-    /// `media::sponsorblock`). Off unless the user turns it on.
+    /// Whether SponsorBlock segments are looked up and what is done with each category
+    /// (see `media::sponsorblock`). Off unless the user turns it on.
     pub sponsorblock: crate::media::sponsorblock::Choices,
+    /// What SponsorBlock skipped so far: a count and seconds, nothing about videos.
+    pub sponsorblock_stats: crate::media::sponsorblock::Stats,
     /// Check once a day whether a newer release of the browser exists (see `updates`).
     /// On by default; it makes no request while the release key and the manifest's
     /// address are not configured, or in a developer build.
@@ -209,6 +211,7 @@ impl Default for Settings {
             privacy: crate::security::privacy::Choices::default(),
             scam: crate::security::scam::Choices::default(),
             sponsorblock: crate::media::sponsorblock::Choices::default(),
+            sponsorblock_stats: crate::media::sponsorblock::Stats::default(),
             update_check: true,
             chromium: BTreeMap::new(),
             replacements: true,
@@ -242,6 +245,10 @@ impl Settings {
             ));
             self.download_dir = None;
         }
+        let (sponsorblock, warning) = self.sponsorblock.sanitized();
+        self.sponsorblock = sponsorblock;
+        warnings.extend(warning);
+        self.sponsorblock_stats = self.sponsorblock_stats.sanitized();
         let (minutes, warning) = crate::passwords::keys::auto_lock_minutes(self.auto_lock_minutes);
         self.auto_lock_minutes = minutes;
         warnings.extend(warning);
@@ -430,6 +437,8 @@ pub fn parse(text: &str) -> Result<Settings, String> {
         // Settings written before themes held the look in four fields of their own.
         migrated = looks::migrate(fields, &mut rejected)?;
         migrated |= looks::drop_invalid_overrides(fields, &mut rejected);
+        // SponsorBlock's first version kept one boolean per category.
+        migrated |= crate::media::sponsorblock::migrate_settings(fields, &mut rejected);
         drop_unknown::<DockSide>(fields, "dock_side", "developer tools' side", &mut rejected);
         drop_unknown::<RestoreMode>(
             fields,
@@ -1036,14 +1045,16 @@ mod tests {
             },
             sponsorblock: crate::media::sponsorblock::Choices {
                 enabled: true,
-                sponsor: false,
-                selfpromo: true,
-                interaction: true,
-                intro: true,
-                outro: true,
-                preview: true,
-                music_offtopic: true,
-                filler: true,
+                categories: crate::media::sponsorblock::Categories {
+                    sponsor: crate::media::sponsorblock::Behaviour::Button,
+                    filler: crate::media::sponsorblock::Behaviour::Off,
+                    ..Default::default()
+                },
+                min_duration: 2,
+            },
+            sponsorblock_stats: crate::media::sponsorblock::Stats {
+                skipped: 12,
+                saved: 345.5,
             },
             update_check: false,
             chromium: [("back-forward-cache".to_string(), true)].into(),
@@ -1069,20 +1080,52 @@ mod tests {
     }
 
     #[test]
-    fn sponsorblock_is_off_with_only_sponsors_chosen_by_default() {
-        let defaults = parse("{}").unwrap().sponsorblock;
-        assert!(!defaults.enabled);
-        assert!(defaults.sponsor);
-        assert!(!defaults.selfpromo && !defaults.interaction && !defaults.intro);
-        assert!(
-            !defaults.outro && !defaults.preview && !defaults.music_offtopic && !defaults.filler
-        );
+    fn sponsorblock_is_off_by_default_and_old_files_still_load() {
+        use crate::media::sponsorblock::{Behaviour, Choices};
+        let defaults = parse("{}").unwrap();
+        assert_eq!(defaults.sponsorblock, Choices::default());
+        assert_eq!(defaults.sponsorblock_stats.skipped, 0);
         // A file naming only some categories keeps the defaults for the others.
-        let partial = parse(r#"{"sponsorblock":{"enabled":true,"filler":true}}"#)
-            .unwrap()
-            .sponsorblock;
-        assert!(partial.enabled && partial.filler && partial.sponsor && !partial.intro);
+        let partial =
+            parse(r#"{"sponsorblock":{"enabled":true,"categories":{"filler":"skip"}}}"#).unwrap();
+        let c = partial.sponsorblock.categories;
+        assert!(partial.sponsorblock.enabled);
+        assert_eq!((c.filler, c.sponsor), (Behaviour::Skip, Behaviour::Skip));
+        // The first version's booleans load (and save in the current shape) instead of
+        // making the whole file unreadable.
+        let old = parse(
+            r#"{"sponsorblock":{"enabled":true,"sponsor":false,"filler":true},"light":true}"#,
+        )
+        .unwrap();
+        assert!(old.light);
+        assert_eq!(old.sponsorblock.categories.sponsor, Behaviour::Bar);
+        assert_eq!(old.sponsorblock.categories.filler, Behaviour::Skip);
+        let json = serde_json::to_value(&old).unwrap();
+        assert_eq!(json["sponsorblock"]["categories"]["filler"], "skip");
+        assert!(json["sponsorblock"].get("filler").is_none());
+        // One unknown behaviour is dropped alone, with a warning.
+        let odd =
+            parse(r#"{"sponsorblock":{"categories":{"intro":"sometimes"}},"light":true}"#).unwrap();
+        assert!(odd.light);
+        assert_eq!(odd.sponsorblock.categories.intro, Behaviour::Bar);
+        assert_eq!(odd.rejected.len(), 1);
+        // A key neither version knew is still an error, as for every other setting.
         assert!(parse(r#"{"sponsorblock":{"enabled":true,"mute":true}}"#).is_err());
+        // An unusable minimum duration and totals are reset with a warning.
+        let (bad, warnings) = parse(
+            r#"{"sponsorblock":{"min_duration":-4},"sponsorblock_stats":{"skipped":3,"saved":-1}}"#,
+        )
+        .unwrap()
+        .sanitized();
+        assert_eq!(bad.sponsorblock.min_duration, 0);
+        assert_eq!(
+            (bad.sponsorblock_stats.skipped, bad.sponsorblock_stats.saved),
+            (3, 0.0)
+        );
+        assert!(
+            warnings.iter().any(|w| w.contains("minimum duration")),
+            "{warnings:?}"
+        );
     }
 
     #[test]

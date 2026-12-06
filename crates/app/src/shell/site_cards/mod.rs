@@ -521,6 +521,7 @@ pub(super) fn card_action(
         }
         _ => return Err(format!("no action for {section}/{key}")),
     }
+    send_scriptlet_gate();
     // Rules already applied to the page stay until it loads again.
     browser.reload();
     push_state();

@@ -55,6 +55,7 @@ import * as privacy from "./checks/privacy.mjs";
 import * as restore from "./checks/restore.mjs";
 import * as search from "./checks/search.mjs";
 import * as security from "./checks/security.mjs";
+import * as notices from "./checks/notices.mjs";
 import * as sessions from "./checks/sessions.mjs";
 import * as settings from "./checks/settings.mjs";
 import * as shield from "./checks/shield.mjs";
@@ -117,6 +118,8 @@ await runSuite([
   shield.scriptletsOffUntilChosen,
   shield.scriptletsRefuseWrongHash,
   shield.scriptletsRunFirst,
+  shield.scriptletsFirstLoad,
+  shield.scriptletsFirstLoadFollowsChoices,
   shield.scriptletsFollowShield,
   shield.shieldCard,
   sitecards.lockCardHttp,
@@ -134,6 +137,10 @@ await runSuite([
   sitecards.escapeChordCompact,
   settings.settingsOverWindow,
   settings.settingsTakeFocus,
+  settings.settingsSearch,
+  settings.generalCategory,
+  settings.blockingAndSecurity,
+  settings.importAndBackups,
   security.noFedCm,
   security.newTabPhotoHidden,
   navigation.pdfViewer,
@@ -160,7 +167,12 @@ await runSuite([
   privacy.trackingParametersStripped,
   sponsorblock.sponsorBlockOffSendsNothing,
   sponsorblock.sponsorBlockSkipsAndUndoes,
+  sponsorblock.sponsorBlockButtonAndKey,
+  sponsorblock.sponsorBlockMutes,
+  sponsorblock.sponsorBlockSettings,
   sponsorblock.sponsorBlockFollowsSpaNavigation,
+  sponsorblock.sponsorBlockHighlightAndLabel,
+  sponsorblock.sponsorBlockWithoutPlayer,
   sponsorblock.sponsorBlockSessionsApart,
   layout.compactSidebar,
   layout.compactShortcutGlides,
@@ -216,6 +228,8 @@ await runSuite([
   sessions.containerCookies,
   sessions.workspaceContainer,
   sessions.protectedContainerRefused,
+  notices.placements,
+  notices.questionBeforeMessage,
   sessions.deleteContainer,
   sessions.shieldInSessions,
   sessions.dragsKeepSessionAddresses,

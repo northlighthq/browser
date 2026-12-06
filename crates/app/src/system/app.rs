@@ -127,18 +127,25 @@ wrap_browser_process_handler! {
         fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {
             // Called on the UI thread for renderers; the placement thread then moves the
             // new process into a cgroup of its own (see `scope`).
-            #[cfg(target_os = "linux")]
-            {
-                let name = CefString::from("type");
-                let is_renderer = command_line.is_some_and(|c| {
-                    CefString::from(&c.switch_value(Some(&name))).to_string() == "renderer"
-                });
-                if is_renderer {
-                    scope::renderer_launching();
+            let Some(command_line) = command_line else {
+                return;
+            };
+            let name = CefString::from("type");
+            if CefString::from(&command_line.switch_value(Some(&name))).to_string() == "renderer" {
+                // The scriptlet gate now: a tab's new renderer gets the tab's old
+                // `extra_info`, and this is how it knows whether its index still holds.
+                crate::security::shield::inject::add_gate_switch(command_line);
+                // While SponsorBlock is on, the new renderer installs its page script's
+                // early part in YouTube documents (`media::skipper`).
+                if let Some(value) = shell::sponsorblock_renderer_switch() {
+                    command_line.append_switch_with_value(
+                        Some(&CefString::from(crate::media::sponsorblock::RENDERER_SWITCH)),
+                        Some(&CefString::from(value.as_str())),
+                    );
                 }
+                #[cfg(target_os = "linux")]
+                scope::renderer_launching();
             }
-            #[cfg(not(target_os = "linux"))]
-            let _ = command_line;
         }
     }
 }

@@ -290,7 +290,13 @@ pub(in crate::shell) fn save_print_job(
 /// Says that a print job was not saved, and why.
 fn print_not_saved(why: &str) {
     eprintln!("error: cannot save the page as a PDF: {why}");
-    with_shell(|s| s.notice = Some(format!("Cannot save the page as a PDF: {why}.")));
+    with_shell(|s| {
+        s.notices.push(
+            Level::Error,
+            Topic::Downloads,
+            format!("Cannot save the page as a PDF: {why}."),
+        )
+    });
     push_state();
 }
 

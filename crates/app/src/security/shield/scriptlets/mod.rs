@@ -16,6 +16,7 @@
 //! The stored files are re-checked against the reviewed hashes every time they are read:
 //! the profile can be written by other programs.
 
+pub mod index;
 pub mod modules;
 
 use adblock::resources::{InMemoryResourceStorage, Resource};

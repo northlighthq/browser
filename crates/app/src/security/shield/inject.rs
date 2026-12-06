@@ -21,17 +21,42 @@
 //! filter lists and the user's choices for that site and page, never another site's.
 //!
 //! A document in a renderer of its own (a navigation to another site, a new tab, a frame
-//! of another site inside a page) gets its scriptlets from the document-start request
-//! instead, and they run late, when the answer arrives, after the page's first scripts.
-//! Sending them ahead does not help there: CEF connects a frame created in a new renderer
-//! only when its document commits, and delivers what was sent to it before then only
-//! after the document's script context exists (measured with CEF 158; see
-//! `docs/adr/0054-*`).
+//! of another site inside a page) cannot get them ahead: CEF connects a frame created in
+//! a new renderer only when its document commits, and delivers what was sent to it
+//! before then only after the document's script context exists (measured with CEF 158;
+//! see `docs/adr/0054-*`). What CEF does hand every renderer of a browser before its
+//! documents is the browser's `extra_info`, fixed when the browser is created. A tab or
+//! pop-up browser therefore carries the scriptlet index (`scriptlets::index`): the same
+//! for every tab, built from public lists and verified code only. When nothing was sent
+//! ahead for a document's site, the renderer finds the document's scriptlets in the
+//! index and runs them at once, before any page script.
+//!
+//! The index cannot follow the user's later choices, so a renderer uses it only while
+//! its gate (`shield::scriptlet_gate`) is the newest the renderer knows: the browser
+//! sends every renderer of its tabs the new gate when it changes ([`MSG_GATE`]), and
+//! gives each new renderer process the current one on its command line
+//! ([`GATE_SWITCH`]), since a tab's new renderer gets the tab's old `extra_info`.
+//! Browsers created while blocking is off or any site exception exists get no index.
+//! A document with neither ahead-sent scriptlets nor a usable index gets them from the
+//! document-start request instead, and they run late, when the answer arrives.
 
-use super::cosmetic::{self, MAX_URL_LEN, MSG_CLASSES, MSG_REQUEST, MSG_RULES, MSG_SCRIPTLETS};
+use super::cosmetic::{
+    self, MAX_URL_LEN, MSG_CLASSES, MSG_GATE, MSG_REQUEST, MSG_RULES, MSG_SCRIPTLETS,
+};
+use super::scriptlets::index;
 use cef::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::OnceLock;
+
+/// Key of the compressed scriptlet index in a tab's `extra_info` (a binary value).
+const INDEX_KEY: &str = "shield_scriptlet_index";
+/// Key of the gate the index was handed out under (an integer).
+const GATE_KEY: &str = "shield_scriptlet_gate";
+/// Switch the browser adds to every renderer process's command line: the scriptlet
+/// gate when the process was launched.
+pub const GATE_SWITCH: &str = "shield-scriptlet-gate";
 
 /// Most frames remembered by [`STARTED`]; beyond it the record is cleared, which only
 /// costs rules added twice to a frame.
@@ -51,6 +76,9 @@ struct Started {
     active: bool,
 }
 
+/// A scriptlet index's compressed bytes and the gate it was handed out under.
+type KeptIndex = (Rc<[u8]>, u32);
+
 thread_local! {
     /// Renderer: frames (by identifier) whose current document received its
     /// document-start rules.
@@ -61,6 +89,85 @@ thread_local! {
     /// Renderer: frames (by identifier) whose current document's scriptlets are settled
     /// (run, or known to be none), with that document's site.
     static SCRIPTLETS_RAN: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    /// Renderer: the scriptlet index each browser was created with, and its gate.
+    /// Browsers with the same index share one copy of its compressed bytes.
+    static INDEXES: RefCell<HashMap<i32, KeptIndex>> = RefCell::new(HashMap::new());
+    /// Renderer: the newest scriptlet gate the browser has sent (see [`known_gate`]).
+    static SENT_GATE: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Renderer: the gate on this process's command line ([`GATE_SWITCH`]); 0 without one.
+fn launch_gate() -> u32 {
+    static LAUNCH: OnceLock<u32> = OnceLock::new();
+    *LAUNCH.get_or_init(|| {
+        command_line_get_global()
+            .map(|c| {
+                CefString::from(&c.switch_value(Some(&CefString::from(GATE_SWITCH)))).to_string()
+            })
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0)
+    })
+}
+
+/// Renderer: the newest scriptlet gate this process knows of: from its command line,
+/// a [`MSG_GATE`] message, or an index a browser was created with.
+fn known_gate() -> u32 {
+    launch_gate().max(SENT_GATE.with(Cell::get))
+}
+
+fn note_gate(gate: u32) {
+    SENT_GATE.with(|g| g.set(g.get().max(gate)));
+}
+
+/// Renderer: keeps the scriptlet index `browser` was created with, if its `extra_info`
+/// holds one. Only for browsers of web content (the caller checks).
+pub fn keep_index(browser: &Browser, extra_info: &DictionaryValue) {
+    let Some(binary) = extra_info.binary(Some(&CefString::from(INDEX_KEY))) else {
+        return;
+    };
+    let gate = extra_info.int(Some(&CefString::from(GATE_KEY)));
+    let size = binary.size();
+    let Ok(gate) = u32::try_from(gate) else {
+        return eprintln!("warning: a scriptlet index came with the gate {gate}; not used");
+    };
+    if size == 0 || size > index::MAX_COMPRESSED {
+        return eprintln!("warning: a scriptlet index of {size} bytes is not used");
+    }
+    let mut bytes = vec![0; size];
+    if binary.data(Some(&mut bytes), 0) != size {
+        return eprintln!("warning: cannot read the scriptlet index; it is not used");
+    }
+    note_gate(gate);
+    INDEXES.with(|indexes| {
+        let mut indexes = indexes.borrow_mut();
+        let shared = indexes
+            .values()
+            .find(|(kept, _)| **kept == *bytes)
+            .map(|(kept, _)| kept.clone())
+            .unwrap_or_else(|| bytes.into());
+        indexes.insert(browser.identifier(), (shared, gate));
+    });
+}
+
+/// Renderer: forgets the index of a browser that is gone from this process.
+pub fn forget_index(browser: &Browser) {
+    INDEXES.with(|i| i.borrow_mut().remove(&browser.identifier()));
+}
+
+/// Renderer: the scriptlets for a document at `url` from the index `browser` was created
+/// with, if it has one under the newest gate; `None` otherwise.
+fn index_script(browser: &Browser, url: &str) -> Option<String> {
+    let (bytes, gate) = INDEXES.with(|i| i.borrow().get(&browser.identifier()).cloned())?;
+    if gate != known_gate() {
+        return None;
+    }
+    match index::decode(&bytes) {
+        Ok(engine) => Some(index::script(&engine, url)),
+        Err(e) => {
+            eprintln!("warning: {e}; scriptlets run late");
+            None
+        }
+    }
 }
 
 /// Renderer: asks the browser for the rules of `frame`, whose script context was just
@@ -76,10 +183,11 @@ pub fn request_rules(frame: &Frame, scriptlets_settled: bool) {
 }
 
 /// Renderer: runs the scriptlets the browser sent ahead for the site of `frame`'s new
-/// document in `browser`, in `context` (the document's main world, just created, before
-/// any page script). Returns whether they were settled: run, known to be none, or not
-/// applicable (not a web page); `false` when nothing was sent ahead, and the
-/// document-start request then asks for them.
+/// document in `browser`, or else those the browser's scriptlet index gives, in
+/// `context` (the document's main world, just created, before any page script). Returns
+/// whether they were settled: run, known to be none, or not applicable (not a web page);
+/// `false` when nothing was sent ahead and no index may be used, and the document-start
+/// request then asks for them.
 pub fn run_scriptlets(browser: &Browser, frame: &Frame, context: &V8Context) -> bool {
     let id = CefString::from(&frame.identifier()).to_string();
     SCRIPTLETS_RAN.with(|r| r.borrow_mut().remove(&id));
@@ -95,7 +203,9 @@ pub fn run_scriptlets(browser: &Browser, frame: &Frame, context: &V8Context) -> 
             .get(&(browser.identifier(), site.clone()))
             .cloned()
     });
-    let Some(script) = script else {
+    // What the browser sent ahead was computed with this tab's top-level page and the
+    // user's choices for it; the index, which knows neither, only stands in for it.
+    let Some(script) = script.or_else(|| index_script(browser, &url)) else {
         return false;
     };
     if !script.is_empty() && context.enter() == 1 {
@@ -171,6 +281,14 @@ pub fn on_renderer_message(
     message: &ProcessMessage,
 ) -> bool {
     let name = CefString::from(&message.name()).to_string();
+    if name == MSG_GATE {
+        if let Some(args) = message.argument_list()
+            && let Ok(gate) = u32::try_from(args.int(0))
+        {
+            note_gate(gate);
+        }
+        return true;
+    }
     if name == MSG_SCRIPTLETS {
         if let (Some(browser), Some(args)) = (browser, message.argument_list()) {
             let url = CefString::from(&args.string(0)).to_string();
@@ -404,6 +522,58 @@ fn push_scriptlets(browser: &Browser, frame: &Frame, url: &str) {
         args.set_string(0, Some(&CefString::from(url)));
         args.set_string(1, Some(&CefString::from(script.as_str())));
     });
+}
+
+/// Browser: the `extra_info` of a new tab or pop-up browser: the scriptlet index and its
+/// gate, or `None` when no index may be handed out (see `shield::scriptlet_index`).
+pub fn extra_info() -> Option<DictionaryValue> {
+    let (bytes, gate) = super::scriptlet_index()?;
+    // The gate travels as a CEF integer; past its range no index is handed out.
+    let gate = i32::try_from(gate).ok()?;
+    let Some(dictionary) = dictionary_value_create() else {
+        eprintln!("error: cannot create the scriptlet index's dictionary");
+        return None;
+    };
+    let Some(mut binary) = binary_value_create(Some(&bytes)) else {
+        eprintln!("error: cannot copy the scriptlet index");
+        return None;
+    };
+    let stored = dictionary.set_binary(Some(&CefString::from(INDEX_KEY)), Some(&mut binary)) == 1
+        && dictionary.set_int(Some(&CefString::from(GATE_KEY)), gate) == 1;
+    if !stored {
+        eprintln!("error: cannot store the scriptlet index in a new tab's extra_info");
+        return None;
+    }
+    Some(dictionary)
+}
+
+/// Browser: adds the current scriptlet gate to a new renderer process's command line.
+pub fn add_gate_switch(command_line: &CommandLine) {
+    command_line.append_switch_with_value(
+        Some(&CefString::from(GATE_SWITCH)),
+        Some(&CefString::from(
+            super::scriptlet_gate().to_string().as_str(),
+        )),
+    );
+}
+
+/// Browser: sends `gate` to every frame of `browsers`, so each of their renderers stops
+/// using an index of an older gate.
+pub fn send_gate(browsers: &[Browser], gate: u32) {
+    let Ok(gate) = i32::try_from(gate) else {
+        return;
+    };
+    for browser in browsers {
+        let mut ids = CefStringList::new();
+        browser.frame_identifiers(Some(&mut ids));
+        for id in ids {
+            if let Some(frame) = browser.frame_by_identifier(Some(&CefString::from(id.as_str()))) {
+                send(&frame, ProcessId::RENDERER, MSG_GATE, |args| {
+                    args.set_int(0, gate);
+                });
+            }
+        }
+    }
 }
 
 fn send(frame: &Frame, target: ProcessId, name: &str, fill: impl FnOnce(&ListValue)) {
