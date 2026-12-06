@@ -319,7 +319,15 @@ that modifies the current page, with "Pause on this site".
   load. The page's world gets no binding and no `nl`, since the page could call them
   too; as in Chrome, a main-world script reaches its plugin through the plugin's
   isolated script (`window.postMessage`). The login dropdown also names a plugin whose
-  main-world patterns reach the field's origin. The honest limit is stronger here: the
+  main-world patterns reach the field's origin. Each plugin's prologue runs in the
+  same world, in turn: a plugin whose file runs while the document starts can change
+  `URL`, the string and array methods or `eval` before the next plugin's check, which
+  could then pass on a site that plugin was not granted. The first plugin controls that
+  page already; one prologue per tab that captures the built-ins and decides for every
+  plugin before any plugin's code is compiled would close it (not built). The grant
+  later from an installed plugin's page asks with the same sheet as the card
+  (`card::asks_with_hold`); plugins loaded from a folder for development are granted
+  without it, as for sensitive capabilities. The honest limit is stronger here: the
   page runs in the same world, so it can watch, wrap or replace what these scripts
   define, and nothing the browser does separates them.
 

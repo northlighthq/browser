@@ -428,6 +428,26 @@ fn join(items: &[&str]) -> String {
     }
 }
 
+/// Whether granting `capability` to the plugin of `manifest` is asked on a
+/// hold-to-confirm sheet, on the install card and when it is granted later: every
+/// sensitive capability, `page.scripts.main` always, and `page.scripts` when its
+/// scripts reach every site (ADR 0035, "Sites").
+pub fn asks_with_hold(capability: Capability, manifest: &Manifest) -> bool {
+    match capability {
+        Capability::PageScriptsMain => true,
+        Capability::PageScripts => patterns_text(
+            manifest
+                .contributes
+                .content_scripts
+                .iter()
+                .filter(|c| !c.js.is_empty()),
+        )
+        .iter()
+        .any(|p| p == ALL_SITES),
+        _ => capability.grade() == Grade::Sensitive,
+    }
+}
+
 /// Builds the install card of `manifest`, with the facts about its key.
 pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
     let theme_only = manifest.is_theme_only();
@@ -447,8 +467,6 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
             .iter()
             .filter(|c| !c.js.is_empty()),
     );
-    // Scripts on every site are asked with the hold-to-confirm sheet (ADR 0035, "Sites").
-    let scripts_reach_all_sites = script_patterns.iter().any(|p| p == ALL_SITES);
     let lists_scripts = manifest
         .required
         .iter()
@@ -487,10 +505,7 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                 {
                     readers.push(what);
                 }
-                // Scripts in the pages' own world are always asked on a sheet.
-                let sensitive = capability.grade() == Grade::Sensitive
-                    || capability == Capability::PageScriptsMain
-                    || (capability == Capability::PageScripts && scripts_reach_all_sites);
+                let sensitive = asks_with_hold(capability, manifest);
                 if sensitive && required {
                     holds.push(HoldItem::Capability {
                         capability: name.clone(),

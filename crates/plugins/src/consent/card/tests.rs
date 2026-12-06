@@ -547,3 +547,30 @@ fn page_scripts_in_the_pages_own_world_always_need_a_hold_and_list_their_sites()
             .contains("can see these scripts and change what they do")
     );
 }
+
+#[test]
+fn grants_ask_with_a_hold_for_sensitive_capabilities_main_world_and_scripts_everywhere() {
+    for capability in Capability::ALL {
+        let value = with_capabilities(base("org.example.a", "1.0.0"), &[], &[capability.name()]);
+        let expected =
+            capability.grade() == Grade::Sensitive || capability == Capability::PageScriptsMain;
+        assert_eq!(
+            asks_with_hold(capability, &manifest(&value)),
+            expected,
+            "{capability:?}"
+        );
+    }
+    // `page.scripts` once a script reaches every site; a style sheet there does not count.
+    let mut value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &[],
+        &["page.scripts", "page.styles"],
+    );
+    let entries = value["contributes"]["content_scripts"]
+        .as_array_mut()
+        .unwrap();
+    entries[0]["matches"] = serde_json::json!(["<all_urls>"]);
+    assert!(!asks_with_hold(Capability::PageScripts, &manifest(&value)));
+    value["contributes"]["content_scripts"][1]["matches"] = serde_json::json!(["*://*/*"]);
+    assert!(asks_with_hold(Capability::PageScripts, &manifest(&value)));
+}
