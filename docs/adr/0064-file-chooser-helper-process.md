@@ -127,7 +127,21 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
   portal's dialog closing is UNVERIFIED).
 - On Wayland the chooser is still not tied to the browser window: the desktop may
   place it anywhere and does not keep it above the window.
-- Chromium's own uses of portals from the browser process (screen capture through the
-  ScreenCast portal on Wayland) would meet the same refusal; not checked (UNVERIFIED).
+- Screen sharing does not work in a Wayland session. Checked with CEF 158 on a headless
+  Weston and a private session bus, against a stand-in portal that recorded each
+  caller and refused every call (no real portal was asked): when the session is
+  Wayland (`XDG_SESSION_TYPE=wayland` with `WAYLAND_DISPLAY`), with either Ozone
+  platform, Chromium's capturer calls `org.freedesktop.portal.ScreenCast.CreateSession`
+  from the browser process itself, whose `/proc/<pid>/root` cannot be opened, so
+  xdg-desktop-portal is expected to refuse it as it refuses the file chooser's
+  requests from that process (UNVERIFIED: the stand-in refused every caller, and no
+  real portal was asked). With the stand-in's refusal, `getDisplayMedia` still
+  resolves after the browser's prompt, with a track that ends about 33 ms later and no
+  picture. A helper probably cannot stand in here (an estimate from reading the
+  capturer, not tried): the capture runs inside Chromium, which has no way to take a
+  PipeWire stream opened by another process, so a fix likely needs a libcef change or
+  a dumpable browser process, which this decision rules out. In an X11 session the
+  capturer reads the X server directly (no portal) and the page gets the whole screen,
+  with no choice of screen or window.
 - Revisit if CEF gains a working Linux file dialog for Alloy views, or if the portal
   stops identifying callers through `/proc/<pid>/root`.
