@@ -78,8 +78,8 @@ function Connect() {
   return (
     <div class="sync-connect">
       <p class="sync-lead">
-        Bookmarks, settings, themes and shortcuts on all your devices. They are encrypted on this device before they leave it:
-        the storage keeps files only your devices can open.
+        Choose where your devices meet. Everything is encrypted on this device before it leaves it: the storage keeps files
+        only your devices can open.
       </p>
       <div class="sync-ways" role="radiogroup" aria-label="Where to keep the synced data" onKeyDown={arrows}>
         <button
@@ -197,7 +197,7 @@ function Connecting() {
 
 function DeviceName(props: { ref: (el: HTMLInputElement) => void }) {
   return (
-    <label class="engine-field wide">
+    <label class="engine-field wide sync-name">
       <span>This device's name, as your other devices show it</span>
       <input ref={props.ref} name="sync_device_name" type="text" maxLength={64} value={y()?.suggestedName ?? ""} autocomplete="off" />
     </label>
@@ -365,7 +365,7 @@ function Status() {
         <span class="setting-note">
           <Show
             when={state() === "paused"}
-            fallback="Changes sync a few seconds after you make them, every five minutes, and at start."
+            fallback="Changes sync a few seconds after you make them, every five minutes, and when sync is unlocked."
           >
             Nothing is read or written until you unlock it.
           </Show>

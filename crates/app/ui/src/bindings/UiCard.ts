@@ -17,7 +17,11 @@ subject: string,
 /**
  * It creates a keyring (its password is new, typed twice).
  */
-creating: boolean, methods: Array<Method>, method: Method | null, step: UiStep, error: string | null, 
+creating: boolean, 
+/**
+ * It creates the sync keyring: its recovery code is the group's.
+ */
+sync: boolean, methods: Array<Method>, method: Method | null, step: UiStep, error: string | null, 
 /**
  * How long the next attempt must wait, in ms, when this was sent.
  */

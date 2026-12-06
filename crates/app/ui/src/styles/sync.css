@@ -141,6 +141,11 @@
   color: var(--ui-accent);
 }
 
+/* A name, not an address: the wide field's monospace font does not suit it. */
+.engine-field.sync-name input {
+  font: inherit;
+}
+
 .sync-actions {
   display: flex;
   flex-wrap: wrap;
