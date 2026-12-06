@@ -115,7 +115,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       permission requests; unknown ones are denied), web_store.rs (keeps
                       the Chrome Web Store from Chromium's installer, ADR 0059),
                       relaunch.rs (a second start's command line: hostile input, the
-                      "Links from other programs" setting, its rate; ADR 0062),
+                      "Links from other programs" setting, its rate; ADR 0063),
                       site_data.rs and site_data/ (the sites a context keeps data for, as
                       Settings › Sites shows them), scam.rs and its checks (lookalike.rs,
                       confusables.rs, disguise.rs, clickfix/, flood.rs, reuse.rs; ADR
@@ -1007,7 +1007,7 @@ let a human decide (for example a separate `style:` commit).
   Chrome-style window with Chrome's new tab page. Its command line is the second
   process's whole argv, the switches CEF and the browser's own start add included,
   plus `--xdg-activation-token` when that process had one in its environment, which a
-  handled relaunch keeps Chromium from using (ADR 0062).
+  handled relaunch keeps Chromium from using (ADR 0063).
 - **The Chrome Web Store reaches Chromium's installer:** even with
   `--disable-extensions`, Chromium gives pages of `https://chromewebstore.google.com`
   `chrome.webstorePrivate` and `chrome.management`; with them "Add to Chrome" opens

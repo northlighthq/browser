@@ -174,7 +174,7 @@ untrusted.
 
 ## Links from other programs
 
-Source: `docs/adr/0062-links-from-other-programs.md`. A second start of the browser on
+Source: `docs/adr/0063-links-from-other-programs.md`. A second start of the browser on
 the profile in use hands its command line to the running browser; any program running
 as the user can make one, as often as it likes.
 

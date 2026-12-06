@@ -544,7 +544,7 @@ test proves it harmless.
 | Scriptlets run before the page's first script. | Verified when the page's renderer already showed the site (links within a site, reloads), and on the first page of a site in a new tab or after a navigation from another site in a tab that carries a current scriptlet index; not claimed for that first page in tabs created before blocking, scriptlets or a site's exception last changed, or while an exception exists, where they run late (ADR 0054) | "scriptlets run in the page's world, before its first script while its renderer stays and late in a new one of an older tab, only on the site their rules name", "a site's first page in a new tab, and after a cross-site navigation in it, runs its scriptlets before its first script, once" |
 | Scriptlets remove YouTube's video ads. | Not claimed | No repeatable test: the end-to-end test uses fixture scriptlets; the late cases above still apply to a first YouTube page in an older tab |
 
-## Links from other programs (`crates/app/src/security/relaunch.rs`, `docs/adr/0062-links-from-other-programs.md`)
+## Links from other programs (`crates/app/src/security/relaunch.rs`, `docs/adr/0063-links-from-other-programs.md`)
 
 | Claim | Status | Tests |
 |---|---|---|
@@ -554,7 +554,7 @@ test proves it harmless.
 | A tab opened for another program is in the default session, marked "Opened by another program" and in the collapsed group "From other apps". | Verified | "with "Open", links from a second start open marked in the collapsed group, and past the rate they are refused", "a second browser started on the profile asks before its links open, opens nothing else and leaves the profile's files alone" |
 | At most the user's number of links a minute (1 to 60, default 10) are opened or asked about, and at most 10 questions wait; the rest are refused and counted in one notice, never queued. | Verified | `relaunch::tests::the_rate_counts_links_of_the_last_minute`, `relaunch::tests::refused_links_do_not_use_up_the_rate`, `relaunch::tests::questions_waiting_are_bounded`, `relaunch::tests::the_rate_setting_is_kept_within_its_range`, `notices::tests::a_message_whose_count_grew_keeps_its_place_and_id`, "with "Open", links from a second start open marked in the collapsed group, and past the rate they are refused" |
 | No address from another program is written to the browser's log. | Verified | "a second start's switches change nothing and its non-web addresses are refused" (searches the log for the refused addresses) |
-| On Wayland the window is focused when a link arrives. | Not claimed | The second start's activation token cannot be passed on through CEF (ADR 0062); untested on Wayland |
+| On Wayland the window is focused when a link arrives. | Not claimed | The second start's activation token cannot be passed on through CEF (ADR 0063); untested on Wayland |
 
 ## Chrome Web Store (`docs/adr/0059-chrome-extensions-and-the-web-store.md`)
 

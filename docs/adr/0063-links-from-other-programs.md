@@ -1,4 +1,4 @@
-# 0062. Links from other programs: ask first, mark the tab, limit the rate
+# 0063. Links from other programs: ask first, mark the tab, limit the rate
 
 Status: Proposed
 Date: 2026-12-06

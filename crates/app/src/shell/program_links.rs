@@ -176,7 +176,7 @@ fn receive(argv: &[String]) {
 
 /// Brings window `w` to the front. On X11 the window manager decides; on Wayland the
 /// compositor may refuse without an activation token, which the browser cannot pass
-/// on through CEF (see ADR 0062).
+/// on through CEF (see ADR 0063).
 fn raise(w: WindowId) {
     if let Some(window) = with_shell(|s| s.win(w).window.clone()) {
         window.activate();
