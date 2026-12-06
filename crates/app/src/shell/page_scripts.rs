@@ -32,8 +32,11 @@ use std::collections::BTreeMap;
 const FIRST_MESSAGE_ID: i32 = 1 << 28;
 /// The ids end below the PDF viewer's first one (`pdf_viewer`).
 const LAST_MESSAGE_ID: i32 = (1 << 29) - 1;
-// The range stays below the PDF viewer's, which starts at 1 << 29.
-const _: () = assert!(FIRST_MESSAGE_ID < LAST_MESSAGE_ID && LAST_MESSAGE_ID < 1 << 29);
+// The range stays clear of ordinary ids and below the PDF viewer's, which starts at
+// 1 << 29.
+const _: () = assert!(
+    FIRST_MESSAGE_ID > 1 << 20 && FIRST_MESSAGE_ID < LAST_MESSAGE_ID && LAST_MESSAGE_ID < 1 << 29
+);
 
 /// Events the tracker reads; any other message with a method is not parsed.
 const EVENTS: [&str; 6] = [
@@ -64,6 +67,9 @@ enum Pending {
     Target,
     /// `Target.attachToTarget`: the tab's own session.
     Attach,
+    /// A message for a world (`page_post`); it fails when its document went away
+    /// meanwhile, which is logged like a dropped message.
+    Post,
     /// Any other message; a failure is logged with its method.
     Other(&'static str),
 }
@@ -149,14 +155,7 @@ pub(super) fn post(
         return Err("its scripts do not run in that frame".to_string());
     };
     let (method, params) = scripts::post_message(context, data);
-    send(
-        tab,
-        &browser,
-        method,
-        params,
-        Some(&session),
-        Pending::Other(method),
-    );
+    send(tab, &browser, method, params, Some(&session), Pending::Post);
     Ok(())
 }
 
@@ -406,6 +405,7 @@ fn answer(tab: TabId, browser: &Browser, value: &Value) {
         let what = match pending {
             Pending::Target => "Target.getTargetInfo",
             Pending::Attach => "Target.attachToTarget",
+            Pending::Post => return dropped(tab, "a message for a document that went away"),
             Pending::Other(method) => method,
         };
         return eprintln!("warning: plugins' content scripts in a tab: {what} failed: {why}");
@@ -444,7 +444,7 @@ fn answer(tab: TabId, browser: &Browser, value: &Value) {
             });
             setup(tab, browser, session, false);
         }
-        Pending::Other(_) => {}
+        Pending::Post | Pending::Other(_) => {}
     }
 }
 
