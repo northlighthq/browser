@@ -176,8 +176,9 @@ Chromium's spare renderer launched while it was off) gets the whole script late,
 segments arrive, with the weaker protection the first version had. With the feature off
 nothing is installed, apart from the inert early part in a renderer launched while it
 was on and not yet told it went off. A renderer reads the switch only to know whether
-to install; the browser never forwards the switch from its own command line, so giving
-it there has no effect.
+to install; a copy on the browser's own command line does not reach renderers (observed
+with CEF 158: Chromium forwards only the switches it knows), so giving it there has no
+effect.
 
 **What the page can do.** The script accepts only trusted events (checked through
 `Event.prototype`'s own getters, which throw on anything that is not an event), so a page
@@ -252,8 +253,9 @@ are unit tests of `media::playback`.
   iframe of another origin, `timeupdate` no longer reaches the window's capture listener
   and nothing is skipped; if SponsorBlock changes its answer's shape, `parse_answer`
   drops what it does not know. Each shows as missing features, not as a broken page.
-- Not verified: fullscreen and theatre modes on real YouTube (the test machine's window
-  could not enter either); the segments' placement is checked again on every change of
-  the player's classes.
+- Theatre mode on real YouTube was not verified (the test machine's window was too narrow
+  for it to change the player); fullscreen was, on real YouTube (segments follow the
+  wider bar) and in the end-to-end suite (segments and the notice in the fullscreen
+  player).
 - Revisit when content scripts in isolated worlds (ADR 0035) are implemented: the page
   part could then move out of the main world, or the feature into a first-party plugin.

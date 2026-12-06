@@ -616,7 +616,10 @@ const sponsorServer = createServer((req, res) => {
   if (host === sponsorVideoHost) {
     if (path === "/watch") {
       res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store", "set-cookie": "yt=secret; Path=/" });
-      res.end(sponsorWatchPage);
+      // `bare=1`: a watch page without YouTube's player around the video.
+      res.end(/(^|&)bare=1(&|$)/.test(query)
+        ? `<!doctype html><title>sponsorblock bare</title><video id="v" src="/media.wav" muted preload="auto"></video>`
+        : sponsorWatchPage);
       return;
     }
     if (path === "/media.wav") {

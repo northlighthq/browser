@@ -12,10 +12,11 @@
 // opens the watch page with the feature off; the next ones turn it on and use that tab
 // (the page script then arrives late, after the page's own scripts). The SPA checks
 // change the tab's video; the last of them turns the feature off and closes the tab. The
-// sessions check opens tabs of its own with the feature on (the page script then comes
-// at document start), and turns it off again.
+// check without a player and the sessions check open tabs of their own with the feature
+// on (the page script then comes at document start), turn it off again and close them;
+// both rely on video A's answer still being fresh in the default session.
 
-import { check, command, shownTarget, sleep, ui, uiState, waitFor } from "../lib/harness.mjs";
+import { check, command, shownTarget, sleep, stderr, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { sha256, sponsorApi, sponsorLog, sponsorVideoHost, sponsorVideos } from "../lib/fixtures.mjs";
 
 const A = "sbVideoAAAA";
@@ -109,9 +110,9 @@ async function drawn(session) {
   return segs.map((s) => ({ left: s.x - bar.x, width: s.width, colour: s.colour, cls: s.cls }));
 }
 const near = (a, b, tolerance = 1.5) => Math.abs(a - b) <= tolerance;
-/** Throws unless a segment from `start` to `end` seconds is drawn in `colour`. */
-function expectDrawn(segs, start, end, colour) {
-  const left = (start / 30) * BAR_WIDTH, width = ((end - start) / 30) * BAR_WIDTH;
+/** Throws unless a segment from `start` to `end` seconds is drawn in `colour` on a bar `barWidth` px wide. */
+function expectDrawn(segs, start, end, colour, barWidth = BAR_WIDTH) {
+  const left = (start / 30) * barWidth, width = ((end - start) / 30) * barWidth;
   if (!segs.some((s) => near(s.left, left) && near(s.width, width) && s.colour === colour)) {
     throw new Error(`no ${colour} segment from ${start} s to ${end} s at ${left.toFixed(1)} px, ${width.toFixed(1)} px wide: ${JSON.stringify(segs)}`);
   }
@@ -284,6 +285,30 @@ export const sponsorBlockFollowsSpaNavigation = check("SponsorBlock follows a wa
   await waitFor("the skip in the second video", async () => (await now()) >= 15, 8000);
   await waitNotice("its notice", (t) => t.includes("Skipped: Sponsor"));
   await pause();
+
+  // In fullscreen the segments follow the wider bar and the notice shows in the player.
+  // Chromium grants fullscreen only to a focused page; Xvfb has no window manager to
+  // focus it as a click would.
+  await session.send("Page.bringToFront");
+  await waitFor("the watch page focused", () => session.eval("document.hasFocus()"));
+  const entered = await session.eval("document.getElementById('movie_player').requestFullscreen().then(() => true, (e) => String(e))", true);
+  if (entered !== true) throw new Error(`fullscreen refused: ${entered}`);
+  try {
+    await waitFor("the player in fullscreen", () => session.eval("document.fullscreenElement?.id === 'movie_player'"));
+    const bar = await waitFor("the wider bar", async () => { const b = await box(".ytp-progress-bar"); return b.width > BAR_WIDTH + 50 && b; });
+    await waitFor("B's segment on the wider bar", async () => { expectDrawn(await drawn(), 3, 15, SPONSOR_GREEN, bar.width); return true; }, 3000);
+    await playFrom(2.4);
+    await waitFor("the skip in fullscreen", async () => (await now()) >= 15, 8000);
+    const n = await waitNotice("the notice in fullscreen", (t) => t.includes("Skipped: Sponsor"));
+    const player = await box("#movie_player");
+    if (n.x < player.x || n.y < player.y || n.x + n.width > player.x + player.width || n.y + n.height > player.y + player.height || n.width === 0) {
+      throw new Error(`the notice ${JSON.stringify(n)} is not inside the fullscreen player ${JSON.stringify(player)}`);
+    }
+    await pause();
+  } finally {
+    await session.eval("document.fullscreenElement ? document.exitFullscreen().then(() => true) : true");
+    await waitFor("fullscreen left", async () => !(await session.eval("!!document.fullscreenElement")));
+  }
 });
 
 export const sponsorBlockHighlightAndLabel = check("SponsorBlock labels a whole-video category in the player, offers the highlight when a video starts, and leaves nothing behind when turned off", async () => {
@@ -311,6 +336,40 @@ export const sponsorBlockHighlightAndLabel = check("SponsorBlock labels a whole-
     page?.close();
     page = null;
     const tab = (await uiState()).tabs.find((t) => t.url.includes(sponsorVideoHost));
+    if (tab) await command({ cmd: "close_tab", id: tab.id });
+  }
+});
+
+export const sponsorBlockWithoutPlayer = check("SponsorBlock without YouTube's player around the video still skips, shows its notice in the page's corner and logs it once", async () => {
+  const choices = await defaults();
+  const url = `${watchUrl(A)}&bare=1`;
+  let session = null;
+  try {
+    await setChoices({ ...choices, enabled: true });
+    await command({ cmd: "open_tab", url });
+    session = await shownTarget("the bare watch page", (t) => t.type === "page" && t.url === url);
+    await playFrom(1.2, { session });
+    await waitFor("the skip", async () => (await now(session)) >= 12, 8000);
+    const n = await waitNotice("the notice", (t) => t.includes("Skipped: Sponsor"), session);
+    const stack = (await inShadow("player", ".stack", session))[0];
+    if (!stack?.cls.split(" ").includes("corner")) throw new Error(`the notice is not in the corner: ${JSON.stringify(stack)}`);
+    const view = await session.eval("JSON.stringify([innerWidth, innerHeight])").then(JSON.parse);
+    if (n.width === 0 || n.x < 0 || n.y < 0 || n.x + n.width > view[0] || n.y + n.height > view[1]) throw new Error(`the notice ${JSON.stringify(n)} is outside the page's ${view}`);
+    if (n.x + n.width < view[0] - 80 || n.y + n.height < view[1] - 80) throw new Error(`the notice ${JSON.stringify(n)} is not in the bottom right corner of ${view}`);
+    await pause(session);
+    const warning = "warning: sponsorblock: no YouTube player found";
+    await waitFor("the warning", () => stderr.includes(warning), 3000);
+    // Again in the same page: no second warning.
+    await playFrom(1.2, { session });
+    await waitFor("the skip again", async () => (await now(session)) >= 12, 8000);
+    await pause(session);
+    await sleep(300);
+    const count = stderr.split(warning).length - 1;
+    if (count !== 1) throw new Error(`the missing player was logged ${count} times`);
+  } finally {
+    session?.close();
+    await setChoices({ ...choices, enabled: false });
+    const tab = (await uiState()).tabs.find((t) => t.url === url);
     if (tab) await command({ cmd: "close_tab", id: tab.id });
   }
 });

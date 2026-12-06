@@ -164,6 +164,7 @@ await runSuite([
   sponsorblock.sponsorBlockSettings,
   sponsorblock.sponsorBlockFollowsSpaNavigation,
   sponsorblock.sponsorBlockHighlightAndLabel,
+  sponsorblock.sponsorBlockWithoutPlayer,
   sponsorblock.sponsorBlockSessionsApart,
   layout.compactSidebar,
   layout.compactShortcutGlides,
