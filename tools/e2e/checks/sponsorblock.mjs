@@ -295,8 +295,13 @@ export const sponsorBlockFollowsSpaNavigation = check("SponsorBlock follows a wa
   if (entered !== true) throw new Error(`fullscreen refused: ${entered}`);
   try {
     await waitFor("the player in fullscreen", () => session.eval("document.fullscreenElement?.id === 'movie_player'"));
-    const bar = await waitFor("the wider bar", async () => { const b = await box(".ytp-progress-bar"); return b.width > BAR_WIDTH + 50 && b; });
-    await waitFor("B's segment on the wider bar", async () => { expectDrawn(await drawn(), 3, 15, SPONSOR_GREEN, bar.width); return true; }, 3000);
+    // Measured each time: the window takes a moment to settle at its fullscreen size.
+    await waitFor("B's segment on the wider bar", async () => {
+      const bar = await box(".ytp-progress-bar");
+      if (bar.width < BAR_WIDTH + 50) throw new Error(`the bar is ${bar.width} px wide in fullscreen`);
+      expectDrawn(await drawn(), 3, 15, SPONSOR_GREEN, bar.width);
+      return true;
+    }, 5000);
     await playFrom(2.4);
     await waitFor("the skip in fullscreen", async () => (await now()) >= 15, 8000);
     const n = await waitNotice("the notice in fullscreen", (t) => t.includes("Skipped: Sponsor"));
