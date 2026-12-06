@@ -1,8 +1,11 @@
 //! Where downloaded files are saved.
 //!
 //! The file name suggested by a website comes from the network, so it is reduced to a
-//! single safe path component before use.
+//! single safe path component before use. Downloads get ids of the browser's own
+//! ([`DownloadIds`]), since CEF's repeat across sessions.
 
+use crate::workspace::session::Session;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Name used when a website suggests nothing usable.
@@ -277,10 +280,83 @@ pub fn folder_problem(dir: &Path, profile: &Path) -> Option<String> {
     })
 }
 
+/// Ids from here up name files the browser saves itself (pages, prints), which share
+/// the downloads list with downloads, whose ids ([`DownloadIds`]) stay below.
+pub const FIRST_SAVED_ID: u32 = 1 << 31;
+
+/// The browser's own download ids, one per download whatever its session. CEF numbers
+/// downloads from 1 in each request context, and every container and private session
+/// has a context of its own, so CEF's ids repeat across sessions: a container's first
+/// download and the profile's first are both 1.
+#[derive(Debug, Default)]
+pub struct DownloadIds {
+    ids: HashMap<(Session, u32), u32>,
+    last: u32,
+}
+
+impl DownloadIds {
+    /// The id of CEF download `cef_id` of `session`'s request context: a new one the
+    /// first time it is asked, the same one after. Ids count from 1 and stay below
+    /// [`FIRST_SAVED_ID`]; past it (2^31 downloads in one run) they start again at 1.
+    pub fn id(&mut self, session: Session, cef_id: u32) -> u32 {
+        if let Some(&id) = self.ids.get(&(session, cef_id)) {
+            return id;
+        }
+        self.last = if self.last + 1 >= FIRST_SAVED_ID {
+            1
+        } else {
+            self.last + 1
+        };
+        self.ids.insert((session, cef_id), self.last);
+        self.last
+    }
+
+    /// Forgets `session`'s CEF ids, when it gets a new request context (a container
+    /// opened again after a lock), which counts from 1 again: its next downloads get new
+    /// ids, and those of its old context keep theirs.
+    pub fn forget(&mut self, session: Session) {
+        self.ids.retain(|&(s, _), _| s != session);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn equal_cef_ids_of_different_sessions_are_different_downloads() {
+        let mut ids = DownloadIds::default();
+        let sessions = [
+            Session::Default,
+            Session::Container { id: 3 },
+            Session::Private { id: 1 },
+            Session::Private { id: 2 },
+        ];
+        let first: Vec<u32> = sessions.iter().map(|&s| ids.id(s, 1)).collect();
+        assert_eq!(first.iter().collect::<HashSet<_>>().len(), sessions.len());
+        assert!(first.iter().all(|&id| (1..FIRST_SAVED_ID).contains(&id)));
+        // Asked again, in any order, each download keeps its id.
+        for (&session, &id) in sessions.iter().zip(&first).rev() {
+            assert_eq!(ids.id(session, 1), id);
+        }
+        // Another download of a session gets an id of its own.
+        let second = ids.id(Session::Container { id: 3 }, 2);
+        assert!(!first.contains(&second));
+    }
+
+    #[test]
+    fn a_session_with_a_new_context_gets_new_ids_and_keeps_others() {
+        let mut ids = DownloadIds::default();
+        let container = Session::Container { id: 3 };
+        let old = ids.id(container, 1);
+        let default = ids.id(Session::Default, 1);
+        ids.forget(container);
+        let new = ids.id(container, 1);
+        assert_ne!(new, old);
+        assert_ne!(new, default);
+        assert_eq!(ids.id(Session::Default, 1), default);
+    }
 
     #[test]
     fn file_urls_encode_every_unsafe_byte() {

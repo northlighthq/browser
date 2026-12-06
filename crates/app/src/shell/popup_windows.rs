@@ -106,22 +106,19 @@ pub(super) fn origin_line(url: &str) -> String {
 
 /// Whether a pop-up of the page in `opener` opens in a window of its own: `window.open`
 /// with window features from a known tab. Records the request for the opener's view
-/// delegate; the caller then lets CEF create the pop-up with `PopupClient`.
+/// delegate and returns the opener's session; the caller then lets CEF create the
+/// pop-up with a `PopupClient` of that session. `None` when it opens as a tab.
 pub(super) fn take_popup(
     opener: Option<&Browser>,
     disposition: WindowOpenDisposition,
     features: Option<&PopupFeatures>,
-) -> bool {
+) -> Option<Session> {
     if disposition != WindowOpenDisposition::NEW_POPUP {
-        return false;
+        return None;
     }
-    let Some(tab) = opener.and_then(tab_of) else {
-        return false;
-    };
+    let tab = opener.and_then(tab_of)?;
     with_shell(|s| {
-        let Some(entry) = s.entries.get(&tab) else {
-            return false;
-        };
+        let entry = s.entries.get(&tab)?;
         let request = PopupRequest {
             opener: tab,
             session: entry.session,
@@ -129,7 +126,7 @@ pub(super) fn take_popup(
             size: popup_size(features),
         };
         s.popup_requests.push_back(request);
-        true
+        Some(entry.session)
     })
 }
 
@@ -245,12 +242,6 @@ fn popup_of(browser: &Browser) -> Option<u32> {
             .find(|(_, p)| p.browser.as_ref().is_some_and(|b| b.identifier() == id))
             .map(|(&key, _)| key)
     })
-}
-
-/// The session of the pop-up window holding `browser`: its opener tab's.
-pub(super) fn popup_session(browser: &Browser) -> Option<Session> {
-    let key = popup_of(browser)?;
-    with_shell(|s| s.popups.get(&key).map(|p| p.session))
 }
 
 /// Shows where pop-up `key` is now.
@@ -381,7 +372,10 @@ wrap_button_delegate! {
 }
 
 wrap_client! {
-    pub(super) struct PopupClient;
+    pub(super) struct PopupClient {
+        // The opener tab's session, whose request context the pop-up shares.
+        session: Session,
+    }
 
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
@@ -407,10 +401,10 @@ wrap_client! {
             Some(TabRequestHandler::new(shield::plugin_lists::Reach::Off))
         }
 
-        // Saved as its opener tab's downloads are (`popup_session`); the cef crate's
+        // Saved as its opener tab's downloads are; the cef crate's
         // default answer would cancel every download.
         fn download_handler(&self) -> Option<DownloadHandler> {
-            Some(SaveDownloadHandler::new())
+            Some(SaveDownloadHandler::new(self.session))
         }
 
         // The portal draws file choosers, so a pop-up chooses files as a tab does.

@@ -117,9 +117,9 @@ wrap_life_span_handler! {
             // `popup_windows`); other pop-ups and target=_blank links open as tabs in
             // this window, in the opener's session.
             if let Some(client) = client
-                && take_popup(browser.as_deref(), target_disposition, popup_features)
+                && let Some(session) = take_popup(browser.as_deref(), target_disposition, popup_features)
             {
-                *client = Some(PopupClient::new());
+                *client = Some(PopupClient::new(session));
                 // The current scriptlet index, not the opener's, which CEF would copy.
                 if let Some(extra_info) = extra_info {
                     *extra_info = inject::extra_info();

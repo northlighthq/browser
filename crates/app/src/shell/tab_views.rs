@@ -313,7 +313,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
         }
     };
     let scope = with_shell(|s| s.containers.plugin_scope(session));
-    let mut client = TabClient::new(shield::plugin_lists::Reach::of_tab(scope));
+    let mut client = TabClient::new(shield::plugin_lists::Reach::of_tab(scope), session);
     let mut delegate = TabViewDelegate::new(id);
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.
@@ -698,7 +698,12 @@ fn create_context(session: Session) {
     let mut handler = ContextHandler::new(session);
     match request_context_create_context(Some(&settings), Some(&mut handler)) {
         Some(context) => {
-            with_shell(|s| s.contexts.insert(session, context));
+            with_shell(|s| {
+                s.contexts.insert(session, context);
+                // A new context counts its downloads from 1 again (a container
+                // reopened after a lock).
+                s.download_ids.forget(session);
+            });
             schedule(ContextDeadlineTask::new(session), CONTEXT_DEADLINE_MS);
         }
         None => context_failed(session, "CEF did not create its request context"),

@@ -476,23 +476,12 @@ pub(in crate::shell) fn download_folder(
     }
 }
 
-/// The session of the page `browser` shows: its tab's, or for a pop-up window its
-/// opener tab's (`popup_session`); `None` for a page the browser cannot place.
-fn session_of_page(browser: &Browser) -> Option<Session> {
-    match tab_of(browser) {
-        Some(tab) => with_shell(|s| s.entries.get(&tab).map(|e| e.session)),
-        None => popup_session(browser),
-    }
-}
-
-/// Download ids of saved print jobs and pages start here, far above the ids CEF gives
-/// downloads (counted from 1 in each run), so that all share the downloads list.
-const FIRST_PRINT_ID: u32 = 1 << 31;
-
-/// The download id of the next print job or page the browser saves itself.
+/// The download id of the next print job or page the browser saves itself, at or above
+/// `downloads::FIRST_SAVED_ID`, far from downloads' ids, so that all share the
+/// downloads list.
 fn next_saved_id(s: &mut Shell) -> u32 {
-    s.next_print = s.next_print.wrapping_add(1) % FIRST_PRINT_ID;
-    FIRST_PRINT_ID + s.next_print
+    s.next_print = s.next_print.wrapping_add(1) % downloads::FIRST_SAVED_ID;
+    downloads::FIRST_SAVED_ID + s.next_print
 }
 
 /// Saves the snapshot `text` of a page as `name` in `dir`, the download folder of its
@@ -796,7 +785,12 @@ fn disguised_download(browser: Option<&Browser>, url: &str, name: &str) -> Optio
 }
 
 wrap_download_handler! {
-    pub(in crate::shell) struct SaveDownloadHandler;
+    pub(in crate::shell) struct SaveDownloadHandler {
+        // The session of the client's pages: a tab's, or a pop-up window's opener tab's.
+        // CEF moves a download whose page closed only to a browser of the same request
+        // context, and each session has its own, so it is the download's session too.
+        session: Session,
+    }
 
     impl DownloadHandler {
         // The cef crate's default answer cancels every download.
@@ -816,7 +810,8 @@ wrap_download_handler! {
                 eprintln!("error: download cancelled: CEF gave no download to continue");
                 return 0;
             };
-            let id = item.id();
+            let session = self.session;
+            let id = with_shell(|s| s.download_ids.id(session, item.id()));
             let name = downloads::sanitize(&suggested_name.map(|n| n.to_string()).unwrap_or_default());
             let download_url = CefString::from(&item.url()).to_string();
             let warning = disguised_download(browser.as_deref(), &download_url, &name);
@@ -826,23 +821,18 @@ wrap_download_handler! {
             {
                 leave_fullscreen(w);
             }
-            let session = browser.as_deref().and_then(session_of_page);
             let dir = with_shell(|s| {
                 s.naming.insert(id, callback.clone());
                 if let Some(warning) = warning {
                     s.download_warnings.insert(id, warning);
                 }
-                if let Some(session) = session {
-                    s.download_sessions.insert(id, session);
-                }
-                download_folder(s, session)
+                download_folder(s, Some(session))
             });
             if let Err(e) = queue_file_job(FileJob::Name { id, dir, name }) {
                 // Dropping the callback without continuing cancels the download.
                 with_shell(|s| {
                     s.naming.remove(&id);
                     s.download_warnings.remove(&id);
-                    s.download_sessions.remove(&id);
                 });
                 eprintln!("error: download cancelled: {e}");
             }
@@ -851,7 +841,7 @@ wrap_download_handler! {
 
         fn on_download_updated(
             &self,
-            browser: Option<&mut Browser>,
+            _browser: Option<&mut Browser>,
             download_item: Option<&mut DownloadItem>,
             callback: Option<&mut DownloadItemCallback>,
         ) {
@@ -873,8 +863,9 @@ wrap_download_handler! {
             } else {
                 DownloadState::Running
             };
+            let session = self.session;
             let mut entry = DownloadEntry {
-                id: item.id(),
+                id: with_shell(|s| s.download_ids.id(session, item.id())),
                 name,
                 received: item.received_bytes(),
                 total: item.total_bytes(),
@@ -891,9 +882,6 @@ wrap_download_handler! {
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);
             let started = entry.name.clone();
-            // Decided when the download started (`on_before_download`), or else when it
-            // is first seen: a pop-up window may be gone by then.
-            let page = browser.as_deref().and_then(session_of_page);
             let previous = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
                 Some(existing) => {
                     entry.warning = existing.warning.take();
@@ -903,9 +891,8 @@ wrap_download_handler! {
                 }
                 None => {
                     entry.warning = s.download_warnings.remove(&entry.id);
-                    let session = s.download_sessions.remove(&entry.id).or(page);
-                    entry.scope = session.map(|session| s.containers.plugin_scope(session));
-                    entry.session = session;
+                    entry.scope = Some(s.containers.plugin_scope(session));
+                    entry.session = Some(session);
                     // Its events reach only the plugins that may know of its tab's files.
                     event_bus::note_download(entry.id, entry.scope);
                     s.downloads.push(entry);

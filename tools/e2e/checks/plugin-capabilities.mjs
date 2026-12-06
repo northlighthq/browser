@@ -759,8 +759,16 @@ export const protectedContainerDownloadsReachNoPlugin = check("a protected conta
       const s = await uiState();
       return s.tabs.find((t) => t.id === s.active && t.session.kind === "container" && t.session.id === container.id);
     });
+    // A container counts its downloads from one in CEF, as every session does; the
+    // browser's ids must still tell them apart, or the plugin could not be checked
+    // by id and an earlier download would lose its row.
+    const earlier = (await uiState()).downloads.map((d) => d.id);
     await ok({ cmd: "navigate", input: `${origin}/attachment?name=${hidden}` });
     const protectedId = (await downloaded(hidden)).id;
+    const rows = (await uiState()).downloads.map((d) => d.id);
+    if (earlier.includes(protectedId) || !earlier.every((id) => rows.includes(id))) {
+      throw new Error(`the protected container's download took id ${protectedId} among ${JSON.stringify(earlier)}`);
+    }
     // The keyword sends nothing typed while a protected container's tab is shown, so
     // the list is asked for while the ordinary tab is.
     const opened = await openPage(`${origin}/menu.html`);

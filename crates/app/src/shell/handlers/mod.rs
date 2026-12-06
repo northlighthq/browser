@@ -102,6 +102,8 @@ wrap_client! {
         // in a private tab only those of plugins granted `tabs.private` (ADR 0062), in
         // a protected container's none (ADR 0065).
         plugins: shield::plugin_lists::Reach,
+        // The tab's session, whose request context its downloads come from.
+        session: Session,
     }
 
     impl Client {
@@ -142,7 +144,7 @@ wrap_client! {
         }
 
         fn download_handler(&self) -> Option<DownloadHandler> {
-            Some(SaveDownloadHandler::new())
+            Some(SaveDownloadHandler::new(self.session))
         }
 
         fn dialog_handler(&self) -> Option<DialogHandler> {
