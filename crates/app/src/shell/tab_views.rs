@@ -92,7 +92,13 @@ pub(super) fn new_tab(
         if let Err(e) = &asked {
             // Shown to the user: a container that cannot be unlocked must not fail
             // silently.
-            with_shell(|s| s.notice = Some(format!("Cannot open a tab in \"{name}\": {e}.")));
+            with_shell(|s| {
+                s.notices.push(
+                    Level::Error,
+                    Topic::Containers,
+                    format!("Cannot open a tab in \"{name}\": {e}."),
+                )
+            });
             push_state();
         }
         return asked;
@@ -601,7 +607,7 @@ pub(super) fn context_failed(session: Session, why: &str) {
                 .map_or_else(|| "a container".to_string(), |c| format!("\"{}\"", c.name)),
             _ => "a private tab".to_string(),
         };
-        s.notice = Some(format!(
+        s.notices.push(Level::Error, Topic::Containers, format!(
             "Cannot open the tabs of {name}: its cookies and site data could not be opened ({why})."
         ));
         s.zoom_watches.remove(&session);
@@ -673,9 +679,9 @@ wrap_task! {
                     self.session
                 );
                 with_shell(|s| {
-                    s.notice = Some(
+                    s.notices.push(Level::Info, Topic::Containers,
                         "A container or private tab is still waiting for its cookies and site data to open."
-                            .into(),
+                            ,
                     );
                 });
                 push_state();

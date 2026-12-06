@@ -97,18 +97,18 @@ Chrome's or Google's user interface.
   requests and allows ads on a site for the session. See
   `docs/adr/0011-cosmetic-filtering-and-filter-list-updates.md`.
 - Scriptlets (`##+js(...)` rules, which remove YouTube's video ads in uBlock Origin), off
-  by default: when turned on in the first-run flow or in Settings › Privacy, the browser
-  downloads uBlock Origin's scriptlets (GPLv3, by the uBlock Origin authors) from its
-  GitHub repository at one reviewed commit and uses them only if every file's SHA-256 is
-  the reviewed one. They run before the page's scripts when its renderer already showed
+  by default: when turned on in the first-run flow or in Settings › Ad blocking, the
+  browser downloads uBlock Origin's scriptlets (GPLv3, by the uBlock Origin authors) from
+  its GitHub repository at one reviewed commit and uses them only if every file's SHA-256
+  is the reviewed one. They run before the page's scripts when its renderer already showed
   the site, and late on the first page of a site reached from another site or in a new
   tab. See `docs/adr/0054-scriptlets-downloaded-on-request.md`.
-- SponsorBlock, off by default (Settings › Privacy): on YouTube watch pages, sponsor
-  segments that the SponsorBlock community marked are skipped, with an Undo in the
-  sidebar; other kinds of segments can be chosen. Each video is looked up at
-  sponsor.ajay.app by the browser process with 5 characters of a hash of its id, never
-  the id or cookies. The segment data is CC BY-NC-SA 4.0. See
-  `docs/adr/0055-sponsorblock.md`.
+- SponsorBlock, off by default (Settings › SponsorBlock): on YouTube watch pages, the
+  segments the SponsorBlock community marked are drawn on the player's progress bar and
+  skipped, muted, offered with a Skip button or only shown, per category, with notices
+  and Undo in the player. Each video is looked up at sponsor.ajay.app by the browser
+  process with 5 characters of a hash of its id, never the id or cookies. The segment
+  data is CC BY-NC-SA 4.0. See `docs/adr/0055-sponsorblock.md`.
 - Update check (Settings › Privacy, "Check for updates"): once the project publishes a
   signed release manifest, the browser fetches it once a day and says when a newer
   release exists, and how to update this copy (system package, AppImage); it never
@@ -126,10 +126,10 @@ Chrome's or Google's user interface.
 - A first-run flow on a new profile, over the window: saved passwords, import, theme
   and layout, tabs at start, and what is blocked by default, each skippable and also
   in Settings.
-- Importing from another browser on the same computer (Linux): Settings › Import reads
-  bookmarks, saved passwords, the last session's tabs, cookies (off by default) and the
-  search engine and download folder from a closed Chromium- or Firefox-family profile
-  you choose, after showing which files it reads. Passwords are saved encrypted in the
+- Importing from another browser on the same computer (Linux): Settings › Import &
+  backups reads bookmarks, saved passwords, the last session's tabs, cookies (off by
+  default) and the search engine and download folder from a closed Chromium- or
+  Firefox-family profile you choose, after showing which files it reads. Passwords are saved encrypted in the
   vault, and the browser offers to remove the imported passwords and cookies from the
   other browser. See `docs/adr/0046-importing-from-other-browsers.md`.
 
@@ -138,7 +138,7 @@ Chrome's or Google's user interface.
   `docs/adr/0041-file-choosers-through-the-desktop-portal.md`.
 - Backups: the profile's settings, site permissions and plugin records are snapshotted
   at start, and a damaged one is restored from its newest good snapshot, with a notice.
-  Settings › Backups exports the whole profile state (keyrings and saved logins
+  Settings › Import & backups exports the whole profile state (keyrings and saved logins
   included, still sealed) into one file protected by a recovery code or a passphrase,
   and imports one at the next start. See `docs/adr/0049-profile-backups.md`.
 

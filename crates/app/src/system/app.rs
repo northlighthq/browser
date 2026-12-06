@@ -135,6 +135,14 @@ wrap_browser_process_handler! {
                 // The scriptlet gate now: a tab's new renderer gets the tab's old
                 // `extra_info`, and this is how it knows whether its index still holds.
                 crate::security::shield::inject::add_gate_switch(command_line);
+                // While SponsorBlock is on, the new renderer installs its page script's
+                // early part in YouTube documents (`media::skipper`).
+                if let Some(value) = shell::sponsorblock_renderer_switch() {
+                    command_line.append_switch_with_value(
+                        Some(&CefString::from(crate::media::sponsorblock::RENDERER_SWITCH)),
+                        Some(&CefString::from(value.as_str())),
+                    );
+                }
                 #[cfg(target_os = "linux")]
                 scope::renderer_launching();
             }

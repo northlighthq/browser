@@ -66,7 +66,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         }
         Command::DeleteContainer { id } => delete_container(id),
         Command::SetWorkspaceContainer { id, container } => set_workspace_container(id, container),
-        Command::DismissNotice => dismiss_notice(),
+        Command::DismissNotice { id } => dismiss_notice(id),
         Command::RestoreContainerTabs { container, restore } => {
             passwords::answer_offer(w, container, restore)
         }
@@ -241,7 +241,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::SetSponsorBlock {
             sponsorblock: choices,
         } => sponsorblock::set_sponsorblock(choices),
-        Command::UndoSkip { notice } => sponsorblock::undo_skip(notice),
+        Command::ResetSponsorBlockStats => sponsorblock::reset_sponsorblock_stats(),
         Command::SetUpdateCheck { enabled } => update_check::set_update_check(enabled),
         Command::DismissUpdateNotice => update_check::dismiss_update_notice(),
         Command::AnswerWarning { id, answer } => answer_warning(id, answer),

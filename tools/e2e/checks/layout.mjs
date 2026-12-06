@@ -552,7 +552,7 @@ export const keyboardLockSaid = check("a stock libcef says in the window that pa
     if (!keyboardLockNotice?.includes("a page in fullscreen can keep the browser's shortcuts and Ctrl+Shift+L")) {
       throw new Error(`the notice at start: ${keyboardLockNotice}`);
     }
-  } else if ((await uiState()).notice?.includes("lock the keyboard")) {
+  } else if ((await uiState()).notices.some((n) => n.text.includes("lock the keyboard"))) {
     throw new Error("the patched libcef's window says pages can lock the keyboard");
   }
 });

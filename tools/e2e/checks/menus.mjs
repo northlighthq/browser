@@ -260,7 +260,8 @@ export const copyImage = check("Copy image puts the page's image on the clipboar
     await chooseItem(await openMenu("image"), "Copy image");
     await surfaceAway();
     await sleep(1500);
-    if ((await uiState()).notice) throw new Error(`the copy failed: ${(await uiState()).notice}`);
+    const failed = (await uiState()).notices.find((n) => n.text.startsWith("The image was not copied"));
+    if (failed) throw new Error(`the copy failed: ${failed.text}`);
     await page.eval("document.getElementById('paste').focus(); true");
     for (const type of ["keyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", { type, key: "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: 2, commands: type === "keyDown" ? ["paste"] : [] });

@@ -1,6 +1,7 @@
 // Settings: the settings view, the search engine and download folder, the theme, its
-// editor and the migration of the look from before themes, and the keyboard focus when
-// the settings open and close.
+// editor and the migration of the look from before themes, the keyboard focus when the
+// settings open and close, the search, and the categories that gathered or split items
+// (General, Ad blocking, Security, Import & backups).
 //
 // Order: none, except that `oldAppearanceWritten` runs while the browser is stopped and
 // `oldAppearanceMigrated` right after it starts again. The checks put back what they
@@ -8,7 +9,8 @@
 // without overrides, the sidebar address bar, the settings closed), which the search
 // checks rely on. The focus check needs the isolated display and xdotool
 // (lib/keyboard.mjs); it leaves the active tab on Fixture One. The theme switch samples
-// the screen with ImageMagick on the isolated display, and says so when it cannot.
+// the screen with ImageMagick on the isolated display, and says so when it cannot. The
+// category checks put back every switch they turn and confirm nothing that removes data.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -266,6 +268,149 @@ export const settingsTakeFocus = check("the settings take the keyboard focus fro
     await reached("page", "after the settings closed");
   } finally {
     page.close();
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+// Opens the settings on the category titled `title` (its row's first line).
+const openCategory = async (title) => {
+  await command({ cmd: "set_settings_open", open: true });
+  await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
+  await waitFor(`the ${title} category`, () =>
+    ui.eval(`(() => { const b = [...document.querySelectorAll(".settings-category")].find((b) => b.innerText.trim().split("\\n")[0] === ${JSON.stringify(title)}); b?.click(); return !!b; })()`));
+  await waitFor(`the ${title} page`, () => ui.eval(`document.querySelector(".settings-title h1")?.textContent === ${JSON.stringify(title)}`));
+};
+
+// The keys of the items the settings page shows now.
+const shownKeys = async () => JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".settings-page .setting-slot")].map((s) => s.dataset.setting))`));
+
+// Types `text` into the settings' search field, as a user does, replacing what was there.
+const search = (text) =>
+  ui.eval(`(() => { const i = document.querySelector(".settings-search input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new InputEvent("input", { bubbles: true })); return true; })()`);
+
+// The titles of the categories listed now.
+const listedCategories = async () =>
+  JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".settings-category")].map((b) => b.innerText.trim().split("\\n")[0]))`));
+
+export const settingsSearch = check("the settings search finds items by every word typed, in their notes, options, keywords and small print", async () => {
+  await openCategory("Appearance");
+  try {
+    // Words of a custom item's own text and keywords, typed in another order.
+    await search("browsing safe");
+    await waitFor("Security listed", async () => (await listedCategories()).includes("Security"));
+    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.startsWith("Security")).click(); true`);
+    await waitFor("Safe Browsing shown", async () => (await shownKeys()).includes("security/safe-browsing"));
+    // Words found in no item list no category.
+    const listed = await listedCategories();
+    if (listed.includes("Appearance") || listed.includes("General")) throw new Error(`"browsing safe" lists ${listed.join(", ")}`);
+    // A word only an option's note has.
+    await search("VPN");
+    await waitFor("the WebRTC choice found", async () => (await shownKeys()).join() === "privacy/webrtc");
+    // A word only a section's small print has: the items of that section are shown.
+    await search("SHA-256");
+    await waitFor("the scriptlet items found", async () => (await shownKeys()).includes("blocking/scriptlets"));
+    if (!(await ui.eval(`document.querySelector(".settings-footer")?.textContent.includes("SHA-256")`))) throw new Error("the small print is not shown");
+    await search("qqqzzz");
+    await waitFor("nothing found", () => ui.eval(`document.querySelector(".settings-categories .empty")?.textContent.includes("qqqzzz") ?? false`));
+    await search("");
+    const all = await waitFor("every category back", async () => { const c = await listedCategories(); return c.length > 8 && c; });
+    for (const title of ["Appearance", "General", "Search", "Ad blocking", "Security", "Privacy", "Passwords & keys", "Containers", "Shortcuts", "Import & backups", "Plugins", "Chromium"]) {
+      if (!all.includes(title)) throw new Error(`no ${title} category: ${all.join(", ")}`);
+    }
+    for (const gone of ["Startup", "Downloads", "Memory", "Import", "Backups"]) {
+      if (all.includes(gone)) throw new Error(`the ${gone} category is still listed`);
+    }
+  } finally {
+    await search("");
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const generalCategory = check("Settings › General holds startup, downloads and memory; Never asks before the kept tabs go", async () => {
+  await openCategory("General");
+  try {
+    const expected = ["general/restore-session", "general/session-status", "general/download-dir", "general/scam-disguised-downloads"];
+    if ((await uiState()).settings.memoryBudgetMb !== null) expected.push("general/memory-budget");
+    const keys = await shownKeys();
+    if (expected.some((k) => !keys.includes(k))) throw new Error(`General shows ${keys.join(", ")}`);
+    // A list of choices says what it chooses.
+    const label = await ui.eval(`document.querySelector("[data-setting='general/restore-session'] .setting-label")?.textContent`);
+    if (label !== "Restore tabs") throw new Error(`the choice is labelled ${label}`);
+    // Never removes the kept tabs: it asks, and Cancel keeps the mode.
+    const mode = (await uiState()).sessionRestore.mode;
+    if (mode === "never") throw new Error("the suite's profile does not keep tabs");
+    await ui.eval(`[...document.querySelectorAll("[data-setting='general/restore-session'] .choice")].find((c) => c.innerText.startsWith("Never")).click(); true`);
+    const question = await waitFor("the question", () => ui.eval(`document.querySelector("[data-setting='general/restore-session'] .confirm-row")?.innerText ?? null`));
+    if (!question.includes("removed")) throw new Error(`the question reads ${question}`);
+    if ((await uiState()).sessionRestore.mode !== mode) throw new Error("the mode changed before the answer");
+    if (!(await ui.eval(`document.activeElement?.textContent === "Cancel"`))) throw new Error("the question does not start on Cancel");
+    await ui.eval(`document.activeElement.click(); true`);
+    await waitFor("the question gone", () => ui.eval(`!document.querySelector(".confirm-row")`));
+    if ((await uiState()).sessionRestore.mode !== mode) throw new Error("Cancel changed the mode");
+    // A switch works from its row.
+    const before = (await uiState()).settings.scam.disguised_downloads;
+    const flip = () => ui.eval(`document.querySelector("[data-setting='general/scam-disguised-downloads'] input").click(); true`);
+    await flip();
+    await waitFor("switched", async () => (await uiState()).settings.scam.disguised_downloads === !before);
+    await flip();
+    await waitFor("switched back", async () => (await uiState()).settings.scam.disguised_downloads === before);
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const blockingAndSecurity = check("Settings › Ad blocking and Settings › Security hold the lists and protections that were under Privacy, and their switches work", async () => {
+  const lists = (await uiState()).settings.filters.lists;
+  try {
+    await openCategory("Ad blocking");
+    const blocking = await shownKeys();
+    for (const key of ["blocking/ad-blocking", "blocking/scriptlets", "blocking/scriptlets-status", "blocking/lists-update", ...lists.filter((l) => !l.threat).map((l) => `blocking/list-${l.list}`)]) {
+      if (!blocking.includes(key)) throw new Error(`Ad blocking lacks ${key}: ${blocking.join(", ")}`);
+    }
+    if (blocking.some((k) => lists.some((l) => l.threat && k.endsWith(`list-${l.list}`)))) throw new Error("a threat list is under Ad blocking");
+    await ui.eval(`document.querySelector("[data-setting='blocking/ad-blocking'] input").click(); true`);
+    await waitFor("ad blocking off", async () => (await uiState()).settings.adBlocking === false);
+    await ui.eval(`document.querySelector("[data-setting='blocking/ad-blocking'] input").click(); true`);
+    await waitFor("ad blocking on", async () => (await uiState()).settings.adBlocking === true);
+
+    await openCategory("Security");
+    const security = await shownKeys();
+    for (const key of ["security/safe-browsing", "security/scam-clipboard-commands", "security/scam-lookalikes", "security/scam-dialog-floods", ...lists.filter((l) => l.threat).map((l) => `security/list-${l.list}`)]) {
+      if (!security.includes(key)) throw new Error(`Security lacks ${key}: ${security.join(", ")}`);
+    }
+    // The threat lists' terms, which their licences ask to name, are in the small print.
+    const print = await ui.eval(`[...document.querySelectorAll(".settings-footer")].map((f) => f.textContent).join(" ")`);
+    for (const l of lists.filter((l) => l.threat)) if (!print.includes(l.terms)) throw new Error(`the terms of ${l.name} are not shown`);
+    const before = (await uiState()).settings.scam.dialog_floods;
+    await ui.eval(`document.querySelector("[data-setting='security/scam-dialog-floods'] input").click(); true`);
+    await waitFor("switched", async () => (await uiState()).settings.scam.dialog_floods === !before);
+    await ui.eval(`document.querySelector("[data-setting='security/scam-dialog-floods'] input").click(); true`);
+    await waitFor("switched back", async () => (await uiState()).settings.scam.dialog_floods === before);
+
+    await openCategory("Privacy");
+    const privacy = await shownKeys();
+    const moved = privacy.filter((k) => /\/(ad-blocking|scriptlets|list-|scam-|safe-browsing)/.test(k));
+    if (moved.length) throw new Error(`Privacy still shows ${moved.join(", ")}`);
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const importAndBackups = check("Settings › Import & backups shows the importer and the backups, an export's protection a choice of two", async () => {
+  await openCategory("Import & backups");
+  try {
+    const keys = await shownKeys();
+    if (keys.join() !== "backups/import,backups/backups") throw new Error(`Import & backups shows ${keys.join(", ")}`);
+    if (!(await ui.eval(`[...document.querySelectorAll("[data-setting='backups/import'] button")].some((b) => b.textContent.includes("Look for browsers"))`))) {
+      throw new Error("no way to look for browsers");
+    }
+    const radios = JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".backups-export [role=radio]")].map((r) => ({ text: r.innerText, checked: r.getAttribute("aria-checked"), dot: r.querySelector(".choice-dot").getBoundingClientRect().width })))`));
+    if (radios.length !== 2 || radios[0].checked !== "true" || radios.some((r) => r.dot > 20)) throw new Error(`the protection choice: ${JSON.stringify(radios)}`);
+    await ui.eval(`document.querySelectorAll(".backups-export [role=radio]")[1].click(); true`);
+    await waitFor("the passphrase fields", () => ui.eval(`!!document.querySelector(".backups-export input[name=backup_passphrase]")`));
+    await ui.eval(`document.querySelectorAll(".backups-export [role=radio]")[0].click(); true`);
+    await waitFor("the passphrase fields gone", () => ui.eval(`!document.querySelector(".backups-export input[name=backup_passphrase]")`));
+  } finally {
     await command({ cmd: "set_settings_open", open: false });
   }
 });

@@ -8,6 +8,7 @@ import type { UiChromiumOption } from "../bindings/UiChromiumOption";
 import { send } from "../app/bridge";
 import { ChipIcon } from "../components/icons";
 import { ui } from "../app/store";
+import { ConfirmButton } from "./items";
 import { registerCategory, type SettingItem, type SettingsSection } from "./registry";
 
 const SECTIONS: { category: ChromiumCategory; title: string }[] = [
@@ -80,9 +81,12 @@ function Status() {
           A choice that keeps the browser from starting is undone by starting it once with --safe-mode
         </span>
       </span>
-      <button class="button" disabled={changed() === 0} onClick={() => send({ cmd: "reset_chromium_options" })}>
-        Reset all
-      </button>
+      <ConfirmButton
+        label="Reset all"
+        question={`Put the ${changed() === 1 ? "option" : `${changed()} options`} changed here back to their defaults?`}
+        disabled={changed() === 0}
+        onConfirm={() => send({ cmd: "reset_chromium_options" })}
+      />
     </div>
   );
 }
@@ -113,7 +117,11 @@ registerCategory({
     const chromium = ui.chromium;
     if (!chromium) return [];
     const sections: SettingsSection[] = [
-      { items: [{ kind: "custom", id: "status", label: "Chromium options", render: () => <Status /> }] },
+      {
+        items: [
+          { kind: "custom", id: "status", label: "Chromium options", keywords: "reset safe mode flags features", render: () => <Status /> },
+        ],
+      },
     ];
     for (const { category, title } of SECTIONS) {
       const items = chromium.options.filter((o) => o.category === category).map(item);
@@ -121,7 +129,15 @@ registerCategory({
     }
     sections.push({
       title: "Cannot be changed",
-      items: [{ kind: "custom", id: "refused", label: "Cannot be changed", render: () => <Refused /> }],
+      items: [
+        {
+          kind: "custom",
+          id: "refused",
+          label: "Cannot be changed",
+          keywords: [...(chromium.refused ?? []).flatMap((g) => [g.title, g.reason, ...g.names])].join(" "),
+          render: () => <Refused />,
+        },
+      ],
     });
     return sections;
   },

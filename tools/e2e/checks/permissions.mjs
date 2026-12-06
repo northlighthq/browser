@@ -128,8 +128,8 @@ export const rememberedAllow = check("a camera allowed for the site is not asked
   await start(s, camera);
   const prompt = await promptFor("use your camera");
   if (prompt.remember !== "site") throw new Error(`the prompt offers to remember ${prompt.remember}`);
-  const label = await ui.eval(`document.querySelector(".prompt-remember")?.textContent ?? ""`);
-  if (!label.includes("Remember for this site")) throw new Error(`the sheet shows "${label}"`);
+  const label = await ui.eval(`document.querySelector(".notice.prompt .notice-remember")?.textContent ?? ""`);
+  if (!label.includes("Remember for this site")) throw new Error(`the request shows "${label}"`);
   await command({ cmd: "answer_prompt", id: prompt.id, accept: true, text: "", remember: true });
   if ((await outcome(s)) !== "ok camera") throw new Error(`the page got ${await s.eval("window.outcome")}`);
   s.close();
@@ -234,7 +234,7 @@ export const blockedPopups = check("a pop-up opened without a click is blocked, 
   }
   const first = await popupNotice(`tried to open a pop-up to ${host} without a click. It was blocked.`);
   if (first.remember !== "site") throw new Error(`the notice offers to remember ${first.remember}`);
-  const label = await ui.eval(`[...document.querySelectorAll(".prompt-actions button")].map((b) => b.textContent).join("|")`);
+  const label = await ui.eval(`[...document.querySelectorAll(".notice.prompt .notice-actions button")].map((b) => b.textContent).join("|")`);
   if (label !== "Keep blocked|Open") throw new Error(`the notice's buttons are ${label}`);
   // A second one joins the waiting notice instead of queueing another.
   await openUnasked(asker, target);

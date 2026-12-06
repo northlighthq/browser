@@ -13,7 +13,11 @@ pub(super) fn navigate(w: WindowId, input: String) -> Result<(), String> {
             // Shown to the user: the input is neither opened nor searched. The input
             // itself is not repeated, in the notice or in the log.
             let message = refused.to_string();
-            s.notice = Some(format!("{}{}.", message[..1].to_uppercase(), &message[1..]));
+            s.notices.push(
+                Level::Error,
+                Topic::Address,
+                format!("{}{}.", message[..1].to_uppercase(), &message[1..]),
+            );
             format!("address bar input refused: {message}")
         })
     })

@@ -1,5 +1,5 @@
-/* Sheets rising from the bottom of the sidebar: downloads, workspaces, prompts and
-   notices. */
+/* Sheets rising from the bottom of the sidebar: downloads, workspaces and the password
+   cards in the settings' column. Notices have their own (notices.css). */
 
 /* A dragged downloads sheet takes the height the pointer gives it. */
 /* Dragged up, a sheet snaps to its tall size and stays there (see `resizeSheet`). */
@@ -16,7 +16,7 @@
   cursor: ns-resize;
 }
 
-/* Sheets (downloads, prompts) rise from the bottom of the sidebar and settle with a small
+/* Sheets (downloads, workspaces) rise from the bottom of the sidebar and settle with a small
    overshoot. Closing duration matches SHEET_CLOSE_MS in sheets/sheet.tsx. */
 .sheet {
   position: fixed;
@@ -88,17 +88,6 @@
   background: var(--grabber);
 }
 
-/* A stopped address offers its ways on one per line, the way back first; going on to
-   the address anyway is a quiet link under them. */
-.prompt-actions.stacked {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.prompt-actions.stacked .button {
-  overflow-wrap: anywhere;
-}
-
 .sheet-title {
   color: var(--text);
   font-size: calc(12.5px * var(--ui-scale));
@@ -136,16 +125,6 @@
 .empty {
   padding: 10px 8px 12px;
   color: var(--text-4);
-}
-
-/* Prompts: page dialogs and permission requests */
-
-/* A prompt is as tall as what it asks, but never a sliver: a short one still reads as
-   a sheet. */
-.prompt {
-  gap: 10px;
-  min-height: 128px;
-  padding: 18px 14px 14px;
 }
 
 /* A password card (sheets/passwords.tsx): the card's own body, at the sheet's width.
@@ -191,136 +170,8 @@
   flex-basis: 100%;
 }
 
-.prompt .grabber,
 .password-sheet .grabber {
   top: 6px;
-}
-
-.prompt-site {
-  color: var(--text);
-  font-weight: 600;
-  word-break: break-all;
-}
-
-.prompt-message {
-  margin: 0;
-  max-height: 160px;
-  overflow-y: auto;
-  color: var(--text-2);
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
-  user-select: text;
-}
-
-/* The head of a sheet: a symbol of what it is about, drawn alone in the text's colour,
-   its title and a line under it. A warning's symbol is in the danger colour. */
-.prompt-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.prompt-icon {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  color: var(--text);
-}
-
-.prompt-icon.danger {
-  color: var(--danger);
-}
-
-.prompt-heading {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.prompt-title {
-  color: var(--text);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.prompt-sub {
-  color: var(--text-2);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.prompt-close {
-  align-self: flex-start;
-  margin: -2px -4px 0 0;
-}
-
-.prompt-anyway {
-  align-self: center;
-  padding: 2px 6px;
-  border: 0;
-  background: none;
-  color: var(--text-3);
-  font: inherit;
-  font-size: calc(11.5px * var(--ui-scale));
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.prompt-anyway:hover {
-  color: var(--text);
-}
-
-/* What a warning is about, as written: a command a page copied. */
-.warning-detail {
-  display: block;
-  max-height: 6em;
-  overflow: auto;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: var(--bad-wash);
-  color: var(--text);
-  font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace;
-  font-size: 0.85em;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.prompt-input {
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  outline: none;
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  color: var(--text);
-  font: inherit;
-  user-select: text;
-}
-
-.prompt-input:focus {
-  box-shadow: inset 0 0 0 1px var(--focus);
-}
-
-.prompt-remember {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--text-2);
-}
-
-.prompt-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 2px;
 }
 
 .sheet-title {

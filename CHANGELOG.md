@@ -71,16 +71,20 @@ All notable changes to this project are documented in this file. The format is b
   files (their sizes and SHA-256 are computed): an offline root key delegates to an
   online release key for up to 400 days, and a delegation to a new key revokes the old
   one; a manifest is valid for up to 14 days (7 by default).
-- Skipping sponsored segments on YouTube with SponsorBlock, off by default (Settings,
-  Privacy, "Sponsored segments on YouTube"). While it is on, a YouTube watch page's
-  sponsor segments, as the SponsorBlock community marked them, are skipped, and a
-  notice in the sidebar offers Undo for a few seconds; other kinds of segments
-  (self-promotion, intros, endcards and more) can be chosen one by one. Each new video
-  is looked up at sponsor.ajay.app with only 5 characters of a hash of its id, without
-  cookies or the page's address. Answers are kept in memory for each session apart
-  (private tabs and each container their own, gone when the session ends), and at most
-  two lookups run at once. The segment data is SponsorBlock's, under CC BY-NC-SA
-  4.0. Shorts and players embedded in other sites are not covered.
+- SponsorBlock on YouTube, off by default (Settings, SponsorBlock). While it is on, the
+  segments the SponsorBlock community marked are drawn on the player's progress bar in
+  one colour per category, and each category can be skipped, offered with a Skip button
+  in the player while it plays, only drawn, or ignored. Sponsors are skipped by default,
+  with a notice in the player that offers Undo; self-promotion and interaction reminders
+  get a Skip button; Enter presses the notice's button. Segments marked as mute are muted
+  and the sound comes back after them; the highlight is offered (or jumped to) when a
+  video starts, and a video that is sponsored as a whole gets a label. A minimum
+  duration and a local time-saved count (two numbers) are in the settings. Each new
+  video is looked up at sponsor.ajay.app with only 5 characters of a hash of its id,
+  without cookies or the page's address. Answers are kept in memory for each session
+  apart (private tabs and each container their own, gone when the session ends), and at
+  most two lookups run at once. The segment data is SponsorBlock's, under CC BY-NC-SA
+  4.0. Shorts, live streams and players embedded in other sites are not covered.
 - More than one window. Ctrl+N, "New window" in the sidebar's and the new tab row's
   menus, opens a window with its own sidebar, tabs and layout. Each window shows one
   workspace of its own; workspaces, groups and containers are shared by all windows.
@@ -729,6 +733,23 @@ All notable changes to this project are documented in this file. The format is b
   under "Details". When an address that cannot be found is one character away from a
   site in the bookmarks or this session's history, the page asks "Did you mean …?" and
   links to it.
+- Notices share one card and each kind has its place. A message about what was just
+  done in the page (a refused address, a file chooser) hangs under the address bar; a
+  page's question comes first there, and such a message waits behind it. The browser's
+  own messages (security warnings, updates, a crash loop, tabs to restore, locked
+  containers, failures, backups, plugin notices) wait in a tray above the sidebar's
+  footer, the most important in front with the next ones' edges and "N more" behind.
+  Messages never take the keyboard; questions do. Notices queue instead of replacing
+  each other, the same message is shown once, and with reduced motion they only fade.
+- The settings are grouped by what people look for: General (startup, downloads, the
+  memory budget), Ad blocking (the switch, scriptlets, filter lists), SponsorBlock,
+  Security (threat lists, Safe Browsing, scam protection), Privacy (cookies and
+  tracking, signals to sites, WebRTC, the browser's own connections) and Import &
+  backups.
+  Notes are one line, with sources and licences below their section; the search
+  matches every word typed in labels, notes, choices and related words. Choosing to
+  keep no tabs and resetting the Chromium options ask first. `settings.json` is
+  unchanged.
 - On Linux the `browser` executable finds `libcef.so` in its own directory, so a build
   starts without `LD_LIBRARY_PATH`.
 - The browser is free software under the GNU GPL, version 3 or later; the plugin and
@@ -1019,6 +1040,8 @@ All notable changes to this project are documented in this file. The format is b
   open the link in the desktop's program for it. A page cannot open one without a
   click, and links to schemes whose programs have been used to run code from a link
   (`ms-msdt:`, `search-ms:` and a few others) are never opened.
+- The protection of an exported backup is chosen in a list like the other settings;
+  its two radio buttons were drawn as large circles.
 - A window cannot be made smaller than 468 by 348, and a restored window comes back at
   least that large and on a display (the primary one when its own is gone), whatever
   size and position its saved session holds. Before, a saved session could bring a

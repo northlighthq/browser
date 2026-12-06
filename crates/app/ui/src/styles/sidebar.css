@@ -219,9 +219,9 @@ body.compact .chip {
   display: none;
 }
 
-/* A SponsorBlock segment was skipped in the active tab: a pill above the link status,
-   with an Undo, until the browser takes it away a few seconds later. */
-.skip-notice {
+/* "Clear" closed this window's unpinned tabs: a pill above the link status, with an
+   Undo, until the browser takes it away a few seconds later. */
+.clear-notice {
   position: fixed;
   bottom: 72px;
   left: 8px;
@@ -241,22 +241,22 @@ body.compact .chip {
   animation: badge-in 210ms var(--spring);
 }
 
-.skip-notice-text {
+.clear-notice-text {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.skip-notice .button {
+.clear-notice .button {
   flex: none;
 }
 
-/* The compact sidebar has room for the Undo only; its title says what was skipped. */
-body.compact .skip-notice {
+/* The compact sidebar has room for the Undo only; its title says how many closed. */
+body.compact .clear-notice {
   padding: 3px;
 }
 
-body.compact .skip-notice-text {
+body.compact .clear-notice-text {
   display: none;
 }
 

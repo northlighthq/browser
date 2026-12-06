@@ -8,8 +8,8 @@ import { send } from "../app/bridge";
 export function ClearNotice(props: { notice: UiClearNotice }) {
   const text = () => (props.notice.count === 1 ? "Closed 1 tab" : `Closed ${props.notice.count} tabs`);
   return (
-    <div class="skip-notice clear-notice" role="status" title={text()}>
-      <span class="skip-notice-text">{text()}</span>
+    <div class="clear-notice" role="status" title={text()}>
+      <span class="clear-notice-text">{text()}</span>
       <Show when={props.notice.undoable}>
         <button class="button small" onClick={() => send({ cmd: "undo_clear", notice: props.notice.id })}>
           Undo

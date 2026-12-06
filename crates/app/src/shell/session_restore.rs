@@ -101,6 +101,17 @@ pub(super) struct UiSessionRestore {
     crash_loop: Option<u32>,
 }
 
+impl UiSessionRestore {
+    /// Whether the window shows the safe mode notice, and the offer of earlier runs'
+    /// tabs (see `ui::notices`).
+    pub(super) fn waiting(&self) -> (bool, bool) {
+        (
+            self.crash_loop.is_some(),
+            self.offer.as_ref().is_some_and(|o| o.shown),
+        )
+    }
+}
+
 /// Takes what the start learnt and, unless restoring is off, starts the session's
 /// thread for the profile at `root`.
 pub(super) fn start(root: &std::path::Path, mode: RestoreMode, last_run: LastRun) {
@@ -492,7 +503,7 @@ fn sessions_opened(result: Result<passwords::Opened, crate::passwords::keys::Fai
             )
         });
         if dropped > 0 {
-            s.notice = Some(format!(
+            s.notices.push(Level::Error, Topic::Session, format!(
                 "{dropped} tab(s) were not restored: their container was deleted or is protected now."
             ));
         }

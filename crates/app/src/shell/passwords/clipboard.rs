@@ -132,7 +132,7 @@ wrap_task! {
                 let text = "The copied password could not be cleared from the clipboard; copy something else to replace it.";
                 with_shell(|s| {
                     s.passwords.message = Some(text.into());
-                    s.notice = Some(text.into());
+                    s.notices.push(Level::Security, Topic::Passwords, text);
                 });
             }
             push_state();
