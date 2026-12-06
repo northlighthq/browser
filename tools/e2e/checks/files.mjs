@@ -345,7 +345,7 @@ export const uploadMenuAnchored = check("a page's request for files shows the up
     if (items[0] !== "From your computer…" || items[1] !== "From a link…") throw new Error(`the menu offers ${JSON.stringify(items)}`);
     const sent = await uploadMenuSent();
     if (JSON.stringify([...sent.body.accept].sort()) !== '[".txt","image/png"]' || sent.body.multiple) throw new Error(`the menu was sent ${JSON.stringify(sent.body)}`);
-    if (sent.body.remote.length !== 0) throw new Error("remote storage is offered without a connection");
+    if (sent.body.remote !== null) throw new Error("remote storage is offered without a connection");
     // The keyboard is in the menu, on its first item; Down moves on.
     const focused = () => surf.eval(`document.activeElement?.dataset?.upload ?? null`);
     await waitFor("first item focused", async () => (await focused()) === "computer");
