@@ -115,6 +115,7 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
   const target = await waitFor("menu page", async () => (await targets()).find((x) => x.url === url));
   const tab = await waitFor("menu tab active", async () => { const st = await uiState(); return st.url === url && st.active; });
   const page = new Session(target.webSocketDebuggerUrl);
+  let failure;
   try {
     await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
     const linked = async () => (await uiState()).tabs.filter((x) => x.url === `${origin}/two.html`).length;
@@ -187,14 +188,23 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
     }
     await command({ cmd: "close_menu", menu: menu.token });
     await menuClosed();
+  } catch (e) {
+    failure = e;
+    throw e;
   } finally {
     page.close();
     // Also when a step failed: the link's tab forms a group with the menu page's tab,
     // and the group checks need none left. Waited for, so the next check counts tabs
     // without these.
     const ours = (x) => x.url === url || x.url === `${origin}/two.html`;
-    for (const t of (await uiState()).tabs.filter(ours)) await command({ cmd: "close_tab", id: t.id });
-    await waitFor("its tabs closed", async () => !(await uiState()).tabs.some(ours));
+    try {
+      for (const t of (await uiState()).tabs.filter(ours)) await command({ cmd: "close_tab", id: t.id });
+      await waitFor("its tabs closed", async () => !(await uiState()).tabs.some(ours));
+    } catch (e) {
+      // Reported after the failed step's own error, which a throw here would replace.
+      if (!failure) throw e;
+      failure.message += `; then closing its tabs failed: ${e.message}`;
+    }
   }
 });
 
