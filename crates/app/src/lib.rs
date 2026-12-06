@@ -226,7 +226,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     let owns_profile = run.as_ref().is_some_and(|r| r.marker.is_some());
     if let Some(p) = paths.as_ref().filter(|_| !owns_profile) {
         eprintln!(
-            "warning: this run does not hold the run lock of {}: no staged import is applied and no damaged state file restored",
+            "warning: this run does not hold the run lock of {}: no staged import is applied, no damaged state file restored, no container's data moved or deleted, and Chromium's history and site records are left in place",
             p.root.display()
         );
     }
@@ -290,7 +290,9 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // Data of containers the user deleted goes before CEF starts, while no request
     // context can use it. Unreadable settings define and delete nothing (the defaults
-    // have no containers), so then every container's data is kept.
+    // have no containers), so then every container's data is kept. Only the run holding
+    // the profile's lock moves or deletes any: another browser's request contexts may be
+    // using the directories.
     let reserved_containers = match &paths {
         Some(p) => {
             let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
@@ -300,35 +302,42 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
                 .filter(|c| c.keyring.is_some())
                 .map(|c| c.id)
                 .collect();
-            for w in workspace::session::migrate_legacy(
-                &p.root,
-                &protected,
-                &settings.deleted_containers,
-            ) {
-                eprintln!("warning: {w}");
+            if owns_profile {
+                for w in workspace::session::migrate_legacy(
+                    &p.root,
+                    &protected,
+                    &settings.deleted_containers,
+                ) {
+                    eprintln!("warning: {w}");
+                }
             }
             // Settings restored from a snapshot may predate containers made since, or
             // list deletions that were already done: nothing is deleted this start,
-            // and the next start, with the settings this one saves, does it.
-            let deleted: &[_] = if settings_restored {
-                &[]
-            } else {
+            // and the next start, with the settings this one saves, does it. A run
+            // without the lock leaves the deletions to the browser holding it.
+            let delete_now = owns_profile && !settings_restored;
+            let deleted: &[_] = if delete_now {
                 &settings.deleted_containers
+            } else {
+                &[]
             };
             let cleanup = workspace::session::remove_leftovers(&p.root, &defined, deleted);
             for w in &cleanup.warnings {
                 eprintln!("warning: {w}");
             }
             // Deletions carried out leave the list at the next save of the settings.
-            if !settings_restored {
+            if delete_now {
                 settings.deleted_containers = cleanup.pending;
             }
             cleanup.reserved
         }
         None => Vec::new(),
     };
-    if let Some(p) = &paths {
+    // Removed and rewritten only by the run holding the profile's lock: another
+    // browser's Chromium may be using the files.
+    if let Some(p) = paths.as_ref().filter(|_| owns_profile) {
         remove_chromium_history(&p.root, &settings.containers);
+        remove_chromium_site_records(&p.root, &settings.containers);
     }
     // A new default profile (`<root>/Default`, where CEF keeps the global context's
     // profile) starts with the privacy preferences, before CEF creates it (see
@@ -441,7 +450,13 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     shell::stop_plugins();
     shell::finish_site_permissions();
     shutdown();
-    remove_chromium_history(&paths.root, &containers);
+    // Chromium writes some of its site records again while the profile shuts down,
+    // after the browser emptied them (`security::privacy::remove_site_records`). A run
+    // without the lock leaves both to the next start that holds it.
+    if owns_profile {
+        remove_chromium_history(&paths.root, &containers);
+        remove_chromium_site_records(&paths.root, &containers);
+    }
     // Last: the run counts as closed properly only once everything else is done.
     shell::finish_session(&paths.root, run_marker.is_some());
     drop(run_marker);
@@ -533,6 +548,76 @@ fn remove_chromium_history(root: &std::path::Path, containers: &[workspace::sess
             }
         }
     }
+}
+
+/// Takes Chromium's per-site records (`security::privacy::CHROMIUM_SITE_RECORDS`) out of
+/// the `Preferences` file of the default profile and of the containers' directories that
+/// exist, while no Chromium code can write them; reports what it cannot clean.
+fn remove_chromium_site_records(
+    root: &std::path::Path,
+    containers: &[workspace::session::Container],
+) {
+    let mut dirs = vec![root.join("Default")];
+    dirs.extend(
+        containers
+            .iter()
+            .map(|c| workspace::session::container_dir(root, c.id))
+            .filter(|d| d.is_dir()),
+    );
+    for dir in dirs {
+        let file = dir.join("Preferences");
+        if let Err(e) = remove_site_records_from(&file) {
+            eprintln!(
+                "warning: cannot clean {}: {e}; Chromium's record of visited sites stays there",
+                file.display()
+            );
+        }
+    }
+}
+
+/// Takes the site records out of the `Preferences` file `file`, if it exists, and
+/// writes it back only if one was there: through a temporary file in the same
+/// directory with the file's own permissions, renamed over it.
+fn remove_site_records_from(file: &std::path::Path) -> Result<(), String> {
+    let bytes = match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot read it: {e}")),
+    };
+    let mut prefs: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("it is not JSON: {e}"))?;
+    if !security::privacy::remove_site_records(&mut prefs) {
+        return Ok(());
+    }
+    let text = serde_json::to_vec(&prefs).map_err(|e| format!("cannot serialize it: {e}"))?;
+    let permissions = std::fs::metadata(file)
+        .map_err(|e| format!("cannot read its permissions: {e}"))?
+        .permissions();
+    let mut temporary = file.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = std::path::PathBuf::from(temporary);
+    let written = (|| {
+        use std::io::Write;
+        match std::fs::remove_file(&temporary) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // Private from the start; the file's own permissions follow.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut handle = options.open(&temporary)?;
+        handle.write_all(&text)?;
+        handle.sync_all()?;
+        drop(handle);
+        std::fs::set_permissions(&temporary, permissions)?;
+        std::fs::rename(&temporary, file)
+    })();
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("cannot write it: {e}")
+    })
 }
 
 /// Writes `prefs` as Chromium's `Preferences` file in `dir`, unless the profile already

@@ -23,6 +23,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEVTOOLS_PORT_SWITCH, ownEndpoint } from "../e2e/lib/devtools-endpoint.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -55,7 +56,6 @@ if (prefs) {
   mkdirSync(join(profile, "Default"), { recursive: true });
   writeFileSync(join(profile, "Default", "Preferences"), readFileSync(prefs));
 }
-const port = 9300 + (process.pid % 500);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const events = [];
@@ -78,7 +78,7 @@ const env = { ...process.env, LD_LIBRARY_PATH: dirname(binary), DISPLAY: `:${dis
 delete env.WAYLAND_DISPLAY;
 const args = [
   `--user-data-dir=${profile}`,
-  `--remote-debugging-port=${port}`,
+  DEVTOOLS_PORT_SWITCH,
   "--ozone-platform=x11",
   `--log-net-log=${join(out, "netlog.json")}`,
   ...extra,
@@ -139,9 +139,12 @@ async function cdp(wsUrl, method, params = {}) {
   ws.close();
   return res;
 }
+// The browser's DevTools endpoint, looked up only after the idle period so that the
+// harness opens no connection while the browser idles.
+let endpoint = null;
 async function targets() {
   for (let i = 0; i < 100; i++) {
-    try { return await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); } catch { await sleep(500); }
+    try { return await (await fetch(`http://127.0.0.1:${endpoint.port}/json/list`)).json(); } catch { await sleep(500); }
   }
   throw new Error("DevTools never answered");
 }
@@ -149,6 +152,7 @@ async function targets() {
 let failure = null;
 try {
   await sleep(idleBefore * 1000);
+  endpoint = await ownEndpoint(profile, { running: () => child.exitCode === null && child.signalCode === null });
   // The browser's own pages (the UI, the top bar, the surface) are not tabs.
   const own = ["Browser UI", "Browser top bar", "Browser surface"];
   const tab = (await targets()).find((t) => t.type === "page" && !own.includes(t.title));
@@ -161,9 +165,14 @@ try {
   failure = String(e);
   log({ event: "failed", error: failure });
 }
-const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-log({ event: "closing", browser: version.Browser });
-await cdp(version.webSocketDebuggerUrl, "Browser.close");
+if (endpoint) {
+  const version = await (await fetch(`http://127.0.0.1:${endpoint.port}/json/version`)).json();
+  log({ event: "closing", browser: version.Browser });
+  await cdp(endpoint.browserUrl, "Browser.close");
+} else {
+  log({ event: "closing", browser: null });
+  child.kill("SIGTERM");
+}
 const result = await Promise.race([exited, sleep(30000).then(() => null)]);
 if (!result) child.kill("SIGKILL");
 log({ event: "exited", result });

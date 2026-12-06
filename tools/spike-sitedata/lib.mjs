@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, c
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Session } from "../e2e/lib/harness.mjs";
+import { DEVTOOLS_PORT_SWITCH, forgetEndpoint, ownEndpoint } from "../e2e/lib/devtools-endpoint.mjs";
 
 export { Session };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -95,8 +96,8 @@ export function newProfile() {
  * `strace -f` (file system calls only), and connects to the UI page.
  */
 export async function launch({ binary, profile, display, url = "about:blank", strace = null, extraArgs = [] }) {
-  const port = 9600 + Math.floor(Math.random() * 300);
-  const args = [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--ozone-platform=x11", ...extraArgs, url];
+  forgetEndpoint(profile);
+  const args = [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--ozone-platform=x11", ...extraArgs, url];
   const env = { ...process.env, LD_LIBRARY_PATH: dirname(resolve(binary)), DISPLAY: display };
   delete env.WAYLAND_DISPLAY;
   const [cmd, argv] = strace
@@ -108,6 +109,7 @@ export async function launch({ binary, profile, display, url = "about:blank", st
   let stderr = "";
   child.stderr.on("data", (d) => { stderr += d; });
   const exited = new Promise((r) => child.on("exit", (code, signal) => r({ code, signal })));
+  const { port } = await ownEndpoint(profile, { timeout: 40000, running: () => child.exitCode === null && child.signalCode === null });
   const all = async () => (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   const uiTarget = await waitFor("UI target", async () => (await all()).find((t) => t.title === "Browser UI"), 40000);
   const ui = new Session(uiTarget.webSocketDebuggerUrl);

@@ -24,6 +24,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { DEVTOOLS_PORT_SWITCH, ownEndpoint } from "../e2e/lib/devtools-endpoint.mjs";
 
 // ------------------------------------------------------------------ arguments
 const argv = process.argv.slice(2);
@@ -41,7 +42,8 @@ const activeTab = opts.active ?? "first";
 const binary = resolve(opts.binary ?? "target/debug/browser");
 const urls = readFileSync(tabsetPath, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const port = 9300 + Math.floor(Math.random() * 500);
+// The DevTools port of the browser this run started, once it serves DevTools.
+let port;
 const CLK_TCK = Number(execFileSync("getconf", ["CLK_TCK"]).toString().trim());
 
 // ------------------------------------------------------------------ /proc helpers
@@ -504,7 +506,7 @@ const child = spawn("systemd-run", ["--user", "--scope", "--quiet", `--unit=${un
   // The browser process makes itself non-dumpable, which hides its /proc files from
   // other processes of the user; --allow-ptrace (throwaway profiles only) keeps them
   // readable so its memory can be measured. It changes nothing else.
-  binary, `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--allow-ptrace", ...extra, urls[0]],
+  binary, `--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--allow-ptrace", ...extra, urls[0]],
   { env: { ...process.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
 let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
 const t0 = Date.now();
@@ -514,6 +516,7 @@ let ui;
 const result = { label, date: new Date().toISOString(), tabset: tabsetPath, tabs: urls.length, extraSwitches: extra,
                  settleSec, idleSec, activeTab, binary: relative(process.cwd(), binary), conditionsBefore };
 try {
+  ({ port } = await ownEndpoint(profile, { running: () => child.exitCode === null && child.signalCode === null }));
   const uiTarget = await waitFor("UI target", async () => {
     const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
     return list.find((t) => t.title === "Browser UI");

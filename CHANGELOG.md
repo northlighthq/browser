@@ -1066,6 +1066,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Starting the browser again while it runs on the same profile no longer opens a
+  window with Chrome's new tab page in the running browser; that start opens nothing.
+  Before, the stray window kept the browser running after its last tab was closed.
+- Such a second start no longer deletes the running browser's Chromium history
+  database or moves and deletes containers' data before it gives up; only the browser
+  holding the profile does that cleanup.
 - The page shown after a tab's process ended had no card behind its text; it and the
   page shown for a stopped address now look like the error page, with the blurred
   photo, a glass card and a symbol, in the light and dark themes.
@@ -1278,6 +1284,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- A site that opened a file with the File System Access API shortly before the browser
+  exited was still named in Chromium's `Preferences` file afterwards: Chromium wrote
+  its record of the site again while shutting down, after the browser had emptied it.
+  The browser now also takes Chromium's site records out of the `Preferences` files
+  after Chromium has shut down and before it starts.
 - On Windows an exported backup is readable only by the user and the system, also in a
   download folder other users of the computer can read; before, it took that folder's
   permissions. On Linux it already had mode 0600.

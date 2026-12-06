@@ -147,6 +147,20 @@ wrap_browser_process_handler! {
                 scope::renderer_launching();
             }
         }
+
+        fn on_already_running_app_relaunch(
+            &self,
+            _command_line: Option<&mut CommandLine>,
+            _current_directory: Option<&CefString>,
+        ) -> std::os::raw::c_int {
+            // Another start on this profile was handed to this browser by Chromium's
+            // process singleton. Unhandled (cef-rs returns 0), CEF opens a Chrome-style
+            // window with Chrome's new tab page, outside the browser's window, which no
+            // tab closing ever closes. Its command line comes from another process and
+            // is not acted on.
+            eprintln!("warning: the browser was started again on this profile; that start opens nothing");
+            1
+        }
     }
 }
 
