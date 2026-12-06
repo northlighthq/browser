@@ -16,8 +16,8 @@ The parts F6 visits and their order are decided in `crates/app/src/input/regions
 
 ## The tab list
 
-Only the active tab is a stop in the Tab order (or, while it is hidden, the collapsed folder
-that holds it); the arrow keys reach the others.
+Only the active tab is a stop in the Tab order (a collapsed folder still shows it); the
+arrow keys reach the other tabs and the folder rows.
 
 | Keys | What they do |
 | --- | --- |

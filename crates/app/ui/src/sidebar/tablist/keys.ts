@@ -1,7 +1,7 @@
-// The tab list with the keyboard: the active tab is the list's one stop in the Tab
-// order (the others take the focus from the arrow keys only; a collapsed folder is the
-// stop while it hides the active tab), Up and Down move between pinned tiles, tabs and
-// folder rows as they are shown, Home and End go to either end. Enter shows the
+// The tab list with the keyboard: the active tab, which a collapsed folder still shows,
+// is the list's one stop in the Tab order (the others take the focus from the arrow
+// keys only), Up and Down move between pinned tiles, tabs and folder rows as they are
+// shown, Home and End go to either end. Enter shows the
 // focused tab and gives its page the focus, Space shows it and keeps the focus here.
 // A folder row handles its own keys (rows.tsx: Enter, Space, Left, Right, F2). Escape
 // gives the focus back to the page.
@@ -21,10 +21,10 @@ function focusRow(el: HTMLElement | undefined) {
   el.scrollIntoView({ block: "nearest" });
 }
 
-/** Gives the list's stop the focus (the active tab, or the folder hiding it), else the first row (F6). */
+/** Gives the active tab the focus, or the first row when no tab is active (F6). */
 export function focusTabList() {
   const all = rows();
-  focusRow(all.find((el) => el.classList.contains("active")) ?? all.find((el) => el.tabIndex === 0) ?? all[0]);
+  focusRow(all.find((el) => el.classList.contains("active")) ?? all[0]);
 }
 
 document.addEventListener("keydown", (e) => {

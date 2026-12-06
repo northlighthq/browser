@@ -14,8 +14,7 @@ All notable changes to this project are documented in this file. The format is b
 - The tab list works with the keyboard: Up, Down, Home and End move between pinned
   tabs, tabs and folder rows, Enter shows the tab and gives its page the focus, Space
   shows it and stays in the list, and Shift+F10 or the menu key opens the focused
-  tab's menu. The list is a single stop for Tab: the shown tab, or the collapsed
-  folder that holds it.
+  tab's menu. The list is a single stop for Tab: the shown tab.
 - Caret browsing: F7 shows a caret in the text of pages that the arrow keys move, and
   Shift with them selects. As in Chromium, F7 asks before turning it on until told not
   to; Settings › Shortcuts has both switches. It applies to private and container tabs

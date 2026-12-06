@@ -211,9 +211,9 @@ function GroupHeader(props: { group: Group }) {
       data-color={props.group.color}
       data-group={props.group.id}
       role="button"
-      // The list is one stop in the Tab order (keys.ts): a folder is it only while it
-      // hides the active tab.
-      tabIndex={props.group.collapsed && membersOf(props.group.id).some((t) => t.id === ui.active) ? 0 : -1}
+      // The list is one stop in the Tab order, the active tab, which a collapsed folder
+      // still shows; the arrow keys reach folder rows (keys.ts).
+      tabIndex={-1}
       aria-expanded={!props.group.collapsed}
       aria-label={`${props.group.name}, group of ${count()} tab${count() === 1 ? "" : "s"}${isPrivate() ? ", private" : ""}`}
       title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}${isPrivate() ? ", one private session" : ""}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click or F2 to rename, drag to move`}

@@ -136,6 +136,34 @@ export const tabListArrows = check("the tab list is driven with the arrow keys, 
     await expectRegion(second, "tab_list", "F6 twice");
     keyboard.press("Escape");
     await expectRegion(second, "page", "Escape in the tab list");
+    // Folder rows: Up and Down visit them, Left and Right on one close and open it and
+    // keep the focus there, and the tabs a closed folder hides are skipped.
+    await command({ cmd: "new_group", tab: oneId });
+    const g = await waitFor("a group", async () => (await uiState()).tabs.find((t) => t.id === oneId)?.group);
+    await command({ cmd: "move_tab", id: twoId, before: null, workspace: null, group: g });
+    await waitFor("both tabs in the group", async () => (await uiState()).tabs.filter((t) => t.group === g).length === 2);
+    await waitFor("the folder row drawn", () => ui.eval(`!!document.querySelector('.group-header[data-group="${g}"]')`));
+    const collapsed = async () => (await uiState()).groups.find((x) => x.id === g)?.collapsed;
+    const focusedRow = `document.activeElement.matches(".group-header") ? "folder" : document.activeElement.dataset.id`;
+    await focusPage(second);
+    keyboard.press("F6");
+    keyboard.press("F6");
+    await expectRegion(second, "tab_list", "F6 twice with a folder");
+    keyboard.press("Up");
+    keyboard.press("Up");
+    await waitFor("the folder row focused", async () => (await ui.eval(focusedRow)) === "folder", 3000);
+    keyboard.press("Left");
+    await waitFor("Left closes the folder", async () => (await collapsed()) === true);
+    keyboard.press("Down");
+    await waitFor("Down past the hidden tab to the shown one", async () => (await ui.eval(focusedRow)) === String(twoId), 3000);
+    keyboard.press("Up");
+    await waitFor("the folder row focused again", async () => (await ui.eval(focusedRow)) === "folder", 3000);
+    keyboard.press("Right");
+    await waitFor("Right opens the folder", async () => (await collapsed()) === false);
+    await sleep(200);
+    if ((await ui.eval(focusedRow)) !== "folder") throw new Error("the folder row lost the focus to Right");
+    keyboard.press("Escape");
+    await expectRegion(second, "page", "Escape on a folder row");
   } finally {
     for (const id of [twoId, oneId]) await command({ cmd: "close_tab", id });
     first.close();
