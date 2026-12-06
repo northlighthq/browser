@@ -58,6 +58,11 @@ pub(super) struct SyncShell {
     /// A round waits for the changes to settle.
     settling: bool,
     started: bool,
+    /// A short name of the storage, without secrets, once a round reached it: what the
+    /// upload menu offers files from.
+    storage: Option<crate::syncing::storage::Label>,
+    /// The end-to-end test's switch, for the upload menu's requests too.
+    pub(super) allow_http_loopback: bool,
 }
 
 /// Where setting sync up is.
@@ -234,7 +239,10 @@ pub(super) fn start(allow_http_loopback: bool) {
             if let Ok(mut controls) = CONTROLS.lock() {
                 *controls = Some(sender);
             }
-            with_shell(|s| s.sync.started = true);
+            with_shell(|s| {
+                s.sync.started = true;
+                s.sync.allow_http_loopback = allow_http_loopback;
+            });
             schedule_periodic();
         }
         Err(e) => eprintln!("error: cannot start the sync thread: {e}; sync cannot run"),
@@ -342,6 +350,18 @@ pub(super) fn settings_saved() {
     }
 }
 
+/// The storage the upload menu can take a file from: the sync connection's, while sync
+/// is set up and its keyring unlocked, once a round reached it.
+pub(super) fn remote_storage(s: &Shell) -> Option<crate::syncing::storage::Label> {
+    let y = &s.sync;
+    let unlocked = y
+        .keyring
+        .is_some_and(|id| passwords::keyring_unlocked(s, id));
+    (unlocked && matches!(y.setup, Setup::None))
+        .then(|| y.storage.clone())
+        .flatten()
+}
+
 /// Starts a round if sync is set up and unlocked, or after the one running.
 fn round_now() {
     let ready = with_shell(|s| {
@@ -411,6 +431,7 @@ pub(super) fn keyring_known(keyring: Option<KeyringId>) {
             s.sync.devices.clear();
             s.sync.last_sync = None;
             s.sync.last_local = None;
+            s.sync.storage = None;
         }
         changed
     });
@@ -481,6 +502,7 @@ fn arrived(outcome: Outcome) {
             match result {
                 Ok(()) => {
                     s.sync.keyring = None;
+                    s.sync.storage = None;
                     s.sync.devices.clear();
                     s.sync.alerts.clear();
                     s.sync.notes.clear();
@@ -545,6 +567,7 @@ fn round_arrived(generation: u64, result: Result<Box<worker::Done>, RoundError>)
                 s.sync.last_sync = Some(now_ms());
                 s.sync.error = None;
                 s.sync.devices = done.devices;
+                s.sync.storage = Some(done.storage);
                 s.sync.alerts.extend(alerts);
                 s.sync.notes = notes;
                 s.sync.notes.extend(warnings);

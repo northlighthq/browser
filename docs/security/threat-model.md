@@ -120,8 +120,18 @@ gives only for a file the user picked in a chooser or dropped:
     so a hostile page can at most put the menu elsewhere in its own area.
   - Every request is answered once: a file, the system's chooser, or a cancel when
     the menu closes, is taken over by another menu or card, or its tab is switched,
-    navigated or closed. "From remote storage" waits for ADR 0057's storage
-    connections and is not offered until one exists.
+    navigated or closed.
+  - *A file from the sync storage* ("From <storage>…", `shell/upload_remote.rs`,
+    `syncing/remote.rs`): offered only while the sync keyring is unlocked; the
+    connection, with its app password, is asked of the vault's thread for each listing
+    and file on a thread of the browser's own, and never reaches the UI thread, the UI
+    page or the page. The sync folder is refused in any letter case as a path and never
+    listed; WebDAV listings keep only the collection's own children with names that
+    contain no separator or control character; below a connected folder no symbolic
+    link is followed (a link planted there cannot lead outside it). The file follows
+    the link rules for size, type, private directories and removal, nothing is
+    written to the storage, and nothing of the path or name is logged. Residual risk:
+    whoever controls the storage chooses what a listed file contains, as for a link.
 
 ## The AppImage's installer and updater
 

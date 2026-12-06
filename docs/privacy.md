@@ -497,6 +497,14 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
   file it fetches from a link is asked for without cookies, a referrer or the cache,
   whatever the tab's session; a private tab's copy is kept in memory
   (`$XDG_RUNTIME_DIR`), a normal tab's under the profile, each until its tab closes.
+- The upload menu's "From <storage>…" lists the user's own files on the storage sync
+  is connected to, while the sync keyring is unlocked. Private tabs may use it too: the
+  storage is the user's, connected by the user, and a listing or a file sends the
+  storage nothing of the private session (no cookie, no page address, only the folder
+  or file asked for, with the sync credentials); the file is kept in memory as for a
+  link. The storage provider learns which folders were listed and which file was
+  taken, and when. Opening the menu sends nothing; the requests start when the item is
+  chosen.
 - Snapshots of the profile's settings and remembered site permissions (ADR 0049) keep
   a removed bookmark, a forgotten site permission or a deleted container's name in
   `backups/snapshots/` for up to 30 days after the change, in plain form like the files

@@ -2,8 +2,9 @@
 // (one browser runs at a time), sync through a folder and then through the WebDAV
 // fixture (lib/webdav.mjs): turning on with a recovery code shown once, joining with
 // it, a wrong code refused, the per-kind choices respected, a tampered file reported
-// and not applied, stopping with and without deleting the synced data, and no request
-// to the storage while sync is off.
+// and not applied, the upload menu taking a file from the WebDAV storage, stopping
+// with and without deleting the synced data, and no request to the storage while sync
+// is off.
 //
 // Order: near the end, while the browser is stopped and started again around them.
 // `start` needs the browser stopped and starts it on the first of the two profiles
@@ -17,7 +18,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
 import { startWebDav } from "../lib/webdav.mjs";
-import { check, child, command, dismissNotices, exited, noticeMatching, profile, relaunch, sleep, step, uiState, useProfile, waitFor } from "../lib/harness.mjs";
+import { check, child, command, dismissNotices, exited, noticeMatching, profile, relaunch, sleep, step, surf, uiState, useProfile, waitFor } from "../lib/harness.mjs";
+import { press } from "../lib/input.mjs";
+import { UPLOAD_MENU, askFiles, clickUpload, openUpload, pageEvent, uploadMenuGone, uploadMenuSent } from "./files.mjs";
 import { clickInPasswordCard, drawnPassword, inCard, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
 
 const mark = Math.random().toString(16).slice(2, 12);
@@ -329,6 +332,126 @@ export const joinWebDav = check("a device leaves the deleted group and joins the
   const s = await uiState();
   if (s.theme.id !== "builtin.fjord") throw new Error(`the theme is ${s.theme.id}`);
   if (s.compact !== true) throw new Error("the group's compact sidebar was not applied");
+});
+
+/** The files of the upload fixture's directories under `root` (recursively), by name. */
+const uploadedUnder = (root) => {
+  const found = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(join(d, e.name));
+      else found.push(join(d, e.name));
+    }
+  };
+  if (existsSync(root)) walk(root);
+  return found;
+};
+
+/** The upload menu's remote folder once it is listed at `path`. */
+const listedAt = (path) => waitFor(`the folder /${path.join("/")} listed`, async () => {
+  const browse = (await uploadMenuSent())?.body.browse;
+  return browse && JSON.stringify(browse.path) === JSON.stringify(path) && browse.rows ? browse : null;
+});
+
+/** The names the menu draws for the folder shown. */
+const drawnRows = () => surf.eval(`[...document.querySelectorAll('${UPLOAD_MENU} [data-upload="remote-row"] .menu-text')].map((e) => e.textContent)`);
+
+export const remoteUpload = check("the upload menu takes a file from the WebDAV storage: only the user's files the page accepts, nothing asked before the item is chosen, never the sync folder; private tabs too, in memory", async () => {
+  dav.seed("/dav/Documents/report.txt", "remote report");
+  dav.seed("/dav/Documents/Sub/deep.png", "png");
+  dav.seed("/dav/archive.zip", "zip");
+  dav.seed("/dav/.hidden.txt", "hidden");
+  dav.seed("/dav/a b é.txt", "spaced");
+  await command({ cmd: "set_settings_open", open: false });
+  const uploads = join(profile, "uploads");
+  const runtime = join(process.env.XDG_RUNTIME_DIR ?? "/nonexistent", "northlight-browser-uploads", String(child.pid));
+  const { s, close } = await openUpload();
+  let priv = null;
+  try {
+    const asked = dav.log.length;
+    const { before } = await askFiles(s, "top");
+    const remote = await waitFor("the remote item", async () => (await uploadMenuSent())?.body.remote ?? null);
+    if (remote.name !== "127.0.0.1" || remote.web !== true) throw new Error(`the item names ${JSON.stringify(remote)}`);
+    const label = await surf.eval(`document.querySelector('${UPLOAD_MENU} [data-upload="remote"]')?.textContent ?? ""`);
+    if (label !== "From 127.0.0.1…") throw new Error(`the item reads ${label}`);
+    await sleep(300);
+    // Sync's own rounds may run meanwhile; the menu asks nothing outside them.
+    const early = dav.log.slice(asked).filter((r) => !r.path.startsWith(`/dav/${DIR}`));
+    if (early.length) throw new Error(`opening the menu asked the storage: ${JSON.stringify(early)}`);
+
+    // The root: folders first, then the files the page accepts; not the sync folder,
+    // not hidden files, not a type the page does not take.
+    await clickUpload('[data-upload="remote"]');
+    let browse = await listedAt([]);
+    const names = browse.rows.map((r) => r.name);
+    if (JSON.stringify(names) !== JSON.stringify(["Documents", "a b é.txt"])) throw new Error(`the root lists ${JSON.stringify(names)}`);
+    await waitFor("the rows drawn", async () => JSON.stringify(await drawnRows()) === JSON.stringify(names));
+
+    // In and out with the keyboard: the folder left takes the focus again.
+    await clickUpload('[data-upload="remote-row"][data-row="0"]');
+    browse = await listedAt(["Documents"]);
+    if (JSON.stringify(browse.rows.map((r) => r.name)) !== JSON.stringify(["Sub", "report.txt"])) throw new Error(`Documents lists ${JSON.stringify(browse.rows)}`);
+    await waitFor("the first row focused", () => surf.eval(`document.activeElement?.dataset?.upload === "remote-row" && document.activeElement.textContent.includes("Sub")`));
+    await press(surf, "ArrowLeft");
+    await listedAt([]);
+    await waitFor("the folder left focused", () => surf.eval(`document.activeElement?.textContent?.includes("Documents") ?? false`));
+    // Enter as a keyboard types it, with its character, which activates the row.
+    for (const type of ["keyDown", "keyUp"]) {
+      await surf.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
+    }
+    await listedAt(["Documents"]);
+    await waitFor("the rows drawn", async () => (await drawnRows()).includes("report.txt"));
+    await clickUpload('[data-upload="remote-row"][data-row="1"]');
+    const event = await pageEvent(s, before);
+    if (event !== "top:change:report.txt(text/plain)=remote report") throw new Error(`the page got ${JSON.stringify(event)}`);
+    await uploadMenuGone();
+    if (!uploadedUnder(uploads).some((f) => f.endsWith("/report.txt"))) throw new Error("the file is not kept under the profile for the tab");
+    const mine = dav.log.slice(asked).filter((r) => !r.path.startsWith(`/dav/${DIR}`));
+    const methods = [...new Set(mine.map((r) => r.method))].sort();
+    if (JSON.stringify(methods) !== JSON.stringify(["GET", "PROPFIND"])) throw new Error(`the menu sent ${methods.join(", ")}`);
+    if (mine.some((r) => r.cookie || !r.authorized)) throw new Error("a request of the menu carried a cookie or no password");
+    if (mine.filter((r) => r.method === "GET").map((r) => r.path).join() !== "/dav/Documents/report.txt") throw new Error(`the menu read ${JSON.stringify(mine)}`);
+    await close();
+    await waitFor("the file removed with its tab", () => !uploadedUnder(uploads).some((f) => f.endsWith("/report.txt")));
+
+    // A private tab may take a file from the user's own storage; it is kept in memory.
+    priv = await openUpload(true);
+    // The private tab lays the window out again as it opens, which closes any menu:
+    // the menu is asked for once that is over.
+    await sleep(800);
+    const menu = await askFiles(priv.s, "low");
+    await waitFor("the remote item in a private tab", async () => (await uploadMenuSent())?.body.remote ?? null);
+    await clickUpload('[data-upload="remote"]');
+    browse = await listedAt([]);
+    // No accept list: every file but hidden ones.
+    if (JSON.stringify(browse.rows.map((r) => r.name)) !== JSON.stringify(["Documents", "a b é.txt", "archive.zip"])) throw new Error(`the private tab lists ${JSON.stringify(browse.rows)}`);
+    await waitFor("the rows drawn", async () => (await drawnRows()).includes("a b é.txt"));
+    await clickUpload('[data-upload="remote-row"][data-row="1"]');
+    const privateEvent = await pageEvent(priv.s, menu.before);
+    if (privateEvent !== "low:change:a b é.txt(text/plain)=spaced") throw new Error(`the private page got ${JSON.stringify(privateEvent)}`);
+    await uploadMenuGone();
+    if (uploadedUnder(uploads).length) throw new Error("a private tab's file is under the profile");
+    if (!uploadedUnder(runtime).some((f) => f.endsWith("/a b é.txt"))) throw new Error("a private tab's file is not under XDG_RUNTIME_DIR");
+    await priv.close();
+    priv = null;
+    await waitFor("the private file removed with its tab", () => !uploadedUnder(runtime).length);
+  } finally {
+    if (priv) await priv.close();
+  }
+
+  // Locked, the menu offers the storage no more.
+  await command({ cmd: "passwords", action: { do: "lock" } });
+  const again = await openUpload();
+  try {
+    const m = await askFiles(again.s, "top");
+    await waitFor("the menu sent", async () => (await uploadMenuSent())?.body ?? null);
+    if ((await uploadMenuSent()).body.remote !== null) throw new Error("a locked sync keyring still offers its storage");
+    await press(surf, "Escape");
+    await pageEvent(again.s, m.before);
+    await uploadMenuGone();
+  } finally {
+    await again.close();
+  }
 });
 
 export const offAfterStop = check("after sync is stopped nothing is sent, also after synced settings change and a restart", async () => {

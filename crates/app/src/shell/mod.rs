@@ -151,6 +151,7 @@ mod site_cards;
 mod site_permissions;
 mod sites;
 mod upload_menu;
+mod upload_remote;
 mod warnings;
 use external_links::*;
 use menu::*;
@@ -161,6 +162,7 @@ use site_permissions::*;
 pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use sites::*;
 use upload_menu::*;
+use upload_remote::*;
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.

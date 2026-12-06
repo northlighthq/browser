@@ -79,6 +79,8 @@ pub struct Done {
     pub records: BTreeMap<Key, BTreeMap<String, Register>>,
     pub kinds: BTreeSet<Kind>,
     pub devices: Vec<Device>,
+    /// How the upload menu names the storage, without secrets.
+    pub storage: storage::Label,
 }
 
 /// Why a round did not run or stopped.
@@ -358,6 +360,7 @@ impl Worker {
             records,
             kinds: kinds.clone(),
             devices,
+            storage: storage::label(&session.connection),
         })
     }
 

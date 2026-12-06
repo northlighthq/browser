@@ -133,12 +133,24 @@ redirects followed, 15 seconds to connect and 120 seconds per request. Only `htt
 `http://` only to `localhost`, `127.0.0.1` or `::1`, and only on a throwaway profile
 started with `--sync-allow-http-loopback` (for tests).
 
+## Files for pages
+
+While the sync keyring is unlocked, the upload menu a page's file chooser opens
+(ADR 0061) offers "From <storage>…": the user's own files on the connected storage,
+from the folder or WebDAV collection that was connected (the folder that holds
+`northlight-sync/`, which is never shown or read). Folders come first, then the files
+the page accepts; names starting with a dot are not listed. Choosing a file copies it,
+up to 100 MB, into the same private directory as a file from a link and hands it to
+the page; nothing is uploaded. Listing a folder sends one `PROPFIND` and choosing a file
+one `GET` (with the same rules as sync's requests); opening the menu sends nothing.
+Private tabs may use it, and keep the copy in memory (`docs/privacy.md`, section 7).
+
 ## For developers
 
 - `crates/sync`: the format, merge and trust decisions; pure (no I/O, no clock).
 - `crates/app/src/syncing/`: `storage.rs` the storage interface (list, read, write,
-  delete in `northlight-sync/`, and `Browse` for the upload menu's "From remote
-  storage…", which `shell/upload_menu.rs` can list connections through later),
+  delete in `northlight-sync/`, and `Browse` for the upload menu's "From <storage>…",
+  which `remote.rs` and `shell/upload_remote.rs` use),
   `folder.rs`, `webdav.rs`, `records.rs` (settings to records and back), `worker.rs`
   (the `sync` thread).
 - `crates/app/src/passwords/keys/sync_keyring.rs`: the sync key never leaves the

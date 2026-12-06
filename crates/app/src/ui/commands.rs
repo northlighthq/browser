@@ -1198,6 +1198,17 @@ pub enum UploadAction {
     Link { url: String },
     /// Stop fetching the link; the menu stays.
     StopLink,
+    /// "From <storage>…": browse the user's files on the sync connection's storage,
+    /// from its root.
+    Remote,
+    /// A row of the remote folder shown: a folder opens, a file goes to the page.
+    RemoteRow { row: u32 },
+    /// Back up to the folder `depth` names below the storage's root (0: the root).
+    RemoteUp { depth: u32 },
+    /// Back from the remote files to the menu's items.
+    RemoteClose,
+    /// Stop fetching a remote file; the folder stays.
+    StopRemote,
     /// Closed without a file; with `refocus` the page gets the keyboard back.
     Cancel { refocus: bool },
 }

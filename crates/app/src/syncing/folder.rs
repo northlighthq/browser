@@ -4,14 +4,17 @@
 //! Files are written to a temporary name in the same directory and renamed into place,
 //! so another program never copies half a file. Symbolic links are never followed
 //! inside the sync directory: listing skips them, and reading refuses what is not a
-//! regular file.
+//! regular file. Browsing the user's files for an upload follows none either below the
+//! folder the user chose: a program that synchronises the folder could otherwise plant
+//! a link named like a document that points at a key elsewhere on the disk.
 
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::storage::{
-    Browse, Entry, MAX_READ_BYTES, Storage, StorageError, check_browse_path, check_name,
+    Browse, Entry, MAX_READ_BYTES, Storage, StorageError, check_name, check_user_path,
+    copy_limited, shown,
 };
 
 /// A temporary file's name starts with this; the format's names never do.
@@ -154,40 +157,82 @@ impl Storage for Folder {
     }
 }
 
+impl Folder {
+    /// The path of `segments` below the root, refusing any part of it that is not a
+    /// directory or, for the last one, `last` (a directory or a regular file): links
+    /// are never followed below the folder the user chose.
+    fn below_root(
+        &self,
+        segments: &[&str],
+        last: fn(&fs::FileType) -> bool,
+    ) -> Result<PathBuf, StorageError> {
+        let mut path = self.root.clone();
+        for (i, segment) in segments.iter().enumerate() {
+            path.push(segment);
+            let kind = fs::symlink_metadata(&path)
+                .map_err(|e| failed("open", &path, e))?
+                .file_type();
+            let fits = if i + 1 == segments.len() {
+                last(&kind)
+            } else {
+                kind.is_dir()
+            };
+            if !fits {
+                return Err(StorageError::Failed(format!(
+                    "{} is a link or not what was asked for; it is not opened",
+                    path.display()
+                )));
+            }
+        }
+        Ok(path)
+    }
+}
+
 impl Browse for Folder {
     fn browse(&self, path: &str) -> Result<Vec<Entry>, StorageError> {
-        let mut dir = self.root.clone();
-        dir.extend(check_browse_path(path)?);
+        let segments = check_user_path(path)?;
+        let dir = self.below_root(&segments, fs::FileType::is_dir)?;
         let entries = fs::read_dir(&dir).map_err(|e| failed("list", &dir, e))?;
         let mut out = Vec::new();
         for entry in entries.flatten() {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            let Ok(meta) = entry.metadata() else { continue };
+            // `file_type` does not follow links: they are left out.
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if !(kind.is_dir() || kind.is_file()) || !shown(path, &name) {
+                continue;
+            }
+            let size = if kind.is_file() {
+                entry.metadata().ok().map(|m| m.len())
+            } else {
+                None
+            };
             out.push(Entry {
                 name,
-                directory: meta.is_dir(),
-                size: meta.is_file().then_some(meta.len()),
+                directory: kind.is_dir(),
+                size,
             });
         }
         Ok(out)
     }
 
-    fn fetch(&self, path: &str, limit: usize) -> Result<Vec<u8>, StorageError> {
-        let mut file = self.root.clone();
-        file.extend(check_browse_path(path)?);
-        let mut bytes = Vec::new();
-        fs::File::open(&file)
-            .and_then(|f| f.take(limit as u64 + 1).read_to_end(&mut bytes))
-            .map_err(|e| failed("read", &file, e))?;
-        if bytes.len() > limit {
-            return Err(StorageError::Failed(format!(
-                "{} is larger than {limit} bytes",
-                file.display()
-            )));
+    fn fetch(&self, path: &str, limit: u64, out: &mut dyn Write) -> Result<u64, StorageError> {
+        let segments = check_user_path(path)?;
+        if segments.is_empty() {
+            return Err(StorageError::Failed("no file was named".into()));
         }
-        Ok(bytes)
+        let file = self.below_root(&segments, fs::FileType::is_file)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        // The last part was checked just above; this refuses a link put there since.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+        let mut opened = options.open(&file).map_err(|e| failed("read", &file, e))?;
+        let name = segments.last().copied().unwrap_or_default();
+        copy_limited(&mut opened, limit, out, name)
     }
 }
 
@@ -277,9 +322,68 @@ mod tests {
         );
         let entries = folder.browse("docs").unwrap();
         assert_eq!(entries[0].size, Some(5));
-        assert_eq!(folder.fetch("docs/a.txt", 5).unwrap(), b"hello");
-        assert!(folder.fetch("docs/a.txt", 4).is_err());
+        let mut out = Vec::new();
+        assert_eq!(folder.fetch("docs/a.txt", 5, &mut out).unwrap(), 5);
+        assert_eq!(out, b"hello");
+        assert!(folder.fetch("docs/a.txt", 4, &mut Vec::new()).is_err());
+        assert!(folder.fetch("docs", 5, &mut Vec::new()).is_err());
+        assert!(folder.fetch("", 5, &mut Vec::new()).is_err());
         assert!(folder.browse("..").is_err());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn browsing_never_shows_or_reads_the_sync_folder() {
+        let root = temp();
+        let folder = Folder::open(root.to_str().unwrap()).unwrap();
+        folder.prepare().unwrap();
+        folder.write("keyring", b"sealed").unwrap();
+        fs::write(root.join("notes.txt"), b"mine").unwrap();
+        let names: Vec<String> = folder
+            .browse("")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, vec!["notes.txt".to_string()]);
+        assert!(folder.browse("northlight-sync").is_err());
+        assert!(
+            folder
+                .fetch("northlight-sync/keyring", 100, &mut Vec::new())
+                .is_err()
+        );
+        assert!(
+            folder
+                .fetch("NORTHLIGHT-SYNC/keyring", 100, &mut Vec::new())
+                .is_err()
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn browsing_follows_no_link_below_the_chosen_folder() {
+        let root = temp();
+        let outside = temp();
+        fs::write(outside.join("id_ed25519"), b"secret key").unwrap();
+        fs::create_dir(outside.join("dir")).unwrap();
+        fs::write(outside.join("dir").join("x.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(outside.join("id_ed25519"), root.join("report.pdf")).unwrap();
+        std::os::unix::fs::symlink(outside.join("dir"), root.join("linked")).unwrap();
+        fs::write(root.join("real.txt"), b"real").unwrap();
+        let folder = Folder::open(root.to_str().unwrap()).unwrap();
+        let names: Vec<String> = folder
+            .browse("")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, vec!["real.txt".to_string()]);
+        let mut out = Vec::new();
+        assert!(folder.fetch("report.pdf", 100, &mut out).is_err());
+        assert!(out.is_empty());
+        assert!(folder.browse("linked").is_err());
+        assert!(folder.fetch("linked/x.txt", 100, &mut Vec::new()).is_err());
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
     }
 }
