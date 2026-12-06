@@ -13,8 +13,8 @@ All notable changes to this project are documented in this file. The format is b
   and shows a recovery code once, which another computer joins with; bookmarks,
   settings, themes and shortcuts each have a switch. The storage only ever gets files
   encrypted with a key of your own, padded to fixed sizes under random names; a file
-  that was changed, replayed or rolled back is reported in Settings, Sync and in the
-  window and not applied. Nothing is sent until sync is turned on, and nothing syncs
+  that was changed or taken back to an older state is reported in Settings, Sync and
+  in the window and not applied, and an old file shown again is ignored. Nothing is sent until sync is turned on, and nothing syncs
   while its keyring is locked. Sync can be stopped on one computer, or stopped with the
   synced data deleted. Removing a single computer from sync is not available yet
   (`docs/sync.md`).

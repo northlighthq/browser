@@ -87,8 +87,9 @@ In the profile, in `sync/`: the sync keyring's id (`keyring`), and sealed under 
 sync keyring: this device's id, signing key and name and the storage connection with
 the WebDAV app password (`secrets`), and how far this device read every other device
 and the merged records (`state`). The sync keyring itself is in `vault/` with the other
-keyrings. Backups (ADR 0049) hold the keyring but not `sync/`, so a restored profile
-joins again with the recovery code.
+keyrings. Backups (ADR 0049) hold the keyring but not `sync/`: on a profile restored
+from a backup sync is off, and the old sync keyring is listed with the others in
+Passwords & keys. Joining again on such a profile is not verified yet.
 
 ## How changes merge
 
@@ -113,9 +114,11 @@ not apply because they:
 - are signed by a key other than the one the device first used;
 - claim to come from this device, which did not write them.
 
-The storage can still withhold files (a device then waits for the missing one) and
-delete everything; it cannot forge, change, reorder or replay a device's changes
-undetected.
+An older file the storage shows again under a new name is ignored without a report. The
+storage can still withhold files (a device then waits for the missing one) and delete
+everything; it cannot forge or change a device's changes, or take them back to an
+older state, without it being reported, and replayed or reordered files are never
+applied out of order.
 
 ## Requests
 
