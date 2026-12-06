@@ -57,9 +57,21 @@ fn customised() -> Settings {
             bookmark("https://new.example/", "New"),
             bookmark("https://old.example/", "Old"),
         ],
-        shortcuts: BTreeMap::from([("reload".to_string(), vec!["Ctrl+Shift+Y".to_string()])]),
+        shortcuts: BTreeMap::from([
+            ("reload".to_string(), vec!["Ctrl+Shift+Y".to_string()]),
+            // Actions of the keyboard navigation: link hints and the window's regions.
+            (
+                "show_hints_new_tab".to_string(),
+                vec!["Ctrl+Alt+Shift+H".to_string()],
+            ),
+            (
+                "focus_next_region".to_string(),
+                vec!["Ctrl+Alt+Shift+R".to_string()],
+            ),
+        ]),
         gestures: gestures.saved(),
         vim_mode: true,
+        vim_keys: BTreeMap::from([("scroll_down".to_string(), vec!["z".to_string()])]),
         ..Settings::default()
     };
     let (settings, warnings) = settings.sanitized();
@@ -133,6 +145,9 @@ fn applying_another_devices_records_reproduces_its_settings() {
     assert_eq!(mine.shortcuts, theirs.shortcuts);
     assert_eq!(mine.gestures, theirs.gestures);
     assert!(mine.vim_mode);
+    assert_eq!(mine.vim_keys, theirs.vim_keys);
+    assert!(mine.shortcuts.contains_key("show_hints_new_tab"));
+    assert!(mine.vim_keys.contains_key("scroll_down"));
 }
 
 #[test]
