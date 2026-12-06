@@ -741,6 +741,7 @@ pub(super) fn open_waiting(session: Session) {
             activate(active, true);
         }
     }
+    sites_context_ready(session);
 }
 
 /// The context of `session` cannot be used: its waiting tabs close and the user is told

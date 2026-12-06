@@ -8,6 +8,7 @@ use crate::input::regions::Region;
 use crate::navigation::search::EngineId;
 use crate::security::permissions::Permission;
 use crate::security::shield::lists::FilterList;
+use crate::security::site_data::{PermissionState, SiteContext};
 use crate::security::sitecard::{CardKind, StorageType};
 use crate::settings::{AddressBar, NewTabPosition, SidebarSide};
 use crate::ui::theme::{Accent, Corners, Density};
@@ -904,6 +905,10 @@ pub enum Command {
     Import {
         action: ImportAction,
     },
+    /// Settings, Sites: the sites a context keeps data for, and deleting it.
+    Sites {
+        action: SitesAction,
+    },
     /// Settings, Backups: exporting the profile's state to an encrypted file and
     /// importing one at the next start (ADR 0049).
     Backups {
@@ -981,6 +986,41 @@ pub enum InstallAction {
     CheckNow,
     /// Hides the result of the last action.
     Dismiss,
+}
+
+/// What the Sites settings ask for. Sites are named by the registrable domain the
+/// browser's listing gave, cookies by their position in the detail shown, and origins
+/// by those the detail lists: the browser checks each against what it showed.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum SitesAction {
+    /// Lists the sites of `context`, or lists them again. Without one, the context
+    /// already chosen (from the lock card) is kept, or the default profile is listed.
+    List { context: Option<SiteContext> },
+    /// Shows `site` of the listing in detail; `None` goes back to the list.
+    Show { site: Option<String> },
+    /// The settings closed: the listing is dropped.
+    Close,
+    /// Deletes cookie `index` of the detail shown.
+    DeleteCookie { index: u32 },
+    /// Deletes the cookies and storage of `site`, and with `permissions` the answers
+    /// remembered for it.
+    ClearSite { site: String, permissions: bool },
+    /// Deletes the cookies and storage of every site of the context.
+    ClearAll,
+    /// Chooses what `origin` (an origin the detail lists) gets for `permission`.
+    SetPermission {
+        origin: String,
+        permission: Permission,
+        state: PermissionState,
+    },
+    /// Reloads the tabs showing `site`.
+    Reload { site: String },
+    /// Blocks `permission` for every site, or asks again.
+    SetDefault { permission: Permission, block: bool },
+    /// "Site settings" in lock card `card`: the settings open at its site.
+    FromCard { card: u32 },
 }
 
 /// A step of importing from another browser, each one the user's own action in the
@@ -1623,6 +1663,12 @@ pub fn announced(command: &Command) -> Announced {
         } => Emits(&[K::WorkspaceCreated, K::TabCreated, K::SettingsChanged]),
         Command::Import { .. } => Silent(
             "which other browsers and profiles the user has, and what was imported from them, is never passed on",
+        ),
+        Command::Sites {
+            action: SitesAction::SetDefault { .. },
+        } => Emits(&[K::SettingsChanged]),
+        Command::Sites { .. } => Silent(
+            "which sites keep data, and which ones the user clears or allows, is browsing data, which is not in the event catalog",
         ),
         Command::Gesture { gesture, .. } => Emits(match gesture {
             Gesture::SidebarEmptyMiddleClick => &[K::GestureSidebarEmptyMiddleClick],
@@ -2561,7 +2607,61 @@ mod tests {
             Command::Passwords {
                 action: PasswordsAction::Lock,
             },
+            Command::Sites {
+                action: SitesAction::ClearAll,
+            },
+            Command::Sites {
+                action: SitesAction::SetDefault {
+                    permission: Permission::Camera,
+                    block: true,
+                },
+            },
         ]
+    }
+
+    #[test]
+    fn sites_commands_name_listed_things_and_never_a_private_session() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"sites","action":{"do":"list","context":{"kind":"container","id":3}}}"#
+            ),
+            Ok(Command::Sites {
+                action: SitesAction::List {
+                    context: Some(SiteContext::Container { id: 3 })
+                }
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"sites","action":{"do":"list","context":null}}"#),
+            Ok(Command::Sites {
+                action: SitesAction::List { context: None }
+            })
+        );
+        assert_eq!(
+            parse(
+                r#"{"cmd":"sites","action":{"do":"set_permission","origin":"https://a.test","permission":"camera","state":"block"}}"#
+            ),
+            Ok(Command::Sites {
+                action: SitesAction::SetPermission {
+                    origin: "https://a.test".into(),
+                    permission: Permission::Camera,
+                    state: PermissionState::Block,
+                }
+            })
+        );
+        for hostile in [
+            r#"{"cmd":"sites","action":{"do":"list","context":{"kind":"private","id":1}}}"#,
+            r#"{"cmd":"sites","action":{"do":"list","context":{"kind":"container","id":-1}}}"#,
+            r#"{"cmd":"sites","action":{"do":"delete_cookie","index":-1}}"#,
+            r#"{"cmd":"sites","action":{"do":"delete_cookie","name":"sid","domain":"a.test"}}"#,
+            r#"{"cmd":"sites","action":{"do":"set_permission","origin":"https://a.test","permission":"Camera","state":"allow"}}"#,
+            r#"{"cmd":"sites","action":{"do":"set_permission","origin":"https://a.test","permission":"camera","state":"always"}}"#,
+            r#"{"cmd":"sites","action":{"do":"set_default","permission":"midi","block":true}}"#,
+            r#"{"cmd":"sites","action":{"do":"clear_site","site":"a.test"}}"#,
+            r#"{"cmd":"sites","action":{"do":"forget_everything"}}"#,
+        ] {
+            assert!(parse(hostile).is_err(), "{hostile}");
+        }
     }
 
     #[test]

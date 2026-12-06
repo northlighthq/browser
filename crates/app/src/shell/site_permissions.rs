@@ -477,25 +477,47 @@ pub(super) fn remember_answer(
     requested: &[Permission],
     allowed: bool,
 ) -> Result<(), String> {
-    let (session, keeps, saved) = with_shell(|s| {
-        let session = s
-            .entries
-            .get(&tab)
-            .map(|e| e.session)
-            .ok_or("the tab closed")?;
+    let session = with_shell(|s| s.entries.get(&tab).map(|e| e.session)).ok_or("the tab closed")?;
+    remember_in_session(session, origin, requested, allowed)
+}
+
+/// Remembers `allowed` for `permission` of `origin` in `session`, as the Sites settings
+/// choose it: like an answer to a prompt that the user chose to remember.
+pub(super) fn remember_site_permission(
+    session: Session,
+    origin: &str,
+    permission: Permission,
+    allowed: bool,
+) -> Result<(), String> {
+    remember_in_session(session, origin, &[permission], allowed)
+}
+
+fn remember_in_session(
+    session: Session,
+    origin: &str,
+    requested: &[Permission],
+    allowed: bool,
+) -> Result<(), String> {
+    let (keeps, saved) = with_shell(|s| {
         s.site_permissions
             .remember(session, origin, requested, allowed)?;
-        Ok::<_, String>((
-            session,
-            chromium_keeps(s, session),
-            kept_on_disk(s, session),
-        ))
+        Ok::<_, String>((chromium_keeps(s, session), kept_on_disk(s, session)))
     })?;
-    if keeps
-        && let (Some(context), Some(origin)) =
-            (context_of(session), permissions::site_origin(origin))
-    {
-        set_chromium_answer(&context, &origin, requested, Some(allowed));
+    if let (Some(context), Some(origin)) = (context_of(session), permissions::site_origin(origin)) {
+        if keeps {
+            set_chromium_answer(&context, &origin, requested, Some(allowed));
+        } else if !allowed {
+            // Chromium never holds the answer here, so a block for a moment stops a
+            // camera or microphone stream that an earlier "allow" let the page start
+            // (see `forget_permission`).
+            let media: Vec<Permission> = requested
+                .iter()
+                .copied()
+                .filter(|p| matches!(p, Permission::Camera | Permission::Microphone))
+                .collect();
+            set_chromium_answer(&context, &origin, &media, Some(false));
+            set_chromium_answer(&context, &origin, &media, None);
+        }
     }
     if saved {
         save_site_permissions();

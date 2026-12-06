@@ -10,6 +10,7 @@ import type { EngineId } from "./EngineId";
 import type { FilterStatus } from "./FilterStatus";
 import type { LinkTabs } from "./LinkTabs";
 import type { NewTabPosition } from "./NewTabPosition";
+import type { Permission } from "./Permission";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
@@ -26,6 +27,10 @@ export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>,
  * contrast, and whether the system asks now.
  */
 followSystemContrast: boolean, systemContrast: boolean, adBlocking: boolean, privacy: Choices, 
+/**
+ * The permissions denied to every site without asking (Settings, Sites).
+ */
+blockedPermissions: Array<Permission>, 
 /**
  * Which scam protections are on.
  */

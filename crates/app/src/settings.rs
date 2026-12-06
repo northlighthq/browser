@@ -136,6 +136,11 @@ pub struct Settings {
     /// On by default; it makes no request while the release key and the manifest's
     /// address are not configured, or in a developer build.
     pub update_check: bool,
+    /// Permissions denied to every site without asking, by name (`"camera"`); a site's
+    /// remembered "allow" still applies. Kept as text and validated by
+    /// `site_data::blocked_from_names`, so an unknown name is dropped alone; a name
+    /// dropped only makes the browser ask again, never allow.
+    pub blocked_permissions: Vec<String>,
     /// Chromium options the user changed, by catalog id (`system::flags`): on or off.
     /// Checked against the catalog by `flags::restore`, so an id that is not in it is
     /// dropped alone instead of making the whole file unreadable.
@@ -241,6 +246,7 @@ impl Default for Settings {
             sponsorblock: crate::media::sponsorblock::Choices::default(),
             sponsorblock_stats: crate::media::sponsorblock::Stats::default(),
             update_check: true,
+            blocked_permissions: Vec::new(),
             chromium: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
@@ -378,6 +384,10 @@ impl Settings {
             Consent::restore(self.replacements, &self.replaced_pieces);
         warnings.extend(consent_warnings);
         self.replaced_pieces = consent.saved();
+        let (blocked, blocked_warnings) =
+            crate::security::site_data::blocked_from_names(&self.blocked_permissions);
+        warnings.extend(blocked_warnings);
+        self.blocked_permissions = crate::security::site_data::blocked_names(&blocked);
         for (share, what) in [
             (&mut self.dock_width, "width"),
             (&mut self.dock_height, "height"),
@@ -1186,6 +1196,7 @@ mod tests {
                 saved: 345.5,
             },
             update_check: false,
+            blocked_permissions: vec!["camera".to_string()],
             chromium: [("back-forward-cache".to_string(), true)].into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
@@ -1215,6 +1226,17 @@ mod tests {
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn permissions_blocked_for_every_site_keep_only_known_names() {
+        assert!(parse("{}").unwrap().blocked_permissions.is_empty());
+        let (settings, warnings) =
+            parse(r#"{"blocked_permissions":["microphone","teleport","popups","microphone"]}"#)
+                .unwrap()
+                .sanitized();
+        assert_eq!(settings.blocked_permissions, ["microphone"]);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
     }
 
     #[test]

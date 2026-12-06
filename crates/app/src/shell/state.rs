@@ -251,6 +251,8 @@ pub(super) struct Shell {
     pub(super) permission_answers: Vec<prompts::Answer>,
     /// Answers the user chose to remember for sites (see `site_permissions`).
     pub(super) site_permissions: permissions::Decisions,
+    /// The Sites settings and the permissions blocked for every site (see `sites`).
+    pub(super) sites: sites::Sites,
     /// Answers Chromium records for a visit only, by session, origin and content setting:
     /// cleared once no tab of the session shows the site
     /// (`site_permissions::release_visit_answers`).

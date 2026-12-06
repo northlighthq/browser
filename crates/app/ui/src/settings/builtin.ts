@@ -5,6 +5,7 @@ import "./appearance";
 import "./general";
 import "./search";
 import "./privacy";
+import "./sites";
 import "./blocking";
 import "./sponsorblock";
 import "./security";

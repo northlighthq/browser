@@ -13,6 +13,7 @@ import { ui } from "../app/store";
 import { ago } from "./blocking";
 import { registerCategory } from "./registry";
 import { InstallationStatus } from "./installation";
+import { showSettingsCategory } from "./view";
 
 const updates = () => ui.settings.updates;
 /** How each kind of installation is described next to the version. */
@@ -76,6 +77,23 @@ registerCategory({
           note: "Embedded sites cannot use cookies; some sign-ins may break. Always on in private tabs",
           value: () => privacy().block_third_party_cookies,
           set: (block_third_party_cookies) => setPrivacy({ block_third_party_cookies }),
+        },
+        {
+          kind: "custom",
+          id: "site-data",
+          label: "Site data and permissions",
+          keywords: "cookies storage sites delete clear manage",
+          render: () => (
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">Site data and permissions</span>
+                <span class="setting-note">See and delete what each site keeps, and change what it may use</span>
+              </span>
+              <button type="button" class="button" id="privacy-manage-sites" onClick={() => showSettingsCategory("sites")}>
+                Manage sites
+              </button>
+            </div>
+          ),
         },
         {
           kind: "toggle",

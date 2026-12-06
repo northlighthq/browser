@@ -28,6 +28,7 @@ pub(super) fn delete_container(id: ContainerId) -> Result<(), String> {
     let session = Session::Container { id };
     // While the container is still defined, so the file learns it is gone.
     forget_session_permissions(session);
+    sites_session_ended(session);
     let removed = with_shell(|s| {
         s.containers.remove(id)?;
         // Recorded before the settings are saved, so the data goes at the next start

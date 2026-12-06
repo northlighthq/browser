@@ -38,6 +38,19 @@ All notable changes to this project are documented in this file. The format is b
   strong borders and a bright focus ring, with no translucency. While the system asks
   for more contrast or forces its colours, the browser draws with it in place of the
   chosen theme, which stays chosen; Settings › Appearance can turn that off.
+- Sites in the settings: every site that keeps cookies, storage or remembered
+  permissions, searchable and sortable by name, size or last use, for your profile and
+  each container apart (a protected container only while it is unlocked; private tabs
+  are never listed). A site's detail lists its cookies by name, domain, path, expiry and
+  flags (never their values), its storage per kind and its permissions per address,
+  each set to Ask, Allow or Block. You can delete one cookie, a site's data, a site's
+  data and permissions, or every site's data; when the site is open, the page offers to
+  reload it. The lock card's "Site settings" and Privacy's "Manage sites" open it.
+  Local storage is cleared but its size is not shown, which Chromium does not report.
+- Permissions can be blocked for every site (camera, microphone, screen sharing,
+  notifications, clipboard, automatic downloads and others): sites are then denied
+  without being asked, except those you allowed yourself. A default never allows
+  anything.
 - Plugins' context menu entries: an entry a plugin's manifest declares appears in the
   page, link, image, selection, tab and other menus it names, after the browser's own
   entries in a section of its own (more than two entries of one plugin go into a

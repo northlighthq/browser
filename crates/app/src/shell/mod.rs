@@ -147,6 +147,7 @@ mod passwords;
 mod prompt_queue;
 mod site_cards;
 mod site_permissions;
+mod sites;
 mod warnings;
 use external_links::*;
 use menu::*;
@@ -155,6 +156,7 @@ use prompt_queue::*;
 use site_cards::*;
 use site_permissions::*;
 pub use site_permissions::{finish_site_permissions, load_site_permissions};
+use sites::*;
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
@@ -353,6 +355,8 @@ pub fn open(
         );
         // Before anything could save the settings; `update_check::start` sets up the rest.
         s.updates.enabled = prefs.update_check;
+        s.sites.blocked =
+            crate::security::site_data::blocked_from_names(&prefs.blocked_permissions).0;
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists, prefs.scriptlets);
         s.filter_lists = prefs.filter_lists.clone();
         s.scriptlets = prefs.scriptlets;
