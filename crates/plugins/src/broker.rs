@@ -103,6 +103,7 @@ pub fn required_capability(request: &PluginRequest) -> Need {
         R::ClipboardWrite { .. } => need(C::ClipboardWrite),
         R::PageSnapshot { .. } => need(C::PageRead),
         R::ThemeApply { .. } => need(C::ThemeApply),
+        R::PagePost { .. } => need(C::PageScripts),
         R::OmniboxSuggestions { .. } => need(C::OmniboxKeyword),
         R::NetFetch { url, .. } => Need::Net(net_host(url.as_str())),
     }
@@ -197,6 +198,7 @@ mod tests {
                 "clipboard_write" => C::ClipboardWrite,
                 "page_snapshot" => C::PageRead,
                 "theme_apply" => C::ThemeApply,
+                "page_post" => C::PageScripts,
                 "omnibox_suggestions" => C::OmniboxKeyword,
                 _ => return None,
             })

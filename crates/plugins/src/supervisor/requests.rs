@@ -24,6 +24,7 @@
 //! a second time after the host's own limit; dropped lines are counted and reported.
 
 use super::*;
+use crate::capabilities::Capability;
 use crate::gesture::Gestures;
 use crate::rate::{Bucket, Window};
 use crate::store::{Availability, Store};
@@ -52,6 +53,17 @@ pub const STORE_DEBOUNCE: Duration = Duration::from_secs(2);
 
 const MINUTE: Duration = Duration::from_secs(60);
 
+/// A message from a plugin's content script, as the browser mapped it (ADR 0035,
+/// "Messages"): the tab and frame it came from and the committed origin of the frame's
+/// document, never what the page claims.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageMessage {
+    pub tab: ipc::TabId,
+    pub frame: ipc::text::Text<{ ipc::limits::MAX_FRAME_ID }>,
+    pub origin: ipc::text::Text<{ ipc::limits::MAX_URL }>,
+    pub data: ipc::text::Text<{ ipc::limits::MAX_PAGE_MESSAGE }>,
+}
+
 /// Who carries out a request the supervisor hands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Carrier {
@@ -77,6 +89,7 @@ pub(super) struct Requests {
     tab_write: Window,
     workspace_write: Window,
     theme_apply: Window,
+    page_post: Window,
     fetch: Window,
     refused: Window,
     /// Calls of the current instance not answered yet.
@@ -114,6 +127,9 @@ impl Requests {
             // host-api, section 3.2: enough for a theme that follows the time of day
             // or the page, too few to flicker the window.
             theme_apply: Window::new(10, MINUTE),
+            // The bound the browser keeps on messages from a tab's content scripts
+            // (ADR 0035, "Messages"), for the other direction.
+            page_post: Window::new(50, Duration::from_secs(1)),
             fetch: Window::new(FETCHES_PER_MINUTE, MINUTE),
             refused: Window::new(MAX_REFUSED_PER_MINUTE, MINUTE),
             calls: BTreeSet::new(),
@@ -391,6 +407,12 @@ impl Supervisor {
                 }
                 carry(Carrier::Browser, request, None, &p.grants, out)
             }
+            R::PagePost { .. } => {
+                if let Err(refused) = window(&mut r.page_post, "50 page messages per second") {
+                    return refused;
+                }
+                carry(Carrier::Browser, request, None, &p.grants, out)
+            }
             R::ClipboardWrite { ref gesture, .. } | R::SettingsOpen { ref gesture } => {
                 if !r.gestures.redeem(gesture, now) {
                     return Answer(CallResult::Err(broker::error(
@@ -529,6 +551,39 @@ impl Supervisor {
             gesture: token,
         };
         self.deliver(plugin, delivery, WakeReason::Command, now, &mut out);
+        out
+    }
+
+    /// A message from one of the plugin's content scripts, which the browser already
+    /// mapped to its tab, frame and committed origin. Dropped, with a report, when the
+    /// plugin does not hold `page.scripts`: its scripts may still be running in a page
+    /// until it navigates, but their messages stop with the grant.
+    pub fn page_message(
+        &mut self,
+        plugin: &str,
+        message: PageMessage,
+        now: Instant,
+    ) -> Vec<Action> {
+        let mut out = Vec::new();
+        let Some(p) = self.plugins.get(plugin) else {
+            return out;
+        };
+        if !p.grants.capabilities.contains(&Capability::PageScripts) {
+            out.push(report(
+                Some(plugin),
+                Severity::Warning,
+                "a message from its content scripts came without page.scripts and was dropped"
+                    .to_string(),
+            ));
+            return out;
+        }
+        let delivery = Delivery::PageMessage {
+            tab: message.tab,
+            frame: message.frame,
+            origin: message.origin,
+            data: message.data,
+        };
+        self.deliver(plugin, delivery, WakeReason::PageMessage, now, &mut out);
         out
     }
 

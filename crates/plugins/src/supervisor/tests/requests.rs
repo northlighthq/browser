@@ -699,6 +699,67 @@ fn theme_changes_need_the_grant_and_keep_their_rate() {
     );
 }
 
+#[test]
+fn page_messages_and_posts_need_page_scripts_and_posts_keep_their_rate() {
+    let (mut w, host, instance) = loaded();
+    let message = || PageMessage {
+        tab: 4,
+        frame: Text::new("8E3C1F0A9B2D4E5F6A7B8C9D0E1F2A3B").unwrap(),
+        origin: Text::new("https://mail.example").unwrap(),
+        data: Text::new("{\"n\":1}").unwrap(),
+    };
+    let post = || PluginRequest::PagePost {
+        tab: 4,
+        frame: None,
+        data: Text::new("hello").unwrap(),
+    };
+    // Without the grant a message is dropped and reported, and a post refused.
+    let out = w.sup.page_message(A, message(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).is_empty());
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, post())),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::PageScripts], &[]);
+    let out = w.sup.page_message(A, message(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).iter().any(|d| matches!(
+        d,
+        Delivery::PageMessage { tab: 4, origin, data, .. }
+            if origin.as_str() == "https://mail.example" && data.as_str() == "{\"n\":1}"
+    )));
+    // A message for a plugin the supervisor does not know is ignored.
+    assert!(
+        w.sup
+            .page_message("org.example.unknown", message(), w.now)
+            .is_empty()
+    );
+    // Fifty posts a second, carried by the browser, which checks the tab and frame.
+    for i in 0..50 {
+        let out = ask(&mut w, host, instance, 10 + i, post());
+        assert!(matches!(carried(&out), Some((Carrier::Browser, _))), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 70, post())),
+        Some(ErrorCode::RateLimited)
+    );
+    w.now += Duration::from_secs(1);
+    let out = ask(&mut w, host, instance, 80, post());
+    assert!(carried(&out).is_some());
+    answer_carried(&mut w, instance, &out);
+    // Revoked: messages stop and posts are refused.
+    grant(&mut w, A, &[], &[]);
+    let out = w.sup.page_message(A, message(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).is_empty());
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 90, post())),
+        Some(ErrorCode::Denied)
+    );
+}
+
 fn gesture(n: u8) -> Token {
     token_from([n; 18]).unwrap()
 }
