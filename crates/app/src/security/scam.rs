@@ -1,4 +1,4 @@
-//! The scam protections the user can turn off (Settings, Privacy, "Scam protection";
+//! The scam protections the user can turn off (Settings, Security, "Scam protection";
 //! `docs/adr/0033-scam-prevention.md`). Each is decided in the browser process from
 //! local data; none sends anything anywhere. The threat lists are filter lists of their
 //! own and have their switches there.

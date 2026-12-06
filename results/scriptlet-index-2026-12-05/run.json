@@ -1,0 +1,4376 @@
+{
+  "label": "scriptlet-index",
+  "date": "2026-12-05T22:00:28.772Z",
+  "binary": "target/debug/nldev",
+  "commit": "8d86db1967d04d1ecee6e92121236813494c536b",
+  "settleSec": 20,
+  "rounds": 3,
+  "lists": {
+    "easylist.txt": 2125475,
+    "easyprivacy.txt": 1527515,
+    "ublock-filters.txt": 455158,
+    "ublock-quick-fixes.txt": 79116
+  },
+  "kernel": "7.3.7-2-cachyos",
+  "swaps": [
+    "/dev/zram0                              partition\t15918076\t10337936\t100"
+  ],
+  "runs": [
+    {
+      "round": 1,
+      "mode": "off",
+      "tabs": 10,
+      "browser": {
+        "pid": 4006402,
+        "type": "browser",
+        "pss": 192418816,
+        "pssAnon": 102678528,
+        "pssShmem": 5496832,
+        "pssFile": 84243456,
+        "swapPss": 0,
+        "rss": 323694592
+      },
+      "renderers": {
+        "count": 12,
+        "pss": 313506816,
+        "pssAnon": 145608704,
+        "swapPss": 0
+      },
+      "processes": [
+        {
+          "pid": 4006402,
+          "type": "browser",
+          "pss": 192418816,
+          "pssAnon": 102678528,
+          "pssShmem": 5496832,
+          "pssFile": 84243456,
+          "swapPss": 0,
+          "rss": 323694592
+        },
+        {
+          "pid": 4006407,
+          "type": "zygote",
+          "pss": 19706880,
+          "pssAnon": 9021440,
+          "pssShmem": 0,
+          "pssFile": 10685440,
+          "swapPss": 0,
+          "rss": 88272896
+        },
+        {
+          "pid": 4006408,
+          "type": "zygote",
+          "pss": 11789312,
+          "pssAnon": 1479680,
+          "pssShmem": 0,
+          "pssFile": 10309632,
+          "swapPss": 0,
+          "rss": 87461888
+        },
+        {
+          "pid": 4006410,
+          "type": "zygote",
+          "pss": 1829888,
+          "pssAnon": 1566720,
+          "pssShmem": 0,
+          "pssFile": 262144,
+          "swapPss": 0,
+          "rss": 22745088
+        },
+        {
+          "pid": 4006437,
+          "type": "gpu-process",
+          "pss": 53404672,
+          "pssAnon": 29292544,
+          "pssShmem": 11446272,
+          "pssFile": 12665856,
+          "swapPss": 0,
+          "rss": 150052864
+        },
+        {
+          "pid": 4006439,
+          "type": "utility",
+          "pss": 36086784,
+          "pssAnon": 19714048,
+          "pssShmem": 329728,
+          "pssFile": 16043008,
+          "swapPss": 0,
+          "rss": 114790400
+        },
+        {
+          "pid": 4006486,
+          "type": "utility",
+          "pss": 5627904,
+          "pssAnon": 2723840,
+          "pssShmem": 512000,
+          "pssFile": 2392064,
+          "swapPss": 0,
+          "rss": 50491392
+        },
+        {
+          "pid": 4006522,
+          "type": "renderer",
+          "pss": 70605824,
+          "pssAnon": 12882944,
+          "pssShmem": 44607488,
+          "pssFile": 13113344,
+          "swapPss": 0,
+          "rss": 190693376
+        },
+        {
+          "pid": 4006534,
+          "type": "renderer",
+          "pss": 61628416,
+          "pssAnon": 41887744,
+          "pssShmem": 1648640,
+          "pssFile": 18091008,
+          "swapPss": 0,
+          "rss": 181633024
+        },
+        {
+          "pid": 4007436,
+          "type": "renderer",
+          "pss": 17907712,
+          "pssAnon": 9219072,
+          "pssShmem": 507904,
+          "pssFile": 8179712,
+          "swapPss": 0,
+          "rss": 139571200
+        },
+        {
+          "pid": 4007474,
+          "type": "renderer",
+          "pss": 17897472,
+          "pssAnon": 9197568,
+          "pssShmem": 524288,
+          "pssFile": 8174592,
+          "swapPss": 0,
+          "rss": 139583488
+        },
+        {
+          "pid": 4007588,
+          "type": "renderer",
+          "pss": 17843200,
+          "pssAnon": 9156608,
+          "pssShmem": 507904,
+          "pssFile": 8177664,
+          "swapPss": 0,
+          "rss": 139550720
+        },
+        {
+          "pid": 4007678,
+          "type": "renderer",
+          "pss": 18441216,
+          "pssAnon": 9168896,
+          "pssShmem": 1110016,
+          "pssFile": 8161280,
+          "swapPss": 0,
+          "rss": 140554240
+        },
+        {
+          "pid": 4007696,
+          "type": "renderer",
+          "pss": 18391040,
+          "pssAnon": 9189376,
+          "pssShmem": 1032192,
+          "pssFile": 8168448,
+          "swapPss": 0,
+          "rss": 140566528
+        },
+        {
+          "pid": 4007716,
+          "type": "renderer",
+          "pss": 18284544,
+          "pssAnon": 9082880,
+          "pssShmem": 1032192,
+          "pssFile": 8168448,
+          "swapPss": 0,
+          "rss": 140460032
+        },
+        {
+          "pid": 4007745,
+          "type": "renderer",
+          "pss": 18403328,
+          "pssAnon": 9177088,
+          "pssShmem": 1056768,
+          "pssFile": 8168448,
+          "swapPss": 0,
+          "rss": 140554240
+        },
+        {
+          "pid": 4007768,
+          "type": "renderer",
+          "pss": 18427904,
+          "pssAnon": 9148416,
+          "pssShmem": 1110016,
+          "pssFile": 8168448,
+          "swapPss": 0,
+          "rss": 140570624
+        },
+        {
+          "pid": 4007783,
+          "type": "renderer",
+          "pss": 18096128,
+          "pssAnon": 8873984,
+          "pssShmem": 1110016,
+          "pssFile": 8111104,
+          "swapPss": 0,
+          "rss": 139771904
+        },
+        {
+          "pid": 4007801,
+          "type": "renderer",
+          "pss": 17580032,
+          "pssAnon": 8624128,
+          "pssShmem": 1024000,
+          "pssFile": 7931904,
+          "swapPss": 0,
+          "rss": 137465856
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "mode": "on",
+      "tabs": 10,
+      "browser": {
+        "pid": 4010276,
+        "type": "browser",
+        "pss": 193556480,
+        "pssAnon": 104779776,
+        "pssShmem": 5552128,
+        "pssFile": 83223552,
+        "swapPss": 0,
+        "rss": 328159232
+      },
+      "renderers": {
+        "count": 12,
+        "pss": 287730688,
+        "pssAnon": 135281664,
+        "swapPss": 0
+      },
+      "processes": [
+        {
+          "pid": 4010276,
+          "type": "browser",
+          "pss": 193556480,
+          "pssAnon": 104779776,
+          "pssShmem": 5552128,
+          "pssFile": 83223552,
+          "swapPss": 0,
+          "rss": 328159232
+        },
+        {
+          "pid": 4010348,
+          "type": "zygote",
+          "pss": 19645440,
+          "pssAnon": 9029632,
+          "pssShmem": 0,
+          "pssFile": 10615808,
+          "swapPss": 0,
+          "rss": 88002560
+        },
+        {
+          "pid": 4010349,
+          "type": "zygote",
+          "pss": 11943936,
+          "pssAnon": 1479680,
+          "pssShmem": 0,
+          "pssFile": 10464256,
+          "swapPss": 0,
+          "rss": 88915968
+        },
+        {
+          "pid": 4010377,
+          "type": "zygote",
+          "pss": 1833984,
+          "pssAnon": 1567744,
+          "pssShmem": 0,
+          "pssFile": 266240,
+          "swapPss": 0,
+          "rss": 22810624
+        },
+        {
+          "pid": 4010445,
+          "type": "gpu-process",
+          "pss": 53550080,
+          "pssAnon": 29202432,
+          "pssShmem": 11659264,
+          "pssFile": 12687360,
+          "swapPss": 0,
+          "rss": 149913600
+        },
+        {
+          "pid": 4010447,
+          "type": "utility",
+          "pss": 35984384,
+          "pssAnon": 19738624,
+          "pssShmem": 329728,
+          "pssFile": 15916032,
+          "swapPss": 0,
+          "rss": 115507200
+        },
+        {
+          "pid": 4010531,
+          "type": "utility",
+          "pss": 5632000,
+          "pssAnon": 2745344,
+          "pssShmem": 497664,
+          "pssFile": 2388992,
+          "swapPss": 0,
+          "rss": 50532352
+        },
+        {
+          "pid": 4010645,
+          "type": "renderer",
+          "pss": 52568064,
+          "pssAnon": 12699648,
+          "pssShmem": 26720256,
+          "pssFile": 13147136,
+          "swapPss": 0,
+          "rss": 172724224
+        },
+        {
+          "pid": 4010683,
+          "type": "renderer",
+          "pss": 49832960,
+          "pssAnon": 30182400,
+          "pssShmem": 1611776,
+          "pssFile": 18038784,
+          "swapPss": 0,
+          "rss": 170438656
+        },
+        {
+          "pid": 4012448,
+          "type": "renderer",
+          "pss": 18286592,
+          "pssAnon": 9316352,
+          "pssShmem": 526336,
+          "pssFile": 8442880,
+          "swapPss": 0,
+          "rss": 142737408
+        },
+        {
+          "pid": 4012475,
+          "type": "renderer",
+          "pss": 18270208,
+          "pssAnon": 9316352,
+          "pssShmem": 526336,
+          "pssFile": 8426496,
+          "swapPss": 0,
+          "rss": 142671872
+        },
+        {
+          "pid": 4012527,
+          "type": "renderer",
+          "pss": 18309120,
+          "pssAnon": 9345024,
+          "pssShmem": 536576,
+          "pssFile": 8426496,
+          "swapPss": 0,
+          "rss": 142704640
+        },
+        {
+          "pid": 4012550,
+          "type": "renderer",
+          "pss": 18832384,
+          "pssAnon": 9349120,
+          "pssShmem": 1064960,
+          "pssFile": 8417280,
+          "swapPss": 0,
+          "rss": 143687680
+        },
+        {
+          "pid": 4012592,
+          "type": "renderer",
+          "pss": 18885632,
+          "pssAnon": 9353216,
+          "pssShmem": 1120256,
+          "pssFile": 8411136,
+          "swapPss": 0,
+          "rss": 143687680
+        },
+        {
+          "pid": 4012639,
+          "type": "renderer",
+          "pss": 18578432,
+          "pssAnon": 9111552,
+          "pssShmem": 1048576,
+          "pssFile": 8417280,
+          "swapPss": 0,
+          "rss": 143446016
+        },
+        {
+          "pid": 4012666,
+          "type": "renderer",
+          "pss": 18822144,
+          "pssAnon": 9340928,
+          "pssShmem": 1062912,
+          "pssFile": 8417280,
+          "swapPss": 0,
+          "rss": 143683584
+        },
+        {
+          "pid": 4012694,
+          "type": "renderer",
+          "pss": 18828288,
+          "pssAnon": 9361408,
+          "pssShmem": 1048576,
+          "pssFile": 8417280,
+          "swapPss": 0,
+          "rss": 143687680
+        },
+        {
+          "pid": 4012718,
+          "type": "renderer",
+          "pss": 18476032,
+          "pssAnon": 9062400,
+          "pssShmem": 1052672,
+          "pssFile": 8359936,
+          "swapPss": 0,
+          "rss": 142852096
+        },
+        {
+          "pid": 4012747,
+          "type": "renderer",
+          "pss": 18040832,
+          "pssAnon": 8843264,
+          "pssShmem": 1011712,
+          "pssFile": 8185856,
+          "swapPss": 0,
+          "rss": 140611584
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "mode": "off",
+      "tabs": 40,
+      "browser": {
+        "pid": 4015262,
+        "type": "browser",
+        "pss": 218707968,
+        "pssAnon": 127795200,
+        "pssShmem": 10102784,
+        "pssFile": 80809984,
+        "swapPss": 0,
+        "rss": 357281792
+      },
+      "renderers": {
+        "count": 42,
+        "pss": 574123008,
+        "pssAnon": 379071488,
+        "swapPss": 9322496
+      },
+      "processes": [
+        {
+          "pid": 4015262,
+          "type": "browser",
+          "pss": 218707968,
+          "pssAnon": 127795200,
+          "pssShmem": 10102784,
+          "pssFile": 80809984,
+          "swapPss": 0,
+          "rss": 357281792
+        },
+        {
+          "pid": 4015272,
+          "type": "zygote",
+          "pss": 18702336,
+          "pssAnon": 9027584,
+          "pssShmem": 0,
+          "pssFile": 9674752,
+          "swapPss": 0,
+          "rss": 88682496
+        },
+        {
+          "pid": 4015273,
+          "type": "zygote",
+          "pss": 10522624,
+          "pssAnon": 745472,
+          "pssShmem": 0,
+          "pssFile": 9776128,
+          "swapPss": 0,
+          "rss": 89022464
+        },
+        {
+          "pid": 4015275,
+          "type": "zygote",
+          "pss": 937984,
+          "pssAnon": 831488,
+          "pssShmem": 0,
+          "pssFile": 105472,
+          "swapPss": 0,
+          "rss": 22802432
+        },
+        {
+          "pid": 4015304,
+          "type": "gpu-process",
+          "pss": 58562560,
+          "pssAnon": 30486528,
+          "pssShmem": 16187392,
+          "pssFile": 11888640,
+          "swapPss": 0,
+          "rss": 158453760
+        },
+        {
+          "pid": 4015306,
+          "type": "utility",
+          "pss": 37257216,
+          "pssAnon": 22249472,
+          "pssShmem": 514048,
+          "pssFile": 14493696,
+          "swapPss": 0,
+          "rss": 118624256
+        },
+        {
+          "pid": 4015322,
+          "type": "utility",
+          "pss": 5649408,
+          "pssAnon": 2874368,
+          "pssShmem": 1353728,
+          "pssFile": 1420288,
+          "swapPss": 0,
+          "rss": 53174272
+        },
+        {
+          "pid": 4015412,
+          "type": "renderer",
+          "pss": 55866368,
+          "pssAnon": 9141248,
+          "pssShmem": 38608896,
+          "pssFile": 8115200,
+          "swapPss": 3108864,
+          "rss": 183349248
+        },
+        {
+          "pid": 4015461,
+          "type": "renderer",
+          "pss": 61612032,
+          "pssAnon": 42040320,
+          "pssShmem": 2791424,
+          "pssFile": 16779264,
+          "swapPss": 0,
+          "rss": 190935040
+        },
+        {
+          "pid": 4015780,
+          "type": "renderer",
+          "pss": 5376000,
+          "pssAnon": 2235392,
+          "pssShmem": 460800,
+          "pssFile": 2678784,
+          "swapPss": 6213632,
+          "rss": 135004160
+        },
+        {
+          "pid": 4015854,
+          "type": "renderer",
+          "pss": 11655168,
+          "pssAnon": 8444928,
+          "pssShmem": 546816,
+          "pssFile": 2663424,
+          "swapPss": 0,
+          "rss": 141262848
+        },
+        {
+          "pid": 4015890,
+          "type": "renderer",
+          "pss": 11668480,
+          "pssAnon": 8473600,
+          "pssShmem": 530432,
+          "pssFile": 2663424,
+          "swapPss": 0,
+          "rss": 141303808
+        },
+        {
+          "pid": 4015910,
+          "type": "renderer",
+          "pss": 11680768,
+          "pssAnon": 8489984,
+          "pssShmem": 528384,
+          "pssFile": 2661376,
+          "swapPss": 0,
+          "rss": 141225984
+        },
+        {
+          "pid": 4016022,
+          "type": "renderer",
+          "pss": 11696128,
+          "pssAnon": 8485888,
+          "pssShmem": 546816,
+          "pssFile": 2663424,
+          "swapPss": 0,
+          "rss": 141307904
+        },
+        {
+          "pid": 4016202,
+          "type": "renderer",
+          "pss": 11489280,
+          "pssAnon": 8297472,
+          "pssShmem": 530432,
+          "pssFile": 2661376,
+          "swapPss": 0,
+          "rss": 141049856
+        },
+        {
+          "pid": 4016338,
+          "type": "renderer",
+          "pss": 11749376,
+          "pssAnon": 8502272,
+          "pssShmem": 561152,
+          "pssFile": 2684928,
+          "swapPss": 0,
+          "rss": 141426688
+        },
+        {
+          "pid": 4016525,
+          "type": "renderer",
+          "pss": 11603968,
+          "pssAnon": 8420352,
+          "pssShmem": 520192,
+          "pssFile": 2663424,
+          "swapPss": 0,
+          "rss": 141201408
+        },
+        {
+          "pid": 4016725,
+          "type": "renderer",
+          "pss": 11291648,
+          "pssAnon": 8043520,
+          "pssShmem": 604160,
+          "pssFile": 2643968,
+          "swapPss": 0,
+          "rss": 140324864
+        },
+        {
+          "pid": 4017023,
+          "type": "renderer",
+          "pss": 11297792,
+          "pssAnon": 8122368,
+          "pssShmem": 530432,
+          "pssFile": 2644992,
+          "swapPss": 0,
+          "rss": 140361728
+        },
+        {
+          "pid": 4017094,
+          "type": "renderer",
+          "pss": 11381760,
+          "pssAnon": 8162304,
+          "pssShmem": 536576,
+          "pssFile": 2682880,
+          "swapPss": 0,
+          "rss": 140525568
+        },
+        {
+          "pid": 4017170,
+          "type": "renderer",
+          "pss": 11201536,
+          "pssAnon": 7998464,
+          "pssShmem": 557056,
+          "pssFile": 2646016,
+          "swapPss": 0,
+          "rss": 140304384
+        },
+        {
+          "pid": 4017257,
+          "type": "renderer",
+          "pss": 11229184,
+          "pssAnon": 8158208,
+          "pssShmem": 542720,
+          "pssFile": 2528256,
+          "swapPss": 0,
+          "rss": 138743808
+        },
+        {
+          "pid": 4017335,
+          "type": "renderer",
+          "pss": 11225088,
+          "pssAnon": 8154112,
+          "pssShmem": 542720,
+          "pssFile": 2528256,
+          "swapPss": 0,
+          "rss": 138739712
+        },
+        {
+          "pid": 4017372,
+          "type": "renderer",
+          "pss": 11211776,
+          "pssAnon": 8158208,
+          "pssShmem": 522240,
+          "pssFile": 2530304,
+          "swapPss": 0,
+          "rss": 138805248
+        },
+        {
+          "pid": 4017433,
+          "type": "renderer",
+          "pss": 11298816,
+          "pssAnon": 8174592,
+          "pssShmem": 593920,
+          "pssFile": 2530304,
+          "swapPss": 0,
+          "rss": 138887168
+        },
+        {
+          "pid": 4017455,
+          "type": "renderer",
+          "pss": 11222016,
+          "pssAnon": 8158208,
+          "pssShmem": 530432,
+          "pssFile": 2533376,
+          "swapPss": 0,
+          "rss": 138866688
+        },
+        {
+          "pid": 4017495,
+          "type": "renderer",
+          "pss": 11250688,
+          "pssAnon": 8174592,
+          "pssShmem": 542720,
+          "pssFile": 2532352,
+          "swapPss": 0,
+          "rss": 138895360
+        },
+        {
+          "pid": 4017585,
+          "type": "renderer",
+          "pss": 11539456,
+          "pssAnon": 8465408,
+          "pssShmem": 524288,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139698176
+        },
+        {
+          "pid": 4017691,
+          "type": "renderer",
+          "pss": 11592704,
+          "pssAnon": 8440832,
+          "pssShmem": 604160,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139669504
+        },
+        {
+          "pid": 4017783,
+          "type": "renderer",
+          "pss": 11584512,
+          "pssAnon": 8477696,
+          "pssShmem": 557056,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139726848
+        },
+        {
+          "pid": 4017828,
+          "type": "renderer",
+          "pss": 11499520,
+          "pssAnon": 8424448,
+          "pssShmem": 524288,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139624448
+        },
+        {
+          "pid": 4017879,
+          "type": "renderer",
+          "pss": 11580416,
+          "pssAnon": 8453120,
+          "pssShmem": 577536,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139714560
+        },
+        {
+          "pid": 4017978,
+          "type": "renderer",
+          "pss": 11550720,
+          "pssAnon": 8457216,
+          "pssShmem": 542720,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139694080
+        },
+        {
+          "pid": 4018097,
+          "type": "renderer",
+          "pss": 11518976,
+          "pssAnon": 8432640,
+          "pssShmem": 536576,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139677696
+        },
+        {
+          "pid": 4018203,
+          "type": "renderer",
+          "pss": 11498496,
+          "pssAnon": 8424448,
+          "pssShmem": 524288,
+          "pssFile": 2548736,
+          "swapPss": 0,
+          "rss": 139640832
+        },
+        {
+          "pid": 4018296,
+          "type": "renderer",
+          "pss": 11422720,
+          "pssAnon": 8297472,
+          "pssShmem": 577536,
+          "pssFile": 2546688,
+          "swapPss": 0,
+          "rss": 139485184
+        },
+        {
+          "pid": 4018423,
+          "type": "renderer",
+          "pss": 11486208,
+          "pssAnon": 8420352,
+          "pssShmem": 518144,
+          "pssFile": 2546688,
+          "swapPss": 0,
+          "rss": 139550720
+        },
+        {
+          "pid": 4018480,
+          "type": "renderer",
+          "pss": 11531264,
+          "pssAnon": 8453120,
+          "pssShmem": 530432,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139616256
+        },
+        {
+          "pid": 4018543,
+          "type": "renderer",
+          "pss": 11418624,
+          "pssAnon": 8330240,
+          "pssShmem": 538624,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139554816
+        },
+        {
+          "pid": 4018610,
+          "type": "renderer",
+          "pss": 11543552,
+          "pssAnon": 8473600,
+          "pssShmem": 522240,
+          "pssFile": 2546688,
+          "swapPss": 0,
+          "rss": 139599872
+        },
+        {
+          "pid": 4018661,
+          "type": "renderer",
+          "pss": 11531264,
+          "pssAnon": 8457216,
+          "pssShmem": 524288,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139689984
+        },
+        {
+          "pid": 4018681,
+          "type": "renderer",
+          "pss": 11514880,
+          "pssAnon": 8408064,
+          "pssShmem": 557056,
+          "pssFile": 2549760,
+          "swapPss": 0,
+          "rss": 139644928
+        },
+        {
+          "pid": 4018799,
+          "type": "renderer",
+          "pss": 12125184,
+          "pssAnon": 8440832,
+          "pssShmem": 1138688,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 140652544
+        },
+        {
+          "pid": 4019120,
+          "type": "renderer",
+          "pss": 12080128,
+          "pssAnon": 8461312,
+          "pssShmem": 1071104,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 140689408
+        },
+        {
+          "pid": 4019396,
+          "type": "renderer",
+          "pss": 12110848,
+          "pssAnon": 8453120,
+          "pssShmem": 1110016,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 140713984
+        },
+        {
+          "pid": 4019579,
+          "type": "renderer",
+          "pss": 12016640,
+          "pssAnon": 8403968,
+          "pssShmem": 1067008,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 140500992
+        },
+        {
+          "pid": 4020403,
+          "type": "renderer",
+          "pss": 12050432,
+          "pssAnon": 8375296,
+          "pssShmem": 1126400,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 140652544
+        },
+        {
+          "pid": 4021271,
+          "type": "renderer",
+          "pss": 12096512,
+          "pssAnon": 8416256,
+          "pssShmem": 1132544,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 140705792
+        },
+        {
+          "pid": 4021863,
+          "type": "renderer",
+          "pss": 11822080,
+          "pssAnon": 8268800,
+          "pssShmem": 1050624,
+          "pssFile": 2502656,
+          "swapPss": 0,
+          "rss": 138543104
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "mode": "on",
+      "tabs": 40,
+      "browser": {
+        "pid": 4025418,
+        "type": "browser",
+        "pss": 222732288,
+        "pssAnon": 132317184,
+        "pssShmem": 10498048,
+        "pssFile": 79917056,
+        "swapPss": 0,
+        "rss": 362905600
+      },
+      "renderers": {
+        "count": 42,
+        "pss": 538357760,
+        "pssAnon": 360198144,
+        "swapPss": 31563776
+      },
+      "processes": [
+        {
+          "pid": 4025418,
+          "type": "browser",
+          "pss": 222732288,
+          "pssAnon": 132317184,
+          "pssShmem": 10498048,
+          "pssFile": 79917056,
+          "swapPss": 0,
+          "rss": 362905600
+        },
+        {
+          "pid": 4025440,
+          "type": "zygote",
+          "pss": 18026496,
+          "pssAnon": 9023488,
+          "pssShmem": 0,
+          "pssFile": 9003008,
+          "swapPss": 0,
+          "rss": 86921216
+        },
+        {
+          "pid": 4025441,
+          "type": "zygote",
+          "pss": 9832448,
+          "pssAnon": 745472,
+          "pssShmem": 0,
+          "pssFile": 9086976,
+          "swapPss": 0,
+          "rss": 87105536
+        },
+        {
+          "pid": 4025505,
+          "type": "zygote",
+          "pss": 936960,
+          "pssAnon": 831488,
+          "pssShmem": 0,
+          "pssFile": 104448,
+          "swapPss": 0,
+          "rss": 22745088
+        },
+        {
+          "pid": 4025562,
+          "type": "gpu-process",
+          "pss": 57930752,
+          "pssAnon": 30605312,
+          "pssShmem": 16189440,
+          "pssFile": 11136000,
+          "swapPss": 0,
+          "rss": 159002624
+        },
+        {
+          "pid": 4025564,
+          "type": "utility",
+          "pss": 36998144,
+          "pssAnon": 22179840,
+          "pssShmem": 509952,
+          "pssFile": 14308352,
+          "swapPss": 0,
+          "rss": 117170176
+        },
+        {
+          "pid": 4025618,
+          "type": "utility",
+          "pss": 5872640,
+          "pssAnon": 2883584,
+          "pssShmem": 1572864,
+          "pssFile": 1416192,
+          "swapPss": 0,
+          "rss": 53121024
+        },
+        {
+          "pid": 4025658,
+          "type": "renderer",
+          "pss": 36770816,
+          "pssAnon": 8892416,
+          "pssShmem": 19750912,
+          "pssFile": 8127488,
+          "swapPss": 3092480,
+          "rss": 164470784
+        },
+        {
+          "pid": 4025671,
+          "type": "renderer",
+          "pss": 62082048,
+          "pssAnon": 42168320,
+          "pssShmem": 3207168,
+          "pssFile": 16706560,
+          "swapPss": 0,
+          "rss": 191762432
+        },
+        {
+          "pid": 4026546,
+          "type": "renderer",
+          "pss": 5842944,
+          "pssAnon": 2702336,
+          "pssShmem": 425984,
+          "pssFile": 2714624,
+          "swapPss": 5943296,
+          "rss": 138022912
+        },
+        {
+          "pid": 4026631,
+          "type": "renderer",
+          "pss": 6065152,
+          "pssAnon": 2944000,
+          "pssShmem": 421888,
+          "pssFile": 2699264,
+          "swapPss": 5419008,
+          "rss": 138207232
+        },
+        {
+          "pid": 4026696,
+          "type": "renderer",
+          "pss": 6039552,
+          "pssAnon": 2911232,
+          "pssShmem": 430080,
+          "pssFile": 2697216,
+          "swapPss": 5709824,
+          "rss": 138170368
+        },
+        {
+          "pid": 4026748,
+          "type": "renderer",
+          "pss": 6073344,
+          "pssAnon": 2915328,
+          "pssShmem": 458752,
+          "pssFile": 2698240,
+          "swapPss": 5709824,
+          "rss": 138219520
+        },
+        {
+          "pid": 4026827,
+          "type": "renderer",
+          "pss": 6073344,
+          "pssAnon": 2948096,
+          "pssShmem": 425984,
+          "pssFile": 2698240,
+          "swapPss": 5689344,
+          "rss": 138207232
+        },
+        {
+          "pid": 4026914,
+          "type": "renderer",
+          "pss": 11827200,
+          "pssAnon": 8563712,
+          "pssShmem": 565248,
+          "pssFile": 2697216,
+          "swapPss": 0,
+          "rss": 143958016
+        },
+        {
+          "pid": 4026950,
+          "type": "renderer",
+          "pss": 11926528,
+          "pssAnon": 8674304,
+          "pssShmem": 552960,
+          "pssFile": 2698240,
+          "swapPss": 0,
+          "rss": 144060416
+        },
+        {
+          "pid": 4027054,
+          "type": "renderer",
+          "pss": 11884544,
+          "pssAnon": 8625152,
+          "pssShmem": 561152,
+          "pssFile": 2697216,
+          "swapPss": 0,
+          "rss": 144015360
+        },
+        {
+          "pid": 4027311,
+          "type": "renderer",
+          "pss": 11385856,
+          "pssAnon": 8145920,
+          "pssShmem": 559104,
+          "pssFile": 2679808,
+          "swapPss": 0,
+          "rss": 142958592
+        },
+        {
+          "pid": 4027391,
+          "type": "renderer",
+          "pss": 11627520,
+          "pssAnon": 8363008,
+          "pssShmem": 583680,
+          "pssFile": 2679808,
+          "swapPss": 0,
+          "rss": 143224832
+        },
+        {
+          "pid": 4027478,
+          "type": "renderer",
+          "pss": 11556864,
+          "pssAnon": 8375296,
+          "pssShmem": 499712,
+          "pssFile": 2680832,
+          "swapPss": 0,
+          "rss": 143179776
+        },
+        {
+          "pid": 4027595,
+          "type": "renderer",
+          "pss": 11332608,
+          "pssAnon": 8150016,
+          "pssShmem": 499712,
+          "pssFile": 2681856,
+          "swapPss": 0,
+          "rss": 142966784
+        },
+        {
+          "pid": 4027701,
+          "type": "renderer",
+          "pss": 11637760,
+          "pssAnon": 8387584,
+          "pssShmem": 571392,
+          "pssFile": 2678784,
+          "swapPss": 0,
+          "rss": 143204352
+        },
+        {
+          "pid": 4027800,
+          "type": "renderer",
+          "pss": 11668480,
+          "pssAnon": 8399872,
+          "pssShmem": 585728,
+          "pssFile": 2681856,
+          "swapPss": 0,
+          "rss": 143327232
+        },
+        {
+          "pid": 4027971,
+          "type": "renderer",
+          "pss": 11541504,
+          "pssAnon": 8313856,
+          "pssShmem": 546816,
+          "pssFile": 2680832,
+          "swapPss": 0,
+          "rss": 143192064
+        },
+        {
+          "pid": 4028119,
+          "type": "renderer",
+          "pss": 11379712,
+          "pssAnon": 8158208,
+          "pssShmem": 540672,
+          "pssFile": 2680832,
+          "swapPss": 0,
+          "rss": 143028224
+        },
+        {
+          "pid": 4028242,
+          "type": "renderer",
+          "pss": 11514880,
+          "pssAnon": 8367104,
+          "pssShmem": 555008,
+          "pssFile": 2591744,
+          "swapPss": 0,
+          "rss": 141602816
+        },
+        {
+          "pid": 4028372,
+          "type": "renderer",
+          "pss": 11275264,
+          "pssAnon": 8178688,
+          "pssShmem": 507904,
+          "pssFile": 2588672,
+          "swapPss": 0,
+          "rss": 141283328
+        },
+        {
+          "pid": 4028596,
+          "type": "renderer",
+          "pss": 11784192,
+          "pssAnon": 8588288,
+          "pssShmem": 589824,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 142331904
+        },
+        {
+          "pid": 4028662,
+          "type": "renderer",
+          "pss": 11716608,
+          "pssAnon": 8612864,
+          "pssShmem": 495616,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 142299136
+        },
+        {
+          "pid": 4028768,
+          "type": "renderer",
+          "pss": 11458560,
+          "pssAnon": 8293376,
+          "pssShmem": 557056,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 142041088
+        },
+        {
+          "pid": 4028892,
+          "type": "renderer",
+          "pss": 11729920,
+          "pssAnon": 8596480,
+          "pssShmem": 528384,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 142241792
+        },
+        {
+          "pid": 4028937,
+          "type": "renderer",
+          "pss": 11513856,
+          "pssAnon": 8338432,
+          "pssShmem": 567296,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 142106624
+        },
+        {
+          "pid": 4029124,
+          "type": "renderer",
+          "pss": 11528192,
+          "pssAnon": 8420352,
+          "pssShmem": 499712,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 142110720
+        },
+        {
+          "pid": 4029333,
+          "type": "renderer",
+          "pss": 11778048,
+          "pssAnon": 8612864,
+          "pssShmem": 557056,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 142360576
+        },
+        {
+          "pid": 4029426,
+          "type": "renderer",
+          "pss": 11479040,
+          "pssAnon": 8350720,
+          "pssShmem": 522240,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 142008320
+        },
+        {
+          "pid": 4029528,
+          "type": "renderer",
+          "pss": 11651072,
+          "pssAnon": 8473600,
+          "pssShmem": 571392,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 142184448
+        },
+        {
+          "pid": 4029629,
+          "type": "renderer",
+          "pss": 11702272,
+          "pssAnon": 8600576,
+          "pssShmem": 495616,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 142221312
+        },
+        {
+          "pid": 4029703,
+          "type": "renderer",
+          "pss": 11486208,
+          "pssAnon": 8330240,
+          "pssShmem": 548864,
+          "pssFile": 2606080,
+          "swapPss": 0,
+          "rss": 142008320
+        },
+        {
+          "pid": 4029862,
+          "type": "renderer",
+          "pss": 11487232,
+          "pssAnon": 8322048,
+          "pssShmem": 557056,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 142065664
+        },
+        {
+          "pid": 4030061,
+          "type": "renderer",
+          "pss": 11773952,
+          "pssAnon": 8604672,
+          "pssShmem": 561152,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 142356480
+        },
+        {
+          "pid": 4030183,
+          "type": "renderer",
+          "pss": 11389952,
+          "pssAnon": 8252416,
+          "pssShmem": 528384,
+          "pssFile": 2609152,
+          "swapPss": 0,
+          "rss": 142008320
+        },
+        {
+          "pid": 4030293,
+          "type": "renderer",
+          "pss": 11817984,
+          "pssAnon": 8633344,
+          "pssShmem": 579584,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 142299136
+        },
+        {
+          "pid": 4030375,
+          "type": "renderer",
+          "pss": 12001280,
+          "pssAnon": 8326144,
+          "pssShmem": 1069056,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 143077376
+        },
+        {
+          "pid": 4030494,
+          "type": "renderer",
+          "pss": 12062720,
+          "pssAnon": 8375296,
+          "pssShmem": 1081344,
+          "pssFile": 2606080,
+          "swapPss": 0,
+          "rss": 143106048
+        },
+        {
+          "pid": 4030589,
+          "type": "renderer",
+          "pss": 12278784,
+          "pssAnon": 8604672,
+          "pssShmem": 1069056,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 143298560
+        },
+        {
+          "pid": 4030735,
+          "type": "renderer",
+          "pss": 11870208,
+          "pssAnon": 8236032,
+          "pssShmem": 1028096,
+          "pssFile": 2606080,
+          "swapPss": 0,
+          "rss": 142905344
+        },
+        {
+          "pid": 4030778,
+          "type": "renderer",
+          "pss": 12028928,
+          "pssAnon": 8367104,
+          "pssShmem": 1056768,
+          "pssFile": 2605056,
+          "swapPss": 0,
+          "rss": 143060992
+        },
+        {
+          "pid": 4030931,
+          "type": "renderer",
+          "pss": 12256256,
+          "pssAnon": 8604672,
+          "pssShmem": 1040384,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 143249408
+        },
+        {
+          "pid": 4031096,
+          "type": "renderer",
+          "pss": 12056576,
+          "pssAnon": 8469504,
+          "pssShmem": 1021952,
+          "pssFile": 2564096,
+          "swapPss": 0,
+          "rss": 141205504
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "off",
+      "tabs": 10,
+      "browser": {
+        "pid": 4037153,
+        "type": "browser",
+        "pss": 193290240,
+        "pssAnon": 103043072,
+        "pssShmem": 5656576,
+        "pssFile": 84589568,
+        "swapPss": 0,
+        "rss": 323891200
+      },
+      "renderers": {
+        "count": 12,
+        "pss": 313852928,
+        "pssAnon": 146003968,
+        "swapPss": 0
+      },
+      "processes": [
+        {
+          "pid": 4037153,
+          "type": "browser",
+          "pss": 193290240,
+          "pssAnon": 103043072,
+          "pssShmem": 5656576,
+          "pssFile": 84589568,
+          "swapPss": 0,
+          "rss": 323891200
+        },
+        {
+          "pid": 4037198,
+          "type": "zygote",
+          "pss": 19804160,
+          "pssAnon": 9023488,
+          "pssShmem": 0,
+          "pssFile": 10780672,
+          "swapPss": 0,
+          "rss": 88748032
+        },
+        {
+          "pid": 4037209,
+          "type": "zygote",
+          "pss": 12205056,
+          "pssAnon": 1478656,
+          "pssShmem": 0,
+          "pssFile": 10726400,
+          "swapPss": 0,
+          "rss": 88707072
+        },
+        {
+          "pid": 4037218,
+          "type": "zygote",
+          "pss": 1826816,
+          "pssAnon": 1564672,
+          "pssShmem": 0,
+          "pssFile": 261120,
+          "swapPss": 0,
+          "rss": 22740992
+        },
+        {
+          "pid": 4037263,
+          "type": "gpu-process",
+          "pss": 54001664,
+          "pssAnon": 29138944,
+          "pssShmem": 11425792,
+          "pssFile": 13436928,
+          "swapPss": 0,
+          "rss": 149037056
+        },
+        {
+          "pid": 4037265,
+          "type": "utility",
+          "pss": 36346880,
+          "pssAnon": 19763200,
+          "pssShmem": 333824,
+          "pssFile": 16248832,
+          "swapPss": 0,
+          "rss": 115802112
+        },
+        {
+          "pid": 4037284,
+          "type": "utility",
+          "pss": 5602304,
+          "pssAnon": 2724864,
+          "pssShmem": 475136,
+          "pssFile": 2401280,
+          "swapPss": 0,
+          "rss": 50442240
+        },
+        {
+          "pid": 4037331,
+          "type": "renderer",
+          "pss": 70312960,
+          "pssAnon": 12645376,
+          "pssShmem": 44560384,
+          "pssFile": 13106176,
+          "swapPss": 0,
+          "rss": 190152704
+        },
+        {
+          "pid": 4037393,
+          "type": "renderer",
+          "pss": 62385152,
+          "pssAnon": 42656768,
+          "pssShmem": 1554432,
+          "pssFile": 18172928,
+          "swapPss": 0,
+          "rss": 182657024
+        },
+        {
+          "pid": 4038670,
+          "type": "renderer",
+          "pss": 17928192,
+          "pssAnon": 9171968,
+          "pssShmem": 567296,
+          "pssFile": 8186880,
+          "swapPss": 0,
+          "rss": 139538432
+        },
+        {
+          "pid": 4038793,
+          "type": "renderer",
+          "pss": 17946624,
+          "pssAnon": 9176064,
+          "pssShmem": 581632,
+          "pssFile": 8186880,
+          "swapPss": 0,
+          "rss": 139546624
+        },
+        {
+          "pid": 4038913,
+          "type": "renderer",
+          "pss": 17913856,
+          "pssAnon": 9167872,
+          "pssShmem": 579584,
+          "pssFile": 8164352,
+          "swapPss": 0,
+          "rss": 139395072
+        },
+        {
+          "pid": 4039052,
+          "type": "renderer",
+          "pss": 18447360,
+          "pssAnon": 9180160,
+          "pssShmem": 1107968,
+          "pssFile": 8157184,
+          "swapPss": 0,
+          "rss": 140402688
+        },
+        {
+          "pid": 4039208,
+          "type": "renderer",
+          "pss": 18215936,
+          "pssAnon": 9024512,
+          "pssShmem": 1024000,
+          "pssFile": 8166400,
+          "swapPss": 0,
+          "rss": 140161024
+        },
+        {
+          "pid": 4039344,
+          "type": "renderer",
+          "pss": 18362368,
+          "pssAnon": 9212928,
+          "pssShmem": 995328,
+          "pssFile": 8152064,
+          "swapPss": 0,
+          "rss": 140283904
+        },
+        {
+          "pid": 4039477,
+          "type": "renderer",
+          "pss": 18523136,
+          "pssAnon": 9249792,
+          "pssShmem": 1093632,
+          "pssFile": 8177664,
+          "swapPss": 0,
+          "rss": 140603392
+        },
+        {
+          "pid": 4039623,
+          "type": "renderer",
+          "pss": 18368512,
+          "pssAnon": 9139200,
+          "pssShmem": 1060864,
+          "pssFile": 8166400,
+          "swapPss": 0,
+          "rss": 140361728
+        },
+        {
+          "pid": 4039763,
+          "type": "renderer",
+          "pss": 17957888,
+          "pssAnon": 8841216,
+          "pssShmem": 1017856,
+          "pssFile": 8097792,
+          "swapPss": 0,
+          "rss": 139399168
+        },
+        {
+          "pid": 4039979,
+          "type": "renderer",
+          "pss": 17490944,
+          "pssAnon": 8538112,
+          "pssShmem": 1021952,
+          "pssFile": 7929856,
+          "swapPss": 0,
+          "rss": 137211904
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "on",
+      "tabs": 10,
+      "browser": {
+        "pid": 4044124,
+        "type": "browser",
+        "pss": 196803584,
+        "pssAnon": 106360832,
+        "pssShmem": 5539840,
+        "pssFile": 84901888,
+        "swapPss": 0,
+        "rss": 329273344
+      },
+      "renderers": {
+        "count": 12,
+        "pss": 318197760,
+        "pssAnon": 147555328,
+        "swapPss": 0
+      },
+      "processes": [
+        {
+          "pid": 4044124,
+          "type": "browser",
+          "pss": 196803584,
+          "pssAnon": 106360832,
+          "pssShmem": 5539840,
+          "pssFile": 84901888,
+          "swapPss": 0,
+          "rss": 329273344
+        },
+        {
+          "pid": 4044157,
+          "type": "zygote",
+          "pss": 19516416,
+          "pssAnon": 9027584,
+          "pssShmem": 0,
+          "pssFile": 10488832,
+          "swapPss": 0,
+          "rss": 88522752
+        },
+        {
+          "pid": 4044168,
+          "type": "zygote",
+          "pss": 11912192,
+          "pssAnon": 1478656,
+          "pssShmem": 0,
+          "pssFile": 10433536,
+          "swapPss": 0,
+          "rss": 88072192
+        },
+        {
+          "pid": 4044208,
+          "type": "zygote",
+          "pss": 1827840,
+          "pssAnon": 1564672,
+          "pssShmem": 0,
+          "pssFile": 263168,
+          "swapPss": 0,
+          "rss": 22745088
+        },
+        {
+          "pid": 4044239,
+          "type": "gpu-process",
+          "pss": 55388160,
+          "pssAnon": 29253632,
+          "pssShmem": 11411456,
+          "pssFile": 14722048,
+          "swapPss": 0,
+          "rss": 149512192
+        },
+        {
+          "pid": 4044241,
+          "type": "utility",
+          "pss": 36284416,
+          "pssAnon": 19750912,
+          "pssShmem": 335872,
+          "pssFile": 16196608,
+          "swapPss": 0,
+          "rss": 115212288
+        },
+        {
+          "pid": 4044278,
+          "type": "utility",
+          "pss": 5648384,
+          "pssAnon": 2721792,
+          "pssShmem": 518144,
+          "pssFile": 2407424,
+          "swapPss": 0,
+          "rss": 50597888
+        },
+        {
+          "pid": 4044390,
+          "type": "renderer",
+          "pss": 70794240,
+          "pssAnon": 12868608,
+          "pssShmem": 44574720,
+          "pssFile": 13349888,
+          "swapPss": 0,
+          "rss": 190955520
+        },
+        {
+          "pid": 4044406,
+          "type": "renderer",
+          "pss": 61874176,
+          "pssAnon": 42146816,
+          "pssShmem": 1556480,
+          "pssFile": 18169856,
+          "swapPss": 0,
+          "rss": 181989376
+        },
+        {
+          "pid": 4045647,
+          "type": "renderer",
+          "pss": 18286592,
+          "pssAnon": 9307136,
+          "pssShmem": 536576,
+          "pssFile": 8441856,
+          "swapPss": 0,
+          "rss": 142458880
+        },
+        {
+          "pid": 4045718,
+          "type": "renderer",
+          "pss": 18210816,
+          "pssAnon": 9267200,
+          "pssShmem": 518144,
+          "pssFile": 8424448,
+          "swapPss": 0,
+          "rss": 142319616
+        },
+        {
+          "pid": 4045738,
+          "type": "renderer",
+          "pss": 18360320,
+          "pssAnon": 9327616,
+          "pssShmem": 612352,
+          "pssFile": 8419328,
+          "swapPss": 0,
+          "rss": 142417920
+        },
+        {
+          "pid": 4045833,
+          "type": "renderer",
+          "pss": 18849792,
+          "pssAnon": 9364480,
+          "pssShmem": 1069056,
+          "pssFile": 8415232,
+          "swapPss": 0,
+          "rss": 143433728
+        },
+        {
+          "pid": 4045957,
+          "type": "renderer",
+          "pss": 18830336,
+          "pssAnon": 9356288,
+          "pssShmem": 1056768,
+          "pssFile": 8415232,
+          "swapPss": 0,
+          "rss": 143433728
+        },
+        {
+          "pid": 4046046,
+          "type": "renderer",
+          "pss": 18826240,
+          "pssAnon": 9339904,
+          "pssShmem": 1069056,
+          "pssFile": 8415232,
+          "swapPss": 0,
+          "rss": 143429632
+        },
+        {
+          "pid": 4046128,
+          "type": "renderer",
+          "pss": 18800640,
+          "pssAnon": 9323520,
+          "pssShmem": 1060864,
+          "pssFile": 8415232,
+          "swapPss": 0,
+          "rss": 143392768
+        },
+        {
+          "pid": 4046233,
+          "type": "renderer",
+          "pss": 18846720,
+          "pssAnon": 9360384,
+          "pssShmem": 1069056,
+          "pssFile": 8415232,
+          "swapPss": 0,
+          "rss": 143450112
+        },
+        {
+          "pid": 4046357,
+          "type": "renderer",
+          "pss": 18547712,
+          "pssAnon": 9122816,
+          "pssShmem": 1064960,
+          "pssFile": 8357888,
+          "swapPss": 0,
+          "rss": 142667776
+        },
+        {
+          "pid": 4046544,
+          "type": "renderer",
+          "pss": 17970176,
+          "pssAnon": 8770560,
+          "pssShmem": 1021952,
+          "pssFile": 8176640,
+          "swapPss": 0,
+          "rss": 140279808
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "off",
+      "tabs": 40,
+      "browser": {
+        "pid": 4050192,
+        "type": "browser",
+        "pss": 218893312,
+        "pssAnon": 127770624,
+        "pssShmem": 10153984,
+        "pssFile": 80967680,
+        "swapPss": 0,
+        "rss": 357105664
+      },
+      "renderers": {
+        "count": 42,
+        "pss": 568763392,
+        "pssAnon": 372877312,
+        "swapPss": 15212544
+      },
+      "processes": [
+        {
+          "pid": 4050192,
+          "type": "browser",
+          "pss": 218893312,
+          "pssAnon": 127770624,
+          "pssShmem": 10153984,
+          "pssFile": 80967680,
+          "swapPss": 0,
+          "rss": 357105664
+        },
+        {
+          "pid": 4050250,
+          "type": "zygote",
+          "pss": 18764800,
+          "pssAnon": 9021440,
+          "pssShmem": 0,
+          "pssFile": 9743360,
+          "swapPss": 0,
+          "rss": 88678400
+        },
+        {
+          "pid": 4050251,
+          "type": "zygote",
+          "pss": 10397696,
+          "pssAnon": 739328,
+          "pssShmem": 0,
+          "pssFile": 9657344,
+          "swapPss": 0,
+          "rss": 88719360
+        },
+        {
+          "pid": 4050261,
+          "type": "zygote",
+          "pss": 941056,
+          "pssAnon": 831488,
+          "pssShmem": 0,
+          "pssFile": 108544,
+          "swapPss": 0,
+          "rss": 22745088
+        },
+        {
+          "pid": 4050291,
+          "type": "gpu-process",
+          "pss": 58098688,
+          "pssAnon": 30312448,
+          "pssShmem": 15683584,
+          "pssFile": 12102656,
+          "swapPss": 0,
+          "rss": 158101504
+        },
+        {
+          "pid": 4050293,
+          "type": "utility",
+          "pss": 37542912,
+          "pssAnon": 22188032,
+          "pssShmem": 526336,
+          "pssFile": 14828544,
+          "swapPss": 0,
+          "rss": 118738944
+        },
+        {
+          "pid": 4050342,
+          "type": "utility",
+          "pss": 6030336,
+          "pssAnon": 2882560,
+          "pssShmem": 1726464,
+          "pssFile": 1420288,
+          "swapPss": 0,
+          "rss": 53600256
+        },
+        {
+          "pid": 4050380,
+          "type": "renderer",
+          "pss": 56376320,
+          "pssAnon": 9399296,
+          "pssShmem": 38885376,
+          "pssFile": 8090624,
+          "swapPss": 2977792,
+          "rss": 184217600
+        },
+        {
+          "pid": 4050397,
+          "type": "renderer",
+          "pss": 61876224,
+          "pssAnon": 41810944,
+          "pssShmem": 3213312,
+          "pssFile": 16850944,
+          "swapPss": 0,
+          "rss": 191680512
+        },
+        {
+          "pid": 4050980,
+          "type": "renderer",
+          "pss": 5235712,
+          "pssAnon": 2112512,
+          "pssShmem": 456704,
+          "pssFile": 2665472,
+          "swapPss": 6320128,
+          "rss": 134860800
+        },
+        {
+          "pid": 4051272,
+          "type": "renderer",
+          "pss": 5698560,
+          "pssAnon": 2538496,
+          "pssShmem": 509952,
+          "pssFile": 2649088,
+          "swapPss": 5914624,
+          "rss": 135262208
+        },
+        {
+          "pid": 4051297,
+          "type": "renderer",
+          "pss": 11709440,
+          "pssAnon": 8473600,
+          "pssShmem": 587776,
+          "pssFile": 2647040,
+          "swapPss": 0,
+          "rss": 141213696
+        },
+        {
+          "pid": 4051330,
+          "type": "renderer",
+          "pss": 11637760,
+          "pssAnon": 8457216,
+          "pssShmem": 530432,
+          "pssFile": 2649088,
+          "swapPss": 0,
+          "rss": 141209600
+        },
+        {
+          "pid": 4051345,
+          "type": "renderer",
+          "pss": 11669504,
+          "pssAnon": 8491008,
+          "pssShmem": 528384,
+          "pssFile": 2650112,
+          "swapPss": 0,
+          "rss": 141246464
+        },
+        {
+          "pid": 4051433,
+          "type": "renderer",
+          "pss": 11658240,
+          "pssAnon": 8485888,
+          "pssShmem": 522240,
+          "pssFile": 2649088,
+          "swapPss": 0,
+          "rss": 141221888
+        },
+        {
+          "pid": 4051548,
+          "type": "renderer",
+          "pss": 11734016,
+          "pssAnon": 8489984,
+          "pssShmem": 593920,
+          "pssFile": 2649088,
+          "swapPss": 0,
+          "rss": 141287424
+        },
+        {
+          "pid": 4051609,
+          "type": "renderer",
+          "pss": 11551744,
+          "pssAnon": 8379392,
+          "pssShmem": 520192,
+          "pssFile": 2651136,
+          "swapPss": 0,
+          "rss": 141172736
+        },
+        {
+          "pid": 4051740,
+          "type": "renderer",
+          "pss": 11320320,
+          "pssAnon": 8088576,
+          "pssShmem": 598016,
+          "pssFile": 2632704,
+          "swapPss": 0,
+          "rss": 140365824
+        },
+        {
+          "pid": 4051799,
+          "type": "renderer",
+          "pss": 11362304,
+          "pssAnon": 8166400,
+          "pssShmem": 563200,
+          "pssFile": 2631680,
+          "swapPss": 0,
+          "rss": 140394496
+        },
+        {
+          "pid": 4051999,
+          "type": "renderer",
+          "pss": 11388928,
+          "pssAnon": 8162304,
+          "pssShmem": 595968,
+          "pssFile": 2630656,
+          "swapPss": 0,
+          "rss": 140361728
+        },
+        {
+          "pid": 4052059,
+          "type": "renderer",
+          "pss": 11352064,
+          "pssAnon": 8174592,
+          "pssShmem": 544768,
+          "pssFile": 2632704,
+          "swapPss": 0,
+          "rss": 140402688
+        },
+        {
+          "pid": 4052133,
+          "type": "renderer",
+          "pss": 11317248,
+          "pssAnon": 8166400,
+          "pssShmem": 518144,
+          "pssFile": 2632704,
+          "swapPss": 0,
+          "rss": 140365824
+        },
+        {
+          "pid": 4052252,
+          "type": "renderer",
+          "pss": 11329536,
+          "pssAnon": 8166400,
+          "pssShmem": 530432,
+          "pssFile": 2632704,
+          "swapPss": 0,
+          "rss": 140394496
+        },
+        {
+          "pid": 4052312,
+          "type": "renderer",
+          "pss": 11293696,
+          "pssAnon": 8182784,
+          "pssShmem": 579584,
+          "pssFile": 2531328,
+          "swapPss": 0,
+          "rss": 138813440
+        },
+        {
+          "pid": 4052559,
+          "type": "renderer",
+          "pss": 11073536,
+          "pssAnon": 7957504,
+          "pssShmem": 585728,
+          "pssFile": 2529280,
+          "swapPss": 0,
+          "rss": 138530816
+        },
+        {
+          "pid": 4052598,
+          "type": "renderer",
+          "pss": 11219968,
+          "pssAnon": 8158208,
+          "pssShmem": 530432,
+          "pssFile": 2531328,
+          "swapPss": 0,
+          "rss": 138747904
+        },
+        {
+          "pid": 4052654,
+          "type": "renderer",
+          "pss": 11189248,
+          "pssAnon": 8125440,
+          "pssShmem": 532480,
+          "pssFile": 2531328,
+          "swapPss": 0,
+          "rss": 138694656
+        },
+        {
+          "pid": 4052731,
+          "type": "renderer",
+          "pss": 11552768,
+          "pssAnon": 8408064,
+          "pssShmem": 595968,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139567104
+        },
+        {
+          "pid": 4052759,
+          "type": "renderer",
+          "pss": 11487232,
+          "pssAnon": 8408064,
+          "pssShmem": 530432,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139493376
+        },
+        {
+          "pid": 4052800,
+          "type": "renderer",
+          "pss": 11509760,
+          "pssAnon": 8444928,
+          "pssShmem": 516096,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139530240
+        },
+        {
+          "pid": 4052844,
+          "type": "renderer",
+          "pss": 11390976,
+          "pssAnon": 8326144,
+          "pssShmem": 516096,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139411456
+        },
+        {
+          "pid": 4052875,
+          "type": "renderer",
+          "pss": 11507712,
+          "pssAnon": 8432640,
+          "pssShmem": 526336,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139542528
+        },
+        {
+          "pid": 4052898,
+          "type": "renderer",
+          "pss": 11599872,
+          "pssAnon": 8473600,
+          "pssShmem": 579584,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139563008
+        },
+        {
+          "pid": 4052948,
+          "type": "renderer",
+          "pss": 11554816,
+          "pssAnon": 8428544,
+          "pssShmem": 579584,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139517952
+        },
+        {
+          "pid": 4052977,
+          "type": "renderer",
+          "pss": 11614208,
+          "pssAnon": 8469504,
+          "pssShmem": 598016,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139563008
+        },
+        {
+          "pid": 4053045,
+          "type": "renderer",
+          "pss": 11286528,
+          "pssAnon": 8207360,
+          "pssShmem": 530432,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139321344
+        },
+        {
+          "pid": 4053068,
+          "type": "renderer",
+          "pss": 11534336,
+          "pssAnon": 8453120,
+          "pssShmem": 532480,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139546624
+        },
+        {
+          "pid": 4053087,
+          "type": "renderer",
+          "pss": 11608064,
+          "pssAnon": 8461312,
+          "pssShmem": 598016,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139620352
+        },
+        {
+          "pid": 4053125,
+          "type": "renderer",
+          "pss": 11524096,
+          "pssAnon": 8449024,
+          "pssShmem": 526336,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139530240
+        },
+        {
+          "pid": 4053152,
+          "type": "renderer",
+          "pss": 11537408,
+          "pssAnon": 8424448,
+          "pssShmem": 565248,
+          "pssFile": 2546688,
+          "swapPss": 0,
+          "rss": 139513856
+        },
+        {
+          "pid": 4053303,
+          "type": "renderer",
+          "pss": 11528192,
+          "pssAnon": 8416256,
+          "pssShmem": 563200,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139571200
+        },
+        {
+          "pid": 4053349,
+          "type": "renderer",
+          "pss": 11569152,
+          "pssAnon": 8502272,
+          "pssShmem": 518144,
+          "pssFile": 2547712,
+          "swapPss": 0,
+          "rss": 139595776
+        },
+        {
+          "pid": 4053377,
+          "type": "renderer",
+          "pss": 11952128,
+          "pssAnon": 8354816,
+          "pssShmem": 1050624,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 140447744
+        },
+        {
+          "pid": 4053411,
+          "type": "renderer",
+          "pss": 12095488,
+          "pssAnon": 8436736,
+          "pssShmem": 1112064,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 140591104
+        },
+        {
+          "pid": 4053428,
+          "type": "renderer",
+          "pss": 12126208,
+          "pssAnon": 8461312,
+          "pssShmem": 1118208,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 140599296
+        },
+        {
+          "pid": 4053478,
+          "type": "renderer",
+          "pss": 11813888,
+          "pssAnon": 8227840,
+          "pssShmem": 1040384,
+          "pssFile": 2544640,
+          "swapPss": 0,
+          "rss": 140238848
+        },
+        {
+          "pid": 4053546,
+          "type": "renderer",
+          "pss": 12056576,
+          "pssAnon": 8440832,
+          "pssShmem": 1069056,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 140537856
+        },
+        {
+          "pid": 4053711,
+          "type": "renderer",
+          "pss": 12086272,
+          "pssAnon": 8421376,
+          "pssShmem": 1118208,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 140562432
+        },
+        {
+          "pid": 4053759,
+          "type": "renderer",
+          "pss": 11833344,
+          "pssAnon": 8242176,
+          "pssShmem": 1089536,
+          "pssFile": 2500608,
+          "swapPss": 0,
+          "rss": 138440704
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "mode": "on",
+      "tabs": 40,
+      "browser": {
+        "pid": 4061320,
+        "type": "browser",
+        "pss": 222745600,
+        "pssAnon": 132251648,
+        "pssShmem": 10586112,
+        "pssFile": 79907840,
+        "swapPss": 0,
+        "rss": 363397120
+      },
+      "renderers": {
+        "count": 42,
+        "pss": 580114432,
+        "pssAnon": 380950528,
+        "swapPss": 17141760
+      },
+      "processes": [
+        {
+          "pid": 4061320,
+          "type": "browser",
+          "pss": 222745600,
+          "pssAnon": 132251648,
+          "pssShmem": 10586112,
+          "pssFile": 79907840,
+          "swapPss": 0,
+          "rss": 363397120
+        },
+        {
+          "pid": 4061326,
+          "type": "zygote",
+          "pss": 18678784,
+          "pssAnon": 9029632,
+          "pssShmem": 0,
+          "pssFile": 9649152,
+          "swapPss": 0,
+          "rss": 87392256
+        },
+        {
+          "pid": 4061327,
+          "type": "zygote",
+          "pss": 10060800,
+          "pssAnon": 746496,
+          "pssShmem": 0,
+          "pssFile": 9314304,
+          "swapPss": 0,
+          "rss": 86622208
+        },
+        {
+          "pid": 4061329,
+          "type": "zygote",
+          "pss": 941056,
+          "pssAnon": 834560,
+          "pssShmem": 0,
+          "pssFile": 106496,
+          "swapPss": 0,
+          "rss": 22745088
+        },
+        {
+          "pid": 4061381,
+          "type": "gpu-process",
+          "pss": 58686464,
+          "pssAnon": 30582784,
+          "pssShmem": 16955392,
+          "pssFile": 11148288,
+          "swapPss": 0,
+          "rss": 159920128
+        },
+        {
+          "pid": 4061383,
+          "type": "utility",
+          "pss": 36789248,
+          "pssAnon": 22138880,
+          "pssShmem": 512000,
+          "pssFile": 14138368,
+          "swapPss": 0,
+          "rss": 117567488
+        },
+        {
+          "pid": 4061446,
+          "type": "utility",
+          "pss": 5869568,
+          "pssAnon": 2890752,
+          "pssShmem": 1558528,
+          "pssFile": 1419264,
+          "swapPss": 0,
+          "rss": 53542912
+        },
+        {
+          "pid": 4061480,
+          "type": "renderer",
+          "pss": 56203264,
+          "pssAnon": 7134208,
+          "pssShmem": 41007104,
+          "pssFile": 8060928,
+          "swapPss": 5214208,
+          "rss": 183967744
+        },
+        {
+          "pid": 4061493,
+          "type": "renderer",
+          "pss": 62648320,
+          "pssAnon": 42713088,
+          "pssShmem": 3158016,
+          "pssFile": 16777216,
+          "swapPss": 0,
+          "rss": 192516096
+        },
+        {
+          "pid": 4062196,
+          "type": "renderer",
+          "pss": 5438464,
+          "pssAnon": 2247680,
+          "pssShmem": 466944,
+          "pssFile": 2723840,
+          "swapPss": 6393856,
+          "rss": 137543680
+        },
+        {
+          "pid": 4062241,
+          "type": "renderer",
+          "pss": 6284288,
+          "pssAnon": 3099648,
+          "pssShmem": 475136,
+          "pssFile": 2709504,
+          "swapPss": 5533696,
+          "rss": 138440704
+        },
+        {
+          "pid": 4062274,
+          "type": "renderer",
+          "pss": 11908096,
+          "pssAnon": 8649728,
+          "pssShmem": 548864,
+          "pssFile": 2709504,
+          "swapPss": 0,
+          "rss": 144064512
+        },
+        {
+          "pid": 4062314,
+          "type": "renderer",
+          "pss": 11889664,
+          "pssAnon": 8604672,
+          "pssShmem": 577536,
+          "pssFile": 2707456,
+          "swapPss": 0,
+          "rss": 144015360
+        },
+        {
+          "pid": 4062383,
+          "type": "renderer",
+          "pss": 11881472,
+          "pssAnon": 8649728,
+          "pssShmem": 524288,
+          "pssFile": 2707456,
+          "swapPss": 0,
+          "rss": 143982592
+        },
+        {
+          "pid": 4062519,
+          "type": "renderer",
+          "pss": 11883520,
+          "pssAnon": 8645632,
+          "pssShmem": 530432,
+          "pssFile": 2707456,
+          "swapPss": 0,
+          "rss": 143933440
+        },
+        {
+          "pid": 4062720,
+          "type": "renderer",
+          "pss": 11970560,
+          "pssAnon": 8694784,
+          "pssShmem": 567296,
+          "pssFile": 2708480,
+          "swapPss": 0,
+          "rss": 144035840
+        },
+        {
+          "pid": 4062760,
+          "type": "renderer",
+          "pss": 11879424,
+          "pssAnon": 8662016,
+          "pssShmem": 507904,
+          "pssFile": 2709504,
+          "swapPss": 0,
+          "rss": 143998976
+        },
+        {
+          "pid": 4062852,
+          "type": "renderer",
+          "pss": 11658240,
+          "pssAnon": 8395776,
+          "pssShmem": 569344,
+          "pssFile": 2692096,
+          "swapPss": 0,
+          "rss": 143282176
+        },
+        {
+          "pid": 4062908,
+          "type": "renderer",
+          "pss": 11629568,
+          "pssAnon": 8403968,
+          "pssShmem": 532480,
+          "pssFile": 2692096,
+          "swapPss": 0,
+          "rss": 143294464
+        },
+        {
+          "pid": 4062925,
+          "type": "renderer",
+          "pss": 11625472,
+          "pssAnon": 8432640,
+          "pssShmem": 501760,
+          "pssFile": 2690048,
+          "swapPss": 0,
+          "rss": 143196160
+        },
+        {
+          "pid": 4062947,
+          "type": "renderer",
+          "pss": 11680768,
+          "pssAnon": 8412160,
+          "pssShmem": 575488,
+          "pssFile": 2692096,
+          "swapPss": 0,
+          "rss": 143290368
+        },
+        {
+          "pid": 4062997,
+          "type": "renderer",
+          "pss": 11633664,
+          "pssAnon": 8436736,
+          "pssShmem": 501760,
+          "pssFile": 2695168,
+          "swapPss": 0,
+          "rss": 143310848
+        },
+        {
+          "pid": 4063054,
+          "type": "renderer",
+          "pss": 11643904,
+          "pssAnon": 8432640,
+          "pssShmem": 518144,
+          "pssFile": 2692096,
+          "swapPss": 0,
+          "rss": 143261696
+        },
+        {
+          "pid": 4063073,
+          "type": "renderer",
+          "pss": 11481088,
+          "pssAnon": 8399872,
+          "pssShmem": 489472,
+          "pssFile": 2591744,
+          "swapPss": 0,
+          "rss": 141545472
+        },
+        {
+          "pid": 4063096,
+          "type": "renderer",
+          "pss": 11497472,
+          "pssAnon": 8383488,
+          "pssShmem": 522240,
+          "pssFile": 2591744,
+          "swapPss": 0,
+          "rss": 141545472
+        },
+        {
+          "pid": 4063165,
+          "type": "renderer",
+          "pss": 11491328,
+          "pssAnon": 8391680,
+          "pssShmem": 507904,
+          "pssFile": 2591744,
+          "swapPss": 0,
+          "rss": 141565952
+        },
+        {
+          "pid": 4063189,
+          "type": "renderer",
+          "pss": 11503616,
+          "pssAnon": 8412160,
+          "pssShmem": 499712,
+          "pssFile": 2591744,
+          "swapPss": 0,
+          "rss": 141570048
+        },
+        {
+          "pid": 4063228,
+          "type": "renderer",
+          "pss": 11745280,
+          "pssAnon": 8646656,
+          "pssShmem": 487424,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142340096
+        },
+        {
+          "pid": 4063270,
+          "type": "renderer",
+          "pss": 11752448,
+          "pssAnon": 8649728,
+          "pssShmem": 493568,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142336000
+        },
+        {
+          "pid": 4063309,
+          "type": "renderer",
+          "pss": 11878400,
+          "pssAnon": 8727552,
+          "pssShmem": 542720,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142438400
+        },
+        {
+          "pid": 4063357,
+          "type": "renderer",
+          "pss": 11737088,
+          "pssAnon": 8629248,
+          "pssShmem": 501760,
+          "pssFile": 2606080,
+          "swapPss": 0,
+          "rss": 142258176
+        },
+        {
+          "pid": 4063405,
+          "type": "renderer",
+          "pss": 11734016,
+          "pssAnon": 8625152,
+          "pssShmem": 497664,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142381056
+        },
+        {
+          "pid": 4063435,
+          "type": "renderer",
+          "pss": 11764736,
+          "pssAnon": 8633344,
+          "pssShmem": 522240,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142393344
+        },
+        {
+          "pid": 4063482,
+          "type": "renderer",
+          "pss": 11759616,
+          "pssAnon": 8629248,
+          "pssShmem": 520192,
+          "pssFile": 2609152,
+          "swapPss": 0,
+          "rss": 142344192
+        },
+        {
+          "pid": 4063517,
+          "type": "renderer",
+          "pss": 11731968,
+          "pssAnon": 8608768,
+          "pssShmem": 514048,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142319616
+        },
+        {
+          "pid": 4063550,
+          "type": "renderer",
+          "pss": 11803648,
+          "pssAnon": 8645632,
+          "pssShmem": 548864,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142422016
+        },
+        {
+          "pid": 4063605,
+          "type": "renderer",
+          "pss": 11789312,
+          "pssAnon": 8641536,
+          "pssShmem": 538624,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142352384
+        },
+        {
+          "pid": 4063708,
+          "type": "renderer",
+          "pss": 11766784,
+          "pssAnon": 8629248,
+          "pssShmem": 526336,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142385152
+        },
+        {
+          "pid": 4063748,
+          "type": "renderer",
+          "pss": 11799552,
+          "pssAnon": 8633344,
+          "pssShmem": 557056,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142405632
+        },
+        {
+          "pid": 4063798,
+          "type": "renderer",
+          "pss": 11777024,
+          "pssAnon": 8641536,
+          "pssShmem": 526336,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142352384
+        },
+        {
+          "pid": 4063867,
+          "type": "renderer",
+          "pss": 11756544,
+          "pssAnon": 8604672,
+          "pssShmem": 542720,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142319616
+        },
+        {
+          "pid": 4063913,
+          "type": "renderer",
+          "pss": 11738112,
+          "pssAnon": 8629248,
+          "pssShmem": 499712,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142340096
+        },
+        {
+          "pid": 4064065,
+          "type": "renderer",
+          "pss": 12258304,
+          "pssAnon": 8633344,
+          "pssShmem": 1017856,
+          "pssFile": 2606080,
+          "swapPss": 0,
+          "rss": 143314944
+        },
+        {
+          "pid": 4064092,
+          "type": "renderer",
+          "pss": 12252160,
+          "pssAnon": 8625152,
+          "pssShmem": 1019904,
+          "pssFile": 2606080,
+          "swapPss": 0,
+          "rss": 143298560
+        },
+        {
+          "pid": 4064150,
+          "type": "renderer",
+          "pss": 12274688,
+          "pssAnon": 8608768,
+          "pssShmem": 1056768,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 143392768
+        },
+        {
+          "pid": 4064222,
+          "type": "renderer",
+          "pss": 12325888,
+          "pssAnon": 8621056,
+          "pssShmem": 1099776,
+          "pssFile": 2604032,
+          "swapPss": 0,
+          "rss": 143310848
+        },
+        {
+          "pid": 4064260,
+          "type": "renderer",
+          "pss": 12266496,
+          "pssAnon": 8616960,
+          "pssShmem": 1042432,
+          "pssFile": 2606080,
+          "swapPss": 0,
+          "rss": 143306752
+        },
+        {
+          "pid": 4064336,
+          "type": "renderer",
+          "pss": 12282880,
+          "pssAnon": 8637440,
+          "pssShmem": 1036288,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 143376384
+        },
+        {
+          "pid": 4064386,
+          "type": "renderer",
+          "pss": 12087296,
+          "pssAnon": 8430592,
+          "pssShmem": 1095680,
+          "pssFile": 2560000,
+          "swapPss": 0,
+          "rss": 141291520
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "mode": "off",
+      "tabs": 10,
+      "browser": {
+        "pid": 4067090,
+        "type": "browser",
+        "pss": 191625216,
+        "pssAnon": 102674432,
+        "pssShmem": 5683200,
+        "pssFile": 83266560,
+        "swapPss": 0,
+        "rss": 323579904
+      },
+      "renderers": {
+        "count": 12,
+        "pss": 294455296,
+        "pssAnon": 145608704,
+        "swapPss": 0
+      },
+      "processes": [
+        {
+          "pid": 4067090,
+          "type": "browser",
+          "pss": 191625216,
+          "pssAnon": 102674432,
+          "pssShmem": 5683200,
+          "pssFile": 83266560,
+          "swapPss": 0,
+          "rss": 323579904
+        },
+        {
+          "pid": 4067109,
+          "type": "zygote",
+          "pss": 19627008,
+          "pssAnon": 9027584,
+          "pssShmem": 0,
+          "pssFile": 10599424,
+          "swapPss": 0,
+          "rss": 87998464
+        },
+        {
+          "pid": 4067110,
+          "type": "zygote",
+          "pss": 12131328,
+          "pssAnon": 1477632,
+          "pssShmem": 0,
+          "pssFile": 10652672,
+          "swapPss": 0,
+          "rss": 88932352
+        },
+        {
+          "pid": 4067113,
+          "type": "zygote",
+          "pss": 1830912,
+          "pssAnon": 1564672,
+          "pssShmem": 0,
+          "pssFile": 265216,
+          "swapPss": 0,
+          "rss": 22810624
+        },
+        {
+          "pid": 4067141,
+          "type": "gpu-process",
+          "pss": 52718592,
+          "pssAnon": 29237248,
+          "pssShmem": 11454464,
+          "pssFile": 12025856,
+          "swapPss": 0,
+          "rss": 149635072
+        },
+        {
+          "pid": 4067143,
+          "type": "utility",
+          "pss": 36264960,
+          "pssAnon": 19730432,
+          "pssShmem": 299008,
+          "pssFile": 16235520,
+          "swapPss": 0,
+          "rss": 115531776
+        },
+        {
+          "pid": 4067157,
+          "type": "utility",
+          "pss": 5531648,
+          "pssAnon": 2720768,
+          "pssShmem": 421888,
+          "pssFile": 2387968,
+          "swapPss": 0,
+          "rss": 50446336
+        },
+        {
+          "pid": 4067226,
+          "type": "renderer",
+          "pss": 51561472,
+          "pssAnon": 12482560,
+          "pssShmem": 25915392,
+          "pssFile": 13162496,
+          "swapPss": 0,
+          "rss": 171597824
+        },
+        {
+          "pid": 4067238,
+          "type": "renderer",
+          "pss": 61828096,
+          "pssAnon": 42211328,
+          "pssShmem": 1527808,
+          "pssFile": 18087936,
+          "swapPss": 0,
+          "rss": 181882880
+        },
+        {
+          "pid": 4067514,
+          "type": "renderer",
+          "pss": 17916928,
+          "pssAnon": 9172992,
+          "pssShmem": 567296,
+          "pssFile": 8175616,
+          "swapPss": 0,
+          "rss": 139538432
+        },
+        {
+          "pid": 4067531,
+          "type": "renderer",
+          "pss": 17808384,
+          "pssAnon": 9148416,
+          "pssShmem": 499712,
+          "pssFile": 8159232,
+          "swapPss": 0,
+          "rss": 139386880
+        },
+        {
+          "pid": 4067549,
+          "type": "renderer",
+          "pss": 17875968,
+          "pssAnon": 9164800,
+          "pssShmem": 550912,
+          "pssFile": 8159232,
+          "swapPss": 0,
+          "rss": 139444224
+        },
+        {
+          "pid": 4067594,
+          "type": "renderer",
+          "pss": 18401280,
+          "pssAnon": 9164800,
+          "pssShmem": 1085440,
+          "pssFile": 8150016,
+          "swapPss": 0,
+          "rss": 140447744
+        },
+        {
+          "pid": 4067657,
+          "type": "renderer",
+          "pss": 18354176,
+          "pssAnon": 9181184,
+          "pssShmem": 1021952,
+          "pssFile": 8150016,
+          "swapPss": 0,
+          "rss": 140398592
+        },
+        {
+          "pid": 4067701,
+          "type": "renderer",
+          "pss": 18376704,
+          "pssAnon": 9197568,
+          "pssShmem": 1028096,
+          "pssFile": 8150016,
+          "swapPss": 0,
+          "rss": 140423168
+        },
+        {
+          "pid": 4067742,
+          "type": "renderer",
+          "pss": 18362368,
+          "pssAnon": 9193472,
+          "pssShmem": 1024000,
+          "pssFile": 8143872,
+          "swapPss": 0,
+          "rss": 140349440
+        },
+        {
+          "pid": 4067766,
+          "type": "renderer",
+          "pss": 18348032,
+          "pssAnon": 9172992,
+          "pssShmem": 1024000,
+          "pssFile": 8150016,
+          "swapPss": 0,
+          "rss": 140394496
+        },
+        {
+          "pid": 4067783,
+          "type": "renderer",
+          "pss": 18000896,
+          "pssAnon": 8882176,
+          "pssShmem": 1024000,
+          "pssFile": 8093696,
+          "swapPss": 0,
+          "rss": 139579392
+        },
+        {
+          "pid": 4067810,
+          "type": "renderer",
+          "pss": 17620992,
+          "pssAnon": 8636416,
+          "pssShmem": 1062912,
+          "pssFile": 7920640,
+          "swapPss": 0,
+          "rss": 137465856
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "mode": "on",
+      "tabs": 10,
+      "browser": {
+        "pid": 4069780,
+        "type": "browser",
+        "pss": 196256768,
+        "pssAnon": 106291200,
+        "pssShmem": 5695488,
+        "pssFile": 84269056,
+        "swapPss": 0,
+        "rss": 328994816
+      },
+      "renderers": {
+        "count": 12,
+        "pss": 289236992,
+        "pssAnon": 137659392,
+        "swapPss": 0
+      },
+      "processes": [
+        {
+          "pid": 4069780,
+          "type": "browser",
+          "pss": 196256768,
+          "pssAnon": 106291200,
+          "pssShmem": 5695488,
+          "pssFile": 84269056,
+          "swapPss": 0,
+          "rss": 328994816
+        },
+        {
+          "pid": 4069785,
+          "type": "zygote",
+          "pss": 19201024,
+          "pssAnon": 9021440,
+          "pssShmem": 0,
+          "pssFile": 10179584,
+          "swapPss": 0,
+          "rss": 85872640
+        },
+        {
+          "pid": 4069786,
+          "type": "zygote",
+          "pss": 11688960,
+          "pssAnon": 1479680,
+          "pssShmem": 0,
+          "pssFile": 10209280,
+          "swapPss": 0,
+          "rss": 85913600
+        },
+        {
+          "pid": 4069788,
+          "type": "zygote",
+          "pss": 1820672,
+          "pssAnon": 1565696,
+          "pssShmem": 0,
+          "pssFile": 253952,
+          "swapPss": 0,
+          "rss": 22548480
+        },
+        {
+          "pid": 4069818,
+          "type": "gpu-process",
+          "pss": 54354944,
+          "pssAnon": 29231104,
+          "pssShmem": 11548672,
+          "pssFile": 13574144,
+          "swapPss": 0,
+          "rss": 149635072
+        },
+        {
+          "pid": 4069820,
+          "type": "utility",
+          "pss": 36163584,
+          "pssAnon": 19783680,
+          "pssShmem": 325632,
+          "pssFile": 16053248,
+          "swapPss": 0,
+          "rss": 115519488
+        },
+        {
+          "pid": 4069870,
+          "type": "utility",
+          "pss": 5703680,
+          "pssAnon": 2720768,
+          "pssShmem": 600064,
+          "pssFile": 2382848,
+          "swapPss": 0,
+          "rss": 50335744
+        },
+        {
+          "pid": 4069909,
+          "type": "renderer",
+          "pss": 52166656,
+          "pssAnon": 13035520,
+          "pssShmem": 25921536,
+          "pssFile": 13207552,
+          "swapPss": 0,
+          "rss": 172310528
+        },
+        {
+          "pid": 4069934,
+          "type": "renderer",
+          "pss": 51796992,
+          "pssAnon": 32009216,
+          "pssShmem": 1605632,
+          "pssFile": 18181120,
+          "swapPss": 0,
+          "rss": 172400640
+        },
+        {
+          "pid": 4070801,
+          "type": "renderer",
+          "pss": 18270208,
+          "pssAnon": 9332736,
+          "pssShmem": 491520,
+          "pssFile": 8444928,
+          "swapPss": 0,
+          "rss": 142368768
+        },
+        {
+          "pid": 4070842,
+          "type": "renderer",
+          "pss": 18232320,
+          "pssAnon": 9312256,
+          "pssShmem": 499712,
+          "pssFile": 8419328,
+          "swapPss": 0,
+          "rss": 142229504
+        },
+        {
+          "pid": 4070895,
+          "type": "renderer",
+          "pss": 18224128,
+          "pssAnon": 9312256,
+          "pssShmem": 491520,
+          "pssFile": 8419328,
+          "swapPss": 0,
+          "rss": 142217216
+        },
+        {
+          "pid": 4070946,
+          "type": "renderer",
+          "pss": 18789376,
+          "pssAnon": 9349120,
+          "pssShmem": 1019904,
+          "pssFile": 8419328,
+          "swapPss": 0,
+          "rss": 143310848
+        },
+        {
+          "pid": 4070994,
+          "type": "renderer",
+          "pss": 18756608,
+          "pssAnon": 9316352,
+          "pssShmem": 1019904,
+          "pssFile": 8419328,
+          "swapPss": 0,
+          "rss": 143278080
+        },
+        {
+          "pid": 4071071,
+          "type": "renderer",
+          "pss": 18779136,
+          "pssAnon": 9340928,
+          "pssShmem": 1017856,
+          "pssFile": 8419328,
+          "swapPss": 0,
+          "rss": 143294464
+        },
+        {
+          "pid": 4071091,
+          "type": "renderer",
+          "pss": 18849792,
+          "pssAnon": 9353216,
+          "pssShmem": 1085440,
+          "pssFile": 8410112,
+          "swapPss": 0,
+          "rss": 143310848
+        },
+        {
+          "pid": 4071127,
+          "type": "renderer",
+          "pss": 18854912,
+          "pssAnon": 9349120,
+          "pssShmem": 1085440,
+          "pssFile": 8419328,
+          "swapPss": 0,
+          "rss": 143372288
+        },
+        {
+          "pid": 4071147,
+          "type": "renderer",
+          "pss": 18456576,
+          "pssAnon": 9099264,
+          "pssShmem": 1003520,
+          "pssFile": 8352768,
+          "swapPss": 0,
+          "rss": 142471168
+        },
+        {
+          "pid": 4071182,
+          "type": "renderer",
+          "pss": 18060288,
+          "pssAnon": 8849408,
+          "pssShmem": 1032192,
+          "pssFile": 8178688,
+          "swapPss": 0,
+          "rss": 140267520
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "mode": "off",
+      "tabs": 40,
+      "browser": {
+        "pid": 4072985,
+        "type": "browser",
+        "pss": 217684992,
+        "pssAnon": 127569920,
+        "pssShmem": 10076160,
+        "pssFile": 80038912,
+        "swapPss": 0,
+        "rss": 356782080
+      },
+      "renderers": {
+        "count": 42,
+        "pss": 548117504,
+        "pssAnon": 368708608,
+        "swapPss": 20602880
+      },
+      "processes": [
+        {
+          "pid": 4072985,
+          "type": "browser",
+          "pss": 217684992,
+          "pssAnon": 127569920,
+          "pssShmem": 10076160,
+          "pssFile": 80038912,
+          "swapPss": 0,
+          "rss": 356782080
+        },
+        {
+          "pid": 4072990,
+          "type": "zygote",
+          "pss": 18835456,
+          "pssAnon": 9029632,
+          "pssShmem": 0,
+          "pssFile": 9805824,
+          "swapPss": 0,
+          "rss": 88666112
+        },
+        {
+          "pid": 4072991,
+          "type": "zygote",
+          "pss": 10494976,
+          "pssAnon": 746496,
+          "pssShmem": 0,
+          "pssFile": 9747456,
+          "swapPss": 0,
+          "rss": 88973312
+        },
+        {
+          "pid": 4072993,
+          "type": "zygote",
+          "pss": 942080,
+          "pssAnon": 834560,
+          "pssShmem": 0,
+          "pssFile": 107520,
+          "swapPss": 0,
+          "rss": 22810624
+        },
+        {
+          "pid": 4073025,
+          "type": "gpu-process",
+          "pss": 57307136,
+          "pssAnon": 30308352,
+          "pssShmem": 15810560,
+          "pssFile": 11188224,
+          "swapPss": 0,
+          "rss": 158060544
+        },
+        {
+          "pid": 4073027,
+          "type": "utility",
+          "pss": 37223424,
+          "pssAnon": 22159360,
+          "pssShmem": 514048,
+          "pssFile": 14550016,
+          "swapPss": 0,
+          "rss": 117841920
+        },
+        {
+          "pid": 4073041,
+          "type": "utility",
+          "pss": 5534720,
+          "pssAnon": 2894848,
+          "pssShmem": 1222656,
+          "pssFile": 1416192,
+          "swapPss": 0,
+          "rss": 53006336
+        },
+        {
+          "pid": 4073099,
+          "type": "renderer",
+          "pss": 37971968,
+          "pssAnon": 7429120,
+          "pssShmem": 22446080,
+          "pssFile": 8096768,
+          "swapPss": 4542464,
+          "rss": 165625856
+        },
+        {
+          "pid": 4073120,
+          "type": "renderer",
+          "pss": 61406208,
+          "pssAnon": 41689088,
+          "pssShmem": 3047424,
+          "pssFile": 16668672,
+          "swapPss": 0,
+          "rss": 190926848
+        },
+        {
+          "pid": 4073246,
+          "type": "renderer",
+          "pss": 4691968,
+          "pssAnon": 1612800,
+          "pssShmem": 423936,
+          "pssFile": 2655232,
+          "swapPss": 6856704,
+          "rss": 134365184
+        },
+        {
+          "pid": 4073265,
+          "type": "renderer",
+          "pss": 7927808,
+          "pssAnon": 4762624,
+          "pssShmem": 524288,
+          "pssFile": 2640896,
+          "swapPss": 3710976,
+          "rss": 137617408
+        },
+        {
+          "pid": 4073310,
+          "type": "renderer",
+          "pss": 6088704,
+          "pssAnon": 2976768,
+          "pssShmem": 471040,
+          "pssFile": 2640896,
+          "swapPss": 5492736,
+          "rss": 135770112
+        },
+        {
+          "pid": 4073455,
+          "type": "renderer",
+          "pss": 11694080,
+          "pssAnon": 8498176,
+          "pssShmem": 555008,
+          "pssFile": 2640896,
+          "swapPss": 0,
+          "rss": 141369344
+        },
+        {
+          "pid": 4073495,
+          "type": "renderer",
+          "pss": 11714560,
+          "pssAnon": 8469504,
+          "pssShmem": 606208,
+          "pssFile": 2638848,
+          "swapPss": 0,
+          "rss": 141332480
+        },
+        {
+          "pid": 4073520,
+          "type": "renderer",
+          "pss": 11669504,
+          "pssAnon": 8477696,
+          "pssShmem": 552960,
+          "pssFile": 2638848,
+          "swapPss": 0,
+          "rss": 141279232
+        },
+        {
+          "pid": 4073539,
+          "type": "renderer",
+          "pss": 11687936,
+          "pssAnon": 8494080,
+          "pssShmem": 552960,
+          "pssFile": 2640896,
+          "swapPss": 0,
+          "rss": 141361152
+        },
+        {
+          "pid": 4073562,
+          "type": "renderer",
+          "pss": 11683840,
+          "pssAnon": 8485888,
+          "pssShmem": 557056,
+          "pssFile": 2640896,
+          "swapPss": 0,
+          "rss": 141352960
+        },
+        {
+          "pid": 4073581,
+          "type": "renderer",
+          "pss": 11350016,
+          "pssAnon": 8162304,
+          "pssShmem": 565248,
+          "pssFile": 2621440,
+          "swapPss": 0,
+          "rss": 140439552
+        },
+        {
+          "pid": 4073601,
+          "type": "renderer",
+          "pss": 11421696,
+          "pssAnon": 8190976,
+          "pssShmem": 606208,
+          "pssFile": 2623488,
+          "swapPss": 0,
+          "rss": 140595200
+        },
+        {
+          "pid": 4073657,
+          "type": "renderer",
+          "pss": 11436032,
+          "pssAnon": 8207360,
+          "pssShmem": 606208,
+          "pssFile": 2621440,
+          "swapPss": 0,
+          "rss": 140546048
+        },
+        {
+          "pid": 4073673,
+          "type": "renderer",
+          "pss": 11360256,
+          "pssAnon": 8190976,
+          "pssShmem": 544768,
+          "pssFile": 2623488,
+          "swapPss": 0,
+          "rss": 140533760
+        },
+        {
+          "pid": 4073694,
+          "type": "renderer",
+          "pss": 11331584,
+          "pssAnon": 8170496,
+          "pssShmem": 536576,
+          "pssFile": 2623488,
+          "swapPss": 0,
+          "rss": 140496896
+        },
+        {
+          "pid": 4073742,
+          "type": "renderer",
+          "pss": 11456512,
+          "pssAnon": 8219648,
+          "pssShmem": 612352,
+          "pssFile": 2623488,
+          "swapPss": 0,
+          "rss": 140623872
+        },
+        {
+          "pid": 4073772,
+          "type": "renderer",
+          "pss": 11376640,
+          "pssAnon": 8207360,
+          "pssShmem": 544768,
+          "pssFile": 2623488,
+          "swapPss": 0,
+          "rss": 140550144
+        },
+        {
+          "pid": 4073811,
+          "type": "renderer",
+          "pss": 11242496,
+          "pssAnon": 8166400,
+          "pssShmem": 548864,
+          "pssFile": 2526208,
+          "swapPss": 0,
+          "rss": 138801152
+        },
+        {
+          "pid": 4073874,
+          "type": "renderer",
+          "pss": 11308032,
+          "pssAnon": 8170496,
+          "pssShmem": 608256,
+          "pssFile": 2528256,
+          "swapPss": 0,
+          "rss": 138932224
+        },
+        {
+          "pid": 4073926,
+          "type": "renderer",
+          "pss": 11244544,
+          "pssAnon": 8154112,
+          "pssShmem": 561152,
+          "pssFile": 2528256,
+          "swapPss": 0,
+          "rss": 138854400
+        },
+        {
+          "pid": 4073941,
+          "type": "renderer",
+          "pss": 11581440,
+          "pssAnon": 8474624,
+          "pssShmem": 561152,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139702272
+        },
+        {
+          "pid": 4073958,
+          "type": "renderer",
+          "pss": 11572224,
+          "pssAnon": 8461312,
+          "pssShmem": 565248,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139689984
+        },
+        {
+          "pid": 4073976,
+          "type": "renderer",
+          "pss": 11555840,
+          "pssAnon": 8449024,
+          "pssShmem": 561152,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139673600
+        },
+        {
+          "pid": 4074001,
+          "type": "renderer",
+          "pss": 11625472,
+          "pssAnon": 8477696,
+          "pssShmem": 602112,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139763712
+        },
+        {
+          "pid": 4074042,
+          "type": "renderer",
+          "pss": 11574272,
+          "pssAnon": 8477696,
+          "pssShmem": 550912,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139706368
+        },
+        {
+          "pid": 4074062,
+          "type": "renderer",
+          "pss": 11602944,
+          "pssAnon": 8449024,
+          "pssShmem": 608256,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139735040
+        },
+        {
+          "pid": 4074121,
+          "type": "renderer",
+          "pss": 11543552,
+          "pssAnon": 8449024,
+          "pssShmem": 548864,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139673600
+        },
+        {
+          "pid": 4074153,
+          "type": "renderer",
+          "pss": 11648000,
+          "pssAnon": 8481792,
+          "pssShmem": 622592,
+          "pssFile": 2543616,
+          "swapPss": 0,
+          "rss": 139702272
+        },
+        {
+          "pid": 4074261,
+          "type": "renderer",
+          "pss": 11564032,
+          "pssAnon": 8457216,
+          "pssShmem": 561152,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139681792
+        },
+        {
+          "pid": 4074292,
+          "type": "renderer",
+          "pss": 11633664,
+          "pssAnon": 8465408,
+          "pssShmem": 622592,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139751424
+        },
+        {
+          "pid": 4074401,
+          "type": "renderer",
+          "pss": 11633664,
+          "pssAnon": 8461312,
+          "pssShmem": 626688,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139751424
+        },
+        {
+          "pid": 4074449,
+          "type": "renderer",
+          "pss": 11535360,
+          "pssAnon": 8449024,
+          "pssShmem": 540672,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139673600
+        },
+        {
+          "pid": 4074516,
+          "type": "renderer",
+          "pss": 11633664,
+          "pssAnon": 8485888,
+          "pssShmem": 602112,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139771904
+        },
+        {
+          "pid": 4074563,
+          "type": "renderer",
+          "pss": 11523072,
+          "pssAnon": 8449024,
+          "pssShmem": 528384,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139657216
+        },
+        {
+          "pid": 4074690,
+          "type": "renderer",
+          "pss": 11557888,
+          "pssAnon": 8465408,
+          "pssShmem": 546816,
+          "pssFile": 2545664,
+          "swapPss": 0,
+          "rss": 139689984
+        },
+        {
+          "pid": 4074771,
+          "type": "renderer",
+          "pss": 12080128,
+          "pssAnon": 8465408,
+          "pssShmem": 1071104,
+          "pssFile": 2543616,
+          "swapPss": 0,
+          "rss": 140673024
+        },
+        {
+          "pid": 4074844,
+          "type": "renderer",
+          "pss": 12063744,
+          "pssAnon": 8465408,
+          "pssShmem": 1056768,
+          "pssFile": 2541568,
+          "swapPss": 0,
+          "rss": 140591104
+        },
+        {
+          "pid": 4074882,
+          "type": "renderer",
+          "pss": 12084224,
+          "pssAnon": 8457216,
+          "pssShmem": 1085440,
+          "pssFile": 2541568,
+          "swapPss": 0,
+          "rss": 140599296
+        },
+        {
+          "pid": 4075014,
+          "type": "renderer",
+          "pss": 12071936,
+          "pssAnon": 8444928,
+          "pssShmem": 1085440,
+          "pssFile": 2541568,
+          "swapPss": 0,
+          "rss": 140587008
+        },
+        {
+          "pid": 4075109,
+          "type": "renderer",
+          "pss": 12076032,
+          "pssAnon": 8461312,
+          "pssShmem": 1071104,
+          "pssFile": 2543616,
+          "swapPss": 0,
+          "rss": 140668928
+        },
+        {
+          "pid": 4075139,
+          "type": "renderer",
+          "pss": 12094464,
+          "pssAnon": 8465408,
+          "pssShmem": 1085440,
+          "pssFile": 2543616,
+          "swapPss": 0,
+          "rss": 140673024
+        },
+        {
+          "pid": 4075266,
+          "type": "renderer",
+          "pss": 11797504,
+          "pssAnon": 8259584,
+          "pssShmem": 1042432,
+          "pssFile": 2495488,
+          "swapPss": 0,
+          "rss": 138461184
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "mode": "on",
+      "tabs": 40,
+      "browser": {
+        "pid": 4078196,
+        "type": "browser",
+        "pss": 221926400,
+        "pssAnon": 131948544,
+        "pssShmem": 10147840,
+        "pssFile": 79830016,
+        "swapPss": 0,
+        "rss": 363352064
+      },
+      "renderers": {
+        "count": 42,
+        "pss": 599754752,
+        "pssAnon": 396698624,
+        "swapPss": 0
+      },
+      "processes": [
+        {
+          "pid": 4078196,
+          "type": "browser",
+          "pss": 221926400,
+          "pssAnon": 131948544,
+          "pssShmem": 10147840,
+          "pssFile": 79830016,
+          "swapPss": 0,
+          "rss": 363352064
+        },
+        {
+          "pid": 4078213,
+          "type": "zygote",
+          "pss": 18310144,
+          "pssAnon": 9029632,
+          "pssShmem": 0,
+          "pssFile": 9280512,
+          "swapPss": 0,
+          "rss": 85618688
+        },
+        {
+          "pid": 4078214,
+          "type": "zygote",
+          "pss": 10106880,
+          "pssAnon": 748544,
+          "pssShmem": 0,
+          "pssFile": 9357312,
+          "swapPss": 0,
+          "rss": 85606400
+        },
+        {
+          "pid": 4078217,
+          "type": "zygote",
+          "pss": 933888,
+          "pssAnon": 836608,
+          "pssShmem": 0,
+          "pssFile": 96256,
+          "swapPss": 0,
+          "rss": 22282240
+        },
+        {
+          "pid": 4078258,
+          "type": "gpu-process",
+          "pss": 57953280,
+          "pssAnon": 30566400,
+          "pssShmem": 16222208,
+          "pssFile": 11164672,
+          "swapPss": 0,
+          "rss": 158261248
+        },
+        {
+          "pid": 4078260,
+          "type": "utility",
+          "pss": 36960256,
+          "pssAnon": 22200320,
+          "pssShmem": 518144,
+          "pssFile": 14241792,
+          "swapPss": 0,
+          "rss": 117952512
+        },
+        {
+          "pid": 4078274,
+          "type": "utility",
+          "pss": 5535744,
+          "pssAnon": 2881536,
+          "pssShmem": 1245184,
+          "pssFile": 1408000,
+          "swapPss": 0,
+          "rss": 52346880
+        },
+        {
+          "pid": 4078340,
+          "type": "renderer",
+          "pss": 64857088,
+          "pssAnon": 12192768,
+          "pssShmem": 44619776,
+          "pssFile": 8043520,
+          "swapPss": 0,
+          "rss": 192135168
+        },
+        {
+          "pid": 4078353,
+          "type": "renderer",
+          "pss": 61369344,
+          "pssAnon": 41786368,
+          "pssShmem": 2850816,
+          "pssFile": 16731136,
+          "swapPss": 0,
+          "rss": 190386176
+        },
+        {
+          "pid": 4079047,
+          "type": "renderer",
+          "pss": 11952128,
+          "pssAnon": 8653824,
+          "pssShmem": 546816,
+          "pssFile": 2751488,
+          "swapPss": 0,
+          "rss": 144142336
+        },
+        {
+          "pid": 4079125,
+          "type": "renderer",
+          "pss": 11902976,
+          "pssAnon": 8625152,
+          "pssShmem": 542720,
+          "pssFile": 2735104,
+          "swapPss": 0,
+          "rss": 144068608
+        },
+        {
+          "pid": 4079173,
+          "type": "renderer",
+          "pss": 11909120,
+          "pssAnon": 8645632,
+          "pssShmem": 528384,
+          "pssFile": 2735104,
+          "swapPss": 0,
+          "rss": 144084992
+        },
+        {
+          "pid": 4079208,
+          "type": "renderer",
+          "pss": 11921408,
+          "pssAnon": 8662016,
+          "pssShmem": 524288,
+          "pssFile": 2735104,
+          "swapPss": 0,
+          "rss": 144097280
+        },
+        {
+          "pid": 4079259,
+          "type": "renderer",
+          "pss": 11958272,
+          "pssAnon": 8657920,
+          "pssShmem": 565248,
+          "pssFile": 2735104,
+          "swapPss": 0,
+          "rss": 144134144
+        },
+        {
+          "pid": 4079302,
+          "type": "renderer",
+          "pss": 11937792,
+          "pssAnon": 8653824,
+          "pssShmem": 548864,
+          "pssFile": 2735104,
+          "swapPss": 0,
+          "rss": 144089088
+        },
+        {
+          "pid": 4079343,
+          "type": "renderer",
+          "pss": 11937792,
+          "pssAnon": 8653824,
+          "pssShmem": 548864,
+          "pssFile": 2735104,
+          "swapPss": 0,
+          "rss": 144089088
+        },
+        {
+          "pid": 4079428,
+          "type": "renderer",
+          "pss": 11931648,
+          "pssAnon": 8662016,
+          "pssShmem": 534528,
+          "pssFile": 2735104,
+          "swapPss": 0,
+          "rss": 144097280
+        },
+        {
+          "pid": 4079488,
+          "type": "renderer",
+          "pss": 11700224,
+          "pssAnon": 8403968,
+          "pssShmem": 579584,
+          "pssFile": 2715648,
+          "swapPss": 0,
+          "rss": 143290368
+        },
+        {
+          "pid": 4079666,
+          "type": "renderer",
+          "pss": 11659264,
+          "pssAnon": 8420352,
+          "pssShmem": 522240,
+          "pssFile": 2715648,
+          "swapPss": 0,
+          "rss": 143245312
+        },
+        {
+          "pid": 4079719,
+          "type": "renderer",
+          "pss": 11692032,
+          "pssAnon": 8420352,
+          "pssShmem": 552960,
+          "pssFile": 2717696,
+          "swapPss": 0,
+          "rss": 143335424
+        },
+        {
+          "pid": 4079737,
+          "type": "renderer",
+          "pss": 11506688,
+          "pssAnon": 8371200,
+          "pssShmem": 544768,
+          "pssFile": 2589696,
+          "swapPss": 0,
+          "rss": 141508608
+        },
+        {
+          "pid": 4079785,
+          "type": "renderer",
+          "pss": 11476992,
+          "pssAnon": 8363008,
+          "pssShmem": 520192,
+          "pssFile": 2593792,
+          "swapPss": 0,
+          "rss": 141631488
+        },
+        {
+          "pid": 4079828,
+          "type": "renderer",
+          "pss": 11503616,
+          "pssAnon": 8399872,
+          "pssShmem": 509952,
+          "pssFile": 2593792,
+          "swapPss": 0,
+          "rss": 141647872
+        },
+        {
+          "pid": 4079885,
+          "type": "renderer",
+          "pss": 11549696,
+          "pssAnon": 8408064,
+          "pssShmem": 548864,
+          "pssFile": 2591744,
+          "swapPss": 0,
+          "rss": 141615104
+        },
+        {
+          "pid": 4079928,
+          "type": "renderer",
+          "pss": 11542528,
+          "pssAnon": 8403968,
+          "pssShmem": 544768,
+          "pssFile": 2593792,
+          "swapPss": 0,
+          "rss": 141672448
+        },
+        {
+          "pid": 4079953,
+          "type": "renderer",
+          "pss": 11549696,
+          "pssAnon": 8408064,
+          "pssShmem": 548864,
+          "pssFile": 2591744,
+          "swapPss": 0,
+          "rss": 141615104
+        },
+        {
+          "pid": 4079997,
+          "type": "renderer",
+          "pss": 11517952,
+          "pssAnon": 8403968,
+          "pssShmem": 520192,
+          "pssFile": 2593792,
+          "swapPss": 0,
+          "rss": 141672448
+        },
+        {
+          "pid": 4080040,
+          "type": "renderer",
+          "pss": 11738112,
+          "pssAnon": 8604672,
+          "pssShmem": 524288,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142311424
+        },
+        {
+          "pid": 4080104,
+          "type": "renderer",
+          "pss": 11805696,
+          "pssAnon": 8612864,
+          "pssShmem": 583680,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142381056
+        },
+        {
+          "pid": 4080148,
+          "type": "renderer",
+          "pss": 11797504,
+          "pssAnon": 8641536,
+          "pssShmem": 544768,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142434304
+        },
+        {
+          "pid": 4080189,
+          "type": "renderer",
+          "pss": 11832320,
+          "pssAnon": 8645632,
+          "pssShmem": 575488,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142483456
+        },
+        {
+          "pid": 4080233,
+          "type": "renderer",
+          "pss": 11774976,
+          "pssAnon": 8604672,
+          "pssShmem": 561152,
+          "pssFile": 2608128,
+          "swapPss": 0,
+          "rss": 142372864
+        },
+        {
+          "pid": 4080293,
+          "type": "renderer",
+          "pss": 11827200,
+          "pssAnon": 8637440,
+          "pssShmem": 575488,
+          "pssFile": 2614272,
+          "swapPss": 0,
+          "rss": 142491648
+        },
+        {
+          "pid": 4080341,
+          "type": "renderer",
+          "pss": 11772928,
+          "pssAnon": 8616960,
+          "pssShmem": 544768,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142409728
+        },
+        {
+          "pid": 4080389,
+          "type": "renderer",
+          "pss": 11785216,
+          "pssAnon": 8629248,
+          "pssShmem": 544768,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142422016
+        },
+        {
+          "pid": 4080406,
+          "type": "renderer",
+          "pss": 11793408,
+          "pssAnon": 8633344,
+          "pssShmem": 548864,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142430208
+        },
+        {
+          "pid": 4080469,
+          "type": "renderer",
+          "pss": 11772928,
+          "pssAnon": 8641536,
+          "pssShmem": 520192,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142434304
+        },
+        {
+          "pid": 4080611,
+          "type": "renderer",
+          "pss": 11678720,
+          "pssAnon": 8543232,
+          "pssShmem": 524288,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142336000
+        },
+        {
+          "pid": 4080628,
+          "type": "renderer",
+          "pss": 11740160,
+          "pssAnon": 8604672,
+          "pssShmem": 524288,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142401536
+        },
+        {
+          "pid": 4080672,
+          "type": "renderer",
+          "pss": 11769856,
+          "pssAnon": 8634368,
+          "pssShmem": 524288,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142409728
+        },
+        {
+          "pid": 4080713,
+          "type": "renderer",
+          "pss": 11764736,
+          "pssAnon": 8625152,
+          "pssShmem": 528384,
+          "pssFile": 2611200,
+          "swapPss": 0,
+          "rss": 142426112
+        },
+        {
+          "pid": 4080752,
+          "type": "renderer",
+          "pss": 11781120,
+          "pssAnon": 8649728,
+          "pssShmem": 520192,
+          "pssFile": 2610176,
+          "swapPss": 0,
+          "rss": 142442496
+        },
+        {
+          "pid": 4080802,
+          "type": "renderer",
+          "pss": 12297216,
+          "pssAnon": 8633344,
+          "pssShmem": 1054720,
+          "pssFile": 2609152,
+          "swapPss": 0,
+          "rss": 143409152
+        },
+        {
+          "pid": 4080863,
+          "type": "renderer",
+          "pss": 12274688,
+          "pssAnon": 8612864,
+          "pssShmem": 1054720,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 143323136
+        },
+        {
+          "pid": 4080893,
+          "type": "renderer",
+          "pss": 12291072,
+          "pssAnon": 8612864,
+          "pssShmem": 1069056,
+          "pssFile": 2609152,
+          "swapPss": 0,
+          "rss": 143388672
+        },
+        {
+          "pid": 4080975,
+          "type": "renderer",
+          "pss": 12282880,
+          "pssAnon": 8625152,
+          "pssShmem": 1048576,
+          "pssFile": 2609152,
+          "swapPss": 0,
+          "rss": 143380480
+        },
+        {
+          "pid": 4080990,
+          "type": "renderer",
+          "pss": 12280832,
+          "pssAnon": 8637440,
+          "pssShmem": 1036288,
+          "pssFile": 2607104,
+          "swapPss": 0,
+          "rss": 143327232
+        },
+        {
+          "pid": 4081052,
+          "type": "renderer",
+          "pss": 12278784,
+          "pssAnon": 8621056,
+          "pssShmem": 1048576,
+          "pssFile": 2609152,
+          "swapPss": 0,
+          "rss": 143396864
+        },
+        {
+          "pid": 4081346,
+          "type": "renderer",
+          "pss": 12038144,
+          "pssAnon": 8434688,
+          "pssShmem": 1042432,
+          "pssFile": 2561024,
+          "swapPss": 0,
+          "rss": 141205504
+        }
+      ]
+    }
+  ]
+}

@@ -161,7 +161,8 @@ registerCategory({
   title: "SponsorBlock",
   description: "Skip sponsors and other segments of YouTube videos, marked by the SponsorBlock community.",
   icon: () => <FileVideoIcon size={16} />,
-  order: 42,
+  // Next to Ad blocking (30), before Security (35).
+  order: 32,
   sections: () => [
     {
       items: [
