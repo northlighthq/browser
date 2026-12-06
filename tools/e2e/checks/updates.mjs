@@ -157,7 +157,7 @@ export const newerReleaseShowsNotice = check("update check: a newer release show
   if (n.version !== newer || n.running !== running || n.required) throw new Error(`notice: ${JSON.stringify(n)}`);
   if (n.notes !== `https://example.org/releases/${newer}` || !n.how.includes("system's updater")) throw new Error(`notice: ${JSON.stringify(n)}`);
   if (s.settings.updates.error) throw new Error(`settings still show ${s.settings.updates.error}`);
-  await waitFor("the sheet", () => ui.eval("!!document.querySelector('.update-sheet:not(.required)')"));
+  await waitFor("the notice drawn", () => ui.eval("!!document.querySelector('.notice.update:not(.danger)')"));
   await command({ cmd: "dismiss_update_notice" });
   await waitFor("the notice gone", async () => !(await uiState()).update);
   // The next check finds the same release: not shown again.
@@ -174,7 +174,7 @@ export const requiredUpdateShowsEveryTime = check("update check: below a release
     return update?.required ? update : null;
   }, 5000);
   if (first.version !== newer) throw new Error(`notice: ${JSON.stringify(first)}`);
-  await waitFor("the sheet", () => ui.eval("!!document.querySelector('.update-sheet.required')"));
+  await waitFor("the notice drawn", () => ui.eval("!!document.querySelector('.notice.update.danger')"));
   await command({ cmd: "dismiss_update_notice" });
   await waitFor("the notice gone", async () => !(await uiState()).update);
   await waitFor("the security notice again", async () => (await uiState()).update?.required, 4 * PERIOD_MS + 5000);
@@ -198,25 +198,25 @@ export const turnedOffMakesNoRequest = check("update check: turned off, no reque
   if ((await uiState()).update) throw new Error("a notice for an up-to-date manifest");
 });
 
-export const withheldManifestIsReported = check("update check: with no manifest accepted for the stale time, a sheet says so once; a current one ends it", async () => {
+export const withheldManifestIsReported = check("update check: with no manifest accepted for the stale time, a notice says so once; a current one ends it", async () => {
   // The host answers 404 from now on, as one withholding the manifest would.
   updateFixture.served = null;
-  const s = await waitFor("the sheet saying no manifest could be had", async () => {
+  const s = await waitFor("the notice saying no manifest could be had", async () => {
     const s = await uiState();
     return s.updateStale ? s : null;
   }, STALE_MS + 4 * PERIOD_MS + 5000);
-  if (!s.updateStale.why.includes("404")) throw new Error(`stale sheet: ${JSON.stringify(s.updateStale)}`);
+  if (!s.updateStale.why.includes("404")) throw new Error(`stale notice: ${JSON.stringify(s.updateStale)}`);
   if (s.update) throw new Error(`a release notice too: ${JSON.stringify(s.update)}`);
   if (!stderr.split("\n").some((l) => l.startsWith("warning: update check: no current release manifest since"))) {
     throw new Error("stderr does not say since when no manifest was accepted");
   }
-  await waitFor("the sheet", () => ui.eval("!!document.querySelector('.update-stale-sheet')"));
+  await waitFor("the notice drawn", () => ui.eval("!!document.querySelector('.notice.update-stale')"));
   await command({ cmd: "dismiss_update_notice" });
-  await waitFor("the sheet gone", async () => !(await uiState()).updateStale);
+  await waitFor("the notice gone", async () => !(await uiState()).updateStale);
   // Told once: the next failed checks show nothing.
   const from = updateFixture.log.length;
   await waitFor("two more checks", () => updateFixture.log.slice(from).length >= 2, 4 * PERIOD_MS + 5000);
-  if ((await uiState()).updateStale) throw new Error("the stale sheet was shown again");
+  if ((await uiState()).updateStale) throw new Error("the stale notice was shown again");
   // Up to date again, as the suite found it.
   await serveAndWait(manifest("current at last", { serial: 6, version: running }));
   await waitFor("the error gone", async () => (await uiState()).settings.updates.error === null, 5000);

@@ -32,7 +32,7 @@ pub(super) fn devtools_allowed(w: WindowId) -> Result<(), String> {
             "developer tools are only available on a throwaway profile",
         ),
     };
-    with_shell(|s| s.notice = Some(notice.into()));
+    with_shell(|s| s.notices.push(Level::Info, Topic::DevTools, notice));
     push_state();
     Err(reason.into())
 }

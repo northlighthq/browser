@@ -10,6 +10,8 @@ import type { BackupAction } from "../bindings/BackupAction";
 import type { BackupSummary } from "../bindings/BackupSummary";
 import type { UiBackupCode } from "../bindings/UiBackupCode";
 import { FileIcon } from "../components/icons";
+import { IMPORT_SECTION } from "./import";
+import { ChoiceList } from "./items";
 import { registerCategory, type SettingsSection } from "./registry";
 
 const run = (action: BackupAction) => send({ cmd: "backups", action });
@@ -30,9 +32,8 @@ function Snapshots() {
         <span class="setting-text">
           <span class="setting-label">Automatic snapshots</span>
           <span class="setting-note">
-            When the browser starts, it keeps a copy of your settings, bookmarks, workspaces, site permissions and plugins'
-            settings if they changed. If one of these files is damaged, the browser restores the newest copy that reads and
-            tells you. Saved passwords and keyrings are not copied: they are protected by their own unlock methods.
+            At each start, a copy of your settings, bookmarks, workspaces, site permissions and plugins' settings if they
+            changed; a damaged file is restored from the newest copy. Saved passwords are not copied.
           </span>
         </span>
       </div>
@@ -74,20 +75,17 @@ function ExportForm() {
         passwords, written to your download folder. History and open tabs are never in it. Saved passwords stay locked by their
         keyrings' own passwords or recovery codes inside the file.
       </p>
-      <label class="engine-field wide">
-        <input type="radio" name="backup-protection" value="code" checked={mode() === "code"} onChange={() => setMode("code")} />
-        <span>Protect it with a new recovery code (shown once; strongest)</span>
-      </label>
-      <label class="engine-field wide">
-        <input
-          type="radio"
-          name="backup-protection"
-          value="passphrase"
-          checked={mode() === "passphrase"}
-          onChange={() => setMode("passphrase")}
+      <div class="wide">
+        <ChoiceList
+          label="How the backup is protected"
+          options={[
+            { value: "code", label: "A new recovery code", note: "Shown once; the strongest protection" },
+            { value: "passphrase", label: "A passphrase", note: `At least ${min()} characters` },
+          ]}
+          value={mode()}
+          set={(value) => setMode(value as "code" | "passphrase")}
         />
-        <span>Protect it with a passphrase of at least {min()} characters</span>
-      </label>
+      </div>
       <Show when={mode() === "passphrase"}>
         <label class="engine-field wide">
           <span>Passphrase</span>
@@ -263,13 +261,27 @@ function BackupsCategory() {
 // Read no state: the settings view draws a category's items again whenever what its
 // `sections` read changes, which would empty a passphrase being typed.
 const SECTIONS: SettingsSection[] = [
-  { items: [{ kind: "custom", id: "backups", label: "Backups", render: () => <BackupsCategory /> }] },
+  IMPORT_SECTION,
+  {
+    title: "Backups",
+    items: [
+      {
+        kind: "custom",
+        id: "backups",
+        label: "Backups",
+        keywords: "snapshots export import restore encrypted recovery code passphrase file",
+        render: () => <BackupsCategory />,
+      },
+    ],
+  },
 ];
 
+// Importing from another browser and backups both move the profile's data in and out:
+// one category, so that neither is a page of one button.
 registerCategory({
   id: "backups",
-  title: "Backups",
-  description: "Snapshots of your settings, and encrypted backups for another computer.",
+  title: "Import & backups",
+  description: "Bring data from another browser, keep snapshots, and move the profile to another computer.",
   icon: FileIcon,
   order: 65,
   sections: () => SECTIONS,

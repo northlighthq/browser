@@ -80,14 +80,14 @@ wrap_task! {
                              backend ({why}); file choosers are cancelled"
                         );
                     }
-                    with_shell(|s| s.notice = Some(NO_PORTAL_NOTICE.to_string()));
+                    with_shell(|s| s.notices.push(Level::Error, Topic::Files, NO_PORTAL_NOTICE.to_string()));
                     push_state();
                     callback.cancel();
                 }
                 portal::Outcome::Failed(why) => {
                     eprintln!("error: file chooser cancelled: {why}");
                     with_shell(|s| {
-                        s.notice = Some(format!("The file chooser failed: {why}. The page got no file."));
+                        s.notices.push(Level::Error, Topic::Files, format!("The file chooser failed: {why}. The page got no file."));
                     });
                     push_state();
                     callback.cancel();

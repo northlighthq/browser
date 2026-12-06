@@ -19,6 +19,7 @@
 @import "./menu.css";
 @import "./workspaces.css";
 @import "./settings.css";
+@import "./sponsorblock.css";
 @import "./layout-preview.css";
 @import "./themes.css";
 @import "./shortcuts.css";
@@ -29,6 +30,7 @@
 @import "./plugins.css";
 @import "./dock.css";
 @import "./passwords.css";
+@import "./notices.css";
 @import "./bookmarks.css";
 @import "./plugin-install.css";
 @import "./import.css";

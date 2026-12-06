@@ -11,14 +11,15 @@
 // other: the fixture is granted nothing when the first one starts, the first grants
 // tabs.read (a new tab wakes it), the second notify, the fourth revokes notify and the
 // last revokes tabs.read and closes the tabs they opened. The settings check puts the
-// greeting back and closes the settings. A check waits until the browser's state shows
-// the grants it starts from and the one it changed, and a failure lists every grant
-// change the fixture had. Linux only (plugin hosts).
+// greeting back and closes the settings. The notice check also asks for a tab in the
+// seeded protected container 7, which must still be locked. A check waits until the
+// browser's state shows the grants it starts from and the one it changed, and a failure
+// lists every grant change the fixture had. Linux only (plugin hosts).
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { profile, stderr, waitFor, check, ui, uiState, command, requestsPluginId as ID } from "../lib/harness.mjs";
+import { profile, stderr, waitFor, check, ui, uiState, command, noticeMatching, requestsPluginId as ID } from "../lib/harness.mjs";
 
 /** The fixture's first call id; each delivery then takes four. */
 const FIRST = 1000000;
@@ -123,7 +124,7 @@ export const answeredByGrant = check("a plugin's requests are answered by its gr
   await waitFor("store.json written", () => kept("store.json")?.entries?.some(([key, value]) => key === "seen" && value === true), 10000);
 }));
 
-export const notifyAttributed = check("a granted plugin's notice is shown with the plugin's name", withGrantLog(async () => {
+export const notifyAttributed = check("a granted plugin's notice is shown with the plugin's name, behind the browser's own messages in the tray", withGrantLog(async () => {
   // Any delivery after the grant (an event of the tab the check before opened) makes the
   // fixture send a notice, which takes the one-per-10-s window; the new tab's own notice
   // is then refused 429. The first notice the grant let through is the one to check.
@@ -139,15 +140,28 @@ export const notifyAttributed = check("a granted plugin's notice is shown with t
     throw new Error(`notice: ${JSON.stringify(notice)}`);
   }
   const shown = await waitFor("the notice shown", () => ui.eval(`(() => {
-    const n = document.querySelector('.plugin-notice-sheet[data-plugin="${ID}"]');
-    return n && { site: n.querySelector(".prompt-title")?.textContent, message: n.querySelector(".prompt-message")?.textContent };
+    const n = document.querySelector('.notice.plugin-notice[data-plugin="${ID}"]');
+    return n && { site: n.querySelector(".notice-title")?.textContent, message: n.querySelector(".notice-text")?.textContent };
   })()`));
   if (shown.site !== "Request fixture" || shown.message !== "Hello from the request fixture") {
     throw new Error(`shown: ${JSON.stringify(shown)}`);
   }
+  // A message of the browser's own comes in front of it in the tray, which says one more
+  // waits; dismissing the message brings the plugin's notice forward.
+  await command({ cmd: "new_container_tab", container: 7 });
+  const message = await waitFor("the browser's message", () => noticeMatching("Bank"));
+  const tray = (await uiState()).noticeOrder.filter((s) => s.placement === "tray").map((s) => `${s.kind}:${s.id}`);
+  if (tray.join() !== `notice:${message.id},plugin_notice:${notice.id}`) throw new Error(`the tray holds ${tray.join()}`);
+  const front = await waitFor("the message in front", () => ui.eval(`(() => {
+    const stack = document.querySelector(".notice-tray .notice-stack:not(.leaving)");
+    return stack?.querySelector(".notice.browser-notice") && stack.classList.contains("behind-1") ? stack.innerText : null;
+  })()`));
+  if (!front.includes("1 more")) throw new Error(`the front card reads ${front}`);
+  await command({ cmd: "dismiss_notice", id: message.id });
+  await waitFor("the plugin's notice forward", () => ui.eval(`!!document.querySelector('.notice-tray .notice-stack:not(.leaving) .notice.plugin-notice[data-plugin="${ID}"]')`));
   await ok({ cmd: "plugin_notice", id: notice.id, command: null });
   await waitFor("the notice dismissed", async () => !(await uiState()).pluginNotices.length
-    && !(await ui.eval(`!!document.querySelector(".plugin-notice-sheet")`)));
+    && !(await ui.eval(`!!document.querySelector(".notice.plugin-notice:not(.leaving *)")`)));
 }));
 
 export const settingsCategory = check("a plugin's settings category renders, refuses an invalid value and changes its config", async () => {

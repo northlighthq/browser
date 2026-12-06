@@ -162,7 +162,13 @@ fn bridge_created(tab: TabId, attempt: u32, server: Option<Server>, running: boo
         };
         if let Err(e) = next {
             eprintln!("error: cannot open DevTools: {e}");
-            with_shell(|s| s.notice = Some(format!("Developer tools could not open: {e}.")));
+            with_shell(|s| {
+                s.notices.push(
+                    Level::Error,
+                    Topic::DevTools,
+                    format!("Developer tools could not open: {e}."),
+                )
+            });
             push_state();
         }
         return;
@@ -380,9 +386,11 @@ fn devtools_attached(tab: TabId, answer: &serde_json::Value) {
 fn devtools_failed(tab: TabId, why: &str) {
     eprintln!("error: {why}; DevTools close");
     with_shell(|s| {
-        s.notice = Some(format!(
-            "Developer tools could not connect to the page: {why}."
-        ))
+        s.notices.push(
+            Level::Error,
+            Topic::DevTools,
+            format!("Developer tools could not connect to the page: {why}."),
+        )
     });
     close_devtools(tab);
     push_state();

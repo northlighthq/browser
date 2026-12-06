@@ -670,7 +670,7 @@ pub(super) fn show_saved(w: WindowId, token: u32, saved: Saved) {
     let Some(site) = site else {
         // The card was closed meanwhile: a failure is still said, in the window.
         if let Saved::Failed(e) = saved {
-            with_shell(|s| s.notice = Some(e));
+            with_shell(|s| s.notices.push(Level::Error, Topic::Passwords, e));
             push_state();
         }
         return;
