@@ -389,9 +389,10 @@ export const command = (cmd) =>
 /**
  * Waits until the page's finite animations (rows gliding, items sliding in) are over, so
  * a position read next is where the element stays; endless ones (spinners) are ignored.
+ * The first-run flow's handwritten step names write for up to 3.4 s ("passwords").
  */
 export const atRest = (session) => waitFor("the page at rest", () => session.eval(`document.getAnimations()
-  .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)`), 3000);
+  .every((a) => a.playState !== "running" || a.effect?.getTiming().iterations === Infinity)`), 5000);
 export const activeTitle = async () => {
   const s = await uiState();
   return s.tabs.find((t) => t.id === s.active)?.title;
