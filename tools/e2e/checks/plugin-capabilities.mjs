@@ -8,7 +8,7 @@
 // pause check resumes the plugin on 127.0.0.1 and settings.json keeps no pause. Linux
 // only (plugin hosts).
 
-import { origin, loginUrl, loginUser, loginPassword } from "../lib/fixtures.mjs";
+import { origin, loginUrl, loginUser, loginPassword, redirectFrom, redirectLanding, secure } from "../lib/fixtures.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, sleep, capabilitiesPluginId, profile, atRest, allTargets } from "../lib/harness.mjs";
@@ -238,6 +238,55 @@ export const noListsOrRulesInPrivateTabs = check("a plugin's filter list and req
     await switchList("lists/e2e", false).catch(() => {});
     await grant("shield.lists", false).catch(() => {});
     await grant("page.rules", false).catch(() => {});
+  }
+});
+
+/** Navigates the active tab to `url` and waits until it shows a page of the fixture
+ * servers; returns the address the tab ends at. */
+async function landing(url) {
+  await ok({ cmd: "navigate", input: url });
+  const shown = await waitFor(`${url} loaded`, async () => {
+    const s = await uiState();
+    const tab = s.tabs.find((t) => t.id === s.active);
+    return tab && !tab.loading && /^Fixture (Not Redirected|Redirect Landing)$/.test(tab.title) && tab;
+  }, 15000);
+  return shown.url;
+}
+
+export const pluginRedirectsOnlyFromItsSitesWhileGranted = check("a plugin's redirect to a fixed https address applies only from its listed site, only with page.redirect, and never in private tabs", async () => {
+  if (!secure) throw new Error("the HTTPS fixture did not start (openssl missing?), so the redirect's target cannot be served");
+  const from = `http://${redirectFrom}:${new URL(origin).port}/e2e-redirect-me`;
+  const opened = await openPage(`${origin}/plugin-lists.html`);
+  let privately;
+  try {
+    // Rules granted, but not page.redirect: a redirect to another site does not apply.
+    await grant("page.rules", true);
+    let at = await landing(from);
+    if (at !== from) throw new Error(`redirected without page.redirect: ${at}`);
+    // Granted: from its listed site the tab lands on the fixed address.
+    await grant("page.redirect", true);
+    at = await landing(from);
+    if (at !== redirectLanding) throw new Error(`not redirected once granted: ${at}`);
+    // Not from a site it does not list.
+    at = await landing(`${origin}/e2e-redirect-me`);
+    if (at !== `${origin}/e2e-redirect-me`) throw new Error(`redirected from an unlisted site: ${at}`);
+    // Never in a private tab.
+    privately = await openPage(`${origin}/plugin-lists.html`, true);
+    at = await landing(from);
+    if (at !== from) throw new Error(`redirected in a private tab: ${at}`);
+    await closePage(privately);
+    privately = undefined;
+    await ok({ cmd: "activate", id: opened.tab.id, focus: true });
+    await waitFor("its tab active again", async () => (await uiState()).active === opened.tab.id);
+    // Revoked: gone at once.
+    await grant("page.redirect", false);
+    at = await landing(from);
+    if (at !== from) throw new Error(`redirected once revoked: ${at}`);
+  } finally {
+    if (privately) await closePage(privately).catch(() => {});
+    await grant("page.redirect", false).catch(() => {});
+    await grant("page.rules", false).catch(() => {});
+    await closePage(opened).catch(() => {});
   }
 });
 

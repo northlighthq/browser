@@ -351,6 +351,7 @@ await runSuite([
     pluginCapabilities.pluginListBlocksOnlyWhenOn,
     pluginCapabilities.pluginRulesApplyWhileGranted,
     pluginCapabilities.noListsOrRulesInPrivateTabs,
+    pluginCapabilities.pluginRedirectsOnlyFromItsSitesWhileGranted,
     pluginCapabilities.pluginAppliesOnlyItsOwnTheme,
     pluginCapabilities.pluginStylesApplyWhileGranted,
     pluginCapabilities.pluginScriptsRunIsolatedWhileGranted,
