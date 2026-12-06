@@ -437,6 +437,9 @@ pub enum Command {
     },
     /// Forgets this session's whole history.
     ClearHistory,
+    /// Sends the UI page the open tabs of the user's other devices, as sync last
+    /// brought them (a `remote_tabs` message), for the history sheet.
+    ListRemoteTabs,
     /// Switches between the dark and the light theme.
     SetTheme {
         light: bool,
@@ -1213,6 +1216,17 @@ pub enum UploadAction {
     Link { url: String },
     /// Stop fetching the link; the menu stays.
     StopLink,
+    /// "From <storage>…": browse the user's files on the sync connection's storage,
+    /// from its root.
+    Remote,
+    /// A row of the remote folder shown: a folder opens, a file goes to the page.
+    RemoteRow { row: u32 },
+    /// Back up to the folder `depth` names below the storage's root (0: the root).
+    RemoteUp { depth: u32 },
+    /// Back from the remote files to the menu's items.
+    RemoteClose,
+    /// Stop fetching a remote file; the folder stays.
+    StopRemote,
     /// Closed without a file; with `refocus` the page gets the keyboard back.
     Cancel { refocus: bool },
 }
@@ -1596,6 +1610,9 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::ListHistory { .. } | Command::ForgetVisit { .. } | Command::ClearHistory => {
             Silent("the pages the user visited are not in the event catalog")
+        }
+        Command::ListRemoteTabs => {
+            Silent("the user's other devices' tabs are not in the event catalog")
         }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
         Command::SetSystemContrast { .. } => {
@@ -2001,7 +2018,7 @@ mod tests {
         ));
         assert_eq!(
             parse(
-                r#"{"cmd":"sync","action":{"do":"set_choices","choices":{"bookmarks":true,"settings":false,"themes":true,"shortcuts":false}}}"#
+                r#"{"cmd":"sync","action":{"do":"set_choices","choices":{"bookmarks":true,"settings":false,"themes":true,"shortcuts":false,"tabs":true}}}"#
             ),
             Ok(Command::Sync {
                 action: SyncAction::SetChoices {
@@ -2010,6 +2027,7 @@ mod tests {
                         settings: false,
                         themes: true,
                         shortcuts: false,
+                        tabs: true,
                     }
                 }
             })
@@ -2596,6 +2614,7 @@ mod tests {
                 url: "https://a.test/".into(),
             },
             Command::ClearHistory,
+            Command::ListRemoteTabs,
             Command::SetTheme { light: true },
             Command::ChooseTheme { id: "a.b".into() },
             Command::SetThemeOverride {

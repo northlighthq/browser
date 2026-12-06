@@ -148,3 +148,224 @@
   color: var(--bad);
   font-size: calc(11.5px * var(--ui-scale));
 }
+
+/* "From <storage>…" (remote.tsx): the storage's files in place of the menu's items, a
+   path bar above a list that scrolls. A folder opened slides in from the side it was
+   reached from, so going in and coming back read as moves, not reloads. */
+
+.upload-menu.browsing {
+  width: 320px;
+}
+
+.upload-remote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.upload-remote-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 0 3px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.upload-remote-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  outline: none;
+  transition: background-color var(--fast) var(--spring), color var(--fast) var(--spring);
+}
+
+.upload-remote-back:hover {
+  background: var(--menu-hover);
+  color: var(--text);
+}
+
+.upload-crumbs {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.upload-crumb {
+  flex: 0 1 auto;
+  min-width: 2ch;
+  max-width: 100%;
+  padding: 3px 5px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: calc(12px * var(--ui-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
+  transition: background-color var(--fast) var(--spring), color var(--fast) var(--spring);
+}
+
+/* The folder shown keeps its whole name where it can; those above give way first. */
+.upload-crumb.here {
+  flex-shrink: 0.2;
+  color: var(--text);
+  font-weight: 550;
+}
+
+.upload-crumb:not(.here):hover {
+  background: var(--menu-hover);
+  color: var(--text);
+}
+
+.upload-crumb-sep {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-4);
+}
+
+.upload-crumb-sep svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* The surface is sized from the menu, so a height relative to its viewport would shrink
+   the list to its minimum: the limit is fixed, and the browser keeps the menu inside the
+   window. */
+.upload-remote-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 296px;
+  min-height: 34px;
+  overflow-y: auto;
+  outline: none;
+  animation: upload-folder-in 200ms var(--ease-out);
+}
+
+.upload-remote-list.up {
+  animation-name: upload-folder-back;
+}
+
+@keyframes upload-folder-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
+@keyframes upload-folder-back {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+/* While a file is fetched, the folder stays in view but takes no other choice. */
+.upload-remote-list.busy .upload-remote-row {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity var(--fast) var(--spring);
+}
+
+.upload-remote-row .menu-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.upload-remote-size {
+  flex: none;
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: calc(11px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.upload-remote-go {
+  display: grid;
+  flex: none;
+  place-items: center;
+  margin-left: 6px;
+  color: var(--text-4);
+  transition: transform var(--fast) var(--spring), color var(--fast) var(--spring);
+}
+
+.upload-remote-go svg {
+  width: 12px;
+  height: 12px;
+}
+
+.upload-remote-row:hover .upload-remote-go,
+.upload-remote-row:focus .upload-remote-go {
+  color: var(--text-2);
+  transform: translateX(2px);
+}
+
+.upload-remote-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 9px 9px 9px 33px;
+}
+
+.upload-remote-loading span {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--fill-active);
+  animation: upload-listing 1.1s ease-in-out infinite alternate;
+}
+
+.upload-remote-loading span:nth-child(2) {
+  width: 72%;
+  animation-delay: 120ms;
+}
+
+.upload-remote-loading span:nth-child(3) {
+  width: 48%;
+  animation-delay: 240ms;
+}
+
+@keyframes upload-listing {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.upload-remote-empty {
+  margin: 0;
+  padding: 8px 9px;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.upload-remote-progress {
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--hairline);
+}
+
+.upload-remote-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.upload-remote-error {
+  padding: 4px 9px 2px;
+}

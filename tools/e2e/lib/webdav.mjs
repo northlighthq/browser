@@ -16,7 +16,8 @@ const href = (path, collection) => `${path.split("/").map(encodeURIComponent).jo
  * Starts a WebDAV server on 127.0.0.1 that accepts `user` with `password` and holds the
  * collection `/dav` (Nextcloud's `remote.php/dav/files/<user>` in short). Returns its
  * address, the requests it took (`{ method, path, cookie, authorized }`), its files
- * (path to bytes) and `stop`.
+ * (path to bytes), `seed(path, text)`, which puts a file of the user's there with the
+ * collections above it, and `stop`.
  */
 export async function startWebDav(user, password) {
   const expected = `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`;
@@ -87,6 +88,10 @@ export async function startWebDav(user, password) {
     url: `http://127.0.0.1:${server.address().port}/dav/`,
     log,
     files,
+    seed: (path, text) => {
+      for (let at = parent(path); at && !collections.has(at); at = parent(at)) collections.add(at);
+      files.set(path, Buffer.from(text));
+    },
     stop: () => new Promise((r) => server.close(r)),
   };
 }

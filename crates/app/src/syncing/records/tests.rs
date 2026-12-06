@@ -127,6 +127,23 @@ fn fields_left_out_never_sync() {
 }
 
 #[test]
+fn open_tabs_sync_only_once_turned_on() {
+    assert!(!Choices::default().kinds().contains(&Kind::Tabs));
+    let on = Choices {
+        tabs: true,
+        ..Choices::default()
+    };
+    assert!(on.kinds().contains(&Kind::Tabs));
+    // Choices written before open tabs could sync keep them off.
+    let earlier: Choices = serde_json::from_str(
+        r#"{"bookmarks":true,"settings":true,"themes":false,"shortcuts":true}"#,
+    )
+    .unwrap();
+    assert!(!earlier.tabs);
+    assert!(!earlier.themes);
+}
+
+#[test]
 fn bookmarks_are_listed_oldest_first() {
     let local = local(&customised(), &BTreeSet::from([Kind::Bookmark]));
     let urls: Vec<&str> = local.iter().map(|(k, _)| k.id.as_str()).collect();

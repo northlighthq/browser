@@ -19,7 +19,9 @@ use serde_json::Value;
 use crate::hlc::Stamp;
 
 /// What a record is. Each kind is a separate choice of what to sync, except
-/// [`Kind::Device`], which every device writes about itself.
+/// [`Kind::Device`], which every device writes about itself. Kinds whose records belong
+/// to one device ([`Kind::per_device`]) are written only by that device, under its own
+/// id, and never merged into another device's values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// A bookmark, by address.
@@ -34,17 +36,21 @@ pub enum Kind {
     Gesture,
     /// A device's name and when it joined, by device id; only that device writes it.
     Device,
+    /// A device's open tabs and workspaces of its default session, by device id; only
+    /// that device writes it, and the others show it apart from their own tabs.
+    Tabs,
 }
 
 impl Kind {
     /// Every kind, in a fixed order.
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 7] = [
         Kind::Bookmark,
         Kind::Setting,
         Kind::Theme,
         Kind::Shortcut,
         Kind::Gesture,
         Kind::Device,
+        Kind::Tabs,
     ];
 
     /// The kind's name in files.
@@ -56,7 +62,16 @@ impl Kind {
             Kind::Shortcut => "shortcut",
             Kind::Gesture => "gesture",
             Kind::Device => "device",
+            Kind::Tabs => "tabs",
         }
+    }
+
+    /// Whether a record of this kind belongs to one device: named by that device's id,
+    /// written by it alone, about itself. Another device's file that writes one about
+    /// someone else is skipped; this device's own is always its own current value, never
+    /// taken from the synced data, and is deleted when the kind is turned off here.
+    pub fn per_device(self) -> bool {
+        matches!(self, Kind::Device | Kind::Tabs)
     }
 
     /// The kind named `name`; `None` for a name this build does not know (a later
@@ -401,5 +416,12 @@ mod tests {
         }
         assert_eq!(Kind::parse("history"), None);
         assert_eq!(Kind::parse("Bookmark"), None);
+    }
+
+    #[test]
+    fn only_device_and_tabs_records_belong_to_one_device() {
+        let per_device: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.per_device()).collect();
+        assert_eq!(per_device, vec![Kind::Device, Kind::Tabs]);
+        assert_eq!(Kind::Tabs.as_str(), "tabs");
     }
 }

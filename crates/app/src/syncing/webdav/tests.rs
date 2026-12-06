@@ -299,3 +299,75 @@ fn plain_http_is_refused_without_the_test_switch() {
     assert!(WebDav::open("https://cloud.example/dav", "", "pw", false).is_err());
     assert!(WebDav::open("https://cloud.example/dav", "a:b", "pw", false).is_err());
 }
+
+fn listed(href: &str, collection: bool, size: Option<u64>) -> Listed {
+    Listed {
+        href: href.into(),
+        collection,
+        size,
+    }
+}
+
+#[test]
+fn a_browsed_listing_keeps_only_the_collections_own_children() {
+    let entries = children(
+        "/remote.php/dav/files/me/",
+        "",
+        vec![
+            // The collection itself.
+            listed("/remote.php/dav/files/me/", true, None),
+            listed("/remote.php/dav/files/me/Documents/", true, None),
+            listed(
+                "https://cloud.example/remote.php/dav/files/me/a b é.txt",
+                false,
+                Some(3),
+            ),
+            // The browser's own folder, in any case.
+            listed("/remote.php/dav/files/me/northlight-sync/", true, None),
+            listed("/remote.php/dav/files/me/Northlight-Sync/", true, None),
+            // Not children of the collection: deeper, elsewhere, or climbing out.
+            listed(
+                "/remote.php/dav/files/me/Documents/deep.txt",
+                false,
+                Some(1),
+            ),
+            listed("/remote.php/dav/files/other/secret.txt", false, Some(1)),
+            listed("/remote.php/dav/files/me/../other/x", false, Some(1)),
+            listed("/remote.php/dav/files/me/..", false, Some(1)),
+            listed("/remote.php/dav/files/me/a\\b", false, Some(1)),
+            listed("/remote.php/dav/files/me/a\u{1}b", false, Some(1)),
+            listed("/remote.php/dav/files/meX/y", false, Some(1)),
+        ],
+    );
+    assert_eq!(
+        entries,
+        vec![
+            Entry {
+                name: "Documents".into(),
+                directory: true,
+                size: None
+            },
+            Entry {
+                name: "a b é.txt".into(),
+                directory: false,
+                size: Some(3)
+            },
+        ]
+    );
+    // Below the root, a folder named like the sync folder is the user's own.
+    let below = children(
+        "/dav/x/",
+        "x",
+        vec![listed("/dav/x/northlight-sync/", true, None)],
+    );
+    assert_eq!(below.len(), 1);
+}
+
+#[test]
+fn hrefs_with_escapes_are_decoded_once_and_encoded_once() {
+    let xml = r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/</d:href></d:response>
+<d:response><d:href>/dav/a%20b%20%C3%A9.txt</d:href><d:propstat><d:prop><d:getcontentlength>3</d:getcontentlength></d:prop></d:propstat></d:response></d:multistatus>"#;
+    let entries = children("/dav/", "", listing(xml).unwrap());
+    assert_eq!(entries[0].name, "a b é.txt");
+    assert_eq!(encode_segment(&entries[0].name), "a%20b%20%C3%A9.txt");
+}

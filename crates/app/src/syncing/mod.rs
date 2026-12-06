@@ -13,6 +13,8 @@
 
 pub mod folder;
 pub mod records;
+pub mod remote;
 pub mod storage;
+pub mod tabs;
 pub mod webdav;
 pub mod worker;

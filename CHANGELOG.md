@@ -49,6 +49,18 @@ All notable changes to this project are documented in this file. The format is b
   without your cookies) or from your last downloads of the same session. Settings,
   General, Downloads switches back to opening the system's file chooser at once.
   Saving files and choosing folders still use the system's chooser.
+- While sync is unlocked, the upload menu also offers your own files on the storage sync
+  is connected to ("From <server or folder>…"): a file browser over the folder you
+  connected, with folders first and only the files the page accepts, usable with the
+  keyboard. The chosen file is copied for that tab only (up to 100 MB; in memory for a
+  private tab) and nothing is uploaded; sync's own encrypted folder is never shown.
+- Sync can list your other computers' open tabs: with "Open tabs" on in Settings, Sync
+  (off by default), History shows "On other devices", each computer's tabs under its
+  workspaces, and a click opens one here. Only ordinary tabs of web pages are sent:
+  never private tabs, container tabs or tabs of private groups. Your other computers'
+  tabs are only listed, never added to your windows; turning the switch off, or
+  stopping sync while it is unlocked, removes this computer's tabs from the others'
+  lists.
 - F6 and Shift+F6 move the keyboard focus between the parts of the window: the address
   bar, the tab list, an open sheet, the find bar, docked developer tools and the page.
   From a page, F6 still reaches the address bar first. Alt+D focuses the address bar,

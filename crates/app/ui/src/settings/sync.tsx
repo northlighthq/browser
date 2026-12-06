@@ -499,6 +499,11 @@ const CHOICES: { key: keyof SyncChoices; label: string; note: string }[] = [
   { key: "settings", label: "Settings", note: "Layout, search engines, links and caret browsing; never privacy or security choices" },
   { key: "themes", label: "Themes", note: "The chosen theme, its colours and light or dark" },
   { key: "shortcuts", label: "Shortcuts", note: "Keyboard shortcuts, gestures and Vim keys" },
+  {
+    key: "tabs",
+    label: "Open tabs",
+    note: "This device's tabs, never private or container ones, listed in History on your other devices; theirs listed here",
+  },
 ];
 
 // Which sections show depends only on the phase, so the settings view does not draw the
