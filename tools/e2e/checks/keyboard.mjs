@@ -56,7 +56,9 @@ const focusedRegion = async (page) => {
 
 const expectRegion = (page, expected, after) =>
   waitFor(`the focus in the ${expected} after ${after}`, async () => (await focusedRegion(page)) === expected, 5000).catch(async () => {
-    throw new Error(`after ${after} the focus is in ${await focusedRegion(page)}, not the ${expected}`);
+    const region = await focusedRegion(page);
+    const sheet = region === "sheet" ? ` (${await ui.eval(`document.activeElement.closest("section.sheet")?.className`)})` : "";
+    throw new Error(`after ${after} the focus is in ${region}${sheet}, not the ${expected}`);
   });
 
 export const f6CyclesRegions = check("F6 and Shift+F6 move the focus between the address bar, the tab list and the page", async () => {
@@ -64,6 +66,10 @@ export const f6CyclesRegions = check("F6 and Shift+F6 move the focus between the
   topBar = null;
   const page = await openPage("/one.html", "Fixture One");
   try {
+    // An open sheet is a region F6 visits too: close one an earlier check left open
+    // (in a full run, the downloads sheet).
+    await ui.eval(`document.querySelector("section.sheet:not(.closing) > header > button:last-child")?.click()`);
+    await waitFor("no sheet open", () => ui.eval(`!document.querySelector("section.sheet:not(.closing)")`), 3000);
     await focusPage(page);
     keyboard.press("F6");
     await expectRegion(page, "address_bar", "F6 in the page");
@@ -145,10 +151,17 @@ export const tabListArrows = check("the tab list is driven with the arrow keys, 
       const group = (await uiState()).tabs.find((t) => t.id === oneId)?.group;
       return group != null && !groupsBefore.has(group) ? group : null;
     });
-    await command({ cmd: "move_tab", id: twoId, before: null, workspace: null, group: g });
+    // Next to the first tab (tabs open next to their opener, not always at the list's
+    // end), then the first before it again: the folder holds one, then two.
+    await command({ cmd: "move_tab", id: twoId, before: oneId, workspace: null, group: g });
+    await waitFor("the second tab in the group", async () => (await uiState()).tabs.find((t) => t.id === twoId)?.group === g);
+    await command({ cmd: "move_tab", id: oneId, before: twoId, workspace: null, group: g });
+    let members = [];
     await waitFor("both tabs in the group", async () => {
-      const members = (await uiState()).tabs.filter((t) => t.group === g).map((t) => t.id);
+      members = (await uiState()).tabs.filter((t) => t.group === g).map((t) => t.id);
       return members.length === 2 && members.includes(oneId) && members.includes(twoId);
+    }).catch(() => {
+      throw new Error(`group ${g} holds tabs ${JSON.stringify(members)}, not ${oneId} and ${twoId}`);
     });
     await waitFor("the folder row drawn", () => ui.eval(`!!document.querySelector('.group-header[data-group="${g}"]')`));
     const collapsed = async () => (await uiState()).groups.find((x) => x.id === g)?.collapsed;
