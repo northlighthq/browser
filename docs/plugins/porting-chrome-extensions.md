@@ -1,10 +1,13 @@
 # Plugins: porting Chrome extensions
 
-Status: proposed design. Decision record: `docs/adr/0024-no-chrome-extension-runtime.md`.
+Status: proposed design. Decision record: `docs/adr/0058-chrome-extensions-and-the-web-store.md`
+(which supersedes ADR 0024 and records which `chrome.*` features 20 popular extensions
+need).
 
 The browser runs no Chrome extensions (`.crx`, Manifest V3 or V2). Authors port them to
 the plugin API with this guide and the `devkit port` tool, which analyses an extension
-and scaffolds a plugin.
+and scaffolds a plugin. On the Chrome Web Store the browser turns the install buttons off
+and says that extensions cannot be installed.
 
 ## 1. What changes for an extension author
 
