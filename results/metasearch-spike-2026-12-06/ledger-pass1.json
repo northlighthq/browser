@@ -1,0 +1,783 @@
+{
+ "dry": false,
+ "pass": 1,
+ "choice": {},
+ "perGroupCumulative": {
+  "mojeek": 6,
+  "brave": 6,
+  "duckduckgo": 8,
+  "wikipedia": 6,
+  "marginalia": 6,
+  "mwmbl": 6,
+  "startpage": 6,
+  "qwant": 4,
+  "yandex": 2,
+  "ecosia": 2
+ },
+ "perGroupThisPass": {
+  "mojeek": 6,
+  "brave": 6,
+  "duckduckgo": 8,
+  "wikipedia": 6,
+  "marginalia": 6,
+  "mwmbl": 6,
+  "startpage": 6,
+  "qwant": 4,
+  "yandex": 2,
+  "ecosia": 2
+ },
+ "jobs": [
+  {
+   "id": "echo-fetch-B",
+   "engine": "echo",
+   "kind": "echo",
+   "url": "http://127.0.0.1:<port>/echo-fetch-B",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 3500
+  },
+  {
+   "id": "echo-fetch-A",
+   "engine": "echo",
+   "kind": "echo",
+   "url": "http://127.0.0.1:<port>/echo-fetch-A",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 3000
+  },
+  {
+   "id": "p1-mojeek-web-q00-A",
+   "engine": "mojeek",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://www.mojeek.com/search?q=rust%20programming%20language",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 6302
+  },
+  {
+   "id": "p1-mojeek-web-q01-B",
+   "engine": "mojeek",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://www.mojeek.com/search?q=eiffel%20tower%20height",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 25902
+  },
+  {
+   "id": "p1-mojeek-web-q02-A",
+   "engine": "mojeek",
+   "kind": "web",
+   "qi": 2,
+   "set": "A",
+   "url": "https://www.mojeek.com/search?q=python%20list%20comprehension",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 43706
+  },
+  {
+   "id": "p1-mojeek-web-q03-B",
+   "engine": "mojeek",
+   "kind": "web",
+   "qi": 3,
+   "set": "B",
+   "url": "https://www.mojeek.com/search?q=cgroup%20v2%20memory.reclaim",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 62161
+  },
+  {
+   "id": "p1-mojeek-web-q04-A",
+   "engine": "mojeek",
+   "kind": "web",
+   "qi": 4,
+   "set": "A",
+   "url": "https://www.mojeek.com/search?q=firefox%20download",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 79346
+  },
+  {
+   "id": "p1-mojeek-web-q05-B",
+   "engine": "mojeek",
+   "kind": "web",
+   "qi": 5,
+   "set": "B",
+   "url": "https://www.mojeek.com/search?q=photosynthesis",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 98272
+  },
+  {
+   "id": "p1-brave-web-q00-A",
+   "engine": "brave",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://search.brave.com/search?q=rust%20programming%20language&source=web",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 8762
+  },
+  {
+   "id": "p1-brave-web-q01-B",
+   "engine": "brave",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://search.brave.com/search?q=eiffel%20tower%20height&source=web",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 27016
+  },
+  {
+   "id": "p1-brave-web-q02-A",
+   "engine": "brave",
+   "kind": "web",
+   "qi": 2,
+   "set": "A",
+   "url": "https://search.brave.com/search?q=python%20list%20comprehension&source=web",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 43587
+  },
+  {
+   "id": "p1-brave-web-q03-B",
+   "engine": "brave",
+   "kind": "web",
+   "qi": 3,
+   "set": "B",
+   "url": "https://search.brave.com/search?q=cgroup%20v2%20memory.reclaim&source=web",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 61496
+  },
+  {
+   "id": "p1-brave-web-q04-A",
+   "engine": "brave",
+   "kind": "web",
+   "qi": 4,
+   "set": "A",
+   "url": "https://search.brave.com/search?q=firefox%20download&source=web",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 80473
+  },
+  {
+   "id": "p1-brave-web-q05-B",
+   "engine": "brave",
+   "kind": "web",
+   "qi": 5,
+   "set": "B",
+   "url": "https://search.brave.com/search?q=photosynthesis&source=web",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 97637
+  },
+  {
+   "id": "p1-ddg-html-web-q00-A",
+   "engine": "ddg-html",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://html.duckduckgo.com/html/?q=rust%20programming%20language",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 8423
+  },
+  {
+   "id": "p1-ddg-html-web-q01-B",
+   "engine": "ddg-html",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://html.duckduckgo.com/html/?q=eiffel%20tower%20height",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 27012
+  },
+  {
+   "id": "p1-ddg-html-web-q02-A",
+   "engine": "ddg-html",
+   "kind": "web",
+   "qi": 2,
+   "set": "A",
+   "url": "https://html.duckduckgo.com/html/?q=python%20list%20comprehension",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 44272
+  },
+  {
+   "id": "p1-ddg-html-web-q03-B",
+   "engine": "ddg-html",
+   "kind": "web",
+   "qi": 3,
+   "set": "B",
+   "url": "https://html.duckduckgo.com/html/?q=cgroup%20v2%20memory.reclaim",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 62053
+  },
+  {
+   "id": "p1-ddg-html-web-q04-A",
+   "engine": "ddg-html",
+   "kind": "web",
+   "qi": 4,
+   "set": "A",
+   "url": "https://html.duckduckgo.com/html/?q=firefox%20download",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 81286
+  },
+  {
+   "id": "p1-ddg-html-web-q05-B",
+   "engine": "ddg-html",
+   "kind": "web",
+   "qi": 5,
+   "set": "B",
+   "url": "https://html.duckduckgo.com/html/?q=photosynthesis",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 97520
+  },
+  {
+   "id": "p1-ddg-lite-web-q00-A",
+   "engine": "ddg-lite",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://lite.duckduckgo.com/lite/?q=rust%20programming%20language",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 18891
+  },
+  {
+   "id": "p1-ddg-lite-web-q01-B",
+   "engine": "ddg-lite",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://lite.duckduckgo.com/lite/?q=eiffel%20tower%20height",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 35794
+  },
+  {
+   "id": "p1-wikipedia-web-q00-A",
+   "engine": "wikipedia",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=rust%20programming%20language&srlimit=10&srprop=snippet&format=json&formatversion=2&utf8=1",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 9592
+  },
+  {
+   "id": "p1-wikipedia-web-q01-B",
+   "engine": "wikipedia",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=eiffel%20tower%20height&srlimit=10&srprop=snippet&format=json&formatversion=2&utf8=1",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 28326
+  },
+  {
+   "id": "p1-wikipedia-web-q02-A",
+   "engine": "wikipedia",
+   "kind": "web",
+   "qi": 2,
+   "set": "A",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=python%20list%20comprehension&srlimit=10&srprop=snippet&format=json&formatversion=2&utf8=1",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 45510
+  },
+  {
+   "id": "p1-wikipedia-web-q03-B",
+   "engine": "wikipedia",
+   "kind": "web",
+   "qi": 3,
+   "set": "B",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=cgroup%20v2%20memory.reclaim&srlimit=10&srprop=snippet&format=json&formatversion=2&utf8=1",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 63759
+  },
+  {
+   "id": "p1-wikipedia-web-q04-A",
+   "engine": "wikipedia",
+   "kind": "web",
+   "qi": 4,
+   "set": "A",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=firefox%20download&srlimit=10&srprop=snippet&format=json&formatversion=2&utf8=1",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 81968
+  },
+  {
+   "id": "p1-wikipedia-web-q05-B",
+   "engine": "wikipedia",
+   "kind": "web",
+   "qi": 5,
+   "set": "B",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=photosynthesis&srlimit=10&srprop=snippet&format=json&formatversion=2&utf8=1",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 100142
+  },
+  {
+   "id": "p1-marginalia-web-q00-A",
+   "engine": "marginalia",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://api.marginalia.nu/public/search/rust%20programming%20language?count=10",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 9562
+  },
+  {
+   "id": "p1-marginalia-web-q01-B",
+   "engine": "marginalia",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://api.marginalia.nu/public/search/eiffel%20tower%20height?count=10",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 28795
+  },
+  {
+   "id": "p1-marginalia-web-q02-A",
+   "engine": "marginalia",
+   "kind": "web",
+   "qi": 2,
+   "set": "A",
+   "url": "https://api.marginalia.nu/public/search/python%20list%20comprehension?count=10",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 45622
+  },
+  {
+   "id": "p1-marginalia-web-q03-B",
+   "engine": "marginalia",
+   "kind": "web",
+   "qi": 3,
+   "set": "B",
+   "url": "https://api.marginalia.nu/public/search/cgroup%20v2%20memory.reclaim?count=10",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 64219
+  },
+  {
+   "id": "p1-marginalia-web-q04-A",
+   "engine": "marginalia",
+   "kind": "web",
+   "qi": 4,
+   "set": "A",
+   "url": "https://api.marginalia.nu/public/search/firefox%20download?count=10",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 82989
+  },
+  {
+   "id": "p1-marginalia-web-q05-B",
+   "engine": "marginalia",
+   "kind": "web",
+   "qi": 5,
+   "set": "B",
+   "url": "https://api.marginalia.nu/public/search/photosynthesis?count=10",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 100486
+  },
+  {
+   "id": "p1-mwmbl-web-q00-A",
+   "engine": "mwmbl",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://api.mwmbl.org/api/v1/search/?s=rust%20programming%20language",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 12656
+  },
+  {
+   "id": "p1-mwmbl-web-q01-B",
+   "engine": "mwmbl",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://api.mwmbl.org/api/v1/search/?s=eiffel%20tower%20height",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 30074
+  },
+  {
+   "id": "p1-mwmbl-web-q02-A",
+   "engine": "mwmbl",
+   "kind": "web",
+   "qi": 2,
+   "set": "A",
+   "url": "https://api.mwmbl.org/api/v1/search/?s=python%20list%20comprehension",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 47539
+  },
+  {
+   "id": "p1-mwmbl-web-q03-B",
+   "engine": "mwmbl",
+   "kind": "web",
+   "qi": 3,
+   "set": "B",
+   "url": "https://api.mwmbl.org/api/v1/search/?s=cgroup%20v2%20memory.reclaim",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 65250
+  },
+  {
+   "id": "p1-mwmbl-web-q04-A",
+   "engine": "mwmbl",
+   "kind": "web",
+   "qi": 4,
+   "set": "A",
+   "url": "https://api.mwmbl.org/api/v1/search/?s=firefox%20download",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 83377
+  },
+  {
+   "id": "p1-mwmbl-web-q05-B",
+   "engine": "mwmbl",
+   "kind": "web",
+   "qi": 5,
+   "set": "B",
+   "url": "https://api.mwmbl.org/api/v1/search/?s=photosynthesis",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 101674
+  },
+  {
+   "id": "p1-startpage-web-q00-A",
+   "engine": "startpage",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://www.startpage.com/sp/search?query=rust%20programming%20language",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 11216
+  },
+  {
+   "id": "p1-startpage-web-q01-B",
+   "engine": "startpage",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://www.startpage.com/sp/search?query=eiffel%20tower%20height",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 31018
+  },
+  {
+   "id": "p1-startpage-web-q02-A",
+   "engine": "startpage",
+   "kind": "web",
+   "qi": 2,
+   "set": "A",
+   "url": "https://www.startpage.com/sp/search?query=python%20list%20comprehension",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 48289
+  },
+  {
+   "id": "p1-startpage-web-q03-B",
+   "engine": "startpage",
+   "kind": "web",
+   "qi": 3,
+   "set": "B",
+   "url": "https://www.startpage.com/sp/search?query=cgroup%20v2%20memory.reclaim",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 65320
+  },
+  {
+   "id": "p1-startpage-web-q04-A",
+   "engine": "startpage",
+   "kind": "web",
+   "qi": 4,
+   "set": "A",
+   "url": "https://www.startpage.com/sp/search?query=firefox%20download",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 85028
+  },
+  {
+   "id": "p1-startpage-web-q05-B",
+   "engine": "startpage",
+   "kind": "web",
+   "qi": 5,
+   "set": "B",
+   "url": "https://www.startpage.com/sp/search?query=photosynthesis",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 102282
+  },
+  {
+   "id": "p1-qwant-api-web-q00-A",
+   "engine": "qwant-api",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://api.qwant.com/v3/search/web?q=rust%20programming%20language&count=10&locale=en_US&offset=0&device=desktop&safesearch=1",
+   "accept": "application/json",
+   "headers": {},
+   "at_ms": 11645
+  },
+  {
+   "id": "p1-qwant-api-web-q01-B",
+   "engine": "qwant-api",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://api.qwant.com/v3/search/web?q=eiffel%20tower%20height&count=10&locale=en_US&offset=0&device=desktop&safesearch=1",
+   "accept": "application/json",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 30103
+  },
+  {
+   "id": "p1-qwant-lite-web-q00-A",
+   "engine": "qwant-lite",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://lite.qwant.com/?q=rust%20programming%20language",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 22628
+  },
+  {
+   "id": "p1-qwant-lite-web-q01-B",
+   "engine": "qwant-lite",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://lite.qwant.com/?q=eiffel%20tower%20height",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 41286
+  },
+  {
+   "id": "p1-yandex-web-q00-A",
+   "engine": "yandex",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://yandex.com/search/?text=rust%20programming%20language",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 15158
+  },
+  {
+   "id": "p1-yandex-web-q01-B",
+   "engine": "yandex",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://yandex.com/search/?text=eiffel%20tower%20height",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 33129
+  },
+  {
+   "id": "p1-ecosia-web-q00-A",
+   "engine": "ecosia",
+   "kind": "web",
+   "qi": 0,
+   "set": "A",
+   "url": "https://www.ecosia.org/search?q=rust%20programming%20language",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {},
+   "at_ms": 15644
+  },
+  {
+   "id": "p1-ecosia-web-q01-B",
+   "engine": "ecosia",
+   "kind": "web",
+   "qi": 1,
+   "set": "B",
+   "url": "https://www.ecosia.org/search?q=eiffel%20tower%20height",
+   "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+   "headers": {
+    "sec-ch-ua": "\"Not.A/Brand\";v=\"24\", \"Chromium\";v=\"158\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-ch-ua-platform": "\"Linux\"",
+    "Sec-GPC": "1",
+    "Upgrade-Insecure-Requests": "1"
+   },
+   "at_ms": 32556
+  }
+ ]
+}
