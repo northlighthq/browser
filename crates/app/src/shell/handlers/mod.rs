@@ -24,7 +24,7 @@ pub(super) use context_menu::*;
 use display::*;
 pub(super) use download::*;
 // Pop-up windows choose files as tabs do (`popup_windows`).
-pub(super) use file_dialog::PortalDialogHandler;
+pub(super) use file_dialog::{Chooser, PortalDialogHandler, ask_system_chooser};
 pub(super) use find::*;
 use jsdialog::*;
 pub(super) use keyboard::*;

@@ -1,8 +1,11 @@
 // File choosers: `<input type=file>` and the file system pickers ask the desktop portal
 // on the test's own bus (lib/portal.mjs), never the desktop's.
 //
-// Order: anywhere. Each check opens /files.html in a tab of its own and closes it, and
-// dismisses the notice it causes. "files chosen in the portal reach the page" starts
+// Order: anywhere. Each check opens /files.html (or /upload.html) in a tab of its own
+// and closes it, and dismisses the notice it causes. The upload menu is the default;
+// the checks of the system's chooser set it and put the menu back, except "a file
+// picked just before exit". "the upload menu offers this session's last downloads"
+// downloads files of its own. "files chosen in the portal reach the page" starts
 // the fake portal, which needs dbus-daemon and Python's GObject bindings; without them
 // it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it. "a file picked just
 // before exit" runs right before the browser exits (shutdown.mjs then reads the profile).
@@ -10,10 +13,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { origin, privateToken } from "../lib/fixtures.mjs";
-import { Session, Skipped, check, command, sleep, targets, uiState, waitFor, noticeMatching, dismissNotices } from "../lib/harness.mjs";
-import { nativeKeyboard } from "../lib/keyboard.mjs";
+import { certProblem, origin, privateToken, secure, uploadHost, uploadLog } from "../lib/fixtures.mjs";
+import { Session, Skipped, check, command, display, downloads, findProgram, sleep, surf, targets, ui, uiState, waitFor, noticeMatching, dismissNotices } from "../lib/harness.mjs";
+import { leftClick, press } from "../lib/input.mjs";
+import { nativeClickWindow, nativeKeyboard } from "../lib/keyboard.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
+import { drawnMenu } from "../lib/surface.mjs";
 
 /**
  * Opens the fixture page in a new tab, private with `privateTab`; returns its session
@@ -55,6 +60,7 @@ async function choose(s, id) {
 }
 
 export const noPortalNotice = check("a file chooser without a portal is cancelled and the UI says what is missing", async () => {
+  await useChooser("system");
   const { s, close } = await openFiles();
   try {
     const event = await choose(s, "one");
@@ -66,6 +72,7 @@ export const noPortalNotice = check("a file chooser without a portal is cancelle
   } finally {
     await close();
     await dismissNotices({ topic: "files" });
+    await useChooser("menu");
   }
 });
 
@@ -86,6 +93,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
   const saved = join(dir, "saved.txt");
   // As GLib writes file URIs: every byte outside the unreserved set percent-encoded.
   const uri = (path) => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+  await useChooser("system");
   const { s, close } = await openFiles();
   const lastRequest = () => fake.requests[fake.requests.length - 1];
   try {
@@ -189,11 +197,29 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     if (save.method !== "SaveFile" || save.options.current_name !== "report.txt") {
       throw new Error(`saving was asked as ${JSON.stringify(save)}`);
     }
+
+    // With the upload menu, "From your computer…" asks the portal as the system's
+    // chooser does; saving still asks the portal at once.
+    await useChooser("menu");
+    answerWith(answers, { response: 0, uris: [uri(picked)] });
+    const requested = fake.requests.length;
+    const before = await s.eval("window.events.length");
+    await s.eval(`(() => { const e = document.getElementById("one"); e.focus(); e.click(); return true; })()`, true);
+    await waitFor("upload menu", () => drawnMenu(UPLOAD_MENU));
+    if (fake.requests.length !== requested) throw new Error("the portal was asked before the menu's item was chosen");
+    await sleep(450);
+    await clickUpload('[data-upload="computer"]');
+    event = await pageEvent(s, before);
+    if (event !== "one:change:picked file ü.txt=picked content") throw new Error(`From your computer: the page got ${event}`);
+    if (lastRequest().method !== "OpenFile" || !JSON.stringify(lastRequest().options.filters).includes('[0,"*.[tT][xX][tT]"]')) {
+      throw new Error(`From your computer asked ${JSON.stringify(lastRequest())}`);
+    }
   } finally {
     fake.stop();
     await close();
     await dismissNotices({ topic: "files" });
     rmSync(dir, { recursive: true, force: true });
+    await useChooser("menu");
   }
 });
 
@@ -213,6 +239,8 @@ export const pickedBeforeExit = check("a file picked just before exit reaches th
     throw new Skipped(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
   }
   const picked = join(dir, "picked.txt");
+  // Left set: the browser exits after this check.
+  await useChooser("system");
   const { s, close } = await openFiles();
   try {
     writeFileSync(picked, "picked content");
@@ -224,5 +252,269 @@ export const pickedBeforeExit = check("a file picked just before exit reaches th
     fake.stop();
     await close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The upload menu (shell/upload_menu.rs): what a page's request for files shows by
+// default. The checks above set the system's chooser and put the menu back.
+
+const UPLOAD_MENU = ".upload-layer .upload-menu.placed:not(.closing)";
+
+/** Sets what a page's request for files shows: "menu" or "system". */
+async function useChooser(chooser) {
+  await command({ cmd: "set_file_chooser", chooser });
+  await waitFor(`file chooser ${chooser}`, async () => (await uiState()).settings.fileChooser === chooser);
+}
+
+/** Opens the upload fixture in a new tab (private with `privateTab`). */
+async function openUpload(privateTab = false) {
+  const page = `${origin}/${privateTab ? "upload-private" : "upload"}.html`;
+  if (privateTab) {
+    await command({ cmd: "new_private_tab" });
+    await waitFor("private tab", async () => {
+      const state = await uiState();
+      return state.tabs.find((t) => t.id === state.active)?.session.kind === "private";
+    });
+    await command({ cmd: "navigate", input: page });
+  } else {
+    await command({ cmd: "open_tab", url: page });
+  }
+  const target = await waitFor("upload page", async () => (await targets()).find((t) => t.url === page));
+  const s = new Session(target.webSocketDebuggerUrl);
+  await waitFor("page script", () => s.eval("Array.isArray(window.events)"));
+  const close = async () => {
+    s.close();
+    const tab = (await uiState()).tabs.find((t) => t.url === page);
+    if (tab) await command({ cmd: "close_tab", id: tab.id });
+  };
+  return { s, close };
+}
+
+/**
+ * Focuses input `id` and clicks it with a user gesture, as a click on it does; returns
+ * the menu as drawn, in window coordinates, once it took choices (`uploads::ARMING_MS`),
+ * and the number of events before.
+ */
+async function askFiles(s, id) {
+  const before = await s.eval("window.events.length");
+  await s.eval(`(() => { const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.click(); return true; })()`, true);
+  const drawn = await waitFor(`upload menu for ${id}`, () => drawnMenu(UPLOAD_MENU));
+  await sleep(450);
+  return { drawn, before };
+}
+
+/** The page's next event after `before`. */
+const pageEvent = (s, before) =>
+  waitFor("the page's answer", async () => {
+    const events = await s.eval("window.events");
+    return events.length > before && events[events.length - 1];
+  });
+
+/** The open menu's contents as the browser sent them (read on the UI page). */
+const uploadMenuSent = () => ui.eval("globalThis.uploadMenu ?? null");
+
+/** Clicks the item of the drawn menu matching `selector`, with mouse input. */
+async function clickUpload(selector) {
+  const at = await surf.call((selector) => {
+    const e = document.querySelector(selector);
+    if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, `${UPLOAD_MENU} ${selector}`);
+  if (!at) throw new Error(`no ${selector} in the upload menu`);
+  await leftClick(surf, at);
+}
+
+/** Types `text` into the menu's link field and presses Enter. */
+async function fetchLink(text) {
+  await waitFor("link field", () => surf.eval(`!!document.querySelector(".upload-link-field:not(:disabled)")`));
+  await surf.eval(`(() => { const f = document.querySelector(".upload-link-field"); f.value = ""; f.focus(); return true; })()`);
+  await surf.send("Input.insertText", { text });
+  for (const type of ["keyDown", "keyUp"]) {
+    await surf.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined });
+  }
+}
+
+/** The menu closed and the surface is put away. */
+const uploadMenuGone = () => waitFor("upload menu closed", async () => (await uploadMenuSent()) === null && !(await drawnMenu(UPLOAD_MENU)));
+
+export const uploadMenuAnchored = check("a page's request for files shows the upload menu below the element that asked; Escape, a tab switch and a click elsewhere cancel it", async () => {
+  if ((await uiState()).settings.fileChooser !== "menu") throw new Error("the upload menu is not the default");
+  const { s, close } = await openUpload();
+  try {
+    const top = await askFiles(s, "top");
+    const items = await surf.eval(`[...document.querySelectorAll("${UPLOAD_MENU} [role=menuitem]")].map((e) => e.textContent.trim())`);
+    if (items[0] !== "From your computer…" || items[1] !== "From a link…") throw new Error(`the menu offers ${JSON.stringify(items)}`);
+    const sent = await uploadMenuSent();
+    if (JSON.stringify([...sent.body.accept].sort()) !== '[".txt","image/png"]' || sent.body.multiple) throw new Error(`the menu was sent ${JSON.stringify(sent.body)}`);
+    if (sent.body.remote.length !== 0) throw new Error("remote storage is offered without a connection");
+    // The keyboard is in the menu, on its first item; Down moves on.
+    const focused = () => surf.eval(`document.activeElement?.dataset?.upload ?? null`);
+    await waitFor("first item focused", async () => (await focused()) === "computer");
+    await press(surf, "ArrowDown");
+    if ((await focused()) !== "link") throw new Error("Down did not move to the next item");
+    // Escape: the page hears a cancel, and the keyboard goes back to it.
+    await press(surf, "Escape");
+    if ((await pageEvent(s, top.before)) !== "top:cancel") throw new Error("Escape did not cancel the request");
+    await uploadMenuGone();
+
+    // Below the other input: the menu moves with the element that asked.
+    const low = await askFiles(s, "low");
+    const shift = await s.eval(`document.getElementById("low").getBoundingClientRect().top - document.getElementById("top").getBoundingClientRect().top`);
+    const moved = low.drawn.top - top.drawn.top;
+    if (Math.abs(moved - shift) > 2 || Math.abs(low.drawn.left - top.drawn.left) > 2) {
+      throw new Error(`the inputs are ${shift} px apart, the menus ${moved} px (left ${top.drawn.left} and ${low.drawn.left})`);
+    }
+    const input = await s.eval(`(() => { const r = document.getElementById("low").getBoundingClientRect(); return [r.top, r.bottom]; })()`);
+    if (low.drawn.top <= top.drawn.top + (input[1] - input[0])) throw new Error("the menu covers the input it hangs from");
+    // A tab switch cancels it.
+    const pageTab = (await uiState()).active;
+    await command({ cmd: "open_tab", url: `${origin}/two.html` });
+    if ((await pageEvent(s, low.before)) !== "low:cancel") throw new Error("a tab switch did not cancel the request");
+    await uploadMenuGone();
+    const other = (await uiState()).active;
+    await command({ cmd: "activate", id: pageTab, focus: true });
+    await command({ cmd: "close_tab", id: other });
+    await waitFor("page tab active", async () => (await uiState()).active === pageTab);
+
+    // A click on the page (the real mouse: only it moves the focus) cancels it, and the
+    // input asks again afterwards.
+    if (display && findProgram("xdotool")) {
+      const again = await askFiles(s, "top");
+      await nativeClickWindow({ x: again.drawn.right + 200, y: again.drawn.bottom + 120 });
+      if ((await pageEvent(s, again.before)) !== "top:cancel") throw new Error("a click on the page did not cancel the request");
+      await uploadMenuGone();
+    }
+    const last = await askFiles(s, "top");
+    await press(surf, "Escape");
+    if ((await pageEvent(s, last.before)) !== "top:cancel") throw new Error("the input did not ask again");
+    await uploadMenuGone();
+  } finally {
+    await close();
+  }
+});
+
+export const uploadMenuLink = check("From a link hands the page the file under the server's name and type, without cookies; http, the local network, redirects out of them, large files and other types are refused", async () => {
+  if (!secure) throw new Skipped(certProblem);
+  const { s, close } = await openUpload();
+  try {
+    // A cookie for the link's host, set by a page of it.
+    await command({ cmd: "open_tab", url: `https://${uploadHost}/upload/set-cookie` });
+    await waitFor("cookie page", async () => (await targets()).some((t) => t.url === `https://${uploadHost}/upload/set-cookie`));
+    await command({ cmd: "close_tab", id: (await uiState()).active });
+    const tab = (await uiState()).tabs.find((t) => t.url === `${origin}/upload.html`);
+    await command({ cmd: "activate", id: tab.id, focus: true });
+
+    const { before } = await askFiles(s, "top");
+    await clickUpload('[data-upload="link"]');
+    const failure = async (link, words) => {
+      await fetchLink(link);
+      const state = await waitFor(`refusal of ${link}`, async () => {
+        const m = await uploadMenuSent();
+        return m?.body.link.state === "failed" ? m.body.link : null;
+      });
+      if (!state.error.includes(words)) throw new Error(`${link}: "${state.error}" lacks "${words}"`);
+      const shown = await surf.eval(`document.querySelector(".upload-error")?.textContent ?? ""`);
+      if (shown !== state.error) throw new Error(`the menu shows "${shown}" for "${state.error}"`);
+      // The address never comes back to the page or the UI.
+      if (JSON.stringify(await uploadMenuSent()).includes("/upload/")) throw new Error("the menu was sent the link's path");
+    };
+    await failure(`http://${uploadHost}/upload/report`, "Only https");
+    await failure(`https://127.0.0.1:${new URL(secure).port}/upload/report`, "local network");
+    await failure(`https://${uploadHost}/upload/to-http`, "Only https");
+    await failure(`https://${uploadHost}/upload/to-local`, "local network");
+    await failure(`https://${uploadHost}/upload/huge`, "larger than");
+    await failure(`https://${uploadHost}/upload/archive`, "accepts only");
+    await failure(`https://${uploadHost}/upload/missing`, "error 404");
+    if ((await s.eval("window.events.length")) !== before) throw new Error("a refused link gave the page an answer");
+
+    // Through a redirect, with the server's name.
+    uploadLog.length = 0;
+    await fetchLink(`https://${uploadHost}/upload/redirect`);
+    const event = await pageEvent(s, before);
+    if (event !== "top:change:linked report.txt(text/plain)=linked content") throw new Error(`the page got ${event}`);
+    await uploadMenuGone();
+    const asked = uploadLog.map((r) => r.what).join(",");
+    if (asked !== "redirect,report") throw new Error(`the menu asked for ${asked}`);
+    for (const request of uploadLog) {
+      for (const header of ["cookie", "referer", "authorization"]) {
+        if (request.headers[header]) throw new Error(`the request for ${request.what} sent ${header}: ${request.headers[header]}`);
+      }
+    }
+
+    // Without a name, the type the page accepts gives the extension.
+    const second = await askFiles(s, "top");
+    await clickUpload('[data-upload="link"]');
+    await fetchLink(`https://${uploadHost}/upload/photo`);
+    const photo = await pageEvent(s, second.before);
+    if (photo !== "top:change:photo.png(image/png)=png bytes") throw new Error(`the page got ${photo}`);
+    await uploadMenuGone();
+  } finally {
+    await close();
+  }
+});
+
+export const uploadMenuRecent = check("the upload menu offers this session's last downloads that still exist and that the page accepts; private tabs see only their own", async () => {
+  const download = async (name) => {
+    await command({ cmd: "navigate", input: `${origin}/attachment?name=${encodeURIComponent(name)}` });
+    await waitFor(`${name} downloaded`, async () => (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
+  };
+  const { s, close } = await openUpload();
+  // The downloads start from a tab of their own, of the session they belong to.
+  await command({ cmd: "open_tab", url: `${origin}/two.html` });
+  for (const name of ["upload-notes.txt", "upload-archive.zip", "upload-gone.txt"]) await download(name);
+  rmSync(join(downloads, "upload-gone.txt"));
+  await command({ cmd: "close_tab", id: (await uiState()).active });
+  const tab = (await uiState()).tabs.find((t) => t.url === `${origin}/upload.html`);
+  await command({ cmd: "activate", id: tab.id, focus: true });
+  let priv;
+  try {
+    const { before } = await askFiles(s, "top");
+    const recent = await waitFor("recent downloads", async () => (await uploadMenuSent())?.body.recent ?? null);
+    if (!recent.includes("upload-notes.txt")) throw new Error(`the menu offers ${JSON.stringify(recent)}`);
+    for (const left of ["upload-archive.zip", "upload-gone.txt"]) {
+      if (recent.includes(left)) throw new Error(`the menu offers ${left}: ${JSON.stringify(recent)}`);
+    }
+    if (recent.length > 4) throw new Error(`the menu offers ${recent.length} downloads`);
+    const row = recent.indexOf("upload-notes.txt");
+    await clickUpload(`[data-upload="recent"]:nth-of-type(${row + 1})`);
+    const event = await pageEvent(s, before);
+    if (event !== "top:change:upload-notes.txt(text/plain)=#!/bin/sh\necho downloaded\n") throw new Error(`the page got ${JSON.stringify(event)}`);
+    await uploadMenuGone();
+
+    // A private tab: none of the normal downloads, then only its own.
+    priv = await openUpload(true);
+    let menu = await askFiles(priv.s, "low");
+    let offered = await waitFor("private recent downloads", async () => (await uploadMenuSent())?.body.recent ?? null);
+    if (offered.length !== 0) throw new Error(`a private tab is offered ${JSON.stringify(offered)}`);
+    if (await surf.eval(`!!document.querySelector("${UPLOAD_MENU} [data-upload=recent]")`)) throw new Error("an empty list is drawn");
+    await press(surf, "Escape");
+    await pageEvent(priv.s, menu.before);
+    await uploadMenuGone();
+    const privateTab = (await uiState()).active;
+    await command({ cmd: "navigate", input: `${origin}/attachment?name=upload-private.txt` });
+    await waitFor("private download", async () => (await uiState()).downloads.some((d) => d.name === "upload-private.txt" && d.state === "done"));
+    await command({ cmd: "navigate", input: `${origin}/upload-private.html` });
+    const reloaded = await waitFor("private upload page", async () => (await targets()).find((t) => t.url === `${origin}/upload-private.html`));
+    priv.s.close();
+    priv.s = new Session(reloaded.webSocketDebuggerUrl);
+    await waitFor("page script", () => priv.s.eval("Array.isArray(window.events)"));
+    menu = await askFiles(priv.s, "low");
+    offered = await waitFor("private recent downloads", async () => (await uploadMenuSent())?.body.recent ?? null);
+    if (JSON.stringify(offered) !== '["upload-private.txt"]') throw new Error(`the private tab is offered ${JSON.stringify(offered)}`);
+    await press(surf, "Escape");
+    await pageEvent(priv.s, menu.before);
+    await uploadMenuGone();
+    await command({ cmd: "close_tab", id: privateTab });
+    priv = null;
+    // And the normal tab is not offered the private download.
+    await command({ cmd: "activate", id: tab.id, focus: true });
+    const normal = await askFiles(s, "low");
+    offered = await waitFor("recent downloads", async () => (await uploadMenuSent())?.body.recent ?? null);
+    if (offered.includes("upload-private.txt")) throw new Error("a normal tab is offered a private tab's download");
+    await press(surf, "Escape");
+    await pageEvent(s, normal.before);
+    await uploadMenuGone();
+  } finally {
+    if (priv) await priv.close();
+    await close();
   }
 });

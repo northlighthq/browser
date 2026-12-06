@@ -150,6 +150,7 @@ mod prompt_queue;
 mod site_cards;
 mod site_permissions;
 mod sites;
+mod upload_menu;
 mod warnings;
 use external_links::*;
 use menu::*;
@@ -159,6 +160,7 @@ use site_cards::*;
 use site_permissions::*;
 pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use sites::*;
+use upload_menu::*;
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
@@ -396,6 +398,7 @@ pub fn open(
         s.site_permissions = take_loaded_site_permissions();
         s.onboarded = prefs.onboarded;
     });
+    sweep_uploads();
     // The first window, showing the first workspace. The dock's side and sizes are
     // validated by `Settings::sanitized`.
     let w = with_shell(|s| {

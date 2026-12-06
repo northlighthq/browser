@@ -32,6 +32,7 @@ pub(super) fn dismiss_menu(w: WindowId) {
     dismiss_card(w);
     plugin_widgets::dismiss_modal(w);
     passwords::page_changed();
+    dismiss_upload_menu(w);
 }
 
 /// The menu on screen, or the last one shown: choices are matched against it by

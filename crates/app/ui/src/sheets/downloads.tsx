@@ -121,7 +121,7 @@ function dragFile(e: DragEvent, item: DownloadEntry, el: HTMLElement) {
 }
 
 /** The symbol of a file's type, from its name. */
-const fileIcon = (name: string) => (FILE_TYPES.find(([type]) => type.test(name.toLowerCase()))?.[1] ?? (() => <FileIcon />))();
+export const fileIcon = (name: string) => (FILE_TYPES.find(([type]) => type.test(name.toLowerCase()))?.[1] ?? (() => <FileIcon />))();
 
 function Download(props: { item: DownloadEntry }) {
   const [confirming, setConfirming] = createSignal(false);

@@ -43,6 +43,11 @@ pub(in crate::shell) struct DownloadEntry {
     /// for a file the browser saved itself and for an address that is not `http(s)`.
     #[serde(skip)]
     pub(in crate::shell) origin: Option<String>,
+    /// The session of the tab it came from, decided when it was first seen; `None` for
+    /// a file the browser saved itself or a tab it did not know. The upload menu offers
+    /// a download only to tabs of the same session (`uploads::recent_downloads`).
+    #[serde(skip)]
+    pub(in crate::shell) session: Option<Session>,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -412,6 +417,7 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
         path: path.to_path_buf(),
         hidden,
         origin: None,
+        session: None,
     };
     with_shell(|s| s.downloads.push(entry));
     push_state();
@@ -720,6 +726,7 @@ wrap_download_handler! {
                 hidden: true,
                 origin: ipc::events::origin_of(&CefString::from(&item.url()).to_string())
                     .filter(|o| o.starts_with("https://") || o.starts_with("http://")),
+                session: None,
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);
             let started = entry.name.clone();
@@ -729,12 +736,14 @@ wrap_download_handler! {
                 Some(existing) => {
                     entry.warning = existing.warning.take();
                     entry.hidden = existing.hidden;
+                    entry.session = existing.session;
                     let hidden = entry.hidden;
                     (Some(std::mem::replace(existing, entry).state), hidden)
                 }
                 None => {
                     entry.warning = s.download_warnings.remove(&entry.id);
                     entry.hidden = tab.is_none_or(|tab| s.entries.get(&tab).is_none_or(|e| e.session.private_id().is_some()));
+                    entry.session = tab.and_then(|tab| s.entries.get(&tab)).map(|e| e.session);
                     let hidden = entry.hidden;
                     s.downloads.push(entry);
                     (None, hidden)
@@ -782,6 +791,7 @@ mod tests {
             path: std::path::PathBuf::from(format!("/home/someone/Downloads/file-{id}.zip")),
             hidden,
             origin: Some("https://files.example.org".to_string()),
+            session: Some(Session::Default),
         }
     }
 

@@ -222,6 +222,15 @@ pub(super) struct Shell {
     pub(super) next_probe_message: i32,
     /// Id of the next DevTools message lending files to a UI page (see `download_drag`).
     pub(super) next_lend_message: i32,
+    /// Id of the next DevTools message asking a page where its file input is (see
+    /// `upload_menu`).
+    pub(super) next_upload_message: i32,
+    /// Number of the next file the upload menu fetches from a link: its directory's name.
+    pub(super) next_upload_slot: u32,
+    /// The directories of files fetched from links that pages were given, by the
+    /// identifier of the tab's browser; removed when that browser closes (see
+    /// `upload_menu`).
+    pub(super) upload_dirs: HashMap<i32, Vec<std::path::PathBuf>>,
     /// The image being copied from a page, and the ids of the copies and of their
     /// DevTools messages (see `image_copy`).
     pub(super) image_copy: Option<ImageCopy>,
@@ -417,6 +426,8 @@ pub(super) struct WindowState {
     pub(super) card: Option<OpenCard>,
     /// Files of finished downloads on their way to the UI page (see `download_drag`).
     pub(super) lend: Option<Lend>,
+    /// The upload menu on screen, or the last one (see `upload_menu`).
+    pub(super) upload: Option<UploadMenu>,
     /// The escape chord was pressed and the UI page was asked for the lock card; the
     /// next card opened is marked as the escape chord's (`site_cards::escape`).
     pub(super) escape_pending: bool,

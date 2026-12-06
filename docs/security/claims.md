@@ -436,6 +436,18 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | The UI page is given read access only to finished downloads the browser lists, never to running or canceled ones or to a path the page names (it sends only the ids it already holds). | Verified | `shell::handlers::download::tests::only_finished_downloads_not_yet_held_are_lent_up_to_the_limit`; "a finished download's row drags its file" |
 | A finished download's row starts a drag that carries the file with its name and content. | Verified inside the browser; what another application or a page in a tab receives is UNVERIFIED (XTEST presses on Xvfb start no drag, DevTools' intercepted drag data lists no files; Wayland untested) | "a finished download's row drags its file" |
 
+## Upload menu (`crates/app/src/shell/upload_menu.rs`, `docs/adr/0061-upload-menu.md`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| A file fetched from a link for a page is asked for without the browser's cookies, a referrer or credentials, even for a host that set a cookie in a tab. | Verified | "From a link hands the page the file under the server's name and type, without cookies; ..." |
+| Only `https` links to public hosts are fetched, at the start and after each of at most five redirects: no `http`, no user name or password, no loopback, private, link-local or other non-public IP address in any notation, no `localhost`, single-label or `.local`, `.lan`, `.internal`, `.home.arpa` name. A public name that resolves to a private address is not covered. | Verified | `navigation::uploads::tests::only_https_links_with_a_host_and_no_credentials_are_fetched`, `links_to_this_computer_or_the_local_network_are_refused`, `redirects_must_stay_https_and_are_limited`; "From a link hands the page ..." (`http`, `127.0.0.1`, redirects to both) |
+| A fetched file larger than 100 MB, or of a type the page's `accept` list does not name, never reaches the page. | Verified (a server announcing more; a body that grows past the limit without announcing it is checked in the code, not by a test) | `files_larger_than_the_limit_are_refused`, `a_fetched_file_must_be_of_a_type_the_page_accepts`; "From a link hands the page ..." |
+| The menu offers only finished downloads of the tab's own session that still exist and that the page accepts: a private tab sees none of the normal downloads, and other tabs never see a private tab's. | Verified | `recent_downloads_are_the_newest_four_of_the_same_session_that_exist_and_are_accepted`; "the upload menu offers this session's last downloads ..." |
+| A choice in the menu hands over a file only once the menu has been on screen for 350 ms. | Verified for the rule; the rejection of an earlier click is not driven by a test | `a_choice_counts_only_once_the_menu_was_on_screen_long_enough` |
+| A page cannot place the menu outside its own tab, whatever its anchor answer says. | Verified | `the_menu_hangs_from_the_anchor_inside_the_tab_or_from_the_page_top`, `the_anchor_is_the_focused_elements_rectangle_or_nothing` |
+| Every request for files the menu takes is answered: Escape, a click elsewhere and a tab switch cancel it, and the input can ask again. | Verified (Escape, tab switch, a real click on the page on Xvfb) | "a page's request for files shows the upload menu below the element that asked; ..." |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

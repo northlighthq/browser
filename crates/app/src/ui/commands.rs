@@ -675,6 +675,17 @@ pub enum Command {
     LendDownloads {
         held: Vec<u32>,
     },
+    /// The user acted on upload menu `token`, which a page's request for files opened
+    /// (see `shell::upload_menu`).
+    UploadMenu {
+        token: u32,
+        action: UploadAction,
+    },
+    /// The size of upload menu `token` as the UI page drew it (DIP).
+    LayoutUploadMenu {
+        token: u32,
+        size: (i32, i32),
+    },
     /// Answers a page dialog or permission request; `text` is a `prompt()` reply. With
     /// `remember`, a permission request's answer is remembered for the site (see
     /// `security::permissions`).
@@ -1127,6 +1138,23 @@ impl<'de> Deserialize<'de> for SecretText {
         }
         Ok(SecretText(text))
     }
+}
+
+/// What the user did on the upload menu (`shell::upload_menu`).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum UploadAction {
+    /// "From your computer": the system's file chooser.
+    Computer,
+    /// One of the last downloads, by its row in the menu.
+    Recent { row: u32 },
+    /// "From a link": fetch `url` (as typed; the browser checks it).
+    Link { url: String },
+    /// Stop fetching the link; the menu stays.
+    StopLink,
+    /// Closed without a file; with `refocus` the page gets the keyboard back.
+    Cancel { refocus: bool },
 }
 
 /// What the user did on a password card.
@@ -1614,6 +1642,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::LendDownloads { .. } => {
             Silent("hands the UI page its own copies of finished downloads; nothing changes")
         }
+        Command::UploadMenu { .. } | Command::LayoutUploadMenu { .. } => Silent(
+            "which files a page is given, and from where, is never passed on; events never carry file names or paths",
+        ),
         Command::DeleteDownload { .. } => {
             Silent("deletes a file the user downloaded; events never carry file names or paths")
         }
@@ -2493,6 +2524,14 @@ mod tests {
             Command::OpenDownload { id: 1 },
             Command::DeleteDownload { id: 1 },
             Command::LendDownloads { held: vec![1] },
+            Command::UploadMenu {
+                token: 1,
+                action: UploadAction::Cancel { refocus: true },
+            },
+            Command::LayoutUploadMenu {
+                token: 1,
+                size: (320, 180),
+            },
             Command::AnswerPrompt {
                 id: 1,
                 accept: true,

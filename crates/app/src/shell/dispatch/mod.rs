@@ -351,6 +351,8 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::OpenDownload { id } => open_download(w, id),
         Command::DeleteDownload { id } => delete_download(id),
         Command::LendDownloads { held } => lend_downloads(w, &held),
+        Command::UploadMenu { token, action } => upload_menu_action(w, token, action),
+        Command::LayoutUploadMenu { token, size } => layout_upload_menu(w, token, size),
         Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {
             Some(dir) => show_directory(dir),
             None => Err("cannot show downloads: no download directory".to_string()),

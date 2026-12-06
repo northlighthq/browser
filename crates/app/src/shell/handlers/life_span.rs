@@ -153,6 +153,7 @@ wrap_life_span_handler! {
             if let Some(browser) = browser {
                 shield::reset_blocked(browser.identifier());
                 passwords::tab_browser_closed(browser.identifier());
+                upload_browser_closed(browser.identifier());
                 #[cfg(target_os = "linux")]
                 super::super::page_scripts::browser_closed(browser.identifier());
             }
