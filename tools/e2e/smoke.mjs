@@ -117,6 +117,8 @@ await runSuite([
   shield.scriptletsOffUntilChosen,
   shield.scriptletsRefuseWrongHash,
   shield.scriptletsRunFirst,
+  shield.scriptletsFirstLoad,
+  shield.scriptletsFirstLoadFollowsChoices,
   shield.scriptletsFollowShield,
   shield.shieldCard,
   sitecards.lockCardHttp,

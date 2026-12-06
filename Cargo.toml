@@ -40,6 +40,11 @@ serde_json = "1"
 # Brave's filter-list engine (MPL-2.0). Without the default `single-thread` feature the
 # engine is Send + Sync and can be queried from CEF's IO thread.
 adblock = { version = "0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation"] }
+# Deflate for the scriptlet index handed to every tab's renderers (`shield::scriptlets::
+# index`), and the zlib streams of the AppImage's squashfs image that the root-owned
+# updater reads; already in the lockfile through `flate2` (pure Rust, MIT OR Zlib OR
+# Apache-2.0).
+miniz_oxide = "0.9.1"
 # Small blocking HTTP client (with rustls) to download filter lists on a background thread.
 ureq = "3.5.2"
 # SHA-256 for certificate fingerprints; already built for ureq's TLS (rustls).
@@ -115,9 +120,6 @@ zbus = { version = "6.6.0", default-features = false, features = ["default-rt"] 
 # Text-format WebAssembly for the plugin host's tests only (Bytecode Alliance's
 # wasm-tools; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
 wat = "1.263.0"
-# zlib streams of the AppImage's squashfs image, read by the root-owned updater only;
-# already in Cargo.lock through flate2 (MIT OR Zlib OR Apache-2.0).
-miniz_oxide = "0.9.1"
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and
