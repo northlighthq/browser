@@ -24,6 +24,7 @@ use crate::input::menus::{
     self, Built, ContainerChoice, Context, Facts, MenuData, MenuItem, MenuTarget, Param,
     WorkspaceChoice,
 };
+use crate::input::regions::{self, Region};
 use crate::memory::governor::{self, Action, Policy, TabFacts};
 #[cfg(target_os = "linux")]
 use crate::memory::memstat::{self, Monitor};
@@ -156,6 +157,7 @@ use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
 mod chromium;
+mod focus_regions;
 #[cfg(target_os = "linux")]
 mod importer;
 mod inspector;
@@ -176,6 +178,7 @@ pub(crate) use sponsorblock::renderer_switch as sponsorblock_renderer_switch;
 mod suggestions;
 mod update_check;
 use chromium::*;
+use focus_regions::*;
 pub use installation::InstallLaunch;
 // Snapshots, export and import of the profile's state.
 mod backups;

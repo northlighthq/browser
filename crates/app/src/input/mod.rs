@@ -4,3 +4,4 @@ pub(crate) mod actions;
 pub(crate) mod keymap;
 pub(crate) mod menu_actions;
 pub(crate) mod menus;
+pub(crate) mod regions;

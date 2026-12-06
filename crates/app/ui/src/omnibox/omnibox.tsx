@@ -5,7 +5,7 @@
 import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { addressKind, addressParts, shownAddress } from "../app/address";
 import { send } from "../app/bridge";
-import { escapeRequest, focusAddress } from "../app/focus";
+import { escapeRequest, focusAddress, focusPage } from "../app/focus";
 import { SearchIcon } from "../components/icons";
 import { onPerform } from "../overlays/menu/actions";
 import { fieldMenuOpen } from "../overlays/menu/state";
@@ -219,6 +219,9 @@ export function Omnibox(props: { bar?: boolean }) {
               setEditing(false);
               clearSuggestions();
             } else if (e.key === "Escape") {
+              // The first Escape puts the address back; the next gives the page the
+              // focus, as nothing is left to undo.
+              if (!editing()) return focusPage();
               setEditing(false);
               clearSuggestions();
               address.select();

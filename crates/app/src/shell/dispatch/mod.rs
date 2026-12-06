@@ -339,6 +339,11 @@ pub(super) fn run(w: WindowId, command: Command) {
             focus_address_bar(w);
             Ok(())
         }
+        Command::CycleRegions {
+            forward,
+            current,
+            open,
+        } => cycle_regions(w, forward, current, open),
         Command::RunAction { action } => run_action(w, action),
         Command::Gesture { gesture, clipboard } => run_gesture(w, gesture, clipboard),
         Command::RecordShortcut { action } => record_shortcut(action),

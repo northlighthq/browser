@@ -39,6 +39,7 @@ import * as gestures from "./checks/gestures.mjs";
 import * as groups from "./checks/groups.mjs";
 import * as importer from "./checks/import.mjs";
 import * as install from "./checks/install.mjs";
+import * as keyboard from "./checks/keyboard.mjs";
 import * as layout from "./checks/layout.mjs";
 import * as marketplaces from "./checks/marketplaces.mjs";
 import * as menus from "./checks/menus.mjs";
@@ -291,6 +292,8 @@ await runSuite([
   focus.afterCardOverLoginField,
   focus.afterSettingsVault,
   focus.afterTpmCard,
+  keyboard.f6CyclesRegions,
+  keyboard.tabListArrows,
   // Plugin hosts exist on Linux only.
   ...(process.platform === "win32" ? [] : [
     plugins.nothingWithoutAGrant,

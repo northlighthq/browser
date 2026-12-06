@@ -358,6 +358,9 @@ pub(super) struct WindowState {
     pub(super) status: String,
     /// The settings cover the page area.
     pub(super) settings_open: bool,
+    /// The view that had the focus when F6 asked the UI page for its regions, until
+    /// it answers (see `focus_regions`).
+    pub(super) region_from: Option<FocusedView>,
     pub(super) active_workspace: WorkspaceId,
     /// Tab shown next to the active one in split view.
     pub(super) split: Option<TabId>,

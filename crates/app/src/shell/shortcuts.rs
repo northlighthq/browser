@@ -105,6 +105,8 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
             perform_in_ui(w, MenuAction::FindPrevious, None, None);
             Ok(())
         }
+        (actions::Action::FocusNextRegion, None) => ask_regions(w, true),
+        (actions::Action::FocusPreviousRegion, None) => ask_regions(w, false),
         (other, None) => Err(format!(
             "cannot run {other:?} without a gesture: it needs the clipboard"
         )),

@@ -12,6 +12,7 @@ import { bodyClass } from "./app/childdoc";
 import { mountDock } from "./layout/dock";
 import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
+import { focusRegion, reportRegions } from "./app/regions";
 import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
 import { notePress, onContextMenu, placeMenu } from "./overlays/menu/state";
@@ -123,6 +124,10 @@ subscribe((message) => {
     requestFind();
   } else if (message.type === "escape") {
     setEscapeRequest((n) => n + 1);
+  } else if (message.type === "regions") {
+    reportRegions(message.forward, message.interface);
+  } else if (message.type === "focus-region") {
+    focusRegion(message.region);
   } else {
     requestAddressFocus();
   }

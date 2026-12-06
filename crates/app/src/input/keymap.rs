@@ -323,7 +323,6 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::NextTab, VK_NEXT, CONTROL),
     (Action::PreviousTab, VK_PRIOR, CONTROL),
     (Action::Home, VK_HOME, ALT),
-    (Action::FocusAddressBar, VK_F6, 0),
     (Action::SelectTab1, VK_1, CONTROL),
     (Action::SelectTab2, VK_1 + 1, CONTROL),
     (Action::SelectTab3, VK_1 + 2, CONTROL),
@@ -341,6 +340,9 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::ToggleBookmark, VK_D, CONTROL),
     (Action::ToggleFullscreen, VK_F11, 0),
     (Action::SearchTabs, VK_A, CONTROL | SHIFT),
+    (Action::FocusNextRegion, VK_F6, 0),
+    (Action::FocusPreviousRegion, VK_F6, SHIFT),
+    (Action::FocusAddressBar, VK_D, ALT),
 ];
 
 /// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
@@ -401,7 +403,6 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::NextTab, VK_NEXT, CONTROL),
     (Action::PreviousTab, VK_PRIOR, CONTROL),
     (Action::Home, VK_HOME, ALT),
-    (Action::FocusAddressBar, VK_F6, 0),
     (Action::SelectTab1, VK_1, CONTROL),
     (Action::SelectTab2, VK_1 + 1, CONTROL),
     (Action::SelectTab3, VK_1 + 2, CONTROL),
@@ -421,6 +422,11 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::ToggleBookmark, VK_D, CONTROL),
     (Action::ToggleFullscreen, VK_F11, 0),
     (Action::SearchTabs, VK_A, CONTROL | SHIFT),
+    // As in other browsers: F6 from a page reaches the address bar first (`regions`),
+    // where F6 alone used to focus it, and Alt+D focuses it as Ctrl+L does.
+    (Action::FocusNextRegion, VK_F6, 0),
+    (Action::FocusPreviousRegion, VK_F6, SHIFT),
+    (Action::FocusAddressBar, VK_D, ALT),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -975,7 +981,12 @@ mod tests {
             (CONTROL, VK_NEXT) => Some(Command::NextTab),
             (CONTROL, VK_PRIOR) => Some(Command::PreviousTab),
             (ALT, VK_HOME) => Some(Command::Home),
-            (0, VK_F6) => Some(Command::FocusAddressBar),
+            // F6 focused the address bar until it moved the focus between the
+            // window's regions (`regions`), which it does without a single command:
+            // from a page, it still reaches the address bar first.
+            (0, VK_F6) => None,
+            // Added with keyboard navigation: Alt+D as in other browsers.
+            (ALT, VK_D) => Some(Command::FocusAddressBar),
             _ => None,
         }
     }
@@ -1116,6 +1127,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn f6_moves_between_regions_and_alt_d_focuses_the_address_bar() {
+        let keymap = Keymap::default();
+        let action = |key, mods| match keymap.lookup(Chord::new(key, mods)) {
+            Some(Target::Action(action)) => Some(action),
+            _ => None,
+        };
+        assert_eq!(action(VK_F6, 0), Some(Action::FocusNextRegion));
+        assert_eq!(action(VK_F6, SHIFT), Some(Action::FocusPreviousRegion));
+        assert_eq!(action(VK_D, ALT), Some(Action::FocusAddressBar));
+        assert_eq!(action(VK_L, CONTROL), Some(Action::FocusAddressBar));
+    }
+
+    #[test]
+    fn a_saved_f6_for_the_address_bar_keeps_it() {
+        // Saved when F6 focused the address bar: the user's binding wins and region
+        // cycling goes without F6, with a warning.
+        let saved = BTreeMap::from([(
+            "focus_address_bar".to_string(),
+            vec!["Ctrl+L".to_string(), "F6".to_string()],
+        )]);
+        let (keymap, warnings) = Keymap::restore(&saved);
+        assert_eq!(
+            keymap.lookup(chord("F6")),
+            Some(Target::Action(Action::FocusAddressBar))
+        );
+        assert_eq!(
+            keymap.chords(Action::FocusPreviousRegion),
+            vec![chord("Shift+F6")]
+        );
+        assert!(keymap.chords(Action::FocusNextRegion).is_empty());
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("focus_next_region"), "{warnings:?}");
     }
 
     #[test]

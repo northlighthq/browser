@@ -7,6 +7,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- F6 and Shift+F6 move the keyboard focus between the parts of the window: the address
+  bar, the tab list, an open sheet, the find bar, docked developer tools and the page.
+  From a page, F6 still reaches the address bar first. Alt+D focuses the address bar,
+  as Ctrl+L does. A shortcut a user already gave F6 keeps it.
+- The tab list works with the keyboard: the arrow keys, Home and End move between
+  pinned tabs, tabs and group headers, Enter shows the tab and gives its page the
+  focus, Space shows it and stays in the list, Left and Right fold and unfold a group,
+  and Shift+F10 or the menu key opens the focused tab's menu.
+- Escape gives the page the keyboard focus back from the tab list, the find bar (which
+  it closes) and the address bar once nothing is left to undo there.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.

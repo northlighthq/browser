@@ -408,13 +408,20 @@ wrap_keyboard_handler! {
                 return 1;
             }
             let chord = Chord::new(event.windows_key_code, event.modifiers);
-            let toggle = with_shell(|s| {
-                matches!(s.keymap.lookup(chord), Some(Target::Action(actions::Action::ToggleDevTools)))
+            // DevTools keep their own keys, but for closing them and leaving them with
+            // F6 (`focus_regions`).
+            let action = with_shell(|s| match s.keymap.lookup(chord) {
+                Some(Target::Action(
+                    action @ (actions::Action::ToggleDevTools
+                    | actions::Action::FocusNextRegion
+                    | actions::Action::FocusPreviousRegion),
+                )) => Some(action),
+                _ => None,
             });
-            if toggle {
-                post_action(w, actions::Action::ToggleDevTools);
+            if let Some(action) = action {
+                post_action(w, action);
             }
-            i32::from(toggle)
+            i32::from(action.is_some())
         }
     }
 }

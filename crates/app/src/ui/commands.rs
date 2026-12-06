@@ -4,6 +4,7 @@ use crate::developer::dock::DockSide;
 use crate::input::actions::Action;
 use crate::input::keymap::Gesture;
 use crate::input::menus::MenuTarget;
+use crate::input::regions::Region;
 use crate::navigation::search::EngineId;
 use crate::security::permissions::Permission;
 use crate::security::shield::lists::FilterList;
@@ -314,6 +315,15 @@ pub enum Command {
     FocusAddressBar,
     /// Opens the find bar in the UI.
     FocusFind,
+    /// The UI page's part of F6 or Shift+F6 (`forward`, see `regions`): the region of
+    /// the UI page that has the keyboard focus, if one has it, and the regions of the
+    /// UI page that are open. The browser adds the page and the dock and moves the
+    /// focus.
+    CycleRegions {
+        forward: bool,
+        current: Option<Region>,
+        open: Vec<Region>,
+    },
     /// Prints the active tab's page, which saves it as a PDF in the download folder once
     /// the user agrees (`shell::handlers::print`, ADR 0043).
     Print,
@@ -1342,7 +1352,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::ReloadBypassingCache
         | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
         Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
-        Command::FocusAddressBar | Command::FocusFind => {
+        Command::FocusAddressBar | Command::FocusFind | Command::CycleRegions { .. } => {
             Silent("moves the keyboard focus; typed text never produces events")
         }
         Command::Print => Silent("the saved PDF reports itself as a download (download.completed)"),
@@ -2021,6 +2031,28 @@ mod tests {
     }
 
     #[test]
+    fn region_reports_name_only_known_regions() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"cycle_regions","forward":false,"current":"tab_list","open":["address_bar","tab_list"]}"#
+            ),
+            Ok(Command::CycleRegions {
+                forward: false,
+                current: Some(Region::TabList),
+                open: vec![Region::AddressBar, Region::TabList],
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"cycle_regions","forward":true,"current":"menu","open":[]}"#).is_err()
+        );
+        assert!(
+            parse(r#"{"cmd":"cycle_regions","forward":true,"current":null,"open":["Page"]}"#)
+                .is_err()
+        );
+        assert!(parse(r#"{"cmd":"cycle_regions","forward":true,"current":null}"#).is_err());
+    }
+
+    #[test]
     fn errors_never_repeat_the_request() {
         let secret = "https://bank.test/reset?token=s3cr3t";
         for request in [
@@ -2214,6 +2246,11 @@ mod tests {
             Command::Home,
             Command::FocusAddressBar,
             Command::FocusFind,
+            Command::CycleRegions {
+                forward: true,
+                current: None,
+                open: vec![Region::AddressBar],
+            },
             Command::Print,
             Command::Find {
                 text: "a".into(),

@@ -2,7 +2,7 @@
 
 import { createEffect, on } from "solid-js";
 import { send } from "../app/bridge";
-import { findStep, focusFind, setFindOpen } from "../app/focus";
+import { findStep, focusFind, focusPage, setFindOpen } from "../app/focus";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "../components/icons";
 import { ui } from "../app/store";
 
@@ -36,7 +36,10 @@ export function FindBar() {
         onInput={() => find(true, false)}
         onKeyDown={(e) => {
           if (e.key === "Enter") find(!e.shiftKey, true);
-          else if (e.key === "Escape") close();
+          else if (e.key === "Escape") {
+            close();
+            focusPage();
+          }
         }}
       />
       <span class="find-count" aria-live="polite">
