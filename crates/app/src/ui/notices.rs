@@ -9,9 +9,9 @@
 //! - [`Placement::Page`]: under the address bar, at the top of the sidebar. Questions and
 //!   warnings about the active tab's page, and messages about what the user just did there
 //!   (an address the address bar refused, a file the page could not get).
-//! - [`Placement::Tray`]: above the sidebar's footer. The browser's own messages:
-//!   failures, offers made at start, update notices, plugins' notices. They stay until
-//!   dismissed and never take the keyboard.
+//! - [`Placement::Tray`]: a sheet at the sidebar's bottom, over the footer. The
+//!   browser's own messages: failures, offers made at start, update notices, plugins'
+//!   notices. They stay until dismissed and never take the keyboard.
 //! - [`Placement::Toast`]: a short line at the bottom of the sidebar for something that
 //!   just happened and can be undone; the browser takes it away.
 //!

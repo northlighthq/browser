@@ -1,5 +1,5 @@
-/* Notices (notices/host.tsx): the page card under the address bar, the tray stack above
-   the footer and the toast. They float over the tab list, so nothing moves under them,
+/* Notices (notices/host.tsx): the page card under the address bar, the tray stack rising
+   over the footer and the toast above it. They float over the tab list, so nothing moves under them,
    and animate only transform and opacity. */
 
 .notice-region {
@@ -263,6 +263,33 @@
   isolation: isolate;
 }
 
+/* A tray card rises from the sidebar's bottom edge like the sheets (downloads,
+   workspaces), over the footer: corners only on top, a grabber, the sheets' shadow.
+   The toast stays above the footer, so only the stack reaches down past the tray. */
+.notice-tray > .notice-stack {
+  margin-bottom: calc(-6px - var(--notice-bottom, 0px));
+}
+
+.notice-tray .notice {
+  padding: 18px 12px 12px;
+  border-radius: 14px 14px 0 0;
+  box-shadow:
+    inset 0 1px 0 var(--edge-highlight),
+    0 -12px 32px var(--shadow-sheet);
+}
+
+.notice-tray .notice::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 32px;
+  height: 4px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: var(--grabber);
+}
+
 .notice-stack.behind-1::before,
 .notice-stack.behind-2::after {
   content: "";
@@ -271,7 +298,7 @@
   left: 10px;
   z-index: 0;
   height: 20px;
-  border-radius: 10px;
+  border-radius: 10px 10px 0 0;
   background: var(--surface);
   box-shadow:
     inset 0 0 0 1px var(--hairline),

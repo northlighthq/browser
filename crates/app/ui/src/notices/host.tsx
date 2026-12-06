@@ -5,7 +5,7 @@
 //   address bar is elsewhere), for questions and warnings about the active tab's page;
 //   the password cards wait here too, behind them. It takes the keyboard, since the
 //   user answers it next.
-// - the tray: a stack above the footer for the browser's own messages. Only the first is
+// - the tray: a stack rising over the footer for the browser's own messages. Only the first is
 //   drawn whole; up to two edges behind it say more wait, and dismissing it brings the
 //   next forward. It never takes the keyboard.
 // - the toast: a short line above the tray for what just happened (a skipped segment).
