@@ -22,8 +22,8 @@ use crate::input::hints::{self, Choice};
 use serde_json::{Value, json};
 
 /// First and last id of the sessions' DevTools messages; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 26;
-const LAST_MESSAGE_ID: i32 = (1 << 27) - 1;
+const FIRST_MESSAGE_ID: i32 = *devtools_ids::LINK_HINTS.start();
+const LAST_MESSAGE_ID: i32 = *devtools_ids::LINK_HINTS.end();
 
 /// How long the page may take to report its targets, in ms; a page whose script is
 /// stuck gets no labels, and the interface's are shown alone.
