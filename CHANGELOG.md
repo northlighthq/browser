@@ -1296,6 +1296,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The mark of a tab opened by another program now sits on the tab's icon. In the compact
+  sidebar it pushed the icon out of the column of the other tabs, next to the bookmark
+  ribbon it jumped sideways whenever the ribbon showed on hover, and a pinned tab lost
+  it altogether; pinned tiles now show it, and their tooltip says so.
 - An installed plugin was turned off as "added or changed outside the browser" after a
   restart when, in a session in which the saved passwords stayed locked, one of its
   grants was revoked, a protected container was turned off for it or deleted, or it or
