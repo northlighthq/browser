@@ -4,6 +4,7 @@ import type { UiPluginGrant } from "./UiPluginGrant";
 import type { UiPluginHost } from "./UiPluginHost";
 import type { UiPluginHotkey } from "./UiPluginHotkey";
 import type { UiPluginList } from "./UiPluginList";
+import type { UiPluginPiece } from "./UiPluginPiece";
 import type { UiPluginSetting } from "./UiPluginSetting";
 
 /**
@@ -54,4 +55,8 @@ lists: Array<UiPluginList>,
 /**
  * The shortcuts it suggests for its commands, with the user's switches.
  */
-hotkeys: Array<UiPluginHotkey>, };
+hotkeys: Array<UiPluginHotkey>, 
+/**
+ * The pieces of the interface it replaces, with the user's consent to each.
+ */
+pieces: Array<UiPluginPiece>, };

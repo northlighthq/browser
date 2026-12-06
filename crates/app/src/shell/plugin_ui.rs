@@ -36,6 +36,25 @@ pub(super) struct UiPlugin {
     pub(super) lists: Vec<UiPluginList>,
     /// The shortcuts it suggests for its commands, with the user's switches.
     pub(super) hotkeys: Vec<UiPluginHotkey>,
+    /// The pieces of the interface it replaces, with the user's consent to each.
+    pub(super) pieces: Vec<UiPluginPiece>,
+}
+
+/// A piece of the interface a plugin's manifest says it replaces (ADR 0032).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginPiece {
+    /// Its name, as `Command::PluginPiece` names it.
+    pub(super) piece: &'static str,
+    pub(super) label: &'static str,
+    /// A piece showing facts the user relies on for safety.
+    pub(super) trust: bool,
+    /// The user accepted it.
+    pub(super) accepted: bool,
+    /// The plugin draws it now: accepted, replacements on and not in safe mode.
+    pub(super) drawn: bool,
+    /// The browser lets plugins draw it so far; others cannot be accepted yet.
+    pub(super) available: bool,
 }
 
 /// One of a plugin's suggested shortcuts as its settings show it.

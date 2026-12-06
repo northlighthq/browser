@@ -301,6 +301,12 @@ pub(super) fn run(w: WindowId, command: Command) {
             on,
         } => plugin_hotkeys::switch(&plugin, &command, on),
         #[cfg(target_os = "linux")]
+        Command::PluginPiece {
+            plugin,
+            piece,
+            accepted,
+        } => plugin_hosts::set_piece(&plugin, &piece, accepted),
+        #[cfg(target_os = "linux")]
         Command::PluginNotice { id, command } => {
             plugin_hosts::answer_notice(id, command.as_deref())
         }
@@ -311,6 +317,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         | Command::PluginEvent { .. }
         | Command::PluginList { .. }
         | Command::PluginHotkey { .. }
+        | Command::PluginPiece { .. }
         | Command::PluginNotice { .. } => Err(format!(
             "plugins are not supported on {}",
             std::env::consts::OS

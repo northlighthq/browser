@@ -37,6 +37,34 @@ fn the_widget_fixture_loads_with_one_logic_widget_and_no_wake_up() {
 }
 
 #[test]
+fn the_new_tab_fixture_replaces_the_new_tab_page_with_a_logic_page_and_offers_a_tile() {
+    let unpacked = read("tools/e2e/fixtures/newtab-plugin");
+    assert_eq!(unpacked.manifest.replaces, ["new_tab_page"]);
+    let spec = unpacked.spec.unwrap();
+    assert_eq!(spec.logic_widgets, ["page".to_string()].into());
+    let page = unpacked.widgets.iter().find(|w| w.id == "page").unwrap();
+    assert_eq!(
+        page.sizes_in("newtab.page"),
+        [ipc::delivery::SizeClass::Page]
+    );
+    let tile = unpacked.widgets.iter().find(|w| w.id == "tile").unwrap();
+    assert!(!tile.logic && tile.default_placement.is_none());
+    // Its layouts are what the new tab page draws: no controls, so both render.
+    for (_, layout) in &tile.layouts {
+        let resolved = plugins::resolve::resolve(
+            layout,
+            &plugins::resolve::Context {
+                data: None,
+                config: &serde_json::json!({}),
+                now_ms: 0.0,
+                utc_offset_minutes: 0,
+            },
+        );
+        plugins::newtab::render(&resolved).unwrap();
+    }
+}
+
+#[test]
 fn the_demo_loads_with_its_counter_placed_at_the_top_of_the_sidebar() {
     let unpacked = read("examples/plugins/demo-counter");
     let spec = unpacked.spec.unwrap();

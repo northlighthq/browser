@@ -100,9 +100,30 @@ The manifest field, the consent model, safe mode and the escape chord are built
   open is refused; if the UI page never asks, the mark stays for its next card. While no piece can be replaced the address bar is always the
   browser's; drawing it over a plugin's replaced address bar comes with the first
   replacement.
-- **Not built yet**: the install card listing the pieces and asking again after an
-  update (it needs package installation), the settings section per piece, and the
-  fallback when a replacement fails; no replacement runtime exists yet.
+- **The new tab page** is the first piece plugins draw. The plugin declares a logic
+  widget with the `newtab.page` placement (size `page`); the browser places it only for
+  the one plugin whose `new_tab_page` piece is accepted (accepting it for one plugin
+  takes it from any other) and writes its last tree as static HTML into a page of its
+  own (`plugins::newtab`), with a policy that allows no script and a line naming the
+  plugin. It is drawn with components only, never HTML: the page runs no plugin code
+  and has no channel to the plugin, so it shows what the tree said when the tab
+  opened. The browser's page is shown instead, with a line saying why, while the
+  plugin is off or failed, has not drawn it yet (after 5 seconds: did not draw it in
+  time) or drew a tree with a control or too large; a new tab never waits for a
+  plugin. Widgets placed in the `newtab.grid` placement are written the same way into
+  tiles of the browser's page, each naming its plugin.
+- **Private tabs** (and containers) always show the browser's page, without plugin
+  tiles: a plugin's tree is drawn from what the plugin knows, which may be the user's
+  ordinary browsing, and showing it there would carry that into a private session and
+  let a plugin mark private tabs. The plugin is not told which page a tab shows.
+- **Consent in practice**: installing a package accepts every piece its install card
+  listed (trust pieces after their hold). Each plugin's settings category lists the
+  pieces it declares with a switch for those the browser lets plugins draw; the others
+  say the browser does not let plugins draw them yet. An update accepts the pieces
+  its card listed as new, keeps the user's choice for pieces declared before (a page
+  turned off stays off) and forgets pieces it no longer declares.
+- **Not built yet**: every piece but the new tab page, the HTML surfaces (`ui.html`),
+  and telling the plugin that a piece was declined.
 
 ## Consequences
 

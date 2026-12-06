@@ -21,6 +21,7 @@ pub mod install;
 pub mod layout;
 pub mod net;
 pub mod netrules;
+pub mod newtab;
 pub mod patch;
 pub mod pieces;
 pub mod placement;

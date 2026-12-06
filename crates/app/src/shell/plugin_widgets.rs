@@ -50,6 +50,18 @@ struct OpenModal {
     open: bool,
 }
 
+/// The copy that draws the new tab page (ADR 0032): a widget of the plugin whose
+/// `new_tab_page` piece the user accepted, never placed by the user and never kept in
+/// the settings. `asked` is when its plugin was asked for it, for the deadline
+/// (`plugins::newtab::DEADLINE`).
+struct PageCopy {
+    plugin: String,
+    /// Its widget for `newtab.page`; `None` when the plugin declares none.
+    widget: Option<String>,
+    instance_key: String,
+    asked: Instant,
+}
+
 /// A menu a plugin opened, waiting for the UI page to say where its control is.
 struct PendingMenu {
     token: u32,
@@ -70,6 +82,7 @@ thread_local! {
     static DISABLED: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
     static MODAL: RefCell<Option<OpenModal>> = const { RefCell::new(None) };
     static MENU: RefCell<Option<PendingMenu>> = const { RefCell::new(None) };
+    static PAGE: RefCell<Option<PageCopy>> = const { RefCell::new(None) };
 }
 
 /// A placed copy as the state lists it; its tree comes in `UiPluginTree`.
@@ -242,6 +255,9 @@ pub(super) fn ui_plugin_widgets() -> UiPluginWidgets {
                             .any(|c| c.plugin == *id && c.widget == file.id),
                 })
             })
+            // Nowhere to place it: a page that replaces the new tab page, or a widget
+            // for placements the browser does not draw yet.
+            .filter(|offer| !offer.placements.is_empty())
             .collect();
         UiPluginWidgets {
             widgets,
@@ -308,6 +324,12 @@ pub(super) fn plugin_loaded(plugin: &str, name: &str, files: Vec<WidgetFile>, un
         )
     });
     PLACED.with(|p| p.borrow_mut().extend(kept));
+    // Loaded again: its new tab page's deadline starts now.
+    PAGE.with(|p| {
+        if let Some(c) = p.borrow_mut().as_mut().filter(|c| c.plugin == plugin) {
+            c.asked = Instant::now();
+        }
+    });
     placements_changed(plugin);
 }
 
@@ -331,14 +353,16 @@ fn placements_changed(plugin: &str) {
     }
     #[cfg(target_os = "linux")]
     {
+        let page = page_copy(Some(plugin));
         let placed = copies
             .iter()
+            .chain(&page)
             .filter(|c| is_logic(c))
             .filter_map(placed_widget)
             .collect();
         plugin_hosts::send(HostCommand::SetVisible(
             plugin.to_string(),
-            !copies.is_empty(),
+            !copies.is_empty() || page.is_some(),
         ));
         plugin_hosts::send(HostCommand::SetPlacements {
             plugin: plugin.to_string(),
@@ -603,11 +627,18 @@ pub(super) fn action(
 #[cfg(target_os = "linux")]
 pub(super) fn tree_drawn(instance_key: String, tree: Arc<WidgetNode>) {
     let placed = PLACED.with(|p| p.borrow().iter().any(|c| c.instance_key == instance_key));
-    if !placed {
+    let page = PAGE.with(|p| {
+        p.borrow()
+            .as_ref()
+            .is_some_and(|c| c.instance_key == instance_key)
+    });
+    if !placed && !page {
         return;
     }
     TREES.with(|t| t.borrow_mut().insert(instance_key.clone(), tree));
-    send_tree(&instance_key);
+    if placed {
+        send_tree(&instance_key);
+    }
 }
 
 /// An installed plugin stopped for this session (turned off, disabled, uninstalled):
@@ -631,6 +662,14 @@ pub(super) fn plugin_unloaded(plugin: &str, kept: bool) {
         }
     });
     DISABLED.with(|d| d.borrow_mut().remove(plugin));
+    if !kept {
+        PAGE.with(|p| {
+            let mut page = p.borrow_mut();
+            if page.as_ref().is_some_and(|c| c.plugin == plugin) {
+                *page = None;
+            }
+        });
+    }
     let modal_window = MODAL.with(|m| {
         m.borrow()
             .as_ref()
@@ -1076,6 +1115,160 @@ pub(super) fn menu_chosen(plugin: &str, instance_key: &str, key: &str) -> Result
             std::env::consts::OS
         ))
     }
+}
+
+/// The widget of `plugin` that draws its new tab page (placement `newtab.page`), if
+/// it is loaded and has one.
+fn page_widget(plugin: &str) -> Option<String> {
+    LOADED.with(|l| {
+        l.borrow()
+            .get(plugin)?
+            .files
+            .iter()
+            .find(|f| !f.sizes_in("newtab.page").is_empty())
+            .map(|f| f.id.clone())
+    })
+}
+
+/// The plugin chosen to draw the new tab page, if any.
+pub(super) fn new_tab_page_plugin() -> Option<String> {
+    PAGE.with(|p| p.borrow().as_ref().map(|c| c.plugin.clone()))
+}
+
+/// The new tab page's copy as a placed copy, if it belongs to `plugin` (any plugin with
+/// `None`) and the plugin has a widget for it.
+fn page_copy(plugin: Option<&str>) -> Option<Placed> {
+    PAGE.with(|p| {
+        let page = p.borrow();
+        let c = page
+            .as_ref()
+            .filter(|c| plugin.is_none_or(|p| c.plugin == p))?;
+        Some(Placed {
+            plugin: c.plugin.clone(),
+            widget: c.widget.clone()?,
+            instance_key: c.instance_key.clone(),
+            placement: "newtab.page".to_string(),
+            size: SizeClass::Page,
+        })
+    })
+}
+
+/// The plugin that draws the new tab page from now on (`None`: the browser), as the
+/// user's consent decides (`plugin_hosts::pieces_changed`). A plugin chosen anew gets
+/// a copy with a new key and is asked to draw it; new tabs show the browser's page,
+/// saying why, until it has.
+pub(super) fn set_new_tab_page(plugin: Option<&str>) {
+    let widget = plugin.and_then(page_widget);
+    let unchanged = PAGE.with(|p| match (&*p.borrow(), plugin) {
+        (Some(c), Some(p)) => c.plugin == p && c.widget == widget,
+        (None, None) => true,
+        _ => false,
+    });
+    if unchanged {
+        return;
+    }
+    // Without a key (reported) the browser's page is shown.
+    let copy = plugin.and_then(|p| {
+        new_instance_key().map(|instance_key| PageCopy {
+            plugin: p.to_string(),
+            widget: widget.clone(),
+            instance_key,
+            asked: Instant::now(),
+        })
+    });
+    let old = PAGE.with(|p| std::mem::replace(&mut *p.borrow_mut(), copy));
+    if let Some(old) = &old {
+        TREES.with(|t| t.borrow_mut().remove(&old.instance_key));
+        if plugin != Some(old.plugin.as_str()) {
+            placements_changed(&old.plugin);
+        }
+    }
+    if let Some(p) = plugin {
+        if widget.is_none() {
+            eprintln!(
+                "warning: plugin {p} replaces the new tab page but has no widget for newtab.page; new tabs show the browser's page"
+            );
+        }
+        placements_changed(p);
+        eprintln!("plugin {p}: draws the new tab page");
+    } else if let Some(old) = old {
+        eprintln!("plugin {}: no longer draws the new tab page", old.plugin);
+    }
+}
+
+/// What plugins put on a new tab page: the page of the plugin chosen to draw it, or the
+/// reason it is not shown, and the copies placed in its grid. Only for the profile's
+/// own session; the caller passes nothing to private tabs and containers. `now` is
+/// compared with when the plugin was asked for its page.
+pub(super) struct NewTabFromPlugins {
+    /// The chosen plugin's name and what of its page can be shown.
+    pub(super) page: Option<(String, plugins::newtab::Page)>,
+    /// Per grid copy: its plugin's name, its title, its size, and its HTML or why it is
+    /// not shown.
+    pub(super) tiles: Vec<(String, String, SizeClass, Result<String, String>)>,
+}
+
+pub(super) fn new_tab_from_plugins(now: Instant) -> NewTabFromPlugins {
+    use plugins::newtab::{self, Page};
+    let name_of = |plugin: &str| {
+        LOADED
+            .with(|l| l.borrow().get(plugin).map(|p| p.name.clone()))
+            .unwrap_or_else(|| plugin.to_string())
+    };
+    let disabled = |plugin: &str| DISABLED.with(|d| d.borrow().get(plugin).cloned());
+    let page = PAGE
+        .with(|p| {
+            p.borrow()
+                .as_ref()
+                .map(|c| (c.plugin.clone(), c.widget.is_some(), c.asked))
+        })
+        .map(|(plugin, has_widget, asked)| {
+            let loaded = LOADED.with(|l| l.borrow().contains_key(&plugin));
+            let shown = if !loaded {
+                Page::Instead("the plugin is off".to_string())
+            } else if !has_widget {
+                Page::Instead("it has no widget for it".to_string())
+            } else {
+                let tree = page_copy(Some(&plugin)).and_then(|c| resolved_tree(&c));
+                newtab::page(
+                    tree.as_ref(),
+                    disabled(&plugin).as_deref(),
+                    now.saturating_duration_since(asked),
+                )
+            };
+            (name_of(&plugin), shown)
+        });
+    let copies: Vec<Placed> = PLACED.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|c| c.placement == "newtab.grid")
+            .cloned()
+            .collect()
+    });
+    let mut room = newtab::MAX_HTML;
+    let tiles = copies
+        .iter()
+        .filter_map(|copy| {
+            let file = file_of(copy)?;
+            let body = match disabled(&copy.plugin) {
+                Some(reason) => Err(format!("the plugin stopped ({reason})")),
+                None => match resolved_tree(copy) {
+                    Some(tree) => newtab::render(&tree),
+                    None => Err("it has not drawn it yet".to_string()),
+                },
+            };
+            // The grid shares one plugin piece's room in the page's address.
+            let body = body.and_then(|html| match room.checked_sub(html.len()) {
+                Some(left) => {
+                    room = left;
+                    Ok(html)
+                }
+                None => Err("the new tab page has no room left for it".to_string()),
+            });
+            Some((name_of(&copy.plugin), file.title, copy.size, body))
+        })
+        .collect();
+    NewTabFromPlugins { page, tiles }
 }
 
 #[cfg(test)]

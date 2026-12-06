@@ -578,6 +578,8 @@ fn send_state(w: WindowId) {
         let (mut plugins, plugin_notices) = plugins_for_ui();
         #[cfg(target_os = "linux")]
         super::plugin_hotkeys::fill(s, &mut plugins);
+        #[cfg(target_os = "linux")]
+        super::plugin_hosts::fill_pieces(s, &mut plugins);
         let mut state = UiState {
             kind: "state",
             plugins,

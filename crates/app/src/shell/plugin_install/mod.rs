@@ -729,6 +729,17 @@ fn install(candidate: Candidate, kind: Kind) {
     let id = candidate.manifest.id.clone();
     let version = candidate.manifest.version.to_string();
     let now = now_ms();
+    // The card listed every piece this version replaces that the installed one did not
+    // (all of them for a new plugin) and held each trust piece: the user accepted
+    // those. Pieces declared before keep the choice made for them.
+    let declared_before: Vec<String> = with_plugins(|p| {
+        p.list
+            .get(&id)
+            .and_then(|i| i.manifest.as_ref())
+            .map(|m| m.replaces.clone())
+            .unwrap_or_default()
+    });
+    super::plugin_hosts::accept_pieces(&candidate.manifest, &declared_before);
     let old = with_plugins(|p| {
         p.list
             .get(&id)

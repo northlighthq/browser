@@ -1,0 +1,21 @@
+{
+  "id": "tile",
+  "title": "Fixture tile",
+  "placements": { "newtab.grid": { "sizes": ["1x1", "2x1"] } },
+  "layouts": {
+    "1x1": {
+      "kind": "stack", "direction": "column", "gap": "small",
+      "children": [
+        { "kind": "text", "text": "Tile <b>one</b>", "tone": "accent", "size": "body" },
+        { "kind": "meter", "label": "Done", "value": 3, "max": 4, "tone": "positive", "tags": ["3 of 4"] }
+      ]
+    },
+    "2x1": {
+      "kind": "stack", "direction": "column", "gap": "small",
+      "children": [
+        { "kind": "text", "text": "Tile wide", "tone": "neutral", "size": "body" },
+        { "kind": "sparkline", "values": [1, 3, 2, 5, 4], "tone": "accent" }
+      ]
+    }
+  }
+}

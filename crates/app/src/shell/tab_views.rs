@@ -315,7 +315,16 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.
     let load = if url == NEW_TAB_URL {
+        // Plugins' pieces only in the profile's own session: a private tab or a
+        // container shows nothing plugins drew.
+        let from_plugins = (session == Session::Default)
+            .then(|| plugin_widgets::new_tab_from_plugins(Instant::now()));
         let html = with_shell(|s| {
+            if let Some((name, plugins::newtab::Page::Drawn(body))) =
+                from_plugins.as_ref().and_then(|p| p.page.as_ref())
+            {
+                return Ok(error_page::plugin_new_tab(name, body, &look_of(s)));
+            }
             let engine = default_engine(s);
             let template = Template::parse(engine.search_url)
                 .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
@@ -384,6 +393,27 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
                         .count(),
                     tabs: s.entries.len(),
                 },
+                &from_plugins
+                    .as_ref()
+                    .map(|p| error_page::FromPlugins {
+                        instead: p.page.as_ref().and_then(|(name, page)| match page {
+                            plugins::newtab::Page::Instead(why) => {
+                                Some((name.as_str(), why.as_str()))
+                            }
+                            plugins::newtab::Page::Drawn(_) => None,
+                        }),
+                        tiles: p
+                            .tiles
+                            .iter()
+                            .map(|(plugin, title, size, body)| error_page::PluginTile {
+                                plugin,
+                                title,
+                                size: *size,
+                                body: body.as_deref().map_err(String::as_str),
+                            })
+                            .collect(),
+                    })
+                    .unwrap_or_default(),
                 &look_of(s),
             ))
         })?;

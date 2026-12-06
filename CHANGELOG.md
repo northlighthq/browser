@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Plugins can draw the new tab page. A plugin that declares it shows its page in new
+  tabs once you accept it, on installing or in its settings category ("Parts of the
+  browser it draws"), and only one plugin draws it at a time. Plugins' widgets can also
+  be placed in the new tab page's grid from "Arrange widgets", each tile naming its
+  plugin. Both are written by the browser as plain content, with no script of the
+  plugin's; private tabs always show the browser's own page. While the plugin is off,
+  has failed, has not drawn its page within 5 seconds or drew something the page
+  cannot show, new tabs show the browser's page with a line saying why.
 - Sync, end-to-end encrypted, through storage you connect: a folder on this computer
   (carried to your other computers by Syncthing, a cloud client or a share) or a WebDAV
   server such as Nextcloud or ownCloud, with an app password. Settings, Sync turns it on

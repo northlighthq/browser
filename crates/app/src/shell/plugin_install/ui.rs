@@ -310,6 +310,7 @@ pub(in crate::shell) fn categories_not_loaded(
                     lists: Vec::new(),
                     // Shown once it runs (`plugin_hotkeys::fill`).
                     hotkeys: Vec::new(),
+                    pieces: Vec::new(),
                 })
             })
             .collect()

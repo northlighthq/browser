@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "id": "org.example.e2e.newtab",
+  "name": "New tab fixture",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "Replaces the new tab page with a page its logic draws, offers a widget for the new tab page's grid, and fails on purpose when it hears of a new tab.",
+  "publisher": { "name": "End-to-end test" },
+  "icon": "icon.png",
+  "logic": { "module": "logic.js" },
+  "replaces": ["new_tab_page"],
+  "capabilities": { "optional": ["tabs.read"] },
+  "events": [{ "kind": "tab.created", "wake": true }],
+  "contributes": {
+    "widgets": [
+      { "id": "page", "file": "page.json" },
+      { "id": "tile", "file": "tile.json" }
+    ]
+  }
+}

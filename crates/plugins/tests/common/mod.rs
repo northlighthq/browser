@@ -44,8 +44,8 @@ impl Vocabulary for Catalog {
     fn check_hotkey(&self, _: &str) -> Result<(), String> {
         Ok(())
     }
-    fn is_piece(&self, _: &str) -> bool {
-        false
+    fn is_piece(&self, name: &str) -> bool {
+        plugins::pieces::Piece::from_name(name).is_some()
     }
 }
 

@@ -41,6 +41,9 @@ export const requestsPluginId = "org.example.e2e.requests";
  * (checks/plugin-capabilities.mjs); it logs every delivery. */
 export const capabilitiesFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/capabilities-plugin");
 export const capabilitiesPluginId = "org.example.e2e.capabilities";
+/** The plugin that replaces the new tab page and offers a widget for its grid. */
+export const newTabFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/newtab-plugin");
+export const newTabPluginId = "org.example.e2e.newtab";
 /** The throwaway profile, set by `launch`. */
 export let profile = null;
 // On Windows the browser saves to the user's Downloads known folder, which no environment
@@ -130,8 +133,8 @@ function spawnBrowser(url, extra = []) {
       // never the user's, and the system keyring is never asked.
       `--import-sources-home=${importHome}`,
       // The fixture plugins (checks/plugins.mjs, checks/widgets.mjs,
-      // checks/plugin-requests.mjs, checks/plugin-capabilities.mjs); plugin hosts exist
-      // on Linux only.
+      // checks/plugin-requests.mjs, checks/plugin-capabilities.mjs, checks/newtab.mjs);
+      // plugin hosts exist on Linux only.
       ...(windows
         ? []
         : [
@@ -139,6 +142,7 @@ function spawnBrowser(url, extra = []) {
           `--load-plugin=${widgetPluginFixture}`,
           `--load-plugin=${requestsFixture}`,
           `--load-plugin=${capabilitiesFixture}`,
+          `--load-plugin=${newTabFixture}`,
         ]),
       // A camera and a microphone made up by Chromium, so the media permission checks
       // never touch the machine's devices. It replaces the devices only: every request

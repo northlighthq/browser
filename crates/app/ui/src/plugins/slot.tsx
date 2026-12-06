@@ -21,6 +21,7 @@ const PLACE_NAMES: Record<string, string> = {
   status: "Status line",
   "titlebar.leading": "Title bar, left",
   "titlebar.trailing": "Title bar, right",
+  "newtab.grid": "New tab page",
 };
 const placeName = (name: string) => PLACE_NAMES[name] ?? name;
 
@@ -150,6 +151,12 @@ export function WidgetLibrary() {
               )}
             </For>
           </ul>
+        </Show>
+        {/* The new tab page draws its copies itself, from their last trees: here they can
+            be resized, moved and removed. */}
+        <Show when={ui.pluginWidgets.widgets.some((w) => w.placement === "newtab.grid")}>
+          <h3 class="widget-library-subtitle">On the new tab page</h3>
+          <PluginSlot placement="newtab.grid" />
         </Show>
       </section>
     </Show>
