@@ -1,6 +1,6 @@
-/* Notices (notices/host.tsx): the page card under the address bar, the tray stack above
-   the footer and the toast. They float over the tab list, so nothing moves under them,
-   and animate only transform and opacity. */
+/* Notices (notices/host.tsx): the page card under the address bar and the tray stack
+   above the footer. They float over the tab list, so nothing moves under them, and
+   animate only transform and opacity. */
 
 .notice-region {
   position: fixed;
@@ -291,47 +291,11 @@
   transform: scaleX(0.9);
 }
 
-/* The toast: one line with its action, until the browser takes it away. */
-.notice-toast {
-  display: flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 8px;
-  max-width: 100%;
-  padding: 4px 4px 4px 12px;
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 6px 16px var(--shadow-status);
-  color: var(--text-2);
-  font-size: calc(11.5px * var(--ui-scale));
-}
-
-.notice-toast-text {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.notice-toast .button {
-  flex: none;
-}
-
 /* The compact sidebar shows a page or tray notice once it peeks wide (sidebar/peek.ts),
-   never squeezed into its icons' width; it has room for the toast's action only, whose
-   title says the rest. */
+   never squeezed into its icons' width. */
 body.compact .notice-page,
 body.compact .notice-stack {
   visibility: hidden;
-}
-
-body.compact .notice-toast {
-  padding: 4px;
-}
-
-body.compact .notice-toast-text {
-  display: none;
 }
 
 /* A password card in the page's place: the card's own body, at the sidebar's width. */
@@ -377,10 +341,6 @@ body.compact .notice-toast-text {
 
 .notice-stack.promoted {
   animation-name: notice-forward;
-}
-
-.notice-toast {
-  animation: notice-rise 220ms var(--ease-out) both;
 }
 
 .leaving {
@@ -440,7 +400,6 @@ body.compact .notice-toast-text {
   .notice-frame,
   .notice-stack,
   .notice-stack.promoted,
-  .notice-toast,
   .notice-page .password-sheet {
     animation-name: notice-fade;
     animation-duration: 120ms;

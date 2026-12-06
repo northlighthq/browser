@@ -26,7 +26,6 @@ export const [ui, setUi] = createStore<UiState>({
   replacements: true,
   prompt: null,
   warning: null,
-  skipNotice: null,
   update: null,
   updateStale: null,
   installOffer: null,
@@ -59,15 +58,22 @@ export const [ui, setUi] = createStore<UiState>({
     // The defaults of `sponsorblock::Choices`: off.
     sponsorblock: {
       enabled: false,
-      sponsor: true,
-      selfpromo: false,
-      interaction: false,
-      intro: false,
-      outro: false,
-      preview: false,
-      music_offtopic: false,
-      filler: false,
+      categories: {
+        sponsor: "skip",
+        selfpromo: "button",
+        exclusive_access: "bar",
+        interaction: "button",
+        intro: "bar",
+        outro: "bar",
+        preview: "bar",
+        hook: "bar",
+        filler: "bar",
+        music_offtopic: "bar",
+        poi_highlight: "button",
+      },
+      min_duration: 0,
     },
+    sponsorblockStats: { skipped: 0, saved: 0 },
     // Until the browser's first state: no check runs in a build without a release key.
     updates: {
       available: false,

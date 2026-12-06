@@ -6,6 +6,7 @@ import "./general";
 import "./search";
 import "./privacy";
 import "./blocking";
+import "./sponsorblock";
 import "./security";
 import "./containers";
 import "./chromium";

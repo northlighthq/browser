@@ -3,4 +3,4 @@
 /**
  * Every kind of notice the window shows.
  */
-export type NoticeKind = "prompt" | "warning" | "notice" | "crash_loop" | "session_offer" | "install_offer" | "container_restore" | "locked_saves" | "update" | "update_stale" | "restart_update" | "plugin_notice" | "skip_notice";
+export type NoticeKind = "prompt" | "warning" | "notice" | "crash_loop" | "session_offer" | "install_offer" | "container_restore" | "locked_saves" | "update" | "update_stale" | "restart_update" | "plugin_notice";

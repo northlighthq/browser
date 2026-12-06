@@ -3,7 +3,7 @@
 //!
 //! A notice used to rise from the bottom of the sidebar whatever it was about, one at a
 //! time, and a new browser message replaced one the user had not read. Notices now take
-//! one of three places by what they are about, so that a question about the page is seen
+//! one of two places by what they are about, so that a question about the page is seen
 //! next to the page and a message about the browser does not cover the tabs:
 //!
 //! - [`Placement::Page`]: under the address bar, at the top of the sidebar. Questions and
@@ -12,8 +12,6 @@
 //! - [`Placement::Tray`]: above the sidebar's footer. The browser's own messages:
 //!   failures, offers made at start, update notices, plugins' notices. They stay until
 //!   dismissed and never take the keyboard.
-//! - [`Placement::Toast`]: a short line at the bottom of the sidebar for something that
-//!   just happened and can be undone; the browser takes it away.
 //!
 //! Each place shows its first notice in front; the others wait behind it. The order is
 //! decided here, as a pure function of what is waiting, so that the rule is tested and
@@ -197,8 +195,6 @@ pub(crate) enum Kind {
     RestartUpdate,
     /// A plugin's notice (`UiState::plugin_notices`, by id).
     PluginNotice,
-    /// A SponsorBlock segment was skipped a moment ago.
-    SkipNotice,
 }
 
 /// Where in the window a notice is drawn (see the module's documentation).
@@ -212,7 +208,6 @@ pub(crate) enum Kind {
 pub(crate) enum Placement {
     Page,
     Tray,
-    Toast,
 }
 
 /// One notice in its place; `id` names which browser message or plugin notice it is.
@@ -246,7 +241,6 @@ pub(crate) struct Waiting<'a> {
     pub(crate) restart_update: bool,
     /// Plugins' notices, oldest first.
     pub(crate) plugin_notices: Vec<u32>,
-    pub(crate) skip_notice: bool,
 }
 
 /// The notices in the order each place shows them: the first slot of a placement is in
@@ -257,7 +251,6 @@ pub(crate) struct Waiting<'a> {
 /// - Tray: security first (a message about the browser's protection, a security
 ///   update), then what the start offers (safe mode, tabs to restore), then failures,
 ///   then information, and plugins' notices last, after the browser's own.
-/// - Toast: the skip notice.
 pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
     let slot = |kind, placement, id| Slot {
         kind,
@@ -314,10 +307,6 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
             .iter()
             .map(|id| slot(Kind::PluginNotice, Placement::Tray, Some(*id))),
     );
-    // Toast.
-    if w.skip_notice {
-        out.push(slot(Kind::SkipNotice, Placement::Toast, None));
-    }
     out
 }
 
@@ -563,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn the_skip_notice_is_a_toast_and_nothing_else_is() {
+    fn every_waiting_notice_has_exactly_one_slot() {
         let mut q = Queue::default();
         for topic in EVERY_TOPIC {
             q.push(Level::Info, topic, format!("{topic:?}"));
@@ -581,13 +570,11 @@ mod tests {
             update_stale: true,
             restart_update: true,
             plugin_notices: vec![1],
-            skip_notice: true,
         };
         let queued = w.notices.len();
         let slots = arrange(&w);
-        assert_eq!(kinds(&slots, Placement::Toast), [(Kind::SkipNotice, None)]);
         // Every waiting notice has exactly one slot.
-        assert_eq!(slots.len(), 2 + queued + 8 + 1 + 1);
+        assert_eq!(slots.len(), 2 + queued + 8 + 1);
     }
 
     #[test]
