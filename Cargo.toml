@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/updater", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/theme", "crates/updater", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -139,6 +139,14 @@ overflow-checks = false
 
 [profile.dev.package.blake2]
 # Argon2's inner hash, see above.
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.curve25519-dalek]
+# Ed25519 signs and verifies every sync file (`sync`); unoptimized, one signature check
+# takes milliseconds, which makes the sync tests (thousands of files) and debug builds
+# slow.
 opt-level = 3
 debug-assertions = false
 overflow-checks = false

@@ -1,0 +1,26 @@
+[package]
+name = "sync"
+version = "0.0.1"
+edition.workspace = true
+publish.workspace = true
+# Browser code, not part of the plugin and theme kit (ADR 0053), and it builds on the
+# vault, which is GPL-3.0-or-later.
+license = "GPL-3.0-or-later"
+
+[lints]
+workspace = true
+
+[dependencies]
+# The sync key is the master secret of a vault keyring: files are sealed and opened
+# with the keyring (XChaCha20-Poly1305), and the storage copy of the keyring is opened
+# with the sync recovery code.
+vault = { path = "../vault" }
+# Each device signs what it writes with its own Ed25519 key, with the package crate's
+# strict key and signature checks.
+package = { path = "../package" }
+# The hash that chains a device's files (SHA-256).
+sha2.workspace = true
+# The changes inside a file are JSON, parsed into types that refuse unknown fields.
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
