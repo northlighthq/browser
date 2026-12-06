@@ -1162,6 +1162,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- A site that opened a file with the File System Access API shortly before the browser
+  exited was still named in Chromium's `Preferences` file afterwards: Chromium wrote
+  its record of the site again while shutting down, after the browser had emptied it.
+  The browser now also takes Chromium's site records out of the `Preferences` files
+  after Chromium has shut down and before it starts.
 - Dragging a private or container tab no longer hands its address to what it is
   dropped on (another window's page, a text field, another application); tabs of the
   default session still give theirs.

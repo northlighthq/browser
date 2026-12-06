@@ -91,7 +91,19 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   Chromium 158 has no switch, feature or preference that stops them (`strings
   libcef.so` has no `RecordMediaEngagementScores`), so the browser empties them when
   a context is ready and before CEF shuts down, and when a protected container's
-  context is released (`privacy::CHROMIUM_SITE_RECORDS`). Emptying the client hints
+  context is released (`privacy::CHROMIUM_SITE_RECORDS`). That is not enough on its
+  own: Chromium's chooser permissions keep every origin they touched in memory, also
+  once its last object is revoked, and save it again, as a record with no objects
+  that still names the origin, when the origin's last tab closes and when the profile
+  shuts down (`components/permissions/object_permission_context_base.cc`:
+  `RevokeObjectPermissions` keeps the origin's entry; `Shutdown` of the File System
+  Access context and the destructor flush pending saves). A file picked shortly before
+  exit left `file_system_access_chooser_data` naming its site in every such run. The
+  browser therefore also takes the records out of the `Preferences` files of the
+  default profile and of the containers' directories before CEF starts and after it
+  shut down, when no Chromium code is left to write them
+  (`privacy::remove_site_records`); a file it cannot read, parse or write is reported
+  with a warning and keeps its records. Emptying the client hints
   means a site's first request of a later session goes without them until the site
   asks again; emptying the chooser's records means its next file chooser opens at the
   default directory. While the browser runs they can be in the file between Chromium's

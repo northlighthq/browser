@@ -305,6 +305,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     };
     if let Some(p) = &paths {
         remove_chromium_history(&p.root, &settings.containers);
+        remove_chromium_site_records(&p.root, &settings.containers);
     }
     // A new default profile (`<root>/Default`, where CEF keeps the global context's
     // profile) starts with the privacy preferences, before CEF creates it (see
@@ -417,6 +418,9 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     shell::finish_site_permissions();
     shutdown();
     remove_chromium_history(&paths.root, &containers);
+    // Chromium writes some of its site records again while the profile shuts down,
+    // after the browser emptied them (`security::privacy::remove_site_records`).
+    remove_chromium_site_records(&paths.root, &containers);
     // Last: the run counts as closed properly only once everything else is done.
     shell::finish_session(&paths.root, run_marker.is_some());
     drop(run_marker);
@@ -508,6 +512,76 @@ fn remove_chromium_history(root: &std::path::Path, containers: &[workspace::sess
             }
         }
     }
+}
+
+/// Takes Chromium's per-site records (`security::privacy::CHROMIUM_SITE_RECORDS`) out of
+/// the `Preferences` file of the default profile and of the containers' directories that
+/// exist, while no Chromium code can write them; reports what it cannot clean.
+fn remove_chromium_site_records(
+    root: &std::path::Path,
+    containers: &[workspace::session::Container],
+) {
+    let mut dirs = vec![root.join("Default")];
+    dirs.extend(
+        containers
+            .iter()
+            .map(|c| workspace::session::container_dir(root, c.id))
+            .filter(|d| d.is_dir()),
+    );
+    for dir in dirs {
+        let file = dir.join("Preferences");
+        if let Err(e) = remove_site_records_from(&file) {
+            eprintln!(
+                "warning: cannot clean {}: {e}; Chromium's record of visited sites stays there",
+                file.display()
+            );
+        }
+    }
+}
+
+/// Takes the site records out of the `Preferences` file `file`, if it exists, and
+/// writes it back only if one was there: through a temporary file in the same
+/// directory with the file's own permissions, renamed over it.
+fn remove_site_records_from(file: &std::path::Path) -> Result<(), String> {
+    let bytes = match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot read it: {e}")),
+    };
+    let mut prefs: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("it is not JSON: {e}"))?;
+    if !security::privacy::remove_site_records(&mut prefs) {
+        return Ok(());
+    }
+    let text = serde_json::to_vec(&prefs).map_err(|e| format!("cannot serialize it: {e}"))?;
+    let permissions = std::fs::metadata(file)
+        .map_err(|e| format!("cannot read its permissions: {e}"))?
+        .permissions();
+    let mut temporary = file.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = std::path::PathBuf::from(temporary);
+    let written = (|| {
+        use std::io::Write;
+        match std::fs::remove_file(&temporary) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // Private from the start; the file's own permissions follow.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut handle = options.open(&temporary)?;
+        handle.write_all(&text)?;
+        handle.sync_all()?;
+        drop(handle);
+        std::fs::set_permissions(&temporary, permissions)?;
+        std::fs::rename(&temporary, file)
+    })();
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("cannot write it: {e}")
+    })
 }
 
 /// Writes `prefs` as Chromium's `Preferences` file in `dir`, unless the profile already

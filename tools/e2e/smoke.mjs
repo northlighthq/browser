@@ -301,6 +301,8 @@ await runSuite([
     marketplaces.addBrowseInstall,
   ]),
   chromium.optionWaitsForRestart,
+  // Last before the exit: a site Chromium records again at exit (shutdown.noSitesInPreferences).
+  files.pickedBeforeExit,
   shutdown.cleanExit,
   shutdown.noPrivateTraces,
   shutdown.noChromiumHistory,

@@ -4,7 +4,8 @@
 // Order: anywhere. Each check opens /files.html in a tab of its own and closes it, and
 // dismisses the notice it causes. "files chosen in the portal reach the page" starts
 // the fake portal, which needs dbus-daemon and Python's GObject bindings; without them
-// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it.
+// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it. "a file picked just
+// before exit" runs right before the browser exits (shutdown.mjs then reads the profile).
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -194,6 +195,36 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     fake.stop();
     await close();
     await command({ cmd: "dismiss_notice" });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+export const pickedBeforeExit = check("a file picked just before exit reaches the page, and its site is left for the exit to forget", async () => {
+  // Chromium keeps the site of a file system pick in memory and writes it to its
+  // Preferences again when the site's last tab closes and while the profile shuts down,
+  // after the browser emptied that record; "Chromium's preferences name no visited site
+  // after exit" (shutdown.mjs) checks that none of it is left on disk.
+  const dir = mkdtempSync(join(tmpdir(), "browser-e2e-files-"));
+  const answers = join(dir, "answer.json");
+  let fake;
+  try {
+    fake = await startFakePortal(answers);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    if (process.env.BROWSER_E2E_PORTAL) throw new Error(`BROWSER_E2E_PORTAL asks for the fake portal: ${e.message}`);
+    throw new Skipped(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
+  }
+  const picked = join(dir, "picked.txt");
+  const { s, close } = await openFiles();
+  try {
+    writeFileSync(picked, "picked content");
+    answerWith(answers, { response: 0, uris: [`file://${picked.split("/").map(encodeURIComponent).join("/")}`] });
+    const opened = await s.eval(`showOpenFilePicker().then(async ([handle]) => (await handle.getFile()).text(),
+      (e) => "error " + e.name)`, true);
+    if (opened !== "picked content") throw new Error(`showOpenFilePicker ended with ${opened}`);
+  } finally {
+    fake.stop();
+    await close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
