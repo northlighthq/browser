@@ -35,6 +35,10 @@ pub(super) enum PromptKind {
     Popup,
     /// A print job, to save as a PDF (printers are not supported, `handlers/print.rs`).
     Print,
+    /// A link to another program (`external_links`): "Open" hands it to the desktop.
+    External,
+    /// A link to another program that is never opened; the message says why.
+    ExternalRefused,
 }
 
 pub(super) enum PromptReply {
@@ -49,13 +53,20 @@ pub(super) enum PromptReply {
     Popup(contents::BlockedPopup, u32),
     /// The print dialog's callback: continued with the default settings to save the job.
     Print(PrintDialogCallback),
+    /// The address of a link to another program; "Open" hands it to the desktop.
+    External(String),
+    /// Nothing to answer: the link is not opened whatever the answer.
+    ExternalRefused,
 }
 
 impl Prompt {
     /// What a permission request asks for; empty for a page dialog.
     pub(super) fn permissions(&self) -> &[Permission] {
         match &self.reply {
-            PromptReply::Js(_) | PromptReply::Print(_) => &[],
+            PromptReply::Js(_)
+            | PromptReply::Print(_)
+            | PromptReply::External(_)
+            | PromptReply::ExternalRefused => &[],
             PromptReply::Permission(_, kinds) | PromptReply::Media(_, _, kinds) => kinds,
             PromptReply::Popup(..) => &[Permission::Popups],
         }
@@ -139,6 +150,8 @@ fn reply(prompt: Prompt, accept: bool, text: &str, remembered: bool) {
             }
         },
         PromptReply::Print(callback) => callback.cancel(),
+        PromptReply::External(url) if accept => open_external(url),
+        PromptReply::External(_) | PromptReply::ExternalRefused => {}
     }
 }
 

@@ -46,6 +46,9 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::NewPrivateGroup => new_private_group(w),
         Command::NewTabInGroup { group } => new_tab_in_group(w, group),
         Command::OpenTab { url } => new_tab(w, &url, Open::Normal, None),
+        Command::ListHistory { query } => list_history(w, &query),
+        Command::ForgetVisit { url } => forget_visit(&url),
+        Command::ClearHistory => clear_history(),
         Command::NewContainerTab { container } => {
             new_blank_tab(w, Open::InContainer(container), None)
         }
@@ -80,6 +83,8 @@ pub(super) fn run(w: WindowId, command: Command) {
             Ok(())
         }
         Command::CloseTabs { ids } => close_tabs(w, &ids),
+        Command::ClearTabs => clear_tabs(w),
+        Command::UndoClear { notice } => undo_clear(notice),
         Command::CloseTabUnprompted => close_card_tab_unprompted(w),
         Command::Activate { id, focus } => {
             activate(id, focus);
@@ -105,6 +110,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             group,
         } => place_tab(w, id, before, workspace, group),
         Command::NextTab => step_tab(w, 1),
+        Command::ActivateTabAt { index } => activate_tab_at(w, index),
         Command::PreviousTab => step_tab(w, -1),
         Command::NewWorkspace => new_workspace(w),
         Command::ToggleBookmark { id } => toggle_bookmark(id),
@@ -324,6 +330,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             top_bar,
         } => plugin_widgets::open_menu_at(w, token, anchor, top_bar),
         Command::CancelDownload { id } => cancel_download(id),
+        Command::PauseDownload { id, pause } => pause_download(id, pause),
         Command::OpenDownload { id } => open_download(w, id),
         Command::DeleteDownload { id } => delete_download(id),
         Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {

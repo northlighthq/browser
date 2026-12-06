@@ -36,7 +36,23 @@ pub(super) struct UiShortcutNotice {
 
 /// Runs a bindable action. The clipboard action needs the text a gesture supplies
 /// (`Command::Gesture`) and is refused here.
+/// F11: the window fills the screen or gets its size back. A page that has the window
+/// gives it back instead, as with Escape: making the window fullscreen again on top
+/// would leave it fullscreen with the page's layout undone.
+fn toggle_fullscreen(w: WindowId) -> Result<(), String> {
+    if with_shell(|s| fullscreen_tab(s, w)).is_some() {
+        leave_fullscreen(w);
+        return Ok(());
+    }
+    let window = with_shell(|s| s.win(w).window.clone()).ok_or("the window is gone")?;
+    window.set_fullscreen(i32::from(window.is_fullscreen() == 0));
+    Ok(())
+}
+
 pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), String> {
+    if action == actions::Action::ToggleFullscreen {
+        return toggle_fullscreen(w);
+    }
     // Zoom keeps the page's fullscreen; any other hotkey wants the browser back.
     if !matches!(
         action,
@@ -56,6 +72,37 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
         }
         (actions::Action::NewContainerTab, None) => {
             perform_in_ui(w, MenuAction::ContainerPicker, None, None);
+            Ok(())
+        }
+        (actions::Action::ShowHistory, None) => {
+            perform_in_ui(w, MenuAction::HistoryShow, None, None);
+            Ok(())
+        }
+        (actions::Action::SavePage, None) => {
+            let browser = active_tab(w)
+                .and_then(|t| with_shell(|s| s.entries.get(&t)?.browser.clone()))
+                .ok_or("no page is shown")?;
+            save_page(&browser).inspect_err(|e| page_not_saved(e))
+        }
+        (actions::Action::ToggleBookmark, None) => {
+            let id = active_tab(w).ok_or("no page is shown")?;
+            run(w, Command::ToggleBookmark { id });
+            Ok(())
+        }
+        (actions::Action::SearchTabs, None) => {
+            perform_in_ui(w, MenuAction::TabsSearch, None, None);
+            Ok(())
+        }
+        (actions::Action::ShowDownloads, None) => {
+            perform_in_ui(w, MenuAction::DownloadsShow, None, None);
+            Ok(())
+        }
+        (actions::Action::FindNext, None) => {
+            perform_in_ui(w, MenuAction::FindNext, None, None);
+            Ok(())
+        }
+        (actions::Action::FindPrevious, None) => {
+            perform_in_ui(w, MenuAction::FindPrevious, None, None);
             Ok(())
         }
         (other, None) => Err(format!(

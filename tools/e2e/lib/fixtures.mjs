@@ -8,6 +8,7 @@ import { createHash, createPublicKey, X509Certificate } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createSecureServer } from "node:https";
+import { crc32, deflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -150,6 +151,14 @@ const pages = {
   "/plugin-lists.html": `<!doctype html><title>Fixture Plugin Lists</title>
     <div id=plugin-hidden class=e2e-plugin-hide>hide me</div><div id=plugin-shown>keep me</div>
     <div id=plugin-styled>styled</div>`,
+  // An image to copy from the page menu and a field to paste it into: the paste reports
+  // the size of the image it carries in the title (checks/menus.mjs).
+  "/image.html": `<!doctype html><title>Fixture Image</title><style>body{margin:0}img{display:block;width:120px;height:80px;margin:12px;image-rendering:pixelated}</style>
+    <img id=i src="/dot.png" alt="dots"><div id=paste contenteditable style="height:40px">here</div><script>
+    document.addEventListener("paste", async (e) => { e.preventDefault();
+      const file = [...e.clipboardData.items].find((i) => i.type === "image/png")?.getAsFile();
+      if (!file) { document.title = "pasted: no image"; return; }
+      const b = await createImageBitmap(file); document.title = "pasted: " + b.width + "x" + b.height; });</script>`,
   "/menu.html": `<!doctype html><title>Fixture Menu</title><style>body{margin:0;font:16px sans-serif}
     a,textarea,p{display:block;margin:12px}</style><a id=l href="/two.html">a link</a>
     <textarea id=t rows=2></textarea><p id=p>plain words</p>`,
@@ -215,6 +224,25 @@ export const cachedScript = { requests: 0 };
 
 /** The `/flaky.html` queries that fail for now (see the server). */
 export const flakyDown = new Set();
+
+// A 3x2 PNG, red pixels: its size tells a copied image from any other on the clipboard.
+const dotPng = (() => {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(3, 0);
+  header.writeUInt32BE(2, 4);
+  header.set([8, 2, 0, 0, 0], 8); // 8 bits, RGB
+  const row = Buffer.from([0, 255, 0, 0, 255, 0, 0, 255, 0, 0]); // filter byte, three red pixels
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat([row, row]))), chunk("IEND", Buffer.alloc(0))]);
+})();
 
 export const server = createServer((req, res) => {
   // Sessions: /set-cookie?k=v sets cookie k=v; /echo?tag shows the cookies it was sent
@@ -455,6 +483,11 @@ export const server = createServer((req, res) => {
   if (req.url === "/report.txt") {
     res.writeHead(200, { "content-type": "text/plain", "content-disposition": 'attachment; filename="../report.txt"' });
     res.end("downloaded content");
+    return;
+  }
+  if (req.url === "/dot.png") {
+    res.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+    res.end(dotPng);
     return;
   }
   if (req.url === "/doc.pdf") {

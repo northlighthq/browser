@@ -4,6 +4,7 @@
 import type { Command } from "../bindings/Command";
 import type { UiBackupCode } from "../bindings/UiBackupCode";
 import type { UiCopy } from "../bindings/UiCopy";
+import type { UiHistory } from "../bindings/UiHistory";
 import type { UiFavicons } from "../bindings/UiFavicons";
 import type { UiPasswordCard } from "../bindings/UiPasswordCard";
 import type { UiPerform } from "../bindings/UiPerform";
@@ -19,7 +20,7 @@ import type { UiImport } from "../bindings/UiImport";
 import type { UiSurface } from "../bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | { type: "foreign_drag"; ids: number[] | null } | UiPasswordCard | UiRevealed | UiBackupCode | UiPlugins | UiImport | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiHistory | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | { type: "foreign_drag"; ids: number[] | null } | UiPasswordCard | UiRevealed | UiBackupCode | UiPlugins | UiImport | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" };
 
 interface QueryOptions {
   request: string;

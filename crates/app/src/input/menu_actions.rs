@@ -109,6 +109,16 @@ actions! {
     DownloadCancel = "download.cancel",
     DownloadCopyName = "download.copy_name",
     DownloadsShowFolder = "downloads.show_folder",
+    /// Opens the downloads sheet in the sidebar (carried out by the UI page).
+    DownloadsShow = "downloads.show",
+    /// The find bar's next match, or the find bar (carried out by the UI page).
+    FindNext = "find.next",
+    /// The find bar's previous match, or the find bar (carried out by the UI page).
+    FindPrevious = "find.previous",
+    /// Opens the history sheet in the sidebar (carried out by the UI page).
+    HistoryShow = "history.show",
+    /// Opens the tab search sheet in the sidebar (carried out by the UI page).
+    TabsSearch = "tabs.search",
     SplitCenter = "split.center",
     SplitClose = "split.close",
     NavBack = "nav.back",
@@ -133,6 +143,8 @@ actions! {
     ImageOpenInNewTab = "image.open_in_new_tab",
     ImageDownload = "image.download",
     ImageCopyAddress = "image.copy_address",
+    ImageCopy = "image.copy",
+    PageSave = "page.save",
     MediaOpenInNewTab = "media.open_in_new_tab",
     MediaDownload = "media.download",
     MediaCopyAddress = "media.copy_address",
@@ -236,6 +248,12 @@ impl MenuAction {
             MenuAction::SettingsOpen => Action::OpenSettings,
             MenuAction::KeyringsLockAll => Action::LockEverything,
             MenuAction::PagePrint => Action::Print,
+            MenuAction::PageSave => Action::SavePage,
+            MenuAction::HistoryShow => Action::ShowHistory,
+            MenuAction::TabsSearch => Action::SearchTabs,
+            MenuAction::DownloadsShow => Action::ShowDownloads,
+            MenuAction::FindNext => Action::FindNext,
+            MenuAction::FindPrevious => Action::FindPrevious,
             _ => return None,
         })
     }

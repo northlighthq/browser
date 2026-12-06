@@ -194,6 +194,22 @@ pub fn imitation(site: &str, known: &[Known]) -> Option<Imitation> {
     None
 }
 
+/// The site among `candidates` (registrable domains, ASCII) that `site` most likely
+/// mistypes: the first one a single character away (one more, one less, one other, or
+/// two neighbours swapped), for the error page's "Did you mean". Names shorter than
+/// [`MIN_EDIT_NAME`] are one edit from too many others and get none.
+pub fn mistyped<'a>(site: &str, candidates: &'a [String]) -> Option<&'a str> {
+    let site = site.trim_end_matches('.').to_ascii_lowercase();
+    if site.chars().count() < MIN_EDIT_NAME || candidates.contains(&site) {
+        return None;
+    }
+    candidates
+        .iter()
+        .filter(|c| c.chars().count() >= MIN_EDIT_NAME)
+        .find(|c| one_edit(&site, c).is_some())
+        .map(String::as_str)
+}
+
 /// The warning about `site` (ASCII), naming what it imitates and how.
 pub fn warning_text(site: &str, imitation: &Imitation) -> String {
     let shown = shown(site);
@@ -354,6 +370,19 @@ mod tests {
 
     fn ascii(unicode: &str) -> String {
         idna::domain_to_ascii(unicode).unwrap()
+    }
+
+    #[test]
+    fn a_mistyped_site_suggests_the_known_one_a_character_away() {
+        let candidates = ["google.com".to_string(), "github.com".to_string()];
+        assert_eq!(mistyped("gogle.com", &candidates), Some("google.com"));
+        assert_eq!(mistyped("google.con", &candidates), Some("google.com"));
+        assert_eq!(mistyped("githbu.com", &candidates), Some("github.com"));
+        assert_eq!(mistyped("GITHB.COM.", &candidates), Some("github.com"));
+        // The site itself, something unlike any, and short names get none.
+        assert_eq!(mistyped("google.com", &candidates), None);
+        assert_eq!(mistyped("asdsadadsdas.com", &candidates), None);
+        assert_eq!(mistyped("x.io", &["xy.io".to_string()]), None);
     }
 
     #[test]

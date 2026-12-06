@@ -110,7 +110,22 @@ wrap_load_handler! {
                     location: Location::of_tab(&url, "", private),
                 });
             }
-            let page = data_url(&error_page::render(&url, &text, code as i32, &with_shell(|s| look_of(s))));
+            let typed = crate::security::sites::site_of(&url).filter(|_| error_page::is_not_found(code as i32));
+            let (look, meant) = with_shell(|s| {
+                let meant = typed.as_deref().and_then(|typed| {
+                    let mut candidates: Vec<String> = Vec::new();
+                    let urls = s.bookmarks.iter().map(|b| b.url.as_str()).chain(s.history.iter().map(|v| v.url.as_str()));
+                    for site in urls.filter_map(crate::security::sites::site_of) {
+                        if !candidates.contains(&site) {
+                            candidates.push(site);
+                        }
+                    }
+                    crate::security::lookalike::mistyped(typed, &candidates).map(str::to_string)
+                });
+                (look_of(s), meant)
+            });
+            let meant = typed.as_deref().zip(meant.as_deref());
+            let page = data_url(&error_page::render(&url, &text, code as i32, &look, meant));
             frame.load_url(Some(&CefString::from(page.as_str())));
         }
     }

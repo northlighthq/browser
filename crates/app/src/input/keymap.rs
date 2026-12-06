@@ -44,13 +44,17 @@ const VK_9: i32 = 0x39;
 const VK_A: i32 = 0x41;
 const VK_C: i32 = 0x43;
 const VK_F: i32 = 0x46;
+const VK_G: i32 = 0x47;
 const VK_I: i32 = 0x49;
+const VK_J: i32 = 0x4A;
 const VK_L: i32 = 0x4C;
 const VK_E: i32 = 0x45;
 const VK_N: i32 = 0x4E;
+const VK_H: i32 = 0x48;
 const VK_P: i32 = 0x50;
 const VK_R: i32 = 0x52;
 const VK_S: i32 = 0x53;
+const VK_D: i32 = 0x44;
 const VK_T: i32 = 0x54;
 const VK_U: i32 = 0x55;
 const VK_V: i32 = 0x56;
@@ -70,7 +74,10 @@ const VK_DECIMAL: i32 = 0x6E;
 const VK_DIVIDE: i32 = 0x6F;
 const VK_F1: i32 = 0x70;
 const VK_F4: i32 = 0x73;
+const VK_F3: i32 = 0x72;
 const VK_F5: i32 = 0x74;
+const VK_F6: i32 = 0x75;
+const VK_F11: i32 = 0x7A;
 const VK_F12: i32 = 0x7B;
 const VK_F24: i32 = 0x87;
 const VK_NUMLOCK: i32 = 0x90;
@@ -309,7 +316,38 @@ impl std::str::FromStr for Chord {
 /// Defaults added after users could save their own bindings. A saved file may already
 /// give one of these chords to another action; the user's binding keeps it and the
 /// newer default's action goes without it, instead of the user's binding being dropped.
-const LATER_DEFAULTS: &[(Action, i32, u32)] = &[(Action::NewWindow, VK_N, CONTROL)];
+const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
+    (Action::NewWindow, VK_N, CONTROL),
+    (Action::ShowHistory, VK_H, CONTROL),
+    (Action::ShowDownloads, VK_J, CONTROL),
+    (Action::NextTab, VK_NEXT, CONTROL),
+    (Action::PreviousTab, VK_PRIOR, CONTROL),
+    (Action::Home, VK_HOME, ALT),
+    (Action::FocusAddressBar, VK_F6, 0),
+    (Action::SelectTab1, VK_1, CONTROL),
+    (Action::SelectTab2, VK_1 + 1, CONTROL),
+    (Action::SelectTab3, VK_1 + 2, CONTROL),
+    (Action::SelectTab4, VK_1 + 3, CONTROL),
+    (Action::SelectTab5, VK_1 + 4, CONTROL),
+    (Action::SelectTab6, VK_1 + 5, CONTROL),
+    (Action::SelectTab7, VK_1 + 6, CONTROL),
+    (Action::SelectTab8, VK_1 + 7, CONTROL),
+    (Action::SelectLastTab, VK_9, CONTROL),
+    (Action::FindNext, VK_F3, 0),
+    (Action::FindNext, VK_G, CONTROL),
+    (Action::FindPrevious, VK_F3, SHIFT),
+    (Action::FindPrevious, VK_G, CONTROL | SHIFT),
+    (Action::SavePage, VK_S, CONTROL),
+    (Action::ToggleBookmark, VK_D, CONTROL),
+    (Action::ToggleFullscreen, VK_F11, 0),
+    (Action::SearchTabs, VK_A, CONTROL | SHIFT),
+];
+
+/// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
+/// to the page first, and the action runs only if the page did not take the key
+/// (`preventDefault`), as in other browsers. Web editors save with Ctrl+S and some
+/// use Ctrl+D; taking those chords first would break them.
+pub const PAGE_FIRST: &[Action] = &[Action::SavePage, Action::ToggleBookmark];
 
 /// Built-in bindings, unchanged from the browser's original fixed shortcuts.
 const DEFAULTS: &[(Action, i32, u32)] = &[
@@ -320,6 +358,8 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FocusAddressBar, VK_L, CONTROL),
     (Action::FocusFind, VK_F, CONTROL),
     (Action::Print, VK_P, CONTROL),
+    // Added after users could save bindings: see `LATER_DEFAULTS`.
+    (Action::ShowHistory, VK_H, CONTROL),
     (Action::ReopenClosedTab, VK_T, CONTROL | SHIFT),
     (Action::NewPrivateTab, VK_N, CONTROL | SHIFT),
     (Action::NewContainerTab, VK_E, CONTROL | SHIFT),
@@ -355,6 +395,32 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     // As in other browsers.
     (Action::ToggleDevTools, VK_F12, 0),
     (Action::ToggleDevTools, VK_I, CONTROL | SHIFT),
+    // From here to the end of the list, added after users could save bindings: see
+    // `LATER_DEFAULTS`. As in other browsers.
+    (Action::ShowDownloads, VK_J, CONTROL),
+    (Action::NextTab, VK_NEXT, CONTROL),
+    (Action::PreviousTab, VK_PRIOR, CONTROL),
+    (Action::Home, VK_HOME, ALT),
+    (Action::FocusAddressBar, VK_F6, 0),
+    (Action::SelectTab1, VK_1, CONTROL),
+    (Action::SelectTab2, VK_1 + 1, CONTROL),
+    (Action::SelectTab3, VK_1 + 2, CONTROL),
+    (Action::SelectTab4, VK_1 + 3, CONTROL),
+    (Action::SelectTab5, VK_1 + 4, CONTROL),
+    (Action::SelectTab6, VK_1 + 5, CONTROL),
+    (Action::SelectTab7, VK_1 + 6, CONTROL),
+    (Action::SelectTab8, VK_1 + 7, CONTROL),
+    (Action::SelectLastTab, VK_9, CONTROL),
+    (Action::FindNext, VK_F3, 0),
+    (Action::FindNext, VK_G, CONTROL),
+    (Action::FindPrevious, VK_F3, SHIFT),
+    (Action::FindPrevious, VK_G, CONTROL | SHIFT),
+    // Added after users could save bindings: see `LATER_DEFAULTS`. The page may take
+    // them first (`PAGE_FIRST`).
+    (Action::SavePage, VK_S, CONTROL),
+    (Action::ToggleBookmark, VK_D, CONTROL),
+    (Action::ToggleFullscreen, VK_F11, 0),
+    (Action::SearchTabs, VK_A, CONTROL | SHIFT),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -900,6 +966,16 @@ mod tests {
             // Added with reloading past the cache.
             (m, VK_R) if m == CONTROL | SHIFT => Some(Command::ReloadBypassingCache),
             (SHIFT, VK_F5) | (CONTROL, VK_F5) => Some(Command::ReloadBypassingCache),
+            // Added with the shortcuts of other browsers: tabs by position, the page
+            // keys for tabs, Alt+Home and F6.
+            (CONTROL, k) if (VK_1..VK_9).contains(&k) => Some(Command::ActivateTabAt {
+                index: Some((k - VK_1) as usize),
+            }),
+            (CONTROL, VK_9) => Some(Command::ActivateTabAt { index: None }),
+            (CONTROL, VK_NEXT) => Some(Command::NextTab),
+            (CONTROL, VK_PRIOR) => Some(Command::PreviousTab),
+            (ALT, VK_HOME) => Some(Command::Home),
+            (0, VK_F6) => Some(Command::FocusAddressBar),
             _ => None,
         }
     }
@@ -916,6 +992,27 @@ mod tests {
     /// called it.
     fn shortcut(key: i32, modifiers: u32) -> Option<Command> {
         command_of(&Keymap::default(), key, modifiers)
+    }
+
+    #[test]
+    fn saving_and_bookmarking_use_other_browsers_chords_and_let_the_page_go_first() {
+        let keymap = Keymap::default();
+        for (action, key) in [(Action::SavePage, VK_S), (Action::ToggleBookmark, VK_D)] {
+            assert_eq!(
+                keymap.lookup(Chord::new(key, CONTROL)),
+                Some(Target::Action(action))
+            );
+            assert!(PAGE_FIRST.contains(&action), "{action:?}");
+        }
+        assert_eq!(
+            keymap.lookup(Chord::new(VK_F11, 0)),
+            Some(Target::Action(Action::ToggleFullscreen))
+        );
+        // Chords that must keep working inside web editors' own handling stay
+        // with the browser: closing and opening tabs are not the page's to take.
+        for action in [Action::CloseTab, Action::NewTab, Action::Print] {
+            assert!(!PAGE_FIRST.contains(&action), "{action:?}");
+        }
     }
 
     #[test]

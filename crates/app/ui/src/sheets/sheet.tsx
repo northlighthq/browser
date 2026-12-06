@@ -7,7 +7,14 @@ import { createSignal, type JSX, Show } from "solid-js";
 import { CloseIcon } from "../components/icons";
 
 /** How long a sheet's closing animation runs, in ms; matches styles/sheets.css. */
-const SHEET_CLOSE_MS = 180;
+export const SHEET_CLOSE_MS = 180;
+
+/**
+ * How long the sidebar takes to change width, in ms: the browser's motion
+ * (`developer::dock::BOUNCE_MS`, change both together). The UI page cannot watch it:
+ * its overlay clips the page, which keeps its own width.
+ */
+export const SIDEBAR_MOTION_MS = 420;
 
 /** A sheet that stays mounted while its closing animation runs. */
 export function createSheet() {

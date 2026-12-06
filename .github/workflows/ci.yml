@@ -58,12 +58,18 @@ jobs:
       - name: Install the Rust toolchain
         run: rustup toolchain install
 
+      # The devkit tests build its Rust template for WebAssembly.
+      - name: Install the WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           # The minimum version the README requires.
           node-version: "22.12"
           cache: npm
-          cache-dependency-path: crates/app/ui/package-lock.json
+          cache-dependency-path: |
+            crates/app/ui/package-lock.json
+            sdk/js/package-lock.json
 
       # `cargo build` refuses a missing or stale UI page (crates/app/build.rs).
       # Packages never run install scripts (crates/app/ui/.npmrc); the flag repeats it
@@ -73,6 +79,11 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
+
+      # The devkit tests build its templates and the demo plugin with the JavaScript
+      # SDK, which needs its own dependencies; no install scripts run (sdk/js/.npmrc).
+      - name: Install the JavaScript SDK's dependencies
+        run: npm --prefix sdk/js ci --ignore-scripts
 
       # The cef-dll-sys build script downloads the CEF distribution (about 340 MB) unless
       # CEF_PATH holds the version it needs. The cache key is that version, read from
@@ -109,6 +120,11 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      # The plugin host's tests (crates/host/tests) require its sandbox, which starts in
+      # unprivileged user namespaces; Ubuntu 24.04 runners restrict those through AppArmor.
+      # Lifted on this throwaway runner only, so the host's isolation is tested, not skipped.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Tests
         run: cargo test --locked
 

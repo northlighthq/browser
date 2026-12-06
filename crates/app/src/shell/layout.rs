@@ -325,10 +325,12 @@ fn place_overlays(w: WindowId) {
     {
         let origin = client_origin(&window);
         let (l, r) = (left.bounds_in_screen(), right.bounds_in_screen());
+        // Inside the pages' frames (`PAGE_EDGE` around each page): over them, the
+        // divider hid the inner edges of both pages.
         divider.set_bounds(Some(&Rect {
-            x: l.x + l.width - origin.x,
+            x: l.x + l.width + PAGE_EDGE - origin.x,
             y: l.y - origin.y,
-            width: (r.x - (l.x + l.width)).max(1),
+            width: (r.x - (l.x + l.width) - 2 * PAGE_EDGE).max(1),
             height: l.height,
         }));
         divider.set_visible(1);

@@ -2,7 +2,7 @@
 
 import type { JSX } from "solid-js";
 import type { MenuIcon } from "../../bindings/MenuIcon";
-import { BackIcon, BoltIcon, BookIcon, BoxIcon, BriefcaseIcon, ChevronDownIcon, ChevronUpIcon, CloseIcon, CodeIcon, CopyIcon, DownloadIcon, EditIcon, FolderIcon, ForwardIcon, GearIcon, HeartIcon, HomeIcon, IncognitoIcon, LayersIcon, LinkIcon, LockIcon, MutedIcon, PinIcon, PlusIcon, PrinterIcon, ReloadIcon, SearchIcon, SidebarIcon, SpeakerIcon, SplitIcon, StarIcon, SunIcon, TrashIcon, WindowIcon } from "../../components/icons";
+import { BackIcon, BoltIcon, BookIcon, BoxIcon, BriefcaseIcon, ChevronDownIcon, ChevronUpIcon, CloseIcon, CodeIcon, CopyIcon, DownloadIcon, EditIcon, FolderIcon, ForwardIcon, GearIcon, HeartIcon, HomeIcon, IncognitoIcon, LayersIcon, LinkIcon, LockIcon, MutedIcon, PinIcon, PlusIcon, PrinterIcon, ReloadIcon, RestoreIcon, SearchIcon, SidebarIcon, SpeakerIcon, SplitIcon, StarIcon, SunIcon, TrashIcon, WindowIcon } from "../../components/icons";
 
 export const ICONS: Record<MenuIcon, () => JSX.Element> = {
   plus: PlusIcon,
@@ -40,4 +40,5 @@ export const ICONS: Record<MenuIcon, () => JSX.Element> = {
   bolt: BoltIcon,
   print: PrinterIcon,
   window: WindowIcon,
+  history: () => <RestoreIcon />,
 };

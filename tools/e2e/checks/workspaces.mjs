@@ -1,8 +1,9 @@
-// Workspaces: their own tabs, creating, styling, renaming, reordering and deleting
-// them, and dragging tabs and groups onto them.
+// Workspaces: their own tabs, finding a tab in any of them, creating, styling, renaming,
+// reordering and deleting them, and dragging tabs and groups onto them.
 //
 // Order: "workspaces keep their own tabs" must start in the first workspace, and goes
-// back to it. The last four checks are a sequence: "workspaces can be created" makes the
+// back to it; so does "tab search", which removes the tab and workspace it adds and gives
+// the active tab back. The last four checks are a sequence: "workspaces can be created" makes the
 // "Reading" workspace (kept in `reading`) and moves it first, the two drag checks move
 // tabs and a group from the first other workspace into it, and "deleting a workspace"
 // deletes it with them. The tab drag needs two unpinned tabs in that other workspace
@@ -10,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { origin } from "../lib/fixtures.mjs";
 import { sleep, profile, waitFor, check, ui, uiState, command } from "../lib/harness.mjs";
 import { rightClick, press, nativeDrag } from "../lib/input.mjs";
 import { shownIn, rectOf, groupOfLastTwo } from "../lib/sidebar.mjs";
@@ -43,6 +45,34 @@ export const keepOwnTabs = check("workspaces keep their own tabs", async () => {
   });
   await command({ cmd: "close_tab", id: fresh.id });
   await waitFor("tab closed", async () => (await uiState()).tabs.length === before);
+});
+
+export const tabSearch = check("tab search finds a tab in another workspace and Enter shows it there", async () => {
+  const url = `${origin}/one.html?tab-search`;
+  const { activeWorkspace: first, active: was } = await uiState();
+  await command({ cmd: "open_tab", url });
+  const target = await waitFor("the tab to find", async () => (await uiState()).tabs.find((t) => t.url === url && t.workspace === first));
+  await command({ cmd: "new_workspace" });
+  const other = await waitFor("a new workspace shown", async () => { const st = await uiState(); return st.activeWorkspace !== first && st.activeWorkspace; });
+  try {
+    await command({ cmd: "run_action", action: "search_tabs" });
+    await waitFor("the search field focused", () => ui.eval("document.activeElement?.closest('.tab-search') !== null && document.activeElement?.tagName === 'INPUT'"));
+    await ui.eval(`(() => { const f = document.activeElement; f.value = "TAB-SEARCH"; f.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`);
+    // Matched whatever the case, through the address; the only tab that matches.
+    await waitFor("one tab listed", () => ui.eval("document.querySelectorAll('.tab-search .visit').length === 1"));
+    for (const type of ["rawKeyDown", "char", "keyUp"]) {
+      await ui.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "char" ? { text: "\r" } : {}) });
+    }
+    await waitFor("the tab shown in its workspace", async () => { const st = await uiState(); return st.active === target.id && st.activeWorkspace === first; });
+    await waitFor("the sheet closed", () => ui.eval("document.querySelector('.tab-search') === null || document.querySelector('.tab-search').classList.contains('closing')"));
+  } finally {
+    await command({ cmd: "delete_workspace", id: other });
+    // The tab that was active before is shown again before the found tab closes, so
+    // closing it selects no neighbour: later checks act on the active tab.
+    await command({ cmd: "activate", id: was, focus: true });
+    await command({ cmd: "close_tab", id: target.id });
+    await waitFor("back as before", async () => { const st = await uiState(); return !st.workspaces.some((w) => w.id === other) && !st.tabs.some((t) => t.id === target.id) && st.activeWorkspace === first && st.active === was; });
+  }
 });
 
 let reading;
