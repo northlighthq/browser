@@ -1193,6 +1193,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- An installed plugin's settings category marks every permission that asks with a
+  hold to confirm, including scripts in the pages' own code and scripts on every site;
+  before, only the sensitive ones were marked.
 - Text on the accent colour (link hints, drag badges) is readable with every accent:
   it is black where white text would fall below 4.5:1, which is the case for every
   accent swatch, and stays white on High contrast's accent.
