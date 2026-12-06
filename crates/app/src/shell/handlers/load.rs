@@ -103,11 +103,10 @@ wrap_load_handler! {
             let tab = browser.as_deref().and_then(tab_of);
             update_tab(browser, |e| e.url = failed);
             if let Some(tab) = tab {
-                let private = is_private_tab(tab);
                 emit(EventKind::NavigationFailed, || Event::NavigationFailed {
                     tab,
                     error: code as i32,
-                    location: Location::of_tab(&url, "", private),
+                    location: Location::of(&url, ""),
                 });
             }
             let typed = crate::security::sites::site_of(&url).filter(|_| error_page::is_not_found(code as i32));

@@ -267,7 +267,11 @@ pub(super) fn place_group(
     match with_shell(|s| move_group(s, w, id, before, workspace)) {
         Ok(left_screen) => {
             if let Some(to) = with_shell(|s| s.spaces.group(id).map(|g| g.workspace)) {
-                emit(EventKind::GroupMoved, || Event::GroupMoved {
+                let about = plugins::events::About {
+                    split: None,
+                    public_before: Some(with_shell(|s| s.public_before(w, before))),
+                };
+                emit_about(EventKind::GroupMoved, about, || Event::GroupMoved {
                     group: id,
                     before,
                     workspace: to,

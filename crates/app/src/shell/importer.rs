@@ -647,7 +647,7 @@ fn add_unloaded_tabs(
             None => None,
             Some(window) => *groups.entry(window).or_insert_with(|| {
                 // Past the limit of groups, the window's tabs stay ungrouped.
-                let id = s.spaces.add_group(workspace, None).ok()?;
+                let id = s.add_group(workspace, None).ok()?;
                 let _ = s.spaces.rename_group(id, &format!("Window {}", window + 1));
                 Some(id)
             }),
@@ -659,7 +659,7 @@ fn add_unloaded_tabs(
         entry.loading = false;
         entry.workspace = workspace;
         entry.group = group;
-        s.entries.insert(id, entry);
+        s.insert_tab(id, entry);
         s.win_mut(w).tabs.add(id);
         s.win_mut(w).tabs.move_before(id, None);
         ids.push(id);

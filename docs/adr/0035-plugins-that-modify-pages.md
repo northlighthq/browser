@@ -76,7 +76,8 @@ Plugins may modify pages in three tiers, each a separate capability with its own
 list. None of them ever applies to the browser's own pages (new tab, settings, error
 pages, the warning pages of ADR 0033), to `file:`, `data:`, `blob:`, `view-source:` or
 `devtools:` documents, to the UI page and its popups, to the hidden browsers the browser
-creates for itself, or to private tabs. Every tier is off on a site the user put on a
+creates for itself, or to private tabs unless the plugin holds `tabs.private` (ADR
+0062). Every tier is off on a site the user put on a
 per-plugin "never on this site" list, and the browser's lock card lists every plugin
 that modifies the current page, with "Pause on this site".
 
@@ -119,7 +120,8 @@ that modifies the current page, with "Pause on this site".
   `document.adoptedStyleSheets`), as they can read the shield's; neither gives the
   plugin anything. They follow only their patterns and the grant (allowing ads on a
   site leaves them on), apply to frames other than the top document only with
-  `all_frames`, never in private tabs or pop-up windows, and reach documents that
+  `all_frames`, never in pop-up windows nor in private tabs without `tabs.private`
+  (ADR 0062), and reach documents that
   start after a grant changes. Like lists and rules, content scripts need a logic
   module in this version. The per-plugin "never on this site" list and the lock
   card's list of plugins that change the page are not built yet.
@@ -241,7 +243,8 @@ that modifies the current page, with "Pause on this site".
   "Pause on this site". Not a placement; plugins cannot hide it.
 - **Audit**: each tab and site where a plugin's scripts ran is counted per session
   ("ran on 14 pages of mail.example"), and the count is shown on the plugin's page.
-- **Tabs**: never in private tabs; in a protected container (ADR 0025) only when the
+- **Tabs**: in private tabs only for plugins holding `tabs.private` (ADR 0062); in a
+  protected container (ADR 0025) only when the
   user turns it on for that container and plugin; in agent tabs as in other tabs, with
   the agent's snapshot showing the DOM the scripts changed.
 - **Placement**: a plugin that lists `page.scripts` runs in a plugin host of its own,

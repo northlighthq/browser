@@ -123,18 +123,25 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
                     <span class="card-plugin-name">{p.name}</span>
                     <span class="card-quiet">{pluginDoes(p)}</span>
                   </span>
-                  <button
-                    class="button"
-                    aria-label={p.paused ? `Let ${p.name} change pages of ${props.card.site} again` : `Pause ${p.name} on ${props.card.site}`}
-                    onClick={() => send({ cmd: "plugin_pause", plugin: p.plugin, site: props.card.site, paused: !p.paused })}
-                  >
-                    {p.paused ? "Resume" : "Pause on this site"}
-                  </button>
+                  <Show when={l().pausable}>
+                    <button
+                      class="button"
+                      aria-label={p.paused ? `Let ${p.name} change pages of ${props.card.site} again` : `Pause ${p.name} on ${props.card.site}`}
+                      onClick={() => send({ cmd: "plugin_pause", plugin: p.plugin, site: props.card.site, paused: !p.paused })}
+                    >
+                      {p.paused ? "Resume" : "Pause on this site"}
+                    </button>
+                  </Show>
                 </li>
               )}
             </For>
           </ul>
-          <p class="card-quiet card-more">A pause or resume takes effect when the page loads again.</p>
+          <Show
+            when={l().pausable}
+            fallback={<p class="card-quiet card-more">These plugins may see private tabs. Pausing one is not offered here: the site would be kept in your settings.</p>}
+          >
+            <p class="card-quiet card-more">A pause or resume takes effect when the page loads again.</p>
+          </Show>
         </Fold>
       </Show>
       <Show when={cert()}>

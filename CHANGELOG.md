@@ -12,6 +12,15 @@ All notable changes to this project are documented in this file. The format is b
   container uses the browser's download folder; private tabs always do. A protected
   container's settings say that its downloaded files are ordinary files, not
   encrypted.
+- A plugin can ask to work in private tabs (the `tabs.private` permission). It is off
+  until you allow it by holding to confirm, on the install card or in the plugin's
+  settings, where you can take it back at any time. Allowed, the plugin treats
+  private tabs as your other tabs within its other permissions: it is told of them,
+  can act on them, and its scripts, styles, filter lists, rules, menu entries and
+  shortcuts work there; the lock card lists it there without "Pause on this site",
+  which would keep the site in your settings. The confirmation says that what it
+  learns in private tabs can outlast them. Taken back, it hears nothing more of
+  private tabs at once, and its scripts and rules stop from the next page.
 - Plugins that change pages can be paused on a site. A mark next to the address shows
   when plugins change the page in the tab (their scripts or styles apply, or their
   lists or rules acted on its requests); it opens the lock card, whose "Plugins on
@@ -1217,6 +1226,10 @@ All notable changes to this project are documented in this file. The format is b
   system's file chooser; before, nothing happened.
 - "Choose a folder…" in Settings, Sync opens the system's folder chooser; before, it
   closed the browser.
+- Plugins no longer learn that private tabs exist unless you allow them there: no
+  event about a private tab or a private group reaches them, not even its id, so they cannot tell when private
+  browsing happens or how much. Before, they were told of private tabs' opening,
+  loading, moving and closing, without their addresses.
 - An installed plugin's settings category marks every permission that asks with a
   hold to confirm, including scripts in the pages' own code and scripts on every site;
   before, only the sensitive ones were marked.

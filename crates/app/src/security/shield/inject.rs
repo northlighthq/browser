@@ -383,13 +383,13 @@ fn mark_started(frame: &Frame, site: String, active: bool) {
 
 /// Browser: answers a renderer's request for rules ([`MSG_REQUEST`], [`MSG_CLASSES`]).
 /// Returns whether the message was one of ours. Runs on the UI thread; a lookup takes
-/// microseconds (hash lookups in the compiled engine). `plugins` says whether plugins'
-/// lists apply to the browser (a tab that is not private).
+/// microseconds (hash lookups in the compiled engine). `plugins` says which plugins'
+/// lists and style sheets apply to the browser.
 pub fn on_browser_message(
     browser: &Browser,
     frame: &Frame,
     message: &ProcessMessage,
-    plugins: bool,
+    plugins: super::plugin_lists::Reach,
 ) -> bool {
     let name = CefString::from(&message.name()).to_string();
     if name != MSG_REQUEST && name != MSG_CLASSES {
@@ -444,8 +444,8 @@ pub fn on_browser_message(
     // Plugins' style sheets ride with the document-start rules (they are not the
     // shield's, so they are not counted above).
     let mut start_text = start_rules.join("\n");
-    if with_start && plugins {
-        let styles = super::plugin_lists::style_rules(&url, &top, frame.is_main() == 1);
+    if with_start {
+        let styles = super::plugin_lists::style_rules(&url, &top, frame.is_main() == 1, plugins);
         if !styles.is_empty() {
             if !start_text.is_empty() {
                 start_text.push('\n');

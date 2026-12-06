@@ -673,14 +673,11 @@ pub(super) fn send_pending_state() {
 
 /// The plugin whose keyword mode window `w`'s address bar is in.
 /// How many plugins change the page `entry` shows (`plugin_hosts::facts_on_page`), not
-/// counting those paused on its site; none in private tabs and on systems without
-/// plugins.
+/// counting those paused on its site (in a private tab only those granted
+/// `tabs.private`); none on systems without plugins.
 fn page_plugins(s: &Shell, entry: &TabEntry) -> u32 {
     #[cfg(target_os = "linux")]
     {
-        if entry.session.private_id().is_some() {
-            return 0;
-        }
         let counts = entry
             .browser
             .as_ref()
