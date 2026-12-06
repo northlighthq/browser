@@ -91,6 +91,68 @@ export const webStoreCannotInstall = check("the Chrome Web Store gets no install
   await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
 });
 
+// The store's add button as the guard leaves it, the promo next to it, and the events
+// that reached the page.
+const storeButtons = `(() => {
+  const add = document.getElementById("add");
+  const promo = document.getElementById("promo");
+  add.focus();
+  return {
+    add: { disabled: add.disabled, title: add.title, description: add.getAttribute("aria-description"), focused: document.activeElement === add },
+    promo: { disabled: promo.disabled, title: promo.title },
+    events: storeEvents.slice(),
+  };
+})()`;
+
+export const webStoreButtonsStayOff = check("the Chrome Web Store's install button stays off and says why, even when the store turns it on", async () => {
+  if (!secure) throw new Error(certProblem);
+  const tooltip = "Chrome extensions aren't supported in this browser";
+  const visit = async (url, title) => {
+    await command({ cmd: "navigate", input: url });
+    await waitFor(title, async () => (await activeTitle()) === title);
+    const target = await waitFor("its target", async () => (await targets()).find((t) => t.url === url));
+    return new Session(target.webSocketDebuggerUrl);
+  };
+  const pressBoth = async (s) => {
+    await click(s, await centerOf(s, "#add"), "left");
+    await click(s, await centerOf(s, "#promo"), "left");
+    return waitFor("the promo's click", async () => {
+      const seen = await s.eval(storeButtons);
+      return seen.events.includes("promo click") && seen;
+    });
+  };
+  // As the store does it (disabled without its bindings), and a store that turns the
+  // button back on all the time.
+  for (const variant of ["", "?enables"]) {
+    const s = await visit(`https://chromewebstore.google.com/detail/e2e/abcdefghijklmnopabcdefghijklmnop${variant}`, "Store fixture");
+    try {
+      await waitFor("the add button marked", async () => (await s.eval(storeButtons)).add.title === tooltip);
+      const before = (await targets()).map((t) => t.id).sort().join();
+      const seen = await pressBoth(s);
+      const { add, promo, events } = seen;
+      if (!add.disabled || add.focused || add.description !== tooltip) throw new Error(`store${variant}: the add button is ${JSON.stringify(add)}`);
+      const reached = events.filter((e) => e.startsWith("add "));
+      if (reached.length) throw new Error(`store${variant}: the page saw ${reached.join(", ")}`);
+      if (promo.disabled || promo.title) throw new Error(`store${variant}: the Install Chrome button was changed: ${JSON.stringify(promo)}`);
+      await sleep(500);
+      const after = (await targets()).map((t) => t.id).sort().join();
+      if (after !== before) throw new Error(`store${variant}: a page or dialog opened`);
+    } finally {
+      s.close();
+    }
+  }
+  // The same markup elsewhere is left alone.
+  const s = await visit(`${origin}/store-mimic.html?enables`, "Store mimic");
+  try {
+    const { add, events } = await pressBoth(s);
+    if (add.title || add.description || !events.includes("add click")) throw new Error(`another site's button was changed: ${JSON.stringify({ add, events })}`);
+  } finally {
+    s.close();
+  }
+  await command({ cmd: "navigate", input: `${origin}/one.html` });
+  await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
+});
+
 export const uiPageStays = check("the UI page cannot be navigated away", async () => {
   await ui.eval(`location.href = "${origin}/one.html"; true`);
   await sleep(800);

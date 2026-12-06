@@ -1232,7 +1232,9 @@ All notable changes to this project are documented in this file. The format is b
   that the browser runs plugins instead, and where extension authors find the porting
   guide. Before, the button opened Chromium's own install dialog and, when accepted,
   downloaded the extension, which Chromium then refused without telling the user while
-  the store waited forever.
+  the store waited forever. The "Add to Chrome" button now says why on hover ("Chrome
+  extensions aren't supported in this browser") and stays off even if the store turns
+  it back on.
 - The protection of an exported backup is chosen in a list like the other settings;
   its two radio buttons were drawn as large circles.
 - A window cannot be made smaller than 468 by 348, and a restored window comes back at

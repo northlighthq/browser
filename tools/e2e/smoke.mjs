@@ -149,6 +149,7 @@ await runSuite([
   security.noFedCm,
   security.newTabPhotoHidden,
   security.webStoreCannotInstall,
+  security.webStoreButtonsStayOff,
   navigation.pdfViewer,
   navigation.pdfViewerTheme,
   navigation.pdfAnnotations,

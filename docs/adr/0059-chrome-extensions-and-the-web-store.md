@@ -131,6 +131,37 @@ request-observing blockers would not work at all.
    installed, the install buttons are turned off, the browser runs plugins instead
    (Settings, Plugins), and authors can port with the porting guide. The queue keeps
    one such message while it waits.
+5. **The install buttons stay off whatever the store decides.** The same script then
+   marks every button on the store's documents whose text mentions "Chrome" and that
+   has no `aria-label` (the store translates the rest of "Add to Chrome"; its "Install
+   Chrome" banner button, which only links to Chrome's download page, carries the
+   banner's text as its label and is left alone): disabled, with the tooltip and
+   accessible description "Chrome extensions aren't supported in this browser", and
+   taking the pointer so the tooltip shows (Material buttons turn `pointer-events` off
+   when disabled). A `MutationObserver` marks buttons as they appear and again when the
+   store changes them, and capture listeners on `window`, registered before any page
+   script, stop pointer, click, and Enter or Space events aimed at them. Everything
+   lives in a closure the page's global scope cannot reach. This runs in the page's main
+   world rather than a DevTools isolated world: only the document-start evaluation
+   comes before the store's own listeners and needs no DevTools session per document.
+   The bindings (decision 3), not this guard, are what keeps the installer out of
+   reach; the guard only keeps the button honest if the store's own logic changes.
+
+### Checked against the live store after decisions 3 and 4 (2026-12-06)
+
+Debug build on Xvfb with a throwaway profile, detail pages of uBlock Origin Lite with
+`hl=en-US`, `es` and `ja`:
+
+- From an EU address the store first redirects to Google's consent page
+  (`consent.google.com`); the store loads after "Reject all".
+- Without the bindings the store itself renders "Add to Chrome" with a native
+  `disabled` attribute ("Añadir a Chrome", "Chrome に追加" in the other languages) and
+  shows "Switch to Chrome to install extensions and themes" with an "Install Chrome"
+  button. A real click on the add button opened no target and no dialog.
+- The add button's `aria-describedby` names an element that does not exist, so the
+  store says nothing about why it is disabled. Its classes are generated names.
+- Native tooltips show over tab pages, on disabled buttons too, for a real pointer;
+  pointer events sent through DevTools do not show them.
 
 ## Consequences
 
@@ -145,6 +176,11 @@ request-observing blockers would not work at all.
 - If a Chromium update gives the store other bindings, renames these, or adds them
   differently (for example by replacing `window.chrome`), the button comes back; the
   end-to-end check fails in that case because the fixture records what the page got.
+- The guard recognises install buttons by text and a missing label. If the store labels
+  its add button, the guard stops marking it (the store's own disabled state and the
+  missing bindings remain); if it drops the banner button's label, that button is
+  turned off too. The end-to-end fixture copies the live markup and cannot notice
+  either change; a look at the live store after store redesigns can.
 - A compatibility layer stays possible. Its trust model is decided when it is built;
   the constraints known now: an imported extension is not signed by a publisher the
   browser knows, so it would be pinned to its store id and its CRX3 publisher proof

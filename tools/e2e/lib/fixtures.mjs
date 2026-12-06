@@ -134,8 +134,30 @@ export let scriptletSource = null;
 /** Names a scriptlet could leave on the page's window if its wrapper leaked them. */
 const scriptletInternals = ["scriptletGlobals", "e2eMark", "e2eMarkFn", "trustedE2eMark"];
 
+// The Chrome Web Store's detail header as the live store builds it (2026-12-06): the
+// item's "Add to Chrome" button, its text in a span, in a touch wrapper, and the
+// banner's "Install Chrome" button, which carries the banner's text as its label.
+// Like the store, the page disables its add button when `chrome.webstorePrivate` is
+// missing; with `?enables` it turns it back on every 10 ms instead. `storeEvents`
+// records the pointer, mouse, click and key events that reach the page's document.
+const storeMarkup = `<section><h1>E2E item</h1>
+  <div data-is-touch-wrapper="true"><button id="add" jsaction="click:a"><span class="ripple"></span><span>Add to Chrome</span></button></div></section>
+  <div><span>Switch to Chrome to install extensions and themes</span>
+  <div data-is-touch-wrapper="true"><button id="promo" aria-label="Switch to Chrome to install extensions and themes Install Chrome"><span>Install Chrome</span></button></div></div>
+  <script>
+    window.storeEvents = [];
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "keydown"]) {
+      document.addEventListener(type, (e) => { const b = e.target.closest?.("button"); if (b) storeEvents.push(b.id + " " + type); }, true);
+    }
+    const add = document.getElementById("add");
+    if (new URLSearchParams(location.search).has("enables")) setInterval(() => { add.disabled = false; }, 10);
+    else if (!window.chrome?.webstorePrivate) add.disabled = true;
+  </script>`;
+
 const pages = {
   "/one.html": "<!doctype html><title>Fixture One</title><p>one</p>",
+  // The store's markup on another origin (checks/security.mjs): left as it is.
+  "/store-mimic.html": `<!doctype html><title>Store mimic</title>${storeMarkup}`,
   // Keyboard navigation (checks/keyboard.mjs): text for the caret, links and a button
   // for hints, a field to type in, and a page tall enough to scroll.
   "/keys.html": `<!doctype html><title>Fixture Keys</title><style>body{margin:0;font:16px sans-serif}
@@ -561,6 +583,12 @@ export const server = createServer((req, res) => {
     res.end("<!doctype html><title>Fixture Flaky</title><p>back</p>");
     return;
   }
+  // Any query: `?enables` is read by the page (checks/security.mjs).
+  if (path === "/store-mimic.html") {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(pages[path]);
+    return;
+  }
   const body = pages[req.url];
   // Accept-CH makes Chromium record the site's client hints in Preferences, which the
   // shutdown checks look for.
@@ -648,7 +676,8 @@ export async function startFixtures() {
       }
       // The Chrome Web Store's address resolves here (lib/harness.mjs): a detail page
       // whose first script, and an about:blank frame it adds, record which of
-      // Chromium's store bindings the page got (checks/security.mjs).
+      // Chromium's store bindings the page got, then the store's buttons
+      // (`storeMarkup`; checks/security.mjs).
       if (req.headers.host === "chromewebstore.google.com" && url.pathname.startsWith("/detail/")) {
         res.writeHead(200, { "content-type": "text/html" });
         res.end(`<!doctype html><title>Store fixture</title><script>
@@ -656,7 +685,7 @@ export async function startFixtures() {
           const frame = document.createElement("iframe");
           document.documentElement.append(frame);
           window.storeBindings = { page: kinds(window), frame: kinds(frame.contentWindow) };
-        </script><p>store fixture`);
+        </script><p>store fixture${storeMarkup}`);
         return;
       }
       // Files for the upload menu's "From a link" (checks/files.mjs).
