@@ -297,6 +297,7 @@ pub(in crate::shell) fn categories_not_loaded(
                         package::manifest::StorageMode::Sealed => "sealed",
                     },
                     settings: Vec::new(),
+                    categories: Vec::new(),
                     settings_error: m
                         .contributes
                         .settings

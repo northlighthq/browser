@@ -132,8 +132,9 @@ wrap_print_handler! {
             let name = printing::file_name(&document_name.map(|n| n.to_string()).unwrap_or_default());
             // A print of a private tab's page, or of a page the browser cannot place,
             // is never reported to plugins.
-            let hidden = browser.as_deref().and_then(tab_of).is_none_or(is_private_tab);
-            save_print_job(name, std::path::PathBuf::from(path.to_string()), callback.clone(), hidden);
+            let tab = browser.as_deref().and_then(tab_of);
+            let hidden = tab.is_none_or(is_private_tab);
+            save_print_job(name, std::path::PathBuf::from(path.to_string()), callback.clone(), hidden, tab);
             1
         }
 

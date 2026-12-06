@@ -397,7 +397,7 @@ wrap_client! {
         fn request_handler(&self) -> Option<RequestHandler> {
             // Plugins' lists and rules apply to tabs only: a pop-up's session (private
             // or not) is its opener's, which is not known here.
-            Some(TabRequestHandler::new(false))
+            Some(TabRequestHandler::new(shield::plugin_lists::Reach::Off))
         }
 
         // The portal draws file choosers, so a pop-up chooses files as a tab does.
@@ -415,7 +415,12 @@ wrap_client! {
             // Cosmetic rules only; login forms are reported for tabs alone.
             match (browser, frame, message) {
                 (Some(browser), Some(frame), Some(message)) => {
-                    i32::from(inject::on_browser_message(browser, frame, message, false))
+                    i32::from(inject::on_browser_message(
+                        browser,
+                        frame,
+                        message,
+                        shield::plugin_lists::Reach::Off,
+                    ))
                 }
                 _ => 0,
             }

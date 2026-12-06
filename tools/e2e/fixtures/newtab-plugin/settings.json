@@ -1,0 +1,20 @@
+{
+  "categories": [
+    {
+      "title": "The page",
+      "pages": [
+        { "id": "greeting", "title": "Greeting" },
+        { "id": "tiles", "title": "Tiles" }
+      ]
+    },
+    {
+      "title": "Opening",
+      "pages": [{ "id": "focus", "title": "Focus" }]
+    }
+  ],
+  "settings": [
+    { "key": "greeting", "type": "string", "label": "Greeting", "default": "Welcome", "max_length": 40, "page": "greeting" },
+    { "key": "tiles", "type": "integer", "label": "Tiles in a row", "default": 4, "min": 1, "max": 8, "page": "tiles" },
+    { "key": "focus_search", "type": "bool", "label": "Focus the search when the page opens", "page": "focus" }
+  ]
+}

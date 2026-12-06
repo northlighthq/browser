@@ -6,6 +6,10 @@ import type { UiSettingOption } from "./UiSettingOption";
  */
 export type UiPluginSetting = { key: string, label: string, note: string | null, section: string | null, 
 /**
+ * The page it is on, in a schema with categories.
+ */
+page: string | null, 
+/**
  * `bool`, `enum`, `integer`, `string`, `url`, `hotkey` or `list`.
  */
 kind: string, 

@@ -17,6 +17,7 @@ import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
 import type { SponsorBlockStats } from "./SponsorBlockStats";
+import type { UiFolderProblem } from "./UiFolderProblem";
 import type { UiInstallation } from "./UiInstallation";
 import type { UiUpdates } from "./UiUpdates";
 
@@ -62,6 +63,11 @@ filters: FilterStatus,
  * The folder downloads go to, and whether it was chosen in the settings.
  */
 downloadDir: string, customDownloadDir: boolean, 
+/**
+ * Why the folder last chosen for downloads was refused, and whose folder it was to
+ * be; `None` once a folder is chosen again.
+ */
+folderProblem: UiFolderProblem | null, 
 /**
  * The memory budget in MiB; `None` where the platform has no memory budget.
  */

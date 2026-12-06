@@ -48,7 +48,9 @@ export const sanitizedName = check("downloads are saved with a sanitized name", 
 // to another application or a page is not checked here: XTEST presses on Xvfb never
 // start a drag in the UI page, and DevTools' intercepted drag data lists no files.
 export const downloadDrags = check("a finished download's row drags its file", async () => {
-  const done = (await uiState()).downloads.find((d) => d.state === "done");
+  // One saved in the harness's folder: the download folder check before this one saved
+  // into a folder of its own, which it removed.
+  const done = (await uiState()).downloads.find((d) => d.state === "done" && existsSync(join(downloads, d.name)));
   if (!done) throw new Error("needs a finished download");
   await ui.eval(`document.querySelector('.footer button[aria-label="Downloads"]').click(); true`);
   const row = `[data-download="${done.id}"][draggable="true"]`;

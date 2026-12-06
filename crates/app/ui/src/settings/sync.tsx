@@ -9,7 +9,7 @@ import { ui } from "../app/store";
 import type { SyncAction } from "../bindings/SyncAction";
 import type { SyncChoices } from "../bindings/SyncChoices";
 import { CheckIcon, FolderIcon, GlobeIcon, LockIcon, ReloadIcon, WarningIcon } from "../components/icons";
-import { registerCategory, type SettingsSection } from "./registry";
+import { registerBrowserPage, type SettingsSection } from "./registry";
 
 const run = (action: SyncAction) => send({ cmd: "sync", action });
 const y = () => ui.sync;
@@ -594,11 +594,7 @@ function sections(): SettingsSection[] {
   ];
 }
 
-registerCategory({
-  id: "sync",
-  title: "Sync",
+registerBrowserPage("sync", {
   description: "Your bookmarks, settings, themes and shortcuts on your other devices, end-to-end encrypted.",
-  icon: ReloadIcon,
-  order: 62,
   sections,
 });

@@ -98,9 +98,9 @@ wrap_browser_view_delegate! {
 
 wrap_client! {
     pub struct TabClient {
-        // Whether plugins' filter lists and request rules apply to the tab: not in
-        // private tabs (ADR 0035).
-        plugins: bool,
+        // Which plugins' filter lists, request rules and style sheets apply to the tab:
+        // in a private tab only those of plugins granted `tabs.private` (ADR 0062).
+        plugins: shield::plugin_lists::Reach,
     }
 
     impl Client {

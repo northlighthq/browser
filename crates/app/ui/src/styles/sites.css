@@ -95,11 +95,16 @@
   margin: 0;
 }
 
+/* No site, or none matching: a quiet block in the list's place, like a flow's empty
+   state (import.css). */
 .sites-empty {
   margin: 0;
-  padding: 14px 2px;
+  padding: 16px 12px;
+  border-radius: 8px;
+  background: var(--fill);
   color: var(--text-3);
   font-size: calc(12px * var(--ui-scale));
+  text-align: center;
 }
 
 .sites-notice {

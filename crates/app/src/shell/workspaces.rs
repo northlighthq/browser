@@ -203,7 +203,8 @@ pub(super) fn new_group(s: &mut Shell, w: WindowId, tab: TabId) -> Result<(), St
     let (workspace, old_group) = (entry.workspace, entry.group);
     let site = spaces::site_group_name(&entry.url);
     // A group made from a private tab is a private group of that tab's session.
-    let group = s.spaces.add_group(workspace, entry.session.private_id())?;
+    let private = entry.session.private_id();
+    let group = s.add_group(workspace, private)?;
     if let Some(site) = site {
         s.spaces.rename_group(group, &site)?;
     }

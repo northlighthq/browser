@@ -334,7 +334,7 @@ then default). Notes are kept to one line, so each switch stays beside its label
   that the escape chord can tell a page that flooded the tab), and the permission
   requests the user refused there (origin and what was asked, at most 32), forgotten
   when the tab shows another site or closes.
-- *Mark downloads that are programs in disguise* (Settings › General, Downloads) —
+- *Mark downloads that are programs in disguise* (Settings › General › Downloads & files) —
   "Judged from the file's name and
   the site; the file is saved all the same and never opened". On. While it is on, the
   browser keeps the origins of the saved logins of the unlocked keyrings in memory, as
@@ -416,7 +416,7 @@ then default). Notes are kept to one line, so each switch stays beside its label
 - A line without a switch: "This copy: <version>, <how it was installed>", with the
   newest release the last check found, or why the last check failed.
 
-**Settings, Sync** (ADR 0057, `docs/sync.md`; a category of its own)
+**Settings, Sync** (ADR 0057, `docs/sync.md`; a section of its own)
 
 - Off until the user connects storage (a folder, or a WebDAV server over `https://`)
   and turns sync on or joins with a recovery code. Off, no request is made and nothing
@@ -429,7 +429,7 @@ then default). Notes are kept to one line, so each switch stays beside its label
 - A folder is only written by the browser; whatever program carries it to the other
   computers (Syncthing, a cloud client, a share) makes its own requests.
 
-**Settings, SponsorBlock** (ADR 0055; a category of its own, next to Ad blocking)
+**Settings, SponsorBlock** (ADR 0055; a page of its own under Privacy & security, next to Ad blocking)
 
 - *Use SponsorBlock on YouTube* — "Looks up the segments of each YouTube video you open
   by 5 characters of a hash of its id". Off. While it is on, the browser process looks

@@ -1,6 +1,9 @@
-// The built-in settings categories. Each registers itself when loaded; the registry
-// orders them by their `order`.
+// The browser's own settings: its sections (sections.tsx) and pages, laid out in
+// tree.ts. Each page registers itself when loaded; Passwords & keys
+// (overlays/passwords/settings.tsx), Shortcuts and Vim mode (shortcuts.tsx) and the
+// plugins' pages (plugins/settings.tsx, plugins.tsx) are loaded by main.tsx.
 
+import "./sections";
 import "./appearance";
 import "./general";
 import "./search";

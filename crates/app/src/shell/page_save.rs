@@ -22,6 +22,9 @@ pub(super) struct PageSave {
     name: String,
     /// Saved from a private tab: plugins never learn of the file.
     hidden: bool,
+    /// The tab's download folder when the save began (`download_folder`); the tab may
+    /// be gone when the snapshot comes.
+    dir: Option<std::path::PathBuf>,
     /// Observes the page's DevTools answers while the save waits; held only so that
     /// dropping the save ends the observation.
     _observer: Option<Registration>,
@@ -48,6 +51,7 @@ pub(super) fn save_page(browser: &Browser) -> Result<(), String> {
             message: n,
             name: saved_page::file_name(&title),
             hidden,
+            dir: download_folder(s, Some(tab)),
             _observer: observer,
         });
         (n, replaced)
@@ -72,7 +76,7 @@ fn answer(message: i32, success: bool, result: &[u8]) {
     let Some(save) = ended else {
         return;
     };
-    let (name, hidden) = (save.name.clone(), save.hidden);
+    let (name, hidden, dir) = (save.name.clone(), save.hidden, save.dir.clone());
     drop(save);
     let parsed = success
         .then(|| serde_json::from_slice::<serde_json::Value>(result).ok())
@@ -81,7 +85,7 @@ fn answer(message: i32, success: bool, result: &[u8]) {
         return page_not_saved("the page did not answer");
     };
     match saved_page::snapshot(&parsed) {
-        Ok(text) => save_page_file(name, text.to_string(), hidden),
+        Ok(text) => save_page_file(name, text.to_string(), hidden, dir),
         Err(why) => page_not_saved(&why),
     }
 }

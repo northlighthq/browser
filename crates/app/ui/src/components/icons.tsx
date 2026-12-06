@@ -478,6 +478,14 @@ export const PuzzleIcon = (props: { size?: number }) => (
   </Icon>
 );
 
+// Drawn for the browser in MingCute's line style (2 px strokes, rounded corners): a box
+// with its lid and handle, for Import & backups.
+export const ArchiveIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <path d="M19 3a2 2 0 0 1 2 2v2a2 2 0 0 1-1 1.732V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8.732A2 2 0 0 1 3 7V5a2 2 0 0 1 2-2zm-1 6H6v10h12zm-4 2a1 1 0 1 1 0 2h-4a1 1 0 1 1 0-2zm5-6H5v2h14z" />
+  </Icon>
+);
+
 export const FileZipIcon = (props: { size?: number }) => (
   <Icon size={props.size ?? 16}>
     <path d="M13.586 2a2 2 0 0 1 1.284.467l.13.119L19.414 7a2 2 0 0 1 .578 1.238l.008.176V20a2 2 0 0 1-1.85 1.995L18 22H6a2 2 0 0 1-1.995-1.85L4 20V4a2 2 0 0 1 1.85-1.995L6 2zm0 2H6v16h3v-2.5a1.5 1.5 0 0 1 1.356-1.493L10.5 16h3a1.5 1.5 0 0 1 1.493 1.356L15 17.5V20h3V8.414zM13 18h-2v2h2zm-2-5a1 1 0 1 1 0 2h-1a1 1 0 1 1 0-2zm3-2a1 1 0 1 1 0 2h-1a1 1 0 1 1 0-2zm-3-2a1 1 0 0 1 .117 1.993L11 11h-1a1 1 0 0 1-.117-1.993L10 9zm3-2a1 1 0 0 1 .117 1.993L14 9h-1a1 1 0 0 1-.117-1.993L13 7z" />

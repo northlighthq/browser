@@ -23,6 +23,7 @@ import { DatabaseSync } from "node:sqlite";
 import { check, command, importHome, profile, relaunch, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { origin } from "../lib/fixtures.mjs";
 import { closeCleanly, restoreWithUnlock } from "./restore.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 const chromeLogin = { user: "chrome-user", password: "chrome-imported-pw-5f1c" };
 const firefoxLogin = { user: "firefox-user", password: "firefox-imported-pw-9a2e" };
@@ -43,7 +44,7 @@ const inImportSettings = async (inside) => {
   await command({ cmd: "set_settings_open", open: true });
   try {
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.trim().split("\\n")[0] === "Import & backups").click()`);
+    await openSettingsPage("import");
     return await inside();
   } finally {
     await command({ cmd: "set_settings_open", open: false });

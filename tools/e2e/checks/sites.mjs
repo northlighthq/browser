@@ -16,6 +16,7 @@
 
 import { server, origin, secretCookieValue } from "../lib/fixtures.mjs";
 import { targets, waitFor, Session, check, ui, uiState, command, profile, sleep, stderr } from "../lib/harness.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 import { centerOf, leftClick } from "../lib/input.mjs";
 import { clickCardButton } from "../lib/surface.mjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -51,11 +52,8 @@ const click = (selector, what = selector) =>
 async function openSites() {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings", () => ui.eval("!!document.querySelector('.settings')"));
-  await waitFor("the Sites category", () => ui.eval(`(() => {
-    const b = [...document.querySelectorAll(".settings-category")].find((b) => b.textContent.trim() === "Sites");
-    b?.click();
-    return !!b && !!document.querySelector(".sites-manager");
-  })()`));
+  await openSettingsPage("sites");
+  await waitFor("the sites manager", () => ui.eval(`!!document.querySelector(".sites-manager")`));
   return listed("the first listing");
 }
 

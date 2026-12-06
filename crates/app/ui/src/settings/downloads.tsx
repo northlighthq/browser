@@ -18,6 +18,11 @@ export const downloadsSection = (): SettingsSection => ({
       note: () => (ui.settings.customDownloadDir ? "Chosen here" : "The system's download folder"),
       value: () => ui.settings.downloadDir,
       chosen: () => ui.settings.customDownloadDir,
+      choose: () => send({ cmd: "choose_download_dir" }),
+      problem: () => {
+        const p = ui.settings.folderProblem;
+        return p && p.container === null ? p.message : undefined;
+      },
       set: (path) => send({ cmd: "set_download_dir", path }),
     },
     {

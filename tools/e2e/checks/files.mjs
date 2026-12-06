@@ -7,7 +7,8 @@
 // picked just before exit". "the upload menu offers this session's last downloads"
 // downloads files of its own. "files chosen in the portal reach the page" starts
 // the fake portal, which needs dbus-daemon and Python's GObject bindings; without them
-// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it. "a file picked just
+// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it; so is "the settings'
+// file and folder choosers", which needs sync off and leaves it off. "a file picked just
 // before exit" runs right before the browser exits (shutdown.mjs then reads the profile).
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { certProblem, origin, privateToken, secure, uploadHost, uploadLog } from "../lib/fixtures.mjs";
 import { Session, Skipped, check, command, display, downloads, findProgram, sleep, surf, targets, ui, uiState, waitFor, noticeMatching, dismissNotices } from "../lib/harness.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 import { leftClick, press } from "../lib/input.mjs";
 import { nativeClickWindow, nativeKeyboard } from "../lib/keyboard.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
@@ -223,6 +225,78 @@ export const portalChooses = check("files chosen in the portal reach the page; r
   }
 });
 
+/** Shows settings page `page` and waits for `selector` in it. */
+async function showPage(page, selector) {
+  await command({ cmd: "set_settings_open", open: true });
+  await openSettingsPage(page);
+  await waitFor(`${selector} on ${page}`, () => ui.eval(`!!document.querySelector(${JSON.stringify(selector)})`));
+}
+
+export const settingsChoosers = check("the settings' file and folder choosers ask the portal and take its answer", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "browser-e2e-files-"));
+  const answers = join(dir, "answer.json");
+  let fake;
+  try {
+    fake = await startFakePortal(answers);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    if (process.env.BROWSER_E2E_PORTAL) throw new Error(`BROWSER_E2E_PORTAL asks for the fake portal: ${e.message}`);
+    throw new Skipped(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
+  }
+  const uri = (path) => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+  /** Clicks `selector` on the UI page and returns the portal's request it caused. */
+  const ask = async (selector) => {
+    const asked = fake.requests.length;
+    await ui.eval(`document.querySelector(${JSON.stringify(selector)}).click(), true`);
+    return waitFor(`the portal asked by ${selector}`, () => fake.requests.length > asked && fake.requests[fake.requests.length - 1]);
+  };
+  try {
+    // Import a backup: the file reaches the import, named in the settings.
+    const backup = join(dir, "chosen.backup");
+    writeFileSync(backup, "not a backup");
+    await showPage("backups", "#backup-choose");
+    answerWith(answers, { response: 0, uris: [uri(backup)] });
+    const request = await ask("#backup-choose");
+    if (request.method !== "OpenFile" || request.title !== "Import a backup" || request.options.directory) {
+      throw new Error(`the backup was asked as ${JSON.stringify(request)}`);
+    }
+    if (!JSON.stringify(request.options.filters).includes('[0,"*.[bB][aA][cC][kK][uU][pP]"]')) {
+      throw new Error(`the backup's filters: ${JSON.stringify(request.options.filters)}`);
+    }
+    const chosen = await waitFor("the backup chosen", async () => (await uiState()).backups?.chosen);
+    if (chosen !== "chosen.backup") throw new Error(`the settings show ${chosen}`);
+    await command({ cmd: "backups", action: { do: "cancel" } });
+    await waitFor("the choice dropped", async () => !(await uiState()).backups?.chosen);
+
+    // Install a plugin: the package is read (and refused, being none).
+    const pkg = join(dir, "chosen.nlplugin");
+    writeFileSync(pkg, "not a package");
+    await showPage("add-plugins", "#plugin-choose");
+    answerWith(answers, { response: 0, uris: [uri(pkg)] });
+    const install = await ask("#plugin-choose");
+    if (install.method !== "OpenFile" || install.title !== "Install a plugin") throw new Error(`the package was asked as ${JSON.stringify(install)}`);
+    // Plugins' own notices are listed in their category.
+    await waitFor("the package refused", () =>
+      ui.eval(`[...document.querySelectorAll(".plugin-notice")].some((p) => p.textContent.startsWith("The package cannot be installed"))`),
+    );
+
+    // Sync through a folder: asked as a folder, connected, then left.
+    const folder = join(dir, "sync folder");
+    mkdirSync(folder);
+    await showPage("sync", "#sync-choose-folder");
+    answerWith(answers, { response: 0, uris: [uri(folder)] });
+    const sync = await ask("#sync-choose-folder");
+    if (sync.method !== "OpenFile" || sync.options.directory !== true) throw new Error(`the folder was asked as ${JSON.stringify(sync)}`);
+    await waitFor("the folder connected", async () => (await uiState()).sync?.phase === "new");
+    await command({ cmd: "sync", action: { do: "cancel" } });
+    await waitFor("sync left off", async () => (await uiState()).sync?.phase === "off");
+  } finally {
+    fake.stop();
+    await command({ cmd: "set_settings_open", open: false });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 export const pickedBeforeExit = check("a file picked just before exit reaches the page, and its site is left for the exit to forget", async () => {
   // Chromium keeps the site of a file system pick in memory and writes it to its
   // Preferences again when the site's last tab closes and while the profile shuts down,
@@ -407,11 +481,16 @@ export const uploadMenuLink = check("From a link hands the page the file under t
     await clickUpload('[data-upload="link"]');
     const failure = async (link, words) => {
       await fetchLink(link);
+      // The previous link's refusal stays in the last message until this one is
+      // judged, so wait for a refusal with these words rather than the first one seen.
+      let last = null;
       const state = await waitFor(`refusal of ${link}`, async () => {
         const m = await uploadMenuSent();
-        return m?.body.link.state === "failed" ? m.body.link : null;
+        last = m?.body.link ?? null;
+        return last?.state === "failed" && last.error.includes(words) ? last : null;
+      }).catch(() => {
+        throw new Error(`${link}: "${last?.error}" lacks "${words}"`);
       });
-      if (!state.error.includes(words)) throw new Error(`${link}: "${state.error}" lacks "${words}"`);
       const shown = await surf.eval(`document.querySelector(".upload-error")?.textContent ?? ""`);
       if (shown !== state.error) throw new Error(`the menu shows "${shown}" for "${state.error}"`);
       // The address never comes back to the page or the UI.

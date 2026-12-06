@@ -212,15 +212,21 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       card and hold-to-confirm sheets, drawn by the settings view),
                       consent.tsx (grants, events and audit in a plugin category's
                       browser area), installed.ts (their state)
-  ui/src/settings/    settings view shown over the whole window: registry, items, view,
-                      one file per built-in category, engines.tsx (search engines),
-                      shortcuts.tsx ("Shortcuts" category), themes.tsx (theme gallery,
-                      accent swatches, the editor and export; docs/themes.md),
-                      plugins.tsx (one category per plugin and the browser's area),
-                      onboarding.tsx (the first-run flow, drawn in the settings' place
-                      from their own items on a new profile)
-                      import.tsx (the "Import" category: profiles, review, results),
-                      sites.tsx, sponsorblock.tsx, sync.tsx (their categories)
+  ui/src/settings/    settings view shown over the whole window: tree.ts (the sidebar's
+                      sections and pages, moved keys; pure, tested by test/), registry,
+                      items, view (the tree, its keyboard, search, deep links), fold.ts
+                      (sections folding open and closed), sections.tsx (the sections'
+                      icons), steps.tsx (a flow's steps), one file per built-in page,
+                      engines.tsx (search engines), shortcuts.tsx (Shortcuts and Vim
+                      mode), themes.tsx (theme gallery, accent swatches, the editor and
+                      export; docs/themes.md), plugins.tsx (one entry per plugin: its
+                      categories and pages, the browser's area), onboarding.tsx (the
+                      first-run flow, drawn in the settings' place from their own items
+                      on a new profile), import.tsx and backups.tsx (Import & backups:
+                      import, back up and restore, snapshots, in steps), sites.tsx,
+                      sponsorblock.tsx, sync.tsx (their pages)
+  ui/test/            `node --test` tests of the UI's pure modules (the settings tree),
+                      run by the UI build
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;
@@ -320,6 +326,10 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
                       tested)
   src/pieces.rs       pieces of the interface plugins may replace (ADR 0032), their
                       grades, and the user's consent per plugin and piece (pure, tested)
+  src/newtab.rs       plugins on the new tab page (`newtab.page`, `newtab.grid`): a
+                      widget tree written as static HTML without script (pure, tested)
+  src/pause.rs        plugins paused per site by the user: site keys, limits, settings
+                      round trip (pure, tested)
   src/placement.rs    `host_for`: the shared host or one of its own (pure, tested)
   src/broker.rs       what each plugin request needs and the grant check (pure, tested)
   src/supervisor/     which host runs which instance, liveness, crashes, wake-ups and
@@ -412,7 +422,8 @@ The toolchain is selected automatically from `rust-toolchain.toml`.
 
 ```sh
 npm --prefix crates/app/ui ci                 # UI dependencies (once, and after lockfile changes)
-npm --prefix crates/app/ui run build          # type-check and build the UI page (before cargo)
+npm --prefix crates/app/ui run build          # type-check, test and build the UI page (before cargo)
+npm --prefix crates/app/ui test               # only the UI's unit tests (node --test)
 cargo build                                   # debug build of the whole workspace
 cargo test                                    # all unit and integration tests
 cargo fmt --all -- --check                    # formatting

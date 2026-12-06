@@ -44,8 +44,11 @@ File choosers go through the portal's file chooser, asked with `zbus` (MIT) with
 fallback dialog: without a portal, a chooser is cancelled, the browser warns once on
 stderr and the UI says that xdg-desktop-portal with a file chooser backend is needed.
 
-- `shell/handlers/file_dialog.rs` is the dialog handler of tabs and of pop-up windows
-  (the portal draws the chooser, so pop-ups need no prompt of the browser's). It keeps
+- `shell/handlers/file_dialog.rs` is the dialog handler of tabs, of pop-up windows
+  (the portal draws the chooser, so pop-ups need no prompt of the browser's) and of the
+  UI page, whose settings open the browser's own choosers with
+  `BrowserHost::run_file_dialog` (a backup to import, a plugin package, the sync
+  folder); CEF hands those to the page's dialog handler too. It keeps
   CEF's callback in the shell state and starts one thread per chooser, so one tab's
   chooser never waits behind another's; the outcome comes back as a UI-thread task.
 - `system/portal.rs` asks the portal on a connection of its own per request: it reads the

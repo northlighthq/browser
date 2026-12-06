@@ -8,10 +8,9 @@ import type { Choices } from "../bindings/Choices";
 import type { InstallKind } from "../bindings/InstallKind";
 import type { WebRtc } from "../bindings/WebRtc";
 import { send } from "../app/bridge";
-import { LockIcon } from "../components/icons";
 import { ui } from "../app/store";
 import { ago } from "./blocking";
-import { registerCategory } from "./registry";
+import { registerBrowserPage } from "./registry";
 import { InstallationStatus } from "./installation";
 import { showSettingsCategory } from "./view";
 
@@ -44,7 +43,7 @@ function UpdateStatus() {
     return `Newest release: ${newest}${checked === null ? "" : `, checked ${ago(checked)}`}`;
   };
   return (
-    <div class="setting">
+    <div class="setting report">
       <span class="setting-text">
         <span class="setting-label">
           This copy: {u().version}
@@ -61,11 +60,7 @@ function UpdateStatus() {
 /** Changes some privacy choices; the browser gets them all at once. */
 const setPrivacy = (change: Partial<Choices>) => send({ cmd: "set_privacy", privacy: { ...ui.settings.privacy, ...change } });
 const privacy = () => ui.settings.privacy;
-registerCategory({
-  id: "privacy",
-  title: "Privacy",
-  icon: LockIcon,
-  order: 40,
+registerBrowserPage("privacy", {
   sections: () => [
     {
       title: "Cookies and tracking",

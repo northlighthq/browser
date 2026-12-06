@@ -6,9 +6,15 @@
 //! than that capability (a tab's origin, its full address) name theirs. [`redact`] is
 //! the only way an event leaves the browser: it drops the event for a receiver without
 //! the base capability and removes every field the receiver may not see.
+//!
+//! Private tabs and private groups do not exist for plugins that do not hold
+//! `tabs.private` (ADR 0062): [`public_view`] decides, for every kind, what of an event
+//! such a plugin may learn when it names one, before its other grants are looked at.
+//! A plugin holding `tabs.private` gets the event itself (`bus::Bus::emit_views`).
 
 use crate::capabilities::{Capability, Grade};
 pub use ipc::events::{Event, EventKind, Location, Setting, origin_of};
+use ipc::{GroupId, TabId};
 use std::collections::BTreeSet;
 
 /// What a receiver needs to get an event of some kind.
@@ -128,6 +134,125 @@ impl EventRules for Event {
             _ => None,
         }
     }
+}
+
+/// Which tabs and groups are private, as the browser knows them when it emits an event.
+pub trait Privacy {
+    /// Whether tab `id` is private. A tab the browser does not know of counts as
+    /// private, so an event about it reaches no plugin.
+    fn private_tab(&self, id: TabId) -> bool;
+    /// Whether group `id` is private; an unknown group counts as private.
+    fn private_group(&self, id: GroupId) -> bool;
+}
+
+/// What the browser knows about an event that its fields do not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct About {
+    /// The tabs a `split.closed` or `split.resized` is about: the two halves.
+    pub split: Option<Vec<TabId>>,
+    /// For `tab.moved` and `group.moved` whose `before` is a private tab: the first tab
+    /// after it that is not private, or `None` for the end of the list. That is where
+    /// the tab or group sits for a plugin that does not know of private tabs.
+    pub public_before: Option<Option<TabId>>,
+}
+
+/// What a plugin that may not know of private tabs learns of `event`: `None` when the
+/// event is about a private tab or group, or names one in a way that cannot be left
+/// out; otherwise the event, with a private opener dropped and a private `before`
+/// replaced by the first public tab after it (`About::public_before`). Events whose
+/// fields do not say what they are about (`split.closed`, `split.resized`) need
+/// `About::split`, and are withheld without it.
+pub fn public_view(event: &Event, privacy: &impl Privacy, about: &About) -> Option<Event> {
+    let tab = |id: &TabId| privacy.private_tab(*id);
+    let group = |id: &GroupId| privacy.private_group(*id);
+    // A private `before`: where the tab or group sits among the tabs a plugin knows.
+    let before = |b: &Option<TabId>| match b {
+        Some(b) if tab(b) => about.public_before.filter(|p| !p.is_some_and(|p| tab(&p))),
+        other => Some(*other),
+    };
+    let mut event = event.clone();
+    let keep = match &mut event {
+        Event::TabCreated {
+            tab: id, opener, ..
+        } => {
+            if opener.as_ref().is_some_and(tab) {
+                *opener = None;
+            }
+            !tab(id)
+        }
+        Event::TabClosed { tab: id }
+        | Event::TabActivated { tab: id }
+        | Event::TabPinned { tab: id, .. }
+        | Event::TabMuted { tab: id, .. }
+        | Event::TabAudible { tab: id, .. }
+        | Event::TabSlept { tab: id }
+        | Event::TabWoke { tab: id }
+        | Event::TabDiscarded { tab: id }
+        | Event::TabLoading { tab: id }
+        | Event::TabLoaded { tab: id }
+        | Event::NavigationCommitted { tab: id, .. }
+        | Event::NavigationFailed { tab: id, .. }
+        | Event::NavigationZoomChanged { tab: id, .. }
+        | Event::FindStarted { tab: id }
+        | Event::FindEnded { tab: id } => !tab(id),
+        Event::TabMoved {
+            tab: id,
+            before: b,
+            group: g,
+            ..
+        } => match before(b) {
+            Some(public) if !tab(id) && !g.as_ref().is_some_and(group) => {
+                *b = public;
+                true
+            }
+            _ => false,
+        },
+        Event::GroupCreated { group: id, .. }
+        | Event::GroupRenamed { group: id, .. }
+        | Event::GroupRecoloured { group: id, .. }
+        | Event::GroupCollapsed { group: id, .. }
+        | Event::GroupDissolved { group: id }
+        | Event::GroupClosed { group: id } => !group(id),
+        Event::GroupMoved {
+            group: id,
+            before: b,
+            ..
+        } => match before(b) {
+            Some(public) if !group(id) => {
+                *b = public;
+                true
+            }
+            _ => false,
+        },
+        Event::SplitOpened { left, right } => !tab(left) && !tab(right),
+        Event::SplitClosed {} | Event::SplitResized { .. } => about
+            .split
+            .as_ref()
+            .is_some_and(|tabs| !tabs.iter().any(tab)),
+        Event::WorkspaceCreated { .. }
+        | Event::WorkspaceSwitched { .. }
+        | Event::WorkspaceRenamed { .. }
+        | Event::WorkspaceMoved { .. }
+        | Event::WorkspaceDeleted { .. }
+        | Event::WorkspaceStyled { .. }
+        | Event::DownloadStarted { .. }
+        | Event::DownloadProgressed { .. }
+        | Event::DownloadCompleted { .. }
+        | Event::DownloadCanceled { .. }
+        | Event::WindowFocused {}
+        | Event::WindowBlurred {}
+        | Event::WindowThemeChanged { .. }
+        | Event::WindowCompactChanged { .. }
+        | Event::SettingsOpened {}
+        | Event::SettingsClosed {}
+        | Event::SettingsChanged { .. }
+        | Event::GestureSidebarEmptyMiddleClick {}
+        | Event::GestureSidebarEmptyDoubleClick {}
+        | Event::HotkeyPressed { .. }
+        | Event::EventsDropped { .. }
+        | Event::BrowserStarted {} => true,
+    };
+    keep.then_some(event)
 }
 
 fn location_mut(event: &mut Event) -> Option<&mut Location> {
@@ -262,6 +387,197 @@ mod tests {
                 assert!(EVENT_CAPABILITIES.contains(&c), "{kind:?} needs {c:?}");
             }
         }
+    }
+
+    /// Tabs and groups by id: the ids listed are private, every other one is not.
+    struct Private {
+        tabs: Vec<TabId>,
+        groups: Vec<GroupId>,
+    }
+
+    impl Privacy for Private {
+        fn private_tab(&self, id: TabId) -> bool {
+            self.tabs.contains(&id)
+        }
+        fn private_group(&self, id: GroupId) -> bool {
+            self.groups.contains(&id)
+        }
+    }
+
+    const NONE_PRIVATE: Private = Private {
+        tabs: Vec::new(),
+        groups: Vec::new(),
+    };
+
+    /// Every id the samples use, tabs and groups alike.
+    fn all_private() -> Private {
+        Private {
+            tabs: (0..16).collect(),
+            groups: (0..16).collect(),
+        }
+    }
+
+    /// The kinds that name no tab or group, from the catalog (events-and-contributions,
+    /// section 1.2): the only ones a private tab or group cannot withhold.
+    const NAME_NO_TAB_OR_GROUP: [EventKind; 22] = [
+        EventKind::WorkspaceCreated,
+        EventKind::WorkspaceSwitched,
+        EventKind::WorkspaceRenamed,
+        EventKind::WorkspaceMoved,
+        EventKind::WorkspaceDeleted,
+        EventKind::WorkspaceStyled,
+        EventKind::DownloadStarted,
+        EventKind::DownloadProgressed,
+        EventKind::DownloadCompleted,
+        EventKind::DownloadCanceled,
+        EventKind::WindowFocused,
+        EventKind::WindowBlurred,
+        EventKind::WindowThemeChanged,
+        EventKind::WindowCompactChanged,
+        EventKind::SettingsOpened,
+        EventKind::SettingsClosed,
+        EventKind::SettingsChanged,
+        EventKind::GestureSidebarEmptyMiddleClick,
+        EventKind::GestureSidebarEmptyDoubleClick,
+        EventKind::HotkeyPressed,
+        EventKind::EventsDropped,
+        EventKind::BrowserStarted,
+    ];
+
+    #[test]
+    fn no_event_of_any_kind_about_a_private_tab_or_group_reaches_a_plugin() {
+        let split = About {
+            split: Some(vec![1, 3]),
+            public_before: None,
+        };
+        for event in sample_events() {
+            let kind = event.kind();
+            let names_none = NAME_NO_TAB_OR_GROUP.contains(&kind);
+            // Everything private: only the kinds that name no tab or group get through.
+            assert_eq!(
+                public_view(&event, &all_private(), &split).is_some(),
+                names_none,
+                "{event:?}"
+            );
+            // Nothing private: every event is left as it is.
+            assert_eq!(
+                public_view(&event, &NONE_PRIVATE, &split).as_ref(),
+                Some(&event),
+                "{event:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn split_events_without_their_tabs_are_withheld() {
+        for event in [Event::SplitClosed {}, Event::SplitResized { percent: 40 }] {
+            assert_eq!(public_view(&event, &NONE_PRIVATE, &About::default()), None);
+            let one_private = About {
+                split: Some(vec![1, 2]),
+                public_before: None,
+            };
+            let private = Private {
+                tabs: vec![2],
+                groups: Vec::new(),
+            };
+            assert_eq!(public_view(&event, &private, &one_private), None);
+            assert_eq!(
+                public_view(&event, &NONE_PRIVATE, &one_private),
+                Some(event.clone())
+            );
+        }
+        let opened = Event::SplitOpened { left: 1, right: 2 };
+        let right = Private {
+            tabs: vec![2],
+            groups: Vec::new(),
+        };
+        assert_eq!(public_view(&opened, &right, &About::default()), None);
+    }
+
+    #[test]
+    fn a_private_opener_is_dropped_from_a_public_tabs_creation() {
+        let created = |opener| Event::TabCreated {
+            tab: 1,
+            workspace: 0,
+            location: Location::default(),
+            opener,
+        };
+        let private = Private {
+            tabs: vec![2],
+            groups: Vec::new(),
+        };
+        assert_eq!(
+            public_view(&created(Some(2)), &private, &About::default()),
+            Some(created(None))
+        );
+        assert_eq!(
+            public_view(&created(Some(3)), &private, &About::default()),
+            Some(created(Some(3)))
+        );
+    }
+
+    #[test]
+    fn a_move_before_a_private_tab_names_the_next_public_tab_or_is_withheld() {
+        let private = Private {
+            tabs: vec![5, 6],
+            groups: Vec::new(),
+        };
+        let moved = |before| Event::TabMoved {
+            tab: 1,
+            before,
+            workspace: 0,
+            group: None,
+        };
+        let group_moved = |before| Event::GroupMoved {
+            group: 3,
+            before,
+            workspace: 0,
+        };
+        let after = |p| About {
+            split: None,
+            public_before: Some(p),
+        };
+        for event in [moved as fn(Option<TabId>) -> Event, group_moved] {
+            let expect = event;
+            // Before a public tab: as it is, whatever the browser says about a private one.
+            assert_eq!(
+                public_view(&event(Some(4)), &private, &About::default()),
+                Some(expect(Some(4)))
+            );
+            // Before a private tab: before the next public one, or at the end.
+            assert_eq!(
+                public_view(&event(Some(5)), &private, &after(Some(7))),
+                Some(expect(Some(7)))
+            );
+            assert_eq!(
+                public_view(&event(Some(5)), &private, &after(None)),
+                Some(expect(None))
+            );
+            // Without that answer, or with a private one, the move is withheld.
+            assert_eq!(
+                public_view(&event(Some(5)), &private, &About::default()),
+                None
+            );
+            assert_eq!(
+                public_view(&event(Some(5)), &private, &after(Some(6))),
+                None
+            );
+        }
+        // A public tab in a private group cannot exist; such a move is withheld too.
+        let in_private_group = Event::TabMoved {
+            tab: 1,
+            before: None,
+            workspace: 0,
+            group: Some(9),
+        };
+        let group = Private {
+            tabs: Vec::new(),
+            groups: vec![9],
+        };
+        assert_eq!(
+            public_view(&in_private_group, &group, &About::default()),
+            None
+        );
     }
 
     #[test]

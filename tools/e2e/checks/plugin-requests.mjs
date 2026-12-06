@@ -20,6 +20,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
 import { profile, stderr, waitFor, check, ui, uiState, command, noticeMatching, requestsPluginId as ID } from "../lib/harness.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 /** The fixture's first call id; each delivery then takes four. */
 const FIRST = 1000000;
@@ -167,7 +168,7 @@ export const notifyAttributed = check("a granted plugin's notice is shown with t
 export const settingsCategory = check("a plugin's settings category renders, refuses an invalid value and changes its config", async () => {
   await ok({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", async () => (await uiState()).settingsOpen && (await ui.eval("!!document.querySelector('.settings')")));
-  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Request fixture")).click(); true`);
+  await openSettingsPage(`plugin:${ID}`);
   const page = await waitFor("the plugin's category", () => ui.eval(`(() => {
     const area = document.querySelector('.plugin-area[data-plugin="${ID}"]');
     const greeting = document.querySelector('input[aria-label="Greeting"]');

@@ -22,6 +22,11 @@
 //! None of a plugin's lists, rules or style sheets applies in a page whose top-level
 //! site the user paused it on ("Pause on this site", `plugins::pause`); a navigation's
 //! page is the one it goes to.
+//!
+//! Private tabs do not exist for plugins unless they were granted `tabs.private` (ADR
+//! 0062): in a private tab only those plugins' lists, rules and style sheets apply
+//! ([`Reach::Private`]), and a revoked grant takes them out of the next request and
+//! the next document.
 
 use super::{Engine, is_hiding_off, is_site_allowed, lists, same_site, site};
 use plugins::blocking::StyleSheet;
@@ -42,20 +47,39 @@ static RULES: RwLock<Option<Arc<Vec<PluginRules>>>> = RwLock::new(None);
 static STYLES: RwLock<Option<Arc<ByPlugin<StyleSheet>>>> = RwLock::new(None);
 /// The plugins paused per site (`plugins::pause::Paused::by_site`).
 static PAUSED: RwLock<Option<Arc<PausedBySite>>> = RwLock::new(None);
+/// The plugins granted `tabs.private`, whose lists, rules and style sheets apply in
+/// private tabs too; `None`: no plugin's does.
+static PRIVATE: RwLock<Option<Arc<BTreeSet<String>>>> = RwLock::new(None);
 /// Raised by every [`configure`]; a compile for an older one is dropped.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
+/// Which plugins' lists, rules and style sheets may apply in a browser's pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// None: a pop-up, whose opener's session is not known where its handlers are made.
+    Off,
+    /// Every plugin's: a tab that is not private.
+    All,
+    /// Only those of the plugins granted `tabs.private`: a private tab.
+    Private,
+}
+
 /// Applies `lists` (per plugin id, the texts of its lists that are granted and turned
-/// on), `rules`, `styles` (per plugin id) and `paused` (the plugins paused per site)
-/// from now on, in place of what applied before. Rules, styles and pauses take effect
-/// at once (styles in documents that start from now on); lists once compiled, on a
-/// thread of their own.
+/// on), `rules`, `styles` (per plugin id), `paused` (the plugins paused per site) and
+/// `private` (the plugins granted `tabs.private`) from now on, in place of what applied
+/// before. Rules, styles, pauses and `private` take effect at once (styles in documents
+/// that start from now on); lists once compiled, on a thread of their own.
 pub fn configure(
     lists: Vec<(String, Vec<Arc<str>>)>,
     rules: Vec<PluginRules>,
     styles: Vec<(String, StyleSheet)>,
     paused: BTreeMap<String, BTreeSet<String>>,
+    private: BTreeSet<String>,
 ) {
+    match PRIVATE.write() {
+        Ok(mut guard) => *guard = (!private.is_empty()).then(|| Arc::new(private)),
+        Err(_) => eprintln!("error: the private-tab plugins lock is poisoned"),
+    }
     match PAUSED.write() {
         Ok(mut guard) => *guard = (!paused.is_empty()).then(|| Arc::new(paused)),
         Err(_) => eprintln!("error: the paused plugins lock is poisoned"),
@@ -82,8 +106,12 @@ pub fn configure(
 }
 
 /// The plugins' style rules for a document at `url` (the top document when `main`) of
-/// a page at `top_url`, one per line as the shield's rules; empty where none applies.
-pub fn style_rules(url: &str, top_url: &str, main: bool) -> Vec<String> {
+/// a page at `top_url` in a browser reached as `reach`, one per line as the shield's
+/// rules; empty where none applies.
+pub fn style_rules(url: &str, top_url: &str, main: bool, reach: Reach) -> Vec<String> {
+    let Some(applying) = applying_at(top_url, reach) else {
+        return Vec::new();
+    };
     let styles = match STYLES.read() {
         Ok(guard) => guard.clone(),
         Err(_) => {
@@ -91,24 +119,25 @@ pub fn style_rules(url: &str, top_url: &str, main: bool) -> Vec<String> {
             None
         }
     };
-    let paused = paused_at(top_url);
     styles
         .iter()
         .flat_map(|sheets| sheets.iter())
-        .filter(|(plugin, sheet)| !paused.contains(plugin) && sheet.applies_to(url, main))
+        .filter(|(plugin, sheet)| applying.admits(plugin) && sheet.applies_to(url, main))
         .flat_map(|(_, sheet)| sheet.rules.iter().cloned())
         .collect()
 }
 
-/// The plugins whose style sheets apply to the top document at `top_url`, paused ones
-/// left out, for the lock card.
-pub fn styling(top_url: &str) -> BTreeSet<String> {
+/// The plugins whose style sheets apply to the top document at `top_url` in a browser
+/// reached as `reach`, paused ones left out, for the lock card.
+pub fn styling(top_url: &str, reach: Reach) -> BTreeSet<String> {
+    let Some(applying) = applying_at(top_url, reach) else {
+        return BTreeSet::new();
+    };
     let styles = STYLES.read().ok().and_then(|guard| guard.clone());
-    let paused = paused_at(top_url);
     styles
         .iter()
         .flat_map(|sheets| sheets.iter())
-        .filter(|(plugin, sheet)| !paused.contains(plugin) && sheet.applies_to(top_url, true))
+        .filter(|(plugin, sheet)| applying.admits(plugin) && sheet.applies_to(top_url, true))
         .map(|(plugin, _)| plugin.clone())
         .collect()
 }
@@ -122,6 +151,56 @@ fn paused_at(top_url: &str) -> BTreeSet<String> {
     site(top_url)
         .and_then(|s| paused.get(&s).cloned())
         .unwrap_or_default()
+}
+
+/// The plugins whose lists, rules and style sheets may apply in one page.
+struct Applying {
+    /// Left out: paused on the page's site.
+    paused: BTreeSet<String>,
+    /// In a private tab, the only plugins that may apply (those granted `tabs.private`).
+    only: Option<Arc<BTreeSet<String>>>,
+}
+
+impl Applying {
+    /// For a page whose plugins paused on its site are `paused`, in a browser reached
+    /// as `reach`, with `holders` the plugins granted `tabs.private`; `None` when no
+    /// plugin's applies there at all.
+    fn new(
+        paused: BTreeSet<String>,
+        reach: Reach,
+        holders: Option<Arc<BTreeSet<String>>>,
+    ) -> Option<Applying> {
+        let only = match reach {
+            Reach::Off => return None,
+            Reach::All => None,
+            // No holder (or a poisoned lock): no plugin applies.
+            Reach::Private => Some(holders?),
+        };
+        Some(Applying { paused, only })
+    }
+
+    fn admits(&self, plugin: &str) -> bool {
+        !self.paused.contains(plugin) && self.only.as_ref().is_none_or(|o| o.contains(plugin))
+    }
+}
+
+/// What applies in a page at `top_url` in a browser reached as `reach`.
+fn applying_at(top_url: &str, reach: Reach) -> Option<Applying> {
+    if reach == Reach::Off {
+        return None;
+    }
+    Applying::new(paused_at(top_url), reach, holders())
+}
+
+/// The plugins granted `tabs.private`; `None` when there is none.
+fn holders() -> Option<Arc<BTreeSet<String>>> {
+    match PRIVATE.read() {
+        Ok(guard) => guard.clone(),
+        Err(_) => {
+            eprintln!("error: the private-tab plugins lock is poisoned");
+            None
+        }
+    }
 }
 
 /// Compiles each plugin's lists into an engine of its own; plugins without a list
@@ -148,10 +227,10 @@ fn install(generation: u64, engines: Vec<(String, Engine)>) {
 }
 
 /// The plugins' engines that apply in one page: every plugin's but those paused on its
-/// site.
+/// site and, in a private tab, those of plugins not granted `tabs.private`.
 pub(super) struct PluginEngines {
     all: Arc<Vec<(String, Engine)>>,
-    paused: BTreeSet<String>,
+    applying: Applying,
 }
 
 impl PluginEngines {
@@ -159,7 +238,7 @@ impl PluginEngines {
     pub(super) fn with_ids(&self) -> impl Iterator<Item = (&str, &Engine)> {
         self.all
             .iter()
-            .filter(|(plugin, _)| !self.paused.contains(plugin))
+            .filter(|(plugin, _)| self.applying.admits(plugin))
             .map(|(plugin, engine)| (plugin.as_str(), engine))
     }
 
@@ -168,29 +247,27 @@ impl PluginEngines {
     }
 }
 
-/// The plugins' engines for a page whose top-level document is at `top_url`; none on
-/// a site where the user allowed ads, and none when every plugin with a list is paused
-/// there.
-pub(super) fn engines_for(top_url: &str) -> Option<PluginEngines> {
+/// The plugins' engines for a page whose top-level document is at `top_url` in a
+/// browser reached as `reach`; none on a site where the user allowed ads, and none
+/// when no plugin with a list applies there.
+pub(super) fn engines_for(top_url: &str, reach: Reach) -> Option<PluginEngines> {
     if site(top_url).is_some_and(|s| is_site_allowed(&s)) {
         return None;
     }
+    let applying = applying_at(top_url, reach)?;
     let all = ENGINES.read().ok()?.clone()?;
-    let engines = PluginEngines {
-        all,
-        paused: paused_at(top_url),
-    };
+    let engines = PluginEngines { all, applying };
     let any = engines.with_ids().next().is_some();
     any.then_some(engines)
 }
 
 /// The engines for hiding elements in a page at `top_url`: as [`engines_for`], and
 /// none where hiding is turned off for the site.
-pub(super) fn cosmetic_engines_for(top_url: &str) -> Option<PluginEngines> {
+pub(super) fn cosmetic_engines_for(top_url: &str, reach: Reach) -> Option<PluginEngines> {
     if site(top_url).is_some_and(|s| is_hiding_off(&s)) {
         return None;
     }
-    engines_for(top_url)
+    engines_for(top_url, reach)
 }
 
 /// The resource type of Chrome's rules for an adblock request type (see
@@ -211,11 +288,12 @@ pub fn rule_type(kind: Option<&str>) -> ResourceType {
     }
 }
 
-/// What the plugins' request rules make of `request`; nothing on a site where the
-/// user allowed ads, or when no rule file is on. The rules of plugins paused on the
-/// request's page (`request.top_host`, the page a navigation goes to) are left out.
-pub fn verdict(request: &netrules::Request, top_url: &str) -> Verdict {
-    if site(top_url).is_some_and(|s| is_site_allowed(&s)) {
+/// What the plugins' request rules make of `request` in a browser reached as `reach`;
+/// nothing on a site where the user allowed ads, or when no rule file applies. The
+/// rules of plugins paused on the request's page (`request.top_host`, the page a
+/// navigation goes to) are left out.
+pub fn verdict(request: &netrules::Request, top_url: &str, reach: Reach) -> Verdict {
+    if reach == Reach::Off || site(top_url).is_some_and(|s| is_site_allowed(&s)) {
         return Verdict::default();
     }
     let Some(rules) = RULES.read().ok().and_then(|guard| guard.clone()) else {
@@ -227,9 +305,12 @@ pub fn verdict(request: &netrules::Request, top_url: &str) -> Verdict {
         .and_then(|guard| guard.clone())
         .and_then(|p| p.get(request.top_host).cloned())
         .unwrap_or_default();
+    let Some(applying) = Applying::new(paused, reach, holders()) else {
+        return Verdict::default();
+    };
     let same = |a: &str, b: &str| same_site(&format!("https://{a}/"), &format!("https://{b}/"));
-    let applying = rules.iter().filter(|r| !paused.contains(&r.plugin));
-    netrules::verdict(applying, request, &same)
+    let rules = rules.iter().filter(|r| applying.admits(&r.plugin));
+    netrules::verdict(rules, request, &same)
 }
 
 #[cfg(test)]
@@ -258,6 +339,33 @@ mod tests {
         assert!(blocked_by(&[a, b], "https://ads.example/x.js"));
         let own = engine("||ads.example^\n@@||ads.example/ok.js");
         assert!(!blocked_by(&[own], "https://ads.example/ok.js"));
+    }
+
+    fn ids(ids: &[&str]) -> BTreeSet<String> {
+        ids.iter().map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn a_private_tab_gets_only_what_plugins_granted_tabs_private_bring() {
+        let holders = Some(Arc::new(ids(&["org.example.held"])));
+        let none = BTreeSet::new;
+        let ordinary = Applying::new(none(), Reach::All, holders.clone()).unwrap();
+        assert!(ordinary.admits("org.example.held"));
+        assert!(ordinary.admits("org.example.other"));
+
+        let private = Applying::new(none(), Reach::Private, holders.clone()).unwrap();
+        assert!(private.admits("org.example.held"));
+        assert!(!private.admits("org.example.other"));
+
+        // Paused on the site: out, granted or not.
+        let paused = Applying::new(ids(&["org.example.held"]), Reach::Private, holders).unwrap();
+        assert!(!paused.admits("org.example.held"));
+
+        // No plugin granted it: nothing applies in a private tab.
+        assert!(Applying::new(none(), Reach::Private, None).is_none());
+        // A pop-up: nothing applies.
+        let all = Some(Arc::new(ids(&["org.example.held"])));
+        assert!(Applying::new(none(), Reach::Off, all).is_none());
     }
 
     #[test]

@@ -233,64 +233,25 @@ function RangeItem(props: { item: Extract<SettingItem, { kind: "range" }> }) {
   );
 }
 
-function FolderItem(props: { item: Extract<SettingItem, { kind: "folder" }> }) {
-  const [editing, setEditing] = createSignal(false);
-  const [error, setError] = createSignal("");
-  let input!: HTMLInputElement;
-  const save = () => {
-    const path = input.value.trim();
-    if (!path) return setEditing(false);
-    // Absolute paths only: `/...` on Linux, `C:\...` or `\\server\...` on Windows. The
-    // browser checks again.
-    if (!/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) return setError("Use an absolute path");
-    setError("");
-    setEditing(false);
-    props.item.set(path);
-  };
+/** A folder: where it is now, chosen in the system's folder chooser, never typed. */
+export function FolderItem(props: { item: Extract<SettingItem, { kind: "folder" }> }) {
   return (
     <div class="setting column">
       <ItemText item={props.item} />
-      <Show
-        when={editing()}
-        fallback={
-          <div class="setting-row">
-            <code class="path" title={props.item.value()}>
-              {props.item.value() || "None"}
-            </code>
-            <button class="button" onClick={() => setEditing(true)}>
-              Change
-            </button>
-            <Show when={props.item.chosen()}>
-              <button class="button" onClick={() => props.item.set(null)}>
-                Reset
-              </button>
-            </Show>
-          </div>
-        }
-      >
-        <div class="setting-row">
-          <input
-            ref={(el) => {
-              input = el;
-              queueMicrotask(() => el.focus());
-            }}
-            class="text-input"
-            value={props.item.value()}
-            aria-label={props.item.label}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === "Enter") save();
-              else if (e.key === "Escape") setEditing(false);
-            }}
-          />
-          <button class="button primary" onClick={save}>
-            Save
+      <div class="setting-row">
+        <code class="path" title={props.item.value()}>
+          {props.item.value() || "None"}
+        </code>
+        <button class="button folder-choose" onClick={() => props.item.choose()}>
+          Choose…
+        </button>
+        <Show when={props.item.chosen()}>
+          <button class="button" onClick={() => props.item.set(null)}>
+            Reset
           </button>
-        </div>
-        <Show when={error()}>
-          <span class="setting-error">{error()}</span>
         </Show>
-      </Show>
+      </div>
+      <Show when={props.item.problem()}>{(problem) => <span class="setting-error">{problem()}</span>}</Show>
     </div>
   );
 }

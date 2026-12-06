@@ -5,10 +5,11 @@ import type { Container } from "../bindings/Container";
 import type { Protection } from "../bindings/Protection";
 import { send } from "../app/bridge";
 import { editInline } from "../app/editinline";
-import { BoxIcon, LockIcon } from "../components/icons";
+import { LockIcon } from "../components/icons";
 import { COLOR_NAMES } from "../sidebar/spaces";
 import { ui } from "../app/store";
-import { registerCategory, type SettingItem } from "./registry";
+import { FolderItem } from "./items";
+import { registerBrowserPage, type SettingItem } from "./registry";
 
 /** The container whose delete waits for a second click. */
 const [deleting, setDeleting] = createSignal<number | null>(null);
@@ -28,7 +29,7 @@ const LEVELS: { value: Protection; label: string; note: string }[] = [
   {
     value: "everything",
     label: "Everything",
-    note: "Its saved passwords, cookies, open tabs and site data (local storage, IndexedDB, caches, private files) are encrypted. Nothing of it is written to disk unencrypted.",
+    note: "Its saved passwords, cookies, open tabs and site data (local storage, IndexedDB, caches, private files) are encrypted. Nothing of it but the files you download is written to disk unencrypted.",
   },
 ];
 
@@ -177,7 +178,34 @@ function NewProtected() {
   );
 }
 
-/** One container: name (double-click to rename), colour, and delete. */
+/**
+ * Where a container's downloads go: its own folder, else the browser's. Downloaded
+ * files are ordinary files, so a protected container says that they are not encrypted.
+ */
+function ContainerDownloads(props: { container: Container }) {
+  const c = () => props.container;
+  const where = () => (c().download_dir ? "Chosen for this container" : "The browser's download folder");
+  return (
+    <FolderItem
+      item={{
+        kind: "folder",
+        id: `container-${c().id}-download-dir`,
+        label: "Download folder",
+        note: () => (c().keyring ? `${where()}. Downloaded files are not encrypted: they are ordinary files there.` : where()),
+        value: () => c().download_dir ?? ui.settings.downloadDir,
+        chosen: () => !!c().download_dir,
+        choose: () => send({ cmd: "choose_download_dir", container: c().id }),
+        problem: () => {
+          const p = ui.settings.folderProblem;
+          return p && p.container === c().id ? p.message : undefined;
+        },
+        set: () => send({ cmd: "set_container_download_dir", id: c().id, path: null }),
+      }}
+    />
+  );
+}
+
+/** One container: name (double-click to rename), colour, download folder, and delete. */
 function ContainerSetting(props: { container: Container }) {
   const c = () => props.container;
   const locked = () => !!c().keyring;
@@ -252,23 +280,26 @@ function ContainerSetting(props: { container: Container }) {
           )}
         </For>
       </div>
+      <ContainerDownloads container={c()} />
     </div>
   );
 }
 
-registerCategory({
-  id: "containers",
-  title: "Containers",
+registerBrowserPage("containers", {
   description:
     "Each keeps its own cookies and site data. Open one with the box next to New tab (Ctrl+Shift+E).",
-  icon: BoxIcon,
-  order: 45,
   sections: () => [
     ...(ui.containers.length
       ? [
           {
             items: ui.containers.map(
-              (c): SettingItem => ({ kind: "custom", id: `container-${c.id}`, label: c.name, render: () => <ContainerSetting container={c} /> }),
+              (c): SettingItem => ({
+                kind: "custom",
+                id: `container-${c.id}`,
+                label: c.name,
+                keywords: "download folder",
+                render: () => <ContainerSetting container={c} />,
+              }),
             ),
           },
         ]

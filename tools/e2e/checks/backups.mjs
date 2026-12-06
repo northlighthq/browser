@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { origin, loginPassword, loginUser, privateToken, vaultPassword } from "../lib/fixtures.mjs";
 import { child, profile, stderr, windows, waitFor, check, step, relaunch, ui, uiState, command, useProfile, noticeMatching, dismissNotices } from "../lib/harness.mjs";
 import { clipboardText, passwordsKeyring, unlockPasswords } from "./passwords.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 // The page bookmarked for the export: its address is unique, so finding it in the backup
 // file means the file holds it in plain form. A function: `origin` is known only once
@@ -150,7 +151,7 @@ export const exportedWithRecoveryCode = check("a backup protected by a recovery 
   let path = null;
   try {
     await backupsState();
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Import & backups")).click(); true`);
+    await openSettingsPage("backups");
     await waitFor("the Import & backups category", () => ui.eval("!!document.querySelector('#backup-export')"));
     await command({ cmd: "backups", action: { do: "export" } });
     path = await waitFor("exported", async () => (await uiState()).backups?.exported, 60000);

@@ -8,7 +8,7 @@
   "publisher": { "name": "End-to-end test" },
   "icon": "icon.png",
   "logic": { "module": "logic.wasm" },
-  "capabilities": { "optional": ["tabs.read", "tabs.origins"] },
+  "capabilities": { "optional": ["tabs.read", "tabs.origins", "tabs.private"] },
   "events": [
     { "kind": "tab.created", "wake": true },
     { "kind": "tab.closed", "wake": false }

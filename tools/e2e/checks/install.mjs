@@ -29,6 +29,7 @@ import { binary, check, command, pluginFixture, profile, sleep, step, stderr, su
 import { centerOf, mouse } from "../lib/input.mjs";
 import { clickInPasswordCard, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
 import { closePage, openPage } from "./plugin-capabilities.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 const ID = "org.example.e2e.install";
 const NAME = "Install fixture";
@@ -96,13 +97,11 @@ function buildPackage() {
   run("sign", "--key", "publisher.key", packageFile, "--passphrase-file", "passphrase");
 }
 
-/** Opens Settings on its Plugins category. */
-export async function openPlugins() {
+/** Opens Settings on a page of its Plugins section: the installed plugins ("plugins"), or
+ * installing one ("add-plugins"). */
+export async function openPlugins(page = "plugins") {
   await ok({ cmd: "set_settings_open", open: true });
-  await waitFor("the Plugins category", () =>
-    ui.eval(`(() => { const b = [...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Plugins"));
-      if (!b) return false; b.click(); return !!document.querySelector(".plugins-category"); })()`),
-  );
+  await openSettingsPage(page);
 }
 
 export const closeSettings = () => ok({ cmd: "set_settings_open", open: false });

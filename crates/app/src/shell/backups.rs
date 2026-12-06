@@ -163,7 +163,10 @@ pub(super) fn start(root: std::path::PathBuf, at_start: Vec<String>) {
         let first = capitalized(&at_start[0]);
         let more = match at_start.len() {
             1 => String::new(),
-            n => format!(" Settings, Import & backups lists {} more.", n - 1),
+            n => format!(
+                " Settings, Import & backups, Snapshots lists {} more.",
+                n - 1
+            ),
         };
         with_shell(|s| {
             s.notices
@@ -466,7 +469,7 @@ fn act(w: WindowId, action: BackupAction) -> Result<(), String> {
     match action {
         BackupAction::Export { passphrase } => {
             let dir = with_shell(|s| s.download_dir.clone())
-                .ok_or("there is no download folder to write the backup to; choose one in Settings, General")?;
+                .ok_or("there is no download folder to write the backup to; choose one in Settings, General, Downloads & files")?;
             let protection = match passphrase {
                 Some(text) => {
                     let secret = text.into_secret().0;

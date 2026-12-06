@@ -53,8 +53,8 @@ apply. Details (`security::relaunch`, pure and tested; `shell::program_links`):
    that program wrote would open with no reputation check ever having seen it. Switches
    are ignored; those the browser's own start would not add are named, cleaned, in one
    warning on stderr. Addresses are never logged.
-2. **The setting** (Settings, General, Tabs): "Ask before opening" (default), "Open" or
-   "Refuse". Ask shows a card in front of the window's tray (ahead of the standing
+2. **The setting** (Settings, General, Tabs & memory): "Ask before opening" (default),
+   "Open" or "Refuse". Ask shows a card in front of the window's tray (ahead of the standing
    message about the browser's protection, which would otherwise hide every question)
    naming the site (the registrable
    domain in ASCII, so an internationalized lookalike shows its `xn--` form) with the
@@ -71,8 +71,8 @@ apply. Details (`security::relaunch`, pure and tested; `shell::program_links`):
    lock card say "Opened by another program", for as long as the tab is open. Without
    room for one more group the link is refused.
 4. **Rate.** At most N links a minute are opened or asked about (default 10, 1 to 60;
-   Settings, General, Tabs). N counts links when they arrive, asked or opened; refused
-   ones do not count. At most 10 questions wait at once. Past either limit links are
+   Settings, General, Tabs & memory). N counts links when they arrive, asked or opened;
+   refused ones do not count. At most 10 questions wait at once. Past either limit links are
    refused, never queued, and the refusals are counted in one notice ("N links from
    other programs were refused: ..."), whose count grows while it waits.
 5. **The window comes forward** when the start is handed over, with or without links

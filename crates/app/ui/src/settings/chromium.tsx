@@ -6,10 +6,9 @@ import { For } from "solid-js";
 import type { ChromiumCategory } from "../bindings/ChromiumCategory";
 import type { UiChromiumOption } from "../bindings/UiChromiumOption";
 import { send } from "../app/bridge";
-import { ChipIcon } from "../components/icons";
 import { ui } from "../app/store";
 import { ConfirmButton } from "./items";
-import { registerCategory, type SettingItem, type SettingsSection } from "./registry";
+import { registerBrowserPage, type SettingItem, type SettingsSection } from "./registry";
 
 const SECTIONS: { category: ChromiumCategory; title: string }[] = [
   { category: "performance", title: "Speed and memory" },
@@ -109,12 +108,8 @@ function Refused() {
   );
 }
 
-registerCategory({
-  id: "chromium",
-  title: "Chromium",
+registerBrowserPage("chromium", {
   description: "Features and preferences of the engine, from a list the browser checked.",
-  icon: () => <ChipIcon />,
-  order: 70,
   sections: () => {
     const chromium = ui.chromium;
     if (!chromium) return [];

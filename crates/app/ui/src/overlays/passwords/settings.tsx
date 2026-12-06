@@ -16,8 +16,8 @@ import type { UiLogin } from "../../bindings/UiLogin";
 import type { UiReviewEntry } from "../../bindings/UiReviewEntry";
 import type { UiReviewKind } from "../../bindings/UiReviewKind";
 import { ask, send } from "../../app/bridge";
-import { CheckIcon, ChevronRightIcon, CopyIcon, EditIcon, EyeIcon, KeyIcon, LockIcon, PlusIcon, TrashIcon } from "../../components/icons";
-import { registerCategory, type SettingsSection } from "../../settings/registry";
+import { CheckIcon, ChevronRightIcon, CopyIcon, EditIcon, EyeIcon, LockIcon, PlusIcon, TrashIcon } from "../../components/icons";
+import { registerBrowserPage, type SettingsSection } from "../../settings/registry";
 import { ui } from "../../app/store";
 import { METHOD_LABELS } from "./methods";
 import { revealed, setRevealed } from "./reveal";
@@ -485,13 +485,9 @@ function whileLocked(k: UiKeyring) {
   };
 }
 
-registerCategory({
-  id: "passwords",
-  title: "Passwords & keys",
+registerBrowserPage("passwords", {
   description:
     "Saved logins, encrypted. Filled only when you pick one, on the site they were saved on, never in private tabs.",
-  icon: () => <KeyIcon />,
-  order: 42,
   sections: () => {
     const p = ui.passwords;
     if (!p.available) {

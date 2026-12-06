@@ -22,7 +22,8 @@ pub(in crate::shell) struct PageMenu {
     pub(super) image: bool,
     /// The tab the page belongs to.
     pub(super) tab: TabId,
-    /// The tab is private: plugins get nothing from its menu.
+    /// The tab is private: only plugins holding `tabs.private` get anything from its
+    /// menu.
     pub(super) private: bool,
 }
 

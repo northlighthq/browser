@@ -364,7 +364,8 @@ impl Refused {
         let mut why = Vec::new();
         if self.setting > 0 {
             why.push(
-                "Settings, General, Tabs is set to refuse links from other programs".to_string(),
+                "Settings, General, Tabs & memory is set to refuse links from other programs"
+                    .to_string(),
             );
         }
         if self.rate > 0 {
@@ -698,7 +699,7 @@ mod tests {
         refused.add(Refusal::Setting);
         assert_eq!(
             refused.text(10),
-            "A link from another program was refused: Settings, General, Tabs is set to refuse links from other programs."
+            "A link from another program was refused: Settings, General, Tabs & memory is set to refuse links from other programs."
         );
         refused.add(Refusal::Setting);
         refused.add(Refusal::Rate);
@@ -707,7 +708,7 @@ mod tests {
         assert_eq!(refused.total(), 5);
         assert_eq!(
             refused.text(10),
-            "5 links from other programs were refused: Settings, General, Tabs is set to refuse links from other programs; more arrived than the limit of 10 a minute, or too many questions waited for an answer; only http and https addresses without a user name or password are opened."
+            "5 links from other programs were refused: Settings, General, Tabs & memory is set to refuse links from other programs; more arrived than the limit of 10 a minute, or too many questions waited for an answer; only http and https addresses without a user name or password are opened."
         );
     }
 }

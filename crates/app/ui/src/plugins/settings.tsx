@@ -6,8 +6,8 @@
 import { createSignal, For, onMount, Show } from "solid-js";
 import { ui } from "../app/store";
 import type { UiInstalledPlugin } from "../bindings/UiInstalledPlugin";
-import { BoxIcon } from "../components/icons";
-import { registerCategory, type SettingsSection } from "../settings/registry";
+import { WarningIcon } from "../components/icons";
+import { registerBrowserPage, type SettingsSection } from "../settings/registry";
 import { showSettingsCategory } from "../settings/view";
 import { plugins, refusal, runPlugin } from "./installed";
 import { Marketplaces } from "./marketplaces";
@@ -104,18 +104,42 @@ function PluginPage(props: { plugin: UiInstalledPlugin }) {
   );
 }
 
+/** What the browser last noticed about plugins (installs refused, updates, the seal),
+ * on both pages of the Plugins section: where a package was chosen and where the
+ * plugins are listed. */
+function PluginNotices() {
+  return <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>;
+}
+
 /** The installed plugins, and what the browser noticed about them. */
 function InstalledPlugins() {
   onMount(() => void runPlugin({ do: "refresh" }));
   return (
     <div class="plugins-category">
       <Show when={plugins()?.undetectable}>
-        <p class="setting-note plugin-undetectable">
-          Changes made to your plugins by other programs cannot be detected. Set up a keyring to detect them.
-        </p>
+        <div class="flow-result warning plugin-undetectable" role="status">
+          <WarningIcon />
+          <span class="setting-note">
+            Changes made to your plugins by other programs cannot be detected. Set up a keyring under Passwords & keys to
+            detect them.
+          </span>
+        </div>
       </Show>
-      <For each={plugins()?.notices ?? []}>{(text) => <p class="setting-note plugin-notice">{text}</p>}</For>
-      <For each={plugins()?.plugins ?? []} fallback={<p class="setting-note plugin-empty">No plugin is installed.</p>}>
+      <PluginNotices />
+      <For
+        each={plugins()?.plugins ?? []}
+        fallback={
+          <div class="setting plugin-empty">
+            <span class="setting-text">
+              <span class="setting-label">No plugin is installed</span>
+              <span class="setting-note">Install one from a package file or a marketplace</span>
+            </span>
+            <button class="button" onClick={() => showSettingsCategory("add-plugins")}>
+              Install…
+            </button>
+          </div>
+        }
+      >
         {(plugin) => <PluginPage plugin={plugin} />}
       </For>
     </div>
@@ -140,6 +164,7 @@ function AddPlugins() {
           {refusal()}
         </p>
       </Show>
+      <PluginNotices />
       <Marketplaces />
     </>
   );
@@ -147,16 +172,19 @@ function AddPlugins() {
 
 // Read no state: the settings view draws a category's items again whenever what its
 // `sections` read changes, which would end a hold in progress.
-const SECTIONS: SettingsSection[] = [
-  { title: "Installed", items: [{ kind: "custom", id: "plugins", label: "Installed plugins", render: () => <InstalledPlugins /> }] },
-  { title: "Add", items: [{ kind: "custom", id: "plugins-add", label: "Install a plugin", render: () => <AddPlugins /> }] },
+const INSTALLED: SettingsSection[] = [
+  { items: [{ kind: "custom", id: "plugins", label: "Installed plugins", render: () => <InstalledPlugins /> }] },
+];
+const ADD: SettingsSection[] = [
+  { items: [{ kind: "custom", id: "plugins-add", label: "Install a plugin", render: () => <AddPlugins /> }] },
 ];
 
-registerCategory({
-  id: "plugins",
-  title: "Plugins",
-  description: "Install plugins and themes, and decide what each may do.",
-  icon: BoxIcon,
-  order: 65,
-  sections: () => SECTIONS,
+registerBrowserPage("plugins", {
+  description: "Plugins and themes you installed, and what each may do.",
+  sections: () => INSTALLED,
+});
+
+registerBrowserPage("add-plugins", {
+  description: "From a package file or a marketplace. You see what a plugin asks for before anything is installed.",
+  sections: () => ADD,
 });

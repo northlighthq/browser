@@ -1,5 +1,7 @@
-// One settings category per plugin: the plugin's own settings, built from the schema
-// the browser checked (every change is checked again there), then the browser's own
+// One entry in the settings' sidebar per plugin, below the browser's own sections: the
+// plugin's own settings, built from the schema the browser checked (every change is
+// checked again there), on one page or on the pages of its categories (tree.ts), and on
+// its first page the browser's own
 // area, which the plugin does not control: its state, its grants with switches to
 // revoke them, its event switches and the hosts its settings name. An installed
 // plugin's grants and events are its consent (`PluginConsent`): grades, a
@@ -11,13 +13,12 @@ import { send } from "../app/bridge";
 import { ui } from "../app/store";
 import type { UiPlugin } from "../bindings/UiPlugin";
 import type { UiPluginSetting } from "../bindings/UiPluginSetting";
-import { BoxIcon } from "../components/icons";
+import { PuzzleIcon } from "../components/icons";
 import { PluginConsent } from "../plugins/consent";
 import { plugins, runPlugin } from "../plugins/installed";
-import { registerCategory, type SettingItem, type SettingsSection } from "./registry";
+import { registerPage, registerSidebarSection, type SettingItem, type SettingsSection } from "./registry";
+import { PLUGIN_ORDER } from "./tree";
 
-/** Plugins come after every built-in category (multiples of 10 below 1000). */
-const PLUGIN_ORDER = 1000;
 
 const STATES: Record<string, string> = {
   idle: "Idle: it starts when something it waits for happens",
@@ -115,10 +116,12 @@ function settingItem(plugin: string, s: UiPluginSetting): SettingItem {
   }
 }
 
-/** The plugin's settings, grouped by section in the order the schema lists them. */
-function ownSections(p: UiPlugin): SettingsSection[] {
+/** The plugin's settings on `page` (all of them when null), grouped by section in the
+ * order the schema lists them. */
+function ownSections(p: UiPlugin, page: string | null): SettingsSection[] {
   const sections: SettingsSection[] = [];
   for (const s of p.settings) {
+    if (page !== null && s.page !== page) continue;
     let section = sections.find((x) => x.title === (s.section ?? undefined));
     if (!section) {
       section = s.section ? { title: s.section, items: [] } : { items: [] };
@@ -334,9 +337,9 @@ function BrowserArea(props: { id: string }) {
   );
 }
 
-function sectionsOf(id: string): SettingsSection[] {
-  const p = pluginOf(id);
-  if (!p) return [];
+/** Why the plugin's settings cannot be changed, or why its last change was refused:
+ * shown at the top of each of its pages. */
+function problemsOf(p: UiPlugin): SettingsSection[] {
   const problems: SettingItem[] = [p.settingsError, p.message]
     .filter((m): m is string => !!m)
     .map((m, i) => ({
@@ -349,40 +352,86 @@ function sectionsOf(id: string): SettingsSection[] {
         </div>
       ),
     }));
-  return [
-    ...(problems.length ? [{ items: problems }] : []),
-    ...ownSections(p),
-    {
-      title: "Managed by the browser",
-      items: [{ kind: "custom", id: "browser-area", label: "Managed by the browser", render: () => <BrowserArea id={id} /> }],
-    },
-  ];
+  return problems.length ? [{ items: problems }] : [];
 }
 
-const registered = new Map<string, () => void>();
+/** The browser's area, which the plugin does not control. */
+const browserSection = (id: string): SettingsSection => ({
+  title: "Managed by the browser",
+  items: [{ kind: "custom", id: "browser-area", label: "Managed by the browser", render: () => <BrowserArea id={id} /> }],
+});
 
-// Registers a category for each plugin the browser reports, and removes the
-// categories of plugins that are gone. Lives as long as the page.
-createRoot(() => createEffect(() => {
-  const ids = new Set(ui.plugins.map((p) => p.id));
-  for (const [id, remove] of registered) {
-    if (!ids.has(id)) {
-      remove();
-      registered.delete(id);
+/** The plugin's first page: its settings and the browser's area, or with categories its
+ * Overview, the browser's area alone. */
+function firstPage(id: string): SettingsSection[] {
+  const p = pluginOf(id);
+  if (!p) return [];
+  const own = p.categories.length ? [] : ownSections(p, null);
+  return [...problemsOf(p), ...own, browserSection(id)];
+}
+
+/** One of the plugin's own pages, in a schema with categories. */
+function ownPage(id: string, page: string): SettingsSection[] {
+  const p = pluginOf(id);
+  return p ? [...problemsOf(p), ...ownSections(p, page)] : [];
+}
+
+/** What a plugin's entry depends on: its name and its categories. Registered again when
+ * it changes (a plugin reloaded with another schema). */
+const shapeOf = (p: UiPlugin) => JSON.stringify([p.name, p.categories]);
+
+const registered = new Map<string, { shape: string; remove: () => void }>();
+
+/** Registers the plugin's entry in the sidebar and its pages; returns what removes them. */
+function register(p: UiPlugin, order: number): () => void {
+  const section = `plugin:${p.id}`;
+  const removers = [
+    registerSidebarSection({ id: section, title: p.name, icon: () => <PuzzleIcon />, order, plugin: true }),
+    registerPage({
+      id: section,
+      section,
+      title: p.categories.length ? "Overview" : p.name,
+      description: `Settings of the plugin ${p.id}.`,
+      order: 0,
+      sections: () => firstPage(p.id),
+    }),
+  ];
+  let at = 1;
+  for (const category of p.categories) {
+    for (const page of category.pages) {
+      removers.push(
+        registerPage({
+          id: `${section}:${page.id}`,
+          section,
+          title: page.title,
+          category: category.title,
+          order: at++,
+          sections: () => ownPage(p.id, page.id),
+        }),
+      );
     }
   }
-  ui.plugins.forEach((p, i) => {
-    if (registered.has(p.id)) return;
-    registered.set(
-      p.id,
-      registerCategory({
-        id: `plugin:${p.id}`,
-        title: p.name,
-        description: `Settings of the plugin ${p.id}.`,
-        icon: BoxIcon,
-        order: PLUGIN_ORDER + i,
-        sections: () => sectionsOf(p.id),
-      }),
-    );
-  });
-}));
+  return () => removers.forEach((remove) => remove());
+}
+
+// Registers an entry for each plugin the browser reports, again when its name or
+// categories change, and removes the entries of plugins that are gone. Lives as long as
+// the page.
+createRoot(() =>
+  createEffect(() => {
+    const ids = new Set(ui.plugins.map((p) => p.id));
+    for (const [id, entry] of registered) {
+      if (!ids.has(id)) {
+        entry.remove();
+        registered.delete(id);
+      }
+    }
+    ui.plugins.forEach((p, i) => {
+      const shape = shapeOf(p);
+      const entry = registered.get(p.id);
+      if (entry?.shape === shape) return;
+      entry?.remove();
+      registered.set(p.id, { shape, remove: register(p, PLUGIN_ORDER + i) });
+    });
+  }),
+);

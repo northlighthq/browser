@@ -25,7 +25,7 @@ use navigation::*;
 pub(super) use options::set_follow_system_theme;
 use options::*;
 #[cfg(target_os = "linux")]
-pub(super) use options::{save_search_engine, set_download_dir, set_search_engine};
+pub(super) use options::{folder_checked, save_search_engine, set_download_dir, set_search_engine};
 #[cfg(target_os = "linux")]
 pub(super) use plugin::carry;
 use shortcut::*;
@@ -72,6 +72,9 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::SetContainerProtection { id, protection } => {
             passwords::set_protection(id, protection)
                 .map_err(|e| format!("cannot change the protection of container {id}: {e}"))
+        }
+        Command::SetContainerDownloadDir { id, path } => {
+            throwaway_path(&path).and_then(|()| set_container_download_dir(id, path))
         }
         Command::DeleteContainer { id } => delete_container(id),
         Command::SetWorkspaceContainer { id, container } => set_workspace_container(id, container),
@@ -274,7 +277,10 @@ pub(super) fn run(w: WindowId, command: Command) {
             Ok(())
         }
         Command::SetSiteAllowed { allowed } => set_site_allowed(w, allowed),
-        Command::SetDownloadDir { path } => set_download_dir(path),
+        Command::SetDownloadDir { path } => {
+            throwaway_path(&path).and_then(|()| set_download_dir(path))
+        }
+        Command::ChooseDownloadDir { container } => choose_download_dir(w, container),
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
         Command::SetChromiumOption { id, on } => set_chromium_option(&id, on),
         Command::ResetChromiumOptions => reset_chromium_options(),

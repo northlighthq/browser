@@ -221,6 +221,62 @@ pub fn file_url(path: &Path) -> Option<String> {
     Some(url)
 }
 
+/// Folders whose trees never hold downloads, though some are writable (`/dev/shm`) or
+/// writable to an administrator: the system's own. A file a website named does not
+/// belong beside the system's programs, libraries, configuration and devices. In order:
+/// programs; libraries; the boot loader and kernels; system configuration; devices and
+/// shared memory (`/dev/shm` is writable to everyone); the kernel's views of processes
+/// and devices.
+#[cfg(not(windows))]
+pub const SYSTEM_DIRS: &[&str] = &[
+    "/bin", "/sbin", "/usr", "/lib", "/lib32", "/lib64", "/libx32", "/boot", "/etc", "/dev",
+    "/proc", "/sys",
+];
+
+/// Folders whose trees never hold downloads: the system's own programs and files.
+#[cfg(windows)]
+pub const SYSTEM_DIRS: &[&str] = &[
+    // The system's own files.
+    "C:\\Windows",
+    // Installed programs.
+    "C:\\Program Files",
+    "C:\\Program Files (x86)",
+];
+
+/// Why `dir` cannot be a download folder, judged from its spelling alone: it must be
+/// absolute, without `..`, not the root of the file system and not inside a system
+/// folder (`SYSTEM_DIRS`). `None` when it can. Checked on the folder as the user gave
+/// it and again where it really is, once links are resolved (`folder_problem`).
+pub fn spelling_problem(dir: &Path) -> Option<String> {
+    if !dir.is_absolute() {
+        return Some("not an absolute path".to_string());
+    }
+    if dir
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Some("the path goes up with \"..\"".to_string());
+    }
+    if dir.parent().is_none() {
+        return Some("it is the root of the file system".to_string());
+    }
+    SYSTEM_DIRS
+        .iter()
+        .find(|system| dir.starts_with(system))
+        .map(|system| format!("it is inside the system folder {system}"))
+}
+
+/// Why `dir` cannot be a download folder: [`spelling_problem`], or it is the browser's
+/// profile `profile` or inside it, where a website's file could stand in for one the
+/// browser reads (its settings, plugins, filter lists). `None` when it can. Both paths
+/// are compared as given: the caller resolves links first.
+pub fn folder_problem(dir: &Path, profile: &Path) -> Option<String> {
+    spelling_problem(dir).or_else(|| {
+        dir.starts_with(profile)
+            .then(|| "it is inside the browser's profile".to_string())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,5 +413,53 @@ mod tests {
             unique_path(Path::new("/d"), "README", |p| taken_plain.contains(p)),
             PathBuf::from("/d/README (1)")
         );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn download_folders_are_absolute_and_never_the_system_or_the_profile() {
+        let profile = Path::new("/home/u/.local/share/browser");
+        for fine in [
+            "/home/u/Downloads",
+            "/home/u/Downloads/",
+            "/home/u/./Downloads",
+            "/tmp/downloads",
+            "/run/media/u/stick",
+            "/home/u",
+            // Beside the profile, and a name that merely starts like it.
+            "/home/u/.local/share/browser-files",
+            "/usrlocal/files",
+        ] {
+            assert_eq!(folder_problem(Path::new(fine), profile), None, "{fine}");
+        }
+        let refused = |dir: &str| folder_problem(Path::new(dir), profile).unwrap_or_default();
+        assert_eq!(refused("relative/dir"), "not an absolute path");
+        assert_eq!(refused(""), "not an absolute path");
+        assert!(refused("/home/u/../../etc").contains(".."));
+        assert!(refused("/home/u/Downloads/..").contains(".."));
+        assert_eq!(refused("/"), "it is the root of the file system");
+        assert_eq!(refused("//"), "it is the root of the file system");
+        assert!(refused("/home/u/.local/share/browser").contains("profile"));
+        assert!(refused("/home/u/.local/share/browser/").contains("profile"));
+        assert!(refused("/home/u/.local/share/browser/plugins").contains("profile"));
+        assert!(refused("/home/u/.local/share/./browser/x").contains("profile"));
+        // Every system folder, itself and below it.
+        for system in SYSTEM_DIRS {
+            for dir in [
+                system.to_string(),
+                format!("{system}/"),
+                format!("{system}/a/b"),
+            ] {
+                assert_eq!(
+                    refused(&dir),
+                    format!("it is inside the system folder {system}"),
+                    "{dir}"
+                );
+            }
+        }
+        assert!(refused("/dev/shm/x").contains("/dev"));
+        assert!(refused("/proc/self/cwd").contains("/proc"));
+        // The spelling alone knows nothing of the profile.
+        assert_eq!(spelling_problem(profile), None);
     }
 }

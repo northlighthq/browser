@@ -9,7 +9,7 @@ built.
 
 ## Choosing and changing a theme
 
-Settings › Appearance shows the installed themes: Default (the browser's look before
+Settings › Appearance › Themes shows the installed themes: Default (the browser's look before
 themes), Fjord, Ember, Moss and High contrast. Each card is drawn in its theme's colours for the
 variant shown, with your changes applied, so a card shows what choosing it gives. A
 theme your changes do not fit (a changed colour that breaks a rule over it) is dimmed,

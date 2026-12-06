@@ -872,10 +872,13 @@ pub struct LockCard {
     /// Why clearing it failed, if it did.
     pub clear_error: Option<String>,
     /// The plugins changing the page, then those the user paused on its site
-    /// ([`plugins_on_page`]); none in private tabs.
+    /// ([`plugins_on_page`]); in a private tab only those granted `tabs.private`.
     pub plugins: Vec<PluginOnPage>,
     /// Another program handed the tab's address to the browser (`shell::program_links`).
     pub from_program: bool,
+    /// A plugin can be paused on the site or resumed from the card: not in a private
+    /// tab, since a pause keeps the site in the settings.
+    pub pausable: bool,
 }
 
 /// A plugin that changes the page in the tab, or that the user paused on its site, as

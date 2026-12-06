@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
 import { targets, waitFor, Session, check, step, command, profile, stderr, ui, uiState } from "../lib/harness.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 /**
  * Choices chrome://flags would write into `Local State`, each of which Chromium turns
@@ -87,7 +88,7 @@ export const optionWaitsForRestart = check("a Chromium feature chosen in the set
   await command({ cmd: "set_settings_open", open: true });
   try {
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.includes("Chromium")).click()`);
+    await openSettingsPage("chromium");
     const row = `[data-setting='chromium/${OPTION}']`;
     await waitFor("the option's row", () => ui.eval(`!!document.querySelector(${JSON.stringify(row)})`));
     await ui.eval(`[...document.querySelectorAll(${JSON.stringify(row + " .segment")})].find((b) => b.innerText === "On").click()`);

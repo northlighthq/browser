@@ -28,7 +28,6 @@ import {
   CloseIcon,
   CursorIcon,
   DownloadIcon,
-  GlobeIcon,
   LockIcon,
   MapPinIcon,
   MicrophoneIcon,
@@ -42,7 +41,7 @@ import {
 } from "../components/icons";
 import { ago } from "./blocking";
 import { ConfirmButton } from "./items";
-import { registerCategory, type SettingItem } from "./registry";
+import { registerBrowserPage, type SettingItem } from "./registry";
 
 // Kept in a store and reconciled by site, so rows that did not change keep their
 // elements (and the keyboard focus) when a new state comes.
@@ -286,7 +285,7 @@ function SiteList() {
                 <For
                   each={shown()}
                   fallback={
-                    <p class="sites-empty">{query().trim() ? `No site matches “${query().trim()}”` : "No site keeps anything here."}</p>
+                    <p class="sites-empty">{query().trim() ? `No site matches “${query().trim()}”.` : "No site keeps anything here."}</p>
                   }
                 >
                   {(s, i) => (
@@ -587,12 +586,8 @@ const DEFAULT_ITEMS: SettingItem[] = DEFAULTABLE.map((d) => ({
   set: (value: string) => void run({ do: "set_default", permission: d.permission, block: value === "block" }),
 }));
 
-registerCategory({
-  id: "sites",
-  title: "Sites",
-  description: "What each site keeps: cookies, storage and the permissions you answered",
-  icon: GlobeIcon,
-  order: 41,
+registerBrowserPage("sites", {
+  description: "What each site keeps: cookies, storage and the permissions you answered.",
   sections: () => [
     {
       items: [

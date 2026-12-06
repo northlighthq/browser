@@ -601,12 +601,24 @@ fn menu_entries_of(manifest: &package::manifest::Manifest) -> Vec<menus::PluginE
         .collect()
 }
 
-/// The menu entries of every running plugin, by plugin id.
-pub(super) fn menu_entries() -> Vec<menus::PluginMenu> {
+/// Whether `plugin` is loaded and holds `tabs.private`, so that private tabs exist for
+/// it (ADR 0062).
+pub(super) fn sees_private(plugin: &str) -> bool {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .get(plugin)
+            .is_some_and(|found| found.grants.contains(&Capability::TabsPrivate))
+    })
+}
+
+/// The menu entries of every running plugin, by plugin id; for a menu about a private
+/// tab (`private`), only those of plugins holding `tabs.private`.
+pub(super) fn menu_entries(private: bool) -> Vec<menus::PluginMenu> {
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
             .filter(|(_, plugin)| !plugin.menus.is_empty())
+            .filter(|(_, plugin)| !private || plugin.grants.contains(&Capability::TabsPrivate))
             .map(|(id, plugin)| menus::PluginMenu {
                 plugin: id.clone(),
                 name: plugin.name.clone(),
@@ -784,16 +796,21 @@ fn list_on(plugin: &Plugin, key: &str) -> bool {
 
 /// Hands the shield the lists and rules of every plugin that apply: those turned on,
 /// of plugins granted `shield.lists` (lists) or `page.rules` (rules); cross-site
-/// redirects only from the sites of a granted `page.redirect`; and the sites where the
-/// user paused each plugin.
+/// redirects only from the sites of a granted `page.redirect`; the sites where the
+/// user paused each plugin; and the plugins granted `tabs.private`, whose lists, rules
+/// and styles apply in private tabs too.
 fn blocking_changed() {
     let paused = with_shell(|s| s.paused.by_site());
-    let (lists, rules, styles) = PLUGINS.with(|p| {
+    let (lists, rules, styles, private) = PLUGINS.with(|p| {
         let plugins = p.borrow();
         let mut lists = Vec::new();
         let mut rules = Vec::new();
         let mut styles = Vec::new();
+        let mut private = BTreeSet::new();
         for (id, plugin) in plugins.iter() {
+            if plugin.grants.contains(&Capability::TabsPrivate) {
+                private.insert(id.clone());
+            }
             if plugin.blocking.is_empty() {
                 continue;
             }
@@ -841,23 +858,39 @@ fn blocking_changed() {
                 );
             }
         }
-        (lists, rules, styles)
+        (lists, rules, styles, private)
     });
-    shield::plugin_lists::configure(lists, rules, styles, paused);
+    shield::plugin_lists::configure(lists, rules, styles, paused, private);
     super::page_scripts::plugins_changed();
+}
+
+/// One plugin's content scripts as tabs get them ([`script_sets`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PluginScripts {
+    pub(super) plugin: String,
+    pub(super) sets: Vec<plugins::scripts::ScriptSet>,
+    /// The hosts where the user paused the plugin.
+    pub(super) paused: Vec<String>,
+    /// The plugin holds `tabs.private`: its scripts run in private tabs too.
+    pub(super) private: bool,
 }
 
 /// The content scripts of each plugin holding `page.scripts`, by plugin id: those for
 /// its isolated world, and those for the pages' own world while it also holds
 /// `page.scripts.main`; with the hosts where the user paused the plugin.
-pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>, Vec<String>)> {
+pub(super) fn script_sets() -> Vec<PluginScripts> {
     let paused = with_shell(|s| s.paused.clone());
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
             .filter_map(|(id, plugin)| {
                 let sets: Vec<_> = granted_scripts(plugin).cloned().collect();
-                (!sets.is_empty()).then(|| (id.clone(), sets, paused.sites_of(id)))
+                (!sets.is_empty()).then(|| PluginScripts {
+                    plugin: id.clone(),
+                    sets,
+                    paused: paused.sites_of(id),
+                    private: plugin.grants.contains(&Capability::TabsPrivate),
+                })
             })
             .collect()
     })
@@ -878,8 +911,9 @@ fn granted_scripts(plugin: &Plugin) -> impl Iterator<Item = &plugins::scripts::S
 /// What each loaded plugin does in a page at `url` of a tab in `session`: whether its
 /// scripts (not in a protected container, as `page_scripts`) and style sheets apply to
 /// the top document, the page's requests it acted on (`counts`), and whether the user
-/// paused it on the page's site. For the lock card and the address bar's mark; private
-/// tabs are the caller's to leave out.
+/// paused it on the page's site. For the lock card and the address bar's mark; in a
+/// private tab only the plugins granted `tabs.private` are listed, the others not
+/// knowing of it.
 pub(super) fn facts_on_page(
     s: &Shell,
     url: &str,
@@ -890,14 +924,20 @@ pub(super) fn facts_on_page(
         .map(|site| s.paused.plugins_at(&site))
         .unwrap_or_default();
     let scripts_here = match session {
-        Session::Default => true,
-        Session::Private { .. } => false,
+        Session::Default | Session::Private { .. } => true,
         Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_none()),
     };
-    let styling = shield::plugin_lists::styling(url);
+    let private = session.private_id().is_some();
+    let reach = if private {
+        shield::plugin_lists::Reach::Private
+    } else {
+        shield::plugin_lists::Reach::All
+    };
+    let styling = shield::plugin_lists::styling(url, reach);
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
+            .filter(|(_, plugin)| !private || plugin.grants.contains(&Capability::TabsPrivate))
             .map(|(id, plugin)| crate::security::sitecard::PluginFacts {
                 plugin: id.clone(),
                 name: plugin.name.clone(),
@@ -1329,6 +1369,22 @@ fn ui_plugin(id: &str, plugin: &Plugin) -> UiPlugin {
                     .collect()
             })
             .unwrap_or_default(),
+        categories: plugin
+            .settings
+            .iter()
+            .flat_map(|schema| &schema.categories)
+            .map(|c| UiPluginCategory {
+                title: c.title.clone(),
+                pages: c
+                    .pages
+                    .iter()
+                    .map(|p| UiPluginPage {
+                        id: p.id.clone(),
+                        title: p.title.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
         settings_error: plugin.settings_error.clone(),
         message: plugin.message.clone(),
         grants: plugin
@@ -1555,6 +1611,7 @@ fn ui_setting(setting: &plugins::settings::Setting, value: Option<&Value>) -> Ui
         label: setting.label.clone(),
         note: setting.note.clone(),
         section: setting.section.clone(),
+        page: setting.page.clone(),
         kind: "",
         value: value.map(Value::to_string).unwrap_or_default(),
         default: setting.kind.default_value().to_string(),
