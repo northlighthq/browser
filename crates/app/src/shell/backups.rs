@@ -346,14 +346,21 @@ fn write_new_private(
     use std::io::Write;
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let path = downloads::unique_path(dir, name, std::path::Path::exists);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
     #[cfg(unix)]
-    {
+    let opened = {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let written = options.open(&path).and_then(|mut f| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+    };
+    // Windows has no modes, and a new file inherits the folder's access control list,
+    // which in a folder outside the user's profile lets other users read it: the file
+    // gets a list of its own for the user and SYSTEM before anything is written.
+    #[cfg(windows)]
+    let opened = vault::acl::create_private_file(&path);
+    let written = opened.and_then(|mut f| {
         f.write_all(bytes)?;
         f.sync_all()
     });

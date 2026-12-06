@@ -1210,6 +1210,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- On Windows an exported backup is readable only by the user and the system, also in a
+  download folder other users of the computer can read; before, it took that folder's
+  permissions. On Linux it already had mode 0600.
 - Dragging a private or container tab no longer hands its address to what it is
   dropped on (another window's page, a text field, another application); tabs of the
   default session still give theirs.
