@@ -584,6 +584,7 @@ pub(super) fn insert(w: WindowId, plan: Plan) -> usize {
             tab: *tab,
             workspace: *workspace,
             location: Location::of_tab(url, "", false),
+            opener: None,
         });
     }
     if let Some(&(shown, _, _)) = plan.active.and_then(|i| added.get(i)) {

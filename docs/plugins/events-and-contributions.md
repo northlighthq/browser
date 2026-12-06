@@ -33,7 +33,7 @@ are listed.
 | workspace | `created`, `switched`, `renamed`, `moved`, `deleted`, `styled` | `workspaces.read` | - |
 | group | `created`, `renamed`, `recoloured`, `collapsed`, `dissolved`, `closed` | `workspaces.read` | - |
 | split | `opened`, `closed`, `resized` | `tabs.read` | - |
-| download | `started`, `progressed` (coalesced), `completed`, `canceled`, `failed` | `downloads.read` | - |
+| download | `started`, `progressed` (coalesced), `completed`, `canceled`, `failed`; never for downloads, saved pages or prints from private tabs | `downloads.read` | - |
 | window | `focused`, `blurred`, `theme_changed`, `compact_changed` | `browser.events` | - |
 | settings | `opened`, `closed`, `changed` (which preference, never its value) | `browser.events` | - |
 | gesture | `sidebar_empty_middle_click`, `sidebar_empty_double_click`, `tab_middle_click`, ... | `browser.events` | target tab address (`tabs.urls`) |
@@ -41,6 +41,13 @@ are listed.
 | contribution | `hotkey_pressed` (implemented; see below) | own contributions | - |
 | plugin | `events_dropped` | own | - |
 | browser | `started`, `idle`, `active`, `memory_pressure` | `browser.events` | - |
+
+`tab.created` names the `opener` when the tab is a link opened from another tab, after
+the browser placed it by the "Links opened from a tab" setting (`spaces::link_landing`),
+and never when either tab is private. Where links open is that one decision: a plugin
+that wants another place moves the tab afterwards (`tab_move`, `group_create`, under
+`tabs.write`); no plugin is asked while the tab is being created, which would hold up
+the browser's UI thread.
 
 **One channel per notification.** The bus carries what happened in the browser, to
 every receiver that subscribed and holds the capability. What concerns only one plugin's

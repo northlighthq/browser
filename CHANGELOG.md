@@ -35,6 +35,9 @@ All notable changes to this project are documented in this file. The format is b
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.
+- Plugins that see tabs are told which tab a new tab was opened from as a link, after
+  the browser placed it, so they can move it elsewhere; never when either tab is
+  private.
 - Plugins allowed to read downloads can list this session's downloads: file names,
   sizes, progress and the site each came from, never where the file is saved, and
   never downloads from private tabs.
