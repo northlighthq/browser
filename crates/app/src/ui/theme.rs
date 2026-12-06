@@ -120,9 +120,13 @@ pub struct Appearance {
 
 /// The user's overrides of the chosen theme, per variant: the top layer of the look.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+// Tokens are a map from the theme crate's catalog to values.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
 pub struct Overrides {
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub dark: Tokens,
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub light: Tokens,
 }
 

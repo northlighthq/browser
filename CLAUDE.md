@@ -101,7 +101,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       contents.rs (what a patched libcef adds: discarding a page in
                       place, whether it sounds; looked up at run time; ADR 0037),
                       heap.rs (glibc malloc tuning), tuning.rs (Chromium switches),
-                      portal/ (file choosers through the XDG desktop portal, Linux,
+                      generation/ (the profile's format stamp, checked first in the
+                      preflight; formats.golden records the formats per generation;
+                      ADR 0066), portal/ (file choosers through the XDG desktop portal, Linux,
                       ADR 0041: mod.rs the browser's side, which starts a helper
                       process per request and checks its answer; helper.rs the
                       helper, the browser's executable run with
@@ -775,7 +777,8 @@ let a human decide (for example a separate `style:` commit).
 - Declare shared versions in `[workspace.dependencies]` and use `.workspace = true` in crates.
 - `cef` is pinned with `=`. Every CEF bump is its own PR: read the CEF and cef-rs changelogs,
   run all tests, launch the browser, rerun the affected measurements, and note behaviour
-  changes. Security bumps are prioritised.
+  changes. A new Chromium major version raises the profile's format generation (see
+  Common pitfalls). Security bumps are prioritised.
 - `Cargo.lock` is committed. Do not run `cargo update` as part of unrelated work.
 
 ## Git and commits
@@ -823,6 +826,15 @@ let a human decide (for example a separate `style:` commit).
 
 ## Common pitfalls (CEF and cef-rs)
 
+- **Changing a profile file format raises the generation:** a build refuses a profile
+  whose stamp (`profile-generation`) is higher than its `system::generation::GENERATION`
+  (ADR 0066). Any change after which the previous build cannot read a file this one
+  writes in the profile without losing data (a field added to `settings.json`, which
+  refuses unknown fields; a new version of a sealed format; a new Chromium major
+  version) raises it by one, in the same commit. `formats.golden` fails when the
+  formats it sees change within a generation; it does not see every JSON file's fields.
+  The stamp is checked before the preflight creates anything, so nothing may read or
+  write the profile before that check, and it is written right after the run lock.
 - **Profile location:** CEF takes its profile from `Settings` (`root_cache_path`,
   `cache_path`), not from `--user-data-dir`. A throwaway directory must be applied to
   `Settings` explicitly, otherwise switches allowed for the throwaway profile would run

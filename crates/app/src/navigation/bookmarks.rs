@@ -23,6 +23,7 @@ const FAVICON_PREFIX: &str = "data:image/png;base64,";
 /// A saved page: its address, the title it had when saved and the site's favicon, so
 /// the new tab page shows its logo without the site being open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct Bookmark {
     pub url: String,

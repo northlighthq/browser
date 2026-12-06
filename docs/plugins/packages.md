@@ -630,9 +630,15 @@ Same-user malware can write the profile. What the design does about it:
   detected (the vault's known limit for rollback).
 
 Implemented with these choices: a change that adds something (install, update, a
-grant, turning a plugin on) waits for the Passwords keyring to be unlocked, so the seal
-can follow it; a change that removes something (revoking, turning off, uninstalling)
-applies at once and is sealed at the next unlock. The seal is compared once per
+grant, turning a plugin, an event kind or automatic updates on, allowing a protected
+container) waits for the Passwords keyring to be unlocked, so the seal can follow it; a
+change that removes something (revoking, turning off, uninstalling, a protected
+container turned off or deleted) applies at once and is sealed at the next unlock. So
+that a session that never unlocks does not make such a change look like tampering,
+each successful seal keeps the file it sealed as `plugins/sealed_records.json`
+(unsealed), and the check accepts a record that only narrows its record in that copy
+when the seal's digest of the whole file proves the copy (ADR 0067,
+`seal::narrows`). The seal is compared once per
 session, at the first unlock, with the records read at start-up. A missing seal counts
 as "everything changed" only when a keyring existed at start-up; plugins found changed
 are turned off (not deleted) and the notice names them.

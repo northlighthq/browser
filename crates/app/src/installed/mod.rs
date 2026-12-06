@@ -31,6 +31,7 @@ use crate::passwords::logins::store::{private_dir, write_private};
 use package::container::MAX_PACKAGE;
 use plugins::install::marketplaces;
 use plugins::install::records::{self, MAX_FILE, Record, Records};
+use plugins::install::seal;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -45,6 +46,11 @@ pub const SEAL: &str = "seal";
 pub const GRANTS: &str = "grants.sealed";
 /// The user's marketplaces' file name.
 pub const MARKETPLACES: &str = "marketplaces.json";
+/// The install records as last sealed, kept unsealed beside them
+/// (`plugins::install::seal`). The underscore keeps it apart from plugin ids.
+pub const SEALED_RECORDS: &str = "sealed_records.json";
+/// A plugin's sensitive grants revoked while the keyring was locked, in its directory.
+pub const REVOKED: &str = "grants.revoked";
 
 /// The installed plugins of one profile.
 #[derive(Debug, Clone)]
@@ -120,6 +126,57 @@ impl Store {
         write_private(&file, &bytes)
             .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
         Ok(bytes)
+    }
+
+    /// The copy of the install records as last sealed; `None` when none was kept.
+    pub fn read_sealed_records(&self) -> Result<Option<Vec<u8>>, String> {
+        refuse_link(&self.root)?;
+        let file = self.root.join(SEALED_RECORDS);
+        match read_no_follow(&file, MAX_FILE) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("cannot read {}: {e}", file.display())),
+        }
+    }
+
+    /// Keeps `bytes`, the install records just sealed, as their copy.
+    pub fn write_sealed_records(&self, bytes: &[u8]) -> Result<(), String> {
+        self.ensure_root()?;
+        let file = self.root.join(SEALED_RECORDS);
+        write_private(&file, bytes).map_err(|e| format!("cannot write {}: {e}", file.display()))
+    }
+
+    /// Plugin `id`'s tombstone of revoked sensitive grants; `None` when it has none.
+    pub fn read_revoked(&self, id: &str) -> Result<Option<Vec<u8>>, String> {
+        refuse_link(&self.root)?;
+        refuse_link(&self.dir_of(id)?)?;
+        let file = self.dir_of(id)?.join(REVOKED);
+        match read_no_follow(&file, seal::MAX_PLAIN) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("cannot read {}: {e}", file.display())),
+        }
+    }
+
+    /// Writes plugin `id`'s tombstone, or removes it when `bytes` is `None`.
+    pub fn write_revoked(&self, id: &str, bytes: Option<&[u8]>) -> Result<(), String> {
+        let file = self.dir_of(id)?.join(REVOKED);
+        match bytes {
+            Some(bytes) => {
+                self.prepare(Some(id))?;
+                write_private(&file, bytes)
+                    .map_err(|e| format!("cannot write {}: {e}", file.display()))
+            }
+            None => {
+                refuse_link(&self.root)?;
+                refuse_link(&self.dir_of(id)?)?;
+                match fs::remove_file(&file) {
+                    Ok(()) => Ok(()),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                    Err(e) => Err(format!("cannot delete {}: {e}", file.display())),
+                }
+            }
+        }
     }
 
     /// The user's marketplaces; none when the file does not exist. Fails when the file

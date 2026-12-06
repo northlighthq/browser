@@ -8,8 +8,10 @@ use crate::ui::manifests::BrowserVocabulary;
 use package::key::PublicKey;
 use package::manifest::Manifest;
 use plugins::blocking::Blocking;
+use plugins::capabilities::Capability;
 use plugins::consent::card::{InstallCard, KeyFacts, card};
 use plugins::install::records::{Installed, Record};
+use plugins::install::seal;
 use plugins::install::update::{Decision, Kind, decide};
 use plugins::install::{self, Checked};
 use plugins::settings::Schema;
@@ -35,6 +37,9 @@ pub struct Entry {
     pub themes: Vec<theme::Theme>,
     /// Its filter lists and request rule files, checked.
     pub blocking: Blocking,
+    /// Sensitive grants revoked while the keyring was locked, to take from its sealed
+    /// grants (`plugins::install::seal::decode_revoked`).
+    pub revoked: BTreeSet<Capability>,
 }
 
 /// Whether an installed plugin runs.
@@ -52,6 +57,8 @@ pub enum State {
 pub struct Loaded {
     /// The install records' bytes, for the plugin-set seal.
     pub file: Vec<u8>,
+    /// The records as last sealed, when a copy was kept, for the plugin-set seal.
+    pub sealed_file: Option<Vec<u8>>,
     pub entries: Vec<Entry>,
     /// Records refused and problems with the records file, to report.
     pub problems: Vec<String>,
@@ -84,6 +91,26 @@ pub fn load(store: &Store) -> Loaded {
                 installed.record.id
             ));
         }
+        let revoked = match store.read_revoked(&installed.record.id) {
+            Ok(None) => BTreeSet::new(),
+            Ok(Some(bytes)) => {
+                let (revoked, why) = seal::decode_revoked(&bytes, &installed.record.id);
+                if let Some(why) = why {
+                    problems.push(format!(
+                        "the revoked grants of {} cannot be read ({why}); all its sensitive grants are revoked",
+                        installed.record.id
+                    ));
+                }
+                revoked
+            }
+            Err(e) => {
+                problems.push(format!(
+                    "{e}; all sensitive grants of {} are revoked",
+                    installed.record.id
+                ));
+                seal::decode_revoked(b"", &installed.record.id).0
+            }
+        };
         let opened = open(store, &installed);
         let entry = match opened {
             Ok(opened) => Entry {
@@ -98,6 +125,7 @@ pub fn load(store: &Store) -> Loaded {
                 widgets: opened.widgets,
                 themes: opened.themes,
                 blocking: opened.blocking,
+                revoked,
                 installed,
             },
             Err(e) => Entry {
@@ -111,13 +139,24 @@ pub fn load(store: &Store) -> Loaded {
                 widgets: Vec::new(),
                 themes: Vec::new(),
                 blocking: Blocking::default(),
+                revoked,
                 installed,
             },
         };
         entries.push(entry);
     }
+    // Without a copy, or with one the seal does not prove, plugins changed while the
+    // keyring was locked count as changed.
+    let sealed_file = match store.read_sealed_records() {
+        Ok(copy) => copy,
+        Err(e) => {
+            problems.push(e);
+            None
+        }
+    };
     Loaded {
         file,
+        sealed_file,
         entries,
         problems,
     }

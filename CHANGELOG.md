@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Downgrade guard. Each profile records the format generation of the newest build
+  that used it, and an older build refuses to open it instead of setting its settings
+  aside or replacing them with defaults: it prints "this profile was used by a newer
+  version of the browser (…); this version would lose its data, so it did not open
+  it", with both generations, exits, and changes nothing in the profile; started from
+  a menu, it also shows a desktop notification. Profiles from earlier builds have no
+  record yet and open as before. Builds from before this change do not know the
+  record. See `docs/adr/0066-profile-format-generation.md`.
 - Diagnostics report for bug reports: Settings › Advanced › Diagnostics shows a
   plain-text report and copies exactly what it shows. It names the version, the commit
   it was built from, the CEF version, which libcef patches are present and how the
@@ -948,6 +956,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Switching an installed plugin's event kind on, or turning its automatic updates on,
+  asks to unlock the saved passwords first, as granting already did, so that the
+  plugin is not turned off at a later start as changed outside the browser.
 - In the settings' sidebar, the highlight stays on the section that holds the page
   shown, and the pages of an open section (a plugin's too, through its category
   headings) hang from a thin guide line. Beside the page shown the line swells into
@@ -1285,6 +1296,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- An installed plugin was turned off as "added or changed outside the browser" after a
+  restart when, in a session in which the saved passwords stayed locked, one of its
+  grants was revoked, a protected container was turned off for it or deleted, or it or
+  one of its event kinds was turned off. Such changes now only take access away and
+  are accepted; one that adds anything still turns the plugin off. See
+  `docs/adr/0067-plugin-changes-while-the-keyring-is-locked.md`.
 - Closing a tab no longer shows its row twice. A row closed with its button, a middle
   click or the tab menu came back at full size for a moment after it had collapsed,
   then faded again while the rows below jumped back and slid up a second time; a tab
@@ -1552,6 +1569,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- A sensitive plugin grant (such as automation) revoked while the saved passwords
+  were locked came back at the next start if they stayed locked until the browser
+  quit. The revocation is now kept on disk at once and applied when the grants are
+  next read.
 - Protected containers are hidden from every plugin, whatever it was granted, the
   permission to see private tabs included. Before, plugins were told of their tabs
   (opening, loading, moves, closing) and could list them; their menu entries,

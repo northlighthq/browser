@@ -66,6 +66,9 @@ struct Plugin {
     blocking: Blocking,
     /// Sensitive grants, known once the Passwords keyring was unlocked.
     sensitive: BTreeSet<Capability>,
+    /// Sensitive grants revoked while the keyring was locked and not sealed since, kept
+    /// in its tombstone (`installed::REVOKED`).
+    revoked: BTreeSet<Capability>,
 }
 
 /// What a card or sheet on screen is about.
@@ -115,6 +118,8 @@ struct Plugins {
     /// at the first unlock.
     loaded_file: Vec<u8>,
     loaded_records: Vec<Record>,
+    /// The copy of the records as last sealed, read at start-up.
+    loaded_sealed: Option<Vec<u8>>,
     /// The seal was compared this session.
     seal_checked: bool,
     /// Plugins whose sensitive grants changed while the keyring was locked: sealed
@@ -255,6 +260,7 @@ fn loaded_now(loaded: installed::Loaded) {
     let mut on = Vec::new();
     with_plugins(|p| {
         p.loaded_file = loaded.file;
+        p.loaded_sealed = loaded.sealed_file;
         p.loaded_records = loaded
             .entries
             .iter()
@@ -280,6 +286,7 @@ fn loaded_now(loaded: installed::Loaded) {
             themes: entry.themes,
             blocking: entry.blocking,
             sensitive: BTreeSet::new(),
+            revoked: entry.revoked,
         };
         with_plugins(|p| p.list.insert(id, plugin));
     }
@@ -416,7 +423,7 @@ pub(super) fn run(w: WindowId, action: PluginAction) -> Result<(), String> {
         } => grant(&plugin, &capability, granted),
         PluginAction::Switch { plugin, kind, on } => switch(&plugin, &kind, on),
         PluginAction::Enable { plugin, on } => enable(&plugin, on),
-        PluginAction::AutoUpdate { plugin, on } => change(&plugin, |r| r.auto_update = on),
+        PluginAction::AutoUpdate { plugin, on } => auto_update(&plugin, on),
         PluginAction::RollBack { plugin } => roll_back(&plugin),
         PluginAction::Uninstall { plugin } => uninstall(&plugin),
         PluginAction::AddMarketplace { url, fingerprint } => market::add(&url, &fingerprint),
@@ -746,6 +753,13 @@ fn install(candidate: Candidate, kind: Kind) {
             .get(&id)
             .map(|i| (i.record.clone(), i.sensitive.clone()))
     });
+    // Revocations not sealed yet stay, except of what the user granted again now.
+    let revoked = with_plugins(|p| {
+        p.list
+            .get(&id)
+            .map(|i| i.revoked.clone())
+            .unwrap_or_default()
+    });
     let (record, sensitive) = match (&old, &candidate.update) {
         (Some((old, kept)), Some(update)) => {
             let listed = update::listed(&candidate.manifest);
@@ -823,6 +837,7 @@ fn install(candidate: Candidate, kind: Kind) {
                 widgets,
                 themes,
                 blocking,
+                revoked: &revoked - &sensitive,
                 sensitive: sensitive.clone(),
             },
         )
@@ -1009,22 +1024,56 @@ fn record_grant(id: &str, name: &str, granted: bool) {
     push();
 }
 
-/// Grants or revokes sensitive capability `c` of plugin `id`.
+/// Grants or revokes sensitive capability `c` of plugin `id`. A revocation while the
+/// keyring is locked is also written to the plugin's tombstone at once: the sealed
+/// grants cannot follow it before the next unlock, and the browser may quit first.
 fn set_sensitive(id: &str, c: Capability, granted: bool) {
+    let locked = !matches!(passwords_keyring(), Some((_, true)));
     let found = with_plugins(|p| {
         let plugin = p.list.get_mut(id)?;
         if granted {
             plugin.sensitive.insert(c);
+            // The user's latest choice; the tombstone follows once the grants are sealed.
+            plugin.revoked.remove(&c);
         } else {
             plugin.sensitive.remove(&c);
+            if locked {
+                plugin.revoked.insert(c);
+            }
         }
-        Some((plugin.key, plugin.sensitive.clone()))
+        Some((plugin.key, plugin.sensitive.clone(), plugin.revoked.clone()))
     });
-    if let Some((key, sensitive)) = found {
+    if let Some((key, sensitive, revoked)) = found {
+        if !granted && locked {
+            write_revoked(id, &revoked);
+        }
         seal_grants(id, &key, &sensitive);
         refresh_grants(id);
     }
     push();
+}
+
+/// Writes plugin `id`'s tombstone of `revoked` sensitive grants, or removes it when
+/// there are none, on the worker.
+fn write_revoked(id: &str, revoked: &BTreeSet<Capability>) {
+    let bytes = if revoked.is_empty() {
+        None
+    } else {
+        match plugins::install::seal::encode_revoked(id, revoked) {
+            Ok(bytes) => Some(bytes),
+            Err(e) => return notice(format!("The revoked grants of {id} cannot be kept: {e}")),
+        }
+    };
+    let store = store();
+    let id = id.to_string();
+    on_worker(Box::new(move || {
+        if let Err(e) = store.write_revoked(&id, bytes.as_deref()) {
+            to_ui(Box::new(move || {
+                notice(format!("The revoked grants of {id} could not be kept: {e}"));
+                push();
+            }));
+        }
+    }));
 }
 
 /// Hands plugin `id`'s grants to the hosts.
@@ -1141,12 +1190,43 @@ pub(super) fn switch(id: &str, kind: &str, on: bool) -> Result<(), String> {
         .copied()
         .find(|k| k.name() == kind && manifest.events.iter().any(|e| e.kind == kind))
         .ok_or_else(|| format!("{} does not subscribe to {kind}", manifest.name))?;
-    change(id, |r| {
-        r.event_switches.insert(kind.to_string(), on);
-    })?;
-    plugin_hosts::set_switch(id, event, on)?;
-    // Also reached through `plugin_event`, which does not send the installed plugins.
-    push();
+    let id = id.to_string();
+    let kind = kind.to_string();
+    let apply = move || -> Result<(), String> {
+        change(&id, |r| {
+            r.event_switches.insert(kind, on);
+        })?;
+        plugin_hosts::set_switch(&id, event, on)?;
+        // Also reached through `plugin_event`, which does not send the installed plugins.
+        push();
+        Ok(())
+    };
+    if !on {
+        return apply();
+    }
+    // Switching a kind on asks to unlock, so the seal stays current.
+    with_unlocked(Box::new(move || {
+        if let Err(e) = apply() {
+            notice(e);
+            push();
+        }
+    }));
+    Ok(())
+}
+
+/// Turns automatic updates of plugin `id` on or off, kept in its record. Turning them
+/// on asks to unlock, so the seal stays current; turning them off never waits.
+fn auto_update(id: &str, on: bool) -> Result<(), String> {
+    if !on {
+        return change(id, |r| r.auto_update = false);
+    }
+    let id = id.to_string();
+    with_unlocked(Box::new(move || {
+        if let Err(e) = change(&id, |r| r.auto_update = true) {
+            notice(e);
+        }
+        push();
+    }));
     Ok(())
 }
 

@@ -40,6 +40,8 @@ pub enum FileChooser {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+// Declared for the record of the profile's formats (`system::generation`).
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Light theme instead of the dark one.
@@ -186,6 +188,7 @@ pub struct Settings {
     /// Where the user placed plugins' widgets (`plugins::widgets::Placed`). Kept as
     /// written and checked against a plugin's widget files when it loads, so entries
     /// of plugins that are not loaded survive, and one bad entry is dropped alone.
+    #[cfg_attr(test, ts(type = "Array<unknown>"))]
     pub plugin_widgets: Vec<serde_json::Value>,
     /// The user's switches for plugins' filter lists and request rule files, per plugin
     /// id, by `lists/<id>` and `rules/<id>` (ADR 0035). A list or rule file without a

@@ -183,7 +183,12 @@ plain install records, or sealed for another plugin or key, is ignored and repor
 Using a sensitive capability therefore needs that keyring unlocked in the session; the
 first request after start-up gets 423 and the browser shows "Agent needs your saved
 passwords and keys unlocked", naming the plugin. Same-user malware that writes the
-profile cannot grant a sensitive capability without unlocking the keyring.
+profile cannot grant a sensitive capability without unlocking the keyring. A sensitive
+grant revoked while that keyring is locked is written at once to the plugin's
+tombstone, `plugins/<id>/grants.revoked` (unsealed: it can only take grants away),
+taken from the sealed grants when they are next read, and removed once they are sealed
+again (ADR 0067); a tombstone that does not parse revokes all of the plugin's sensitive
+grants.
 
 ### 4.5 Implementation
 
