@@ -36,11 +36,13 @@ pub struct RecoveryCode(Zeroizing<String>);
 
 impl RecoveryCode {
     /// Draws a new code from `random`. Each character takes the low five bits of one
-    /// random byte; 256 is a multiple of 32, so every character is uniform.
+    /// random byte; 256 is a multiple of 32, so every character is uniform. Most callers
+    /// want [`crate::Vault::add_recovery_code`]; this is for a keyring whose first slot
+    /// is a recovery code ([`RecoveryCode::to_password`] enrolls it).
     ///
     /// # Errors
     /// Fails if the random generator fails.
-    pub(crate) fn generate(random: &mut dyn Random) -> Result<Self, RandomError> {
+    pub fn generate(random: &mut dyn Random) -> Result<Self, RandomError> {
         let mut bytes = Zeroizing::new([0u8; RECOVERY_CODE_CHARS]);
         random.fill(bytes.as_mut())?;
         let mut code = Zeroizing::new(String::with_capacity(RECOVERY_CODE_CHARS));

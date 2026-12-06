@@ -46,6 +46,19 @@ impl<S: Store, R: Random> Vault<S, R> {
         Ok(keyring)
     }
 
+    /// Stores a keyring that was created or unlocked elsewhere (a copy read from another
+    /// device's storage), so that slots can be added to it here. The copy here and the
+    /// one it came from share the master secret; their slots change independently.
+    ///
+    /// # Errors
+    /// Fails if the store fails, including when a keyring with the same id is stored
+    /// already.
+    pub fn adopt(&mut self, keyring: &UnlockedKeyring) -> Result<(), Error> {
+        self.store
+            .create(&keyring.id(), &keyring.to_bytes())
+            .map_err(store_error("store an adopted keyring"))
+    }
+
     /// The ids of all stored keyrings.
     ///
     /// # Errors
@@ -242,6 +255,37 @@ mod tests {
 
     fn vault() -> Vault<MemoryStore, OsRandom> {
         Vault::new(MemoryStore::default(), OsRandom)
+    }
+
+    #[test]
+    fn an_adopted_copy_gains_slots_of_its_own_and_keeps_the_master_secret() {
+        // A keyring from another store, opened with its recovery code.
+        let code = RecoveryCode::generate(&mut OsRandom).unwrap();
+        let elsewhere = Keyring::create(&mut OsRandom, &mut code.to_password()).unwrap();
+        let sealed = elsewhere.seal(&mut OsRandom, b"ctx", b"shared").unwrap();
+        let copy = Keyring::parse(&elsewhere.to_bytes())
+            .unwrap()
+            .unlock(&mut code.to_password())
+            .unwrap();
+
+        let mut vault = vault();
+        vault.adopt(&copy).unwrap();
+        let mut copy = vault.unlock(copy.id(), &mut code.to_password()).unwrap();
+        vault.add_slot(&mut copy, &mut weak("local")).unwrap();
+        let reopened = vault.unlock(copy.id(), &mut weak("local")).unwrap();
+        assert_eq!(
+            reopened.open(b"ctx", &sealed).unwrap().as_slice(),
+            b"shared"
+        );
+        // The original is unchanged: the local passphrase does not open it.
+        assert!(matches!(
+            Keyring::parse(&elsewhere.to_bytes())
+                .unwrap()
+                .unlock(&mut weak("local")),
+            Err(Error::UnlockFailed)
+        ));
+        // Adopting the same keyring twice is refused.
+        assert!(vault.adopt(&reopened).is_err());
     }
 
     #[test]
