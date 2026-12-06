@@ -323,6 +323,7 @@ await runSuite([
     pluginCapabilities.pluginScriptsRunIsolatedWhileGranted,
     pluginCapabilities.pluginMainWorldScriptsNeedTheirOwnGrant,
     pluginCapabilities.pluginScriptsMakeFillsAsk,
+    pluginCapabilities.keywordInputReachesOnlyItsPlugin,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,

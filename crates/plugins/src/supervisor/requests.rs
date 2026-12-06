@@ -90,6 +90,7 @@ pub(super) struct Requests {
     workspace_write: Window,
     theme_apply: Window,
     page_post: Window,
+    omnibox: Window,
     fetch: Window,
     refused: Window,
     /// Calls of the current instance not answered yet.
@@ -130,6 +131,7 @@ impl Requests {
             // The bound the browser keeps on messages from a tab's content scripts
             // (ADR 0035, "Messages"), for the other direction.
             page_post: Window::new(50, Duration::from_secs(1)),
+            omnibox: Window::new(20, Duration::from_secs(1)),
             fetch: Window::new(FETCHES_PER_MINUTE, MINUTE),
             refused: Window::new(MAX_REFUSED_PER_MINUTE, MINUTE),
             calls: BTreeSet::new(),
@@ -413,6 +415,12 @@ impl Supervisor {
                 }
                 carry(Carrier::Browser, request, None, &p.grants, out)
             }
+            R::OmniboxSuggestions { .. } => {
+                if let Err(refused) = window(&mut r.omnibox, "20 suggestion answers per second") {
+                    return refused;
+                }
+                carry(Carrier::Browser, request, None, &p.grants, out)
+            }
             R::ClipboardWrite { ref gesture, .. } | R::SettingsOpen { ref gesture } => {
                 if !r.gestures.redeem(gesture, now) {
                     return Answer(CallResult::Err(broker::error(
@@ -473,10 +481,7 @@ impl Supervisor {
             | R::DownloadsList {}
             | R::HistoryQuery { .. }
             | R::ShieldPage { .. }
-            | R::PageSnapshot { .. }
-            | R::OmniboxSuggestions { .. }) => {
-                Answer(CallResult::Err(broker::not_available(&other)))
-            }
+            | R::PageSnapshot { .. }) => Answer(CallResult::Err(broker::not_available(&other))),
         }
     }
 
@@ -584,6 +589,34 @@ impl Supervisor {
             data: message.data,
         };
         self.deliver(plugin, delivery, WakeReason::PageMessage, now, &mut out);
+        out
+    }
+
+    /// What the user typed after the plugin's keyword in the address bar, numbered by
+    /// the browser. Dropped, with a report, when the plugin does not hold
+    /// `omnibox.keyword`: the browser checks the grant before keyword mode starts, and
+    /// this keeps a revoke that raced the input from reaching the plugin.
+    pub fn omnibox_input(
+        &mut self,
+        plugin: &str,
+        input: u32,
+        text: ipc::text::Text<{ ipc::limits::MAX_OMNIBOX_TEXT }>,
+        now: Instant,
+    ) -> Vec<Action> {
+        let mut out = Vec::new();
+        let Some(p) = self.plugins.get(plugin) else {
+            return out;
+        };
+        if !p.grants.capabilities.contains(&Capability::OmniboxKeyword) {
+            out.push(report(
+                Some(plugin),
+                Severity::Warning,
+                "address-bar input came without omnibox.keyword and was dropped".to_string(),
+            ));
+            return out;
+        }
+        let delivery = Delivery::OmniboxInput { input, text };
+        self.deliver(plugin, delivery, WakeReason::OmniboxInput, now, &mut out);
         out
     }
 

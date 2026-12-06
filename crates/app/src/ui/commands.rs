@@ -394,6 +394,11 @@ pub enum Command {
     Suggest {
         input: String,
     },
+    /// Chooses row `index` of a plugin's address-bar suggestions in keyword mode; the
+    /// browser looks the row up in what it showed.
+    ChooseSuggestion {
+        index: u32,
+    },
     /// Sends the UI page this session's history matching `query` (every page for an
     /// empty one), most recent first, for the history sheet.
     ListHistory {
@@ -1376,6 +1381,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::Suggest { .. } => {
             Silent("address-bar input is typed text, which never produces events")
         }
+        Command::ChooseSuggestion { .. } => Silent(
+            "a plugin's suggestion runs its command, delivered to that plugin alone, or navigates (navigation.committed)",
+        ),
         Command::ListHistory { .. } | Command::ForgetVisit { .. } | Command::ClearHistory => {
             Silent("the pages the user visited are not in the event catalog")
         }
@@ -2245,6 +2253,7 @@ mod tests {
             Command::CloseWindow,
             Command::Quit,
             Command::Suggest { input: "a".into() },
+            Command::ChooseSuggestion { index: 0 },
             Command::ListHistory { query: "a".into() },
             Command::ForgetVisit {
                 url: "https://a.test/".into(),

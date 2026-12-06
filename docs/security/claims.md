@@ -385,6 +385,15 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | A content script cannot send what it reads out of the page. | Not claimed | ADR 0035, "The honest limit" |
 | A page cannot tamper with a plugin's script in its own world. | Not claimed | ADR 0035, "Main-world scripts" |
 
+## Plugins' address-bar keywords (`crates/app/src/navigation/keyword.rs`, `crates/app/src/shell/plugin_omnibox.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| Outside keyword mode no address-bar input reaches any plugin: only input that starts with a granted plugin's keyword and a space enters it, and only the text after the space is sent, to that plugin alone; the user's search-engine keywords take precedence, and the plugin with the lowest id wins between plugins. | Verified | `keyword::tests::only_the_keyword_and_a_space_enter_keyword_mode`, `keyword::tests::search_engines_win_then_the_lowest_plugin_id_whatever_the_order`; end to end: "a plugin's address-bar keyword sends only the text after it, while granted and never from private tabs" |
+| Nothing typed in a private tab, and nothing typed before the grant or after revoking it, reaches a plugin. | Verified | end to end: "a plugin's address-bar keyword sends only the text after it, while granted and never from private tabs"; `supervisor::tests::requests::keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rate` |
+| In keyword mode the typed text is never opened or searched and no search engine is asked for suggestions; Enter chooses the plugin's first row, or does nothing until it answers. A chosen row runs one of the plugin's declared commands with an empty context, or opens an `https` address the protocol checked. | Verified (no engine request: code path only, `update_suggestions`) | end to end: same check (Enter chooses the first row, the page's address is unchanged); `request::tests::suggestion_rows_have_a_key_or_an_https_address` |
+| Plugins with `omnibox.keyword` cannot use local storage, which is kept for plugins that receive no browsing data. | Verified | `ui::manifests::tests::every_capability_name_is_known_and_graded` |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

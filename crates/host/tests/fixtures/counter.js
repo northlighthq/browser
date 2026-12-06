@@ -1257,6 +1257,20 @@ var Runtime = class {
       case "widget":
         this.widgetEvent(delivery);
         break;
+      case "page_message":
+        if (pageHandler === void 0) {
+          this.log("warn", "a content script sent a message: call onPageMessage for it");
+        } else {
+          pageHandler({ tab: delivery.tab, frame: delivery.frame, origin: delivery.origin, data: delivery.data });
+        }
+        break;
+      case "omnibox_input":
+        if (omniboxHandler === void 0) {
+          this.log("warn", "the address bar sent keyword input: call onOmniboxInput for it");
+        } else {
+          omniboxHandler({ input: delivery.input, text: delivery.text });
+        }
+        break;
       case "command": {
         const handler = commands.get(delivery.command);
         if (handler === void 0) {
@@ -1707,6 +1721,8 @@ ${delivery.instance_key}`);
 };
 var runtime;
 var commands = /* @__PURE__ */ new Map();
+var pageHandler;
+var omniboxHandler;
 function logic(widgets, host) {
   const nl = host ?? globalThis.nl;
   if (nl === void 0) {

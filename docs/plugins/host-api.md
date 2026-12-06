@@ -146,7 +146,7 @@ no grant needed. Limits are initial values.
 | `clipboard_write { text, gesture }` | `clipboard.write` | During a gesture on the plugin's own control; at most 64 KiB |
 | `theme_apply { theme }` | `theme.apply` | One of the plugin's own themes by id (403 for any other, 404 when not in the gallery); refused with 400 when the user's overrides do not fit it; at most 10 per minute ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) |
 | `page_snapshot { tab, gesture }` | `page.read` | The structured snapshot of [automation](automation.md), section 4, once per gesture on that tab (a command from the page's menu or a widget control while the tab is active), without an automation grant |
-| `omnibox_suggestions { input, rows }` | `omnibox.keyword` | Answer to an `omnibox.input` event; at most 6 rows, shown below the browser's own, attributed |
+| `omnibox_suggestions { input, rows }` | `omnibox.keyword` | Answer to the `omnibox_input` delivery numbered `input`; at most 6 rows (`{title, detail?, icon?, key? \| url?}`), which replace the list in keyword mode, attributed to the plugin; an answer to older input is dropped. A row's `key` names one of the plugin's commands, delivered with an empty context when chosen; a `url` must be `https` and opens in the active tab. At most 20 a second |
 | `page_post { tab, frame?, data }` | `page.scripts` | Text (at most 16,384 characters) to the plugin's content scripts in a tab: in the frame a `page_message` named, or the top frame; their `nl.onMessage` listeners get it; 404 when its scripts do not run there; never private tabs; at most 50 a second ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) |
 
 Clipboard reads are not a request: a widget control declared with

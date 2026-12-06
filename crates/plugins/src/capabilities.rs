@@ -190,6 +190,13 @@ impl Capability {
             || matches!(self, Capability::PageScripts | Capability::PageScriptsMain)
     }
 
+    /// Whether a plugin holding it learns browsing data, which `local` storage would
+    /// keep on disk: grade High and above, and `omnibox.keyword`, which receives what
+    /// the user types after its keyword (packages, section 1.2).
+    pub fn reveals_browsing_data(self) -> bool {
+        self.grade() >= Grade::High || self == Capability::OmniboxKeyword
+    }
+
     /// The name users and plugin manifests know it by, as it is serialized.
     pub fn name(self) -> &'static str {
         match self {

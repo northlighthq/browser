@@ -66,6 +66,9 @@ export {
   onPageMessage,
   postToPage,
   type PageMessage,
+  onOmniboxInput,
+  suggest,
+  type OmniboxInput,
   closeModal,
   getConfig,
   log,
@@ -85,4 +88,4 @@ export {
   type Host,
   type Plugin,
 } from "./logic.ts";
-export type { Direction, Format, Gap, IconName, ImageFit, SizeClass, TextSize, Tone, WidgetNode } from "./wire.ts";
+export type { Direction, Format, Gap, IconName, ImageFit, SizeClass, SuggestionRow, TextSize, Tone, WidgetNode } from "./wire.ts";

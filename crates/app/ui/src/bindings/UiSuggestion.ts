@@ -14,4 +14,12 @@ url: string,
 /**
  * The page title, or the suggested query.
  */
-title: string, tab: number | null, };
+title: string, tab: number | null, 
+/**
+ * A plugin's second line for its row.
+ */
+detail: string | null, 
+/**
+ * The name of the plugin a row comes from.
+ */
+from: string | null, };

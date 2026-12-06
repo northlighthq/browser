@@ -1325,3 +1325,63 @@ fn a_stopped_plugin_added_again_holds_only_the_grants_it_is_added_with() {
     let out = ask(&mut w, host, a, 1000003, notify("hi", None));
     assert_eq!(code(&out), Some(ErrorCode::Denied));
 }
+
+#[test]
+fn keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rate() {
+    let (mut w, host, instance) = loaded();
+    let typed = || Text::new("rust lang").unwrap();
+    let answer = |input: u32| PluginRequest::OmniboxSuggestions {
+        input,
+        rows: List::new(vec![ipc::request::SuggestionRow {
+            title: Text::new("Rust").unwrap(),
+            detail: None,
+            icon: None,
+            key: Some(key("rust")),
+            url: None,
+        }])
+        .unwrap(),
+    };
+    // Without the grant input is dropped and reported, and an answer refused.
+    let out = w.sup.omnibox_input(A, 1, typed(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).is_empty());
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, answer(1))),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::OmniboxKeyword], &[]);
+    let out = w.sup.omnibox_input(A, 2, typed(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).iter().any(|d| matches!(
+        d,
+        Delivery::OmniboxInput { input: 2, text } if text.as_str() == "rust lang"
+    )));
+    assert!(
+        w.sup
+            .omnibox_input("org.example.unknown", 3, typed(), w.now)
+            .is_empty()
+    );
+    // Twenty answers a second, carried by the browser, which drops stale ones.
+    for i in 0..20 {
+        let out = ask(&mut w, host, instance, 10 + i, answer(2));
+        assert!(matches!(carried(&out), Some((Carrier::Browser, _))), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 40, answer(2))),
+        Some(ErrorCode::RateLimited)
+    );
+    w.now += Duration::from_secs(1);
+    let out = ask(&mut w, host, instance, 50, answer(2));
+    assert!(carried(&out).is_some());
+    answer_carried(&mut w, instance, &out);
+    // Revoked: input stops and answers are refused.
+    grant(&mut w, A, &[], &[]);
+    let out = w.sup.omnibox_input(A, 4, typed(), w.now);
+    let out = w.run(out);
+    assert!(deliveries(&out).is_empty());
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 60, answer(4))),
+        Some(ErrorCode::Denied)
+    );
+}

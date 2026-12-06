@@ -167,6 +167,8 @@ mod page_zoom;
 mod plugin_hosts;
 #[cfg(target_os = "linux")]
 mod plugin_install;
+#[cfg(target_os = "linux")]
+mod plugin_omnibox;
 mod plugin_ui;
 mod plugin_widgets;
 mod preferences;

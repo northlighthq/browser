@@ -83,6 +83,8 @@ struct Plugin {
     /// (`settings::Settings::plugin_lists`), by `lists/<id>` and `rules/<id>`.
     blocking: Blocking,
     list_switches: BTreeMap<String, bool>,
+    /// Its address-bar keyword, from its manifest.
+    keyword: Option<String>,
 }
 
 impl Plugin {
@@ -502,6 +504,11 @@ fn plugin_of(
         list_switches: with_shell(|s| s.plugin_lists.get(&manifest.id).cloned())
             .unwrap_or_default(),
         blocking,
+        keyword: manifest
+            .contributes
+            .omnibox
+            .as_ref()
+            .map(|o| o.keyword.clone()),
     }
 }
 
@@ -807,6 +814,44 @@ pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>)> {
 /// stopped.
 pub(super) fn page_message(plugin: &str, message: plugins::supervisor::PageMessage) -> bool {
     send(HostCommand::PageMessage(plugin.to_string(), message))
+}
+
+/// The address-bar keywords of the plugins holding `omnibox.keyword`, with their ids.
+pub(super) fn keywords() -> Vec<(String, String)> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| plugin.grants.contains(&Capability::OmniboxKeyword))
+            .filter_map(|(id, plugin)| Some((plugin.keyword.clone()?, id.clone())))
+            .collect()
+    })
+}
+
+/// What the user typed after `plugin`'s keyword, numbered `input`; false when
+/// `plugin-io` stopped.
+pub(super) fn omnibox_input(
+    plugin: &str,
+    input: u32,
+    text: ipc::text::Text<{ ipc::limits::MAX_OMNIBOX_TEXT }>,
+) -> bool {
+    send(HostCommand::OmniboxInput {
+        plugin: plugin.to_string(),
+        input,
+        text,
+    })
+}
+
+/// The user chose a row of `plugin`'s address-bar suggestions: its command `key`, with
+/// no page data.
+pub(super) fn run_suggestion(plugin: &str, key: Key) -> Result<(), String> {
+    if !send(HostCommand::RunCommand {
+        plugin: plugin.to_string(),
+        command: key,
+        context: CommandContext::default(),
+    }) {
+        return Err("the plugin hosts stopped".to_string());
+    }
+    Ok(())
 }
 
 /// The name of plugin `id`, if it is loaded.
@@ -1782,6 +1827,7 @@ mod tests {
             menus: Vec::new(),
             blocking: Blocking::default(),
             list_switches: BTreeMap::new(),
+            keyword: None,
         }
     }
 

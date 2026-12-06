@@ -28,6 +28,7 @@ import type { Method } from "../../../crates/ipc/bindings/Method.ts";
 import type { PluginRequest } from "../../../crates/ipc/bindings/PluginRequest.ts";
 import type { Response } from "../../../crates/ipc/bindings/Response.ts";
 import type { Start } from "../../../crates/ipc/bindings/Start.ts";
+import type { SuggestionRow } from "../../../crates/ipc/bindings/SuggestionRow.ts";
 
 export type {
   Bindable,
@@ -48,6 +49,7 @@ export type {
   Response,
   SizeClass,
   Start,
+  SuggestionRow,
   Test,
   TestOp,
   TestValue,

@@ -574,3 +574,14 @@ fn grants_ask_with_a_hold_for_sensitive_capabilities_main_world_and_scripts_ever
     value["contributes"]["content_scripts"][1]["matches"] = serde_json::json!(["*://*/*"]);
     assert!(asks_with_hold(Capability::PageScripts, &manifest(&value)));
 }
+
+#[test]
+fn the_keyword_is_listed_on_its_line() {
+    let value = with_capabilities(base("org.example.a", "1.0.0"), &[], &["omnibox.keyword"]);
+    let card = card(&manifest(&value), &facts());
+    let line = lines(&card)
+        .into_iter()
+        .find(|l| l.capability == "omnibox.keyword")
+        .unwrap();
+    assert_eq!(line.details, ["tr"]);
+}

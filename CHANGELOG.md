@@ -35,6 +35,12 @@ All notable changes to this project are documented in this file. The format is b
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.
+- Plugins can have an address-bar keyword. Type the keyword and a space and the address
+  bar shows the plugin's name: what you type after it goes to that plugin alone, and
+  its suggestions, marked with its name, replace the usual list. Enter chooses the
+  plugin's first suggestion; the text is never searched or opened. Your own search
+  engines' keywords win over plugins'. Nothing typed in a private tab, or without the
+  keyword, ever reaches a plugin.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.

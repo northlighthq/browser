@@ -106,6 +106,10 @@ pub(in crate::shell) fn carry(
                 Err(why) => refused(ErrorCode::NotFound, &why),
             }
         }
+        PluginRequest::OmniboxSuggestions { input, rows } => {
+            plugin_omnibox::answer(plugin, input, rows.into_vec());
+            CallResult::Ok(Response::Done {})
+        }
         PluginRequest::SettingsOpen { .. } => {
             show_settings(w, true);
             super::super::plugin_hosts::show_category(w, plugin);

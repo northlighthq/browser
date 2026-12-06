@@ -4,7 +4,9 @@
 // batch of events. Its "apply-theme" command asks for the theme whose id is the
 // selected text, and logs the call ("sent theme_apply as call <n>") so that the check
 // can find the answer. It answers each message of its content script with
-// "pong:<path>" in the frame it came from.
+// "pong:<path>" in the frame it came from. It answers each address-bar input after its
+// keyword with two rows: one that runs its "suggestion" command, and one that opens an
+// https address.
 
 let nextCall = 1;
 const log = (text) => nl.log(1, text);
@@ -27,6 +29,16 @@ export function handle(json) {
   if (d.d === "events") send({ req: "ack", batch: d.batch });
   if (d.d === "command" && d.command === "apply-theme") {
     send({ req: "theme_apply", theme: (d.context["selection.text"] ?? "").trim() });
+  }
+  if (d.d === "omnibox_input") {
+    send({
+      req: "omnibox_suggestions",
+      input: d.input,
+      rows: [
+        { title: `Find ${d.text}`, detail: "Fixture detail", key: "suggestion" },
+        { title: "Open the fixture site", url: `https://example.org/?q=${encodeURIComponent(d.text)}` },
+      ],
+    });
   }
   if (d.d === "page_message") {
     const { path } = JSON.parse(d.data);

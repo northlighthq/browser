@@ -428,3 +428,26 @@ body.light .site-button.open .icon-face,
 body.light .shield.open .icon-face {
   background: var(--chip);
 }
+
+/* A plugin's keyword mode: the field's text goes to that plugin alone, named here. */
+.keyword-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 40%;
+  padding: 1px 7px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--listen);
+  color: var(--text);
+  font-size: calc(11px * var(--ui-scale));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.keyword-chip svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
