@@ -214,11 +214,20 @@ fn a_package_managers_installation_is_described_by_whether_the_repository_was_ad
     }
 }
 
-fn test_layout(name: &str) -> Layout {
+/// A test installation's layout in a scratch directory, removed when dropped.
+struct Scratch(Layout);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0.root);
+    }
+}
+
+fn test_layout(name: &str) -> Scratch {
     let root = std::env::temp_dir().join(format!("app-install-test-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    Layout { root, test: true }
+    Scratch(Layout { root, test: true })
 }
 
 fn write(path: &Path, bytes: &[u8]) {
@@ -228,8 +237,9 @@ fn write(path: &Path, bytes: &[u8]) {
 
 #[test]
 fn an_installation_is_read_from_its_state_and_mode() {
-    let layout = test_layout("read");
-    assert_eq!(read_installation(&layout), Ok(None));
+    let scratch = test_layout("read");
+    let layout = &scratch.0;
+    assert_eq!(read_installation(layout), Ok(None));
     let state = State {
         version: "1.2.3".into(),
         installed: 10,
@@ -241,27 +251,27 @@ fn an_installation_is_read_from_its_state_and_mode() {
     };
     write(&layout.state(), &installation::state_bytes(&state).unwrap());
     // A state without its mode is reported, not defaulted.
-    assert!(read_installation(&layout).unwrap_err().contains("missing"));
+    assert!(read_installation(layout).unwrap_err().contains("missing"));
     write(
         &layout.config(),
         installation::config_text(Mode::Ask).as_bytes(),
     );
     assert_eq!(
-        read_installation(&layout),
+        read_installation(layout),
         Ok(Some(Installed {
             mode: Mode::Ask,
             state: state.clone()
         }))
     );
     write(&layout.config(), b"mode = loud\n");
-    assert!(read_installation(&layout).is_err());
+    assert!(read_installation(layout).is_err());
     write(
         &layout.config(),
         installation::config_text(Mode::Ask).as_bytes(),
     );
     write(&layout.state(), &vec![b' '; installation::MAX_FILE + 1]);
     assert!(
-        read_installation(&layout)
+        read_installation(layout)
             .unwrap_err()
             .contains("larger than")
     );
@@ -269,10 +279,11 @@ fn an_installation_is_read_from_its_state_and_mode() {
 
 #[test]
 fn nothing_is_run_against_a_test_installation() {
-    let layout = test_layout("verbs");
+    let scratch = test_layout("verbs");
+    let layout = &scratch.0;
     for verb in [Verb::Update, Verb::Uninstall, Verb::SetMode(Mode::Notify)] {
         assert!(
-            run_verb(&layout, verb)
+            run_verb(layout, verb)
                 .unwrap_err()
                 .contains("test installation")
         );

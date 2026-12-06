@@ -22,7 +22,9 @@ fn install(root: &Path, version: &str) {
 #[test]
 fn staging_directories_are_new_private_and_on_the_file_system_of_opt() {
     let root = scratch("staging");
-    let layout = Layout { root: root.clone() };
+    let layout = Layout {
+        root: root.to_path_buf(),
+    };
     let a = Staging::create(&layout).unwrap();
     let b = Staging::create(&layout).unwrap();
     assert_ne!(a.dir, b.dir);
@@ -35,7 +37,9 @@ fn staging_directories_are_new_private_and_on_the_file_system_of_opt() {
 #[test]
 fn a_staging_directory_never_reuses_what_another_process_placed() {
     let root = scratch("staging-planted");
-    let layout = Layout { root: root.clone() };
+    let layout = Layout {
+        root: root.to_path_buf(),
+    };
     let first = Staging::create(&layout).unwrap();
     // The image path already exists (planted, or left by a run): copying fails rather
     // than writing through it.
@@ -54,7 +58,10 @@ fn a_staging_directory_never_reuses_what_another_process_placed() {
 #[test]
 fn copying_an_image_larger_than_the_limit_is_refused() {
     let root = scratch("copy-limit");
-    let staging = Staging::create(&Layout { root }).unwrap();
+    let staging = Staging::create(&Layout {
+        root: root.to_path_buf(),
+    })
+    .unwrap();
     let err = staging.copy_image(&mut &[7u8; 101][..], 100).unwrap_err();
     assert!(err.contains("larger than 100 bytes"), "{err}");
     let staging = Staging::create(&staging_layout(&staging)).unwrap();
@@ -76,7 +83,9 @@ fn staging_layout(staging: &Staging) -> Layout {
 #[test]
 fn the_sweep_removes_only_unused_staging_directories_and_never_follows_links() {
     let root = scratch("sweep");
-    let layout = Layout { root: root.clone() };
+    let layout = Layout {
+        root: root.to_path_buf(),
+    };
     let used = Staging::create(&layout).unwrap();
     let unused = Staging::create(&layout).unwrap();
     // A link with a staging directory's name, pointing at something to keep.
@@ -156,7 +165,9 @@ fn the_timer_runs_the_fixed_updater_daily_in_the_silent_mode_only() {
 fn a_failure_after_the_swap_puts_the_previous_tree_back() {
     let root = scratch("undo");
     install(&root, "1.2.3");
-    let layout = Layout { root: root.clone() };
+    let layout = Layout {
+        root: root.to_path_buf(),
+    };
     // The policy's place is taken by a directory that cannot be replaced.
     fs::remove_file(layout.policy()).unwrap();
     fs::create_dir_all(layout.policy().join("blocker")).unwrap();

@@ -1,8 +1,8 @@
 use super::*;
 use crate::install::Layout;
 use crate::testutil::{
-    self, FakeNet, NOW, delegation, embed, host, image, manifest, release_appimage, release_key,
-    root_key, scratch, snapshot, source, staging_dirs, tree,
+    self, FakeNet, NOW, Scratch, delegation, embed, host, image, manifest, release_appimage,
+    release_key, root_key, scratch, snapshot, source, staging_dirs, tree,
 };
 use crate::{APP_ID, NAME};
 use package::key::SigningKey;
@@ -18,7 +18,7 @@ fn mode_of(path: &Path) -> u32 {
 }
 
 /// A system with release `version` installed from its AppImage, in the silent mode.
-fn installed(version: &str) -> std::path::PathBuf {
+fn installed(version: &str) -> Scratch {
     let root = scratch("installed");
     install(&root, &release_appimage(version).0, Mode::Silent).unwrap();
     root
@@ -73,7 +73,9 @@ fn a_first_install_puts_the_tree_and_its_files_in_place_with_the_fixed_modes() {
         root.join(format!("usr/share/metainfo/{APP_ID}.metainfo.xml"))
             .is_file()
     );
-    let layout = Layout { root: root.clone() };
+    let layout = Layout {
+        root: root.to_path_buf(),
+    };
     assert_eq!(
         fs::read_to_string(layout.policy()).unwrap(),
         install::policy_text()

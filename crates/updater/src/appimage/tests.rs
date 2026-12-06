@@ -1,14 +1,12 @@
 use super::*;
-use crate::testutil::{self, scratch, tree, with_manifest};
+use crate::testutil::{self, Scratch, scratch, tree, with_manifest};
 use std::os::unix::fs::MetadataExt;
 
-fn unpack_image(image: &[u8]) -> (PathBuf, Result<Unpacked, Refusal>) {
+fn unpack_image(image: &[u8]) -> (Scratch, Result<Unpacked, Refusal>) {
     let dir = scratch("unpack");
     let result = unpack(image, &dir);
     (dir, result)
 }
-
-use std::path::PathBuf;
 
 fn refusal(files: &BTreeMap<String, Vec<u8>>) -> String {
     let (_, result) = unpack_image(&testutil::image(files));
