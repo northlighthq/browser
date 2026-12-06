@@ -120,6 +120,11 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      # The plugin host's tests (crates/host/tests) require its sandbox, which starts in
+      # unprivileged user namespaces; Ubuntu 24.04 runners restrict those through AppArmor.
+      # Lifted on this throwaway runner only, so the host's isolation is tested, not skipped.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Tests
         run: cargo test --locked
 
