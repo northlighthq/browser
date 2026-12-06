@@ -1205,6 +1205,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- "Choose a file…" in the settings (importing a backup, installing a plugin) opens the
+  system's file chooser; before, nothing happened.
+- "Choose a folder…" in Settings, Sync opens the system's folder chooser; before, it
+  closed the browser.
 - An installed plugin's settings category marks every permission that asks with a
   hold to confirm, including scripts in the pages' own code and scripts on every site;
   before, only the sensitive ones were marked.

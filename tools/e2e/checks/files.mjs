@@ -7,7 +7,8 @@
 // picked just before exit". "the upload menu offers this session's last downloads"
 // downloads files of its own. "files chosen in the portal reach the page" starts
 // the fake portal, which needs dbus-daemon and Python's GObject bindings; without them
-// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it. "a file picked just
+// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it; so is "the settings'
+// file and folder choosers", which needs sync off and leaves it off. "a file picked just
 // before exit" runs right before the browser exits (shutdown.mjs then reads the profile).
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -220,6 +221,80 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     await dismissNotices({ topic: "files" });
     rmSync(dir, { recursive: true, force: true });
     await useChooser("menu");
+  }
+});
+
+/** Shows the settings' category titled `title` and waits for `selector` in it. */
+async function showCategory(title, selector) {
+  await command({ cmd: "set_settings_open", open: true });
+  await waitFor(`the ${title} category`, () =>
+    ui.eval(`(() => { const b = [...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes(${JSON.stringify(title)}));
+      if (!b) return false; b.click(); return !!document.querySelector(${JSON.stringify(selector)}); })()`),
+  );
+}
+
+export const settingsChoosers = check("the settings' file and folder choosers ask the portal and take its answer", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "browser-e2e-files-"));
+  const answers = join(dir, "answer.json");
+  let fake;
+  try {
+    fake = await startFakePortal(answers);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    if (process.env.BROWSER_E2E_PORTAL) throw new Error(`BROWSER_E2E_PORTAL asks for the fake portal: ${e.message}`);
+    throw new Skipped(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
+  }
+  const uri = (path) => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+  /** Clicks `selector` on the UI page and returns the portal's request it caused. */
+  const ask = async (selector) => {
+    const asked = fake.requests.length;
+    await ui.eval(`document.querySelector(${JSON.stringify(selector)}).click(), true`);
+    return waitFor(`the portal asked by ${selector}`, () => fake.requests.length > asked && fake.requests[fake.requests.length - 1]);
+  };
+  try {
+    // Import a backup: the file reaches the import, named in the settings.
+    const backup = join(dir, "chosen.backup");
+    writeFileSync(backup, "not a backup");
+    await showCategory("Import & backups", "#backup-choose");
+    answerWith(answers, { response: 0, uris: [uri(backup)] });
+    const request = await ask("#backup-choose");
+    if (request.method !== "OpenFile" || request.title !== "Import a backup" || request.options.directory) {
+      throw new Error(`the backup was asked as ${JSON.stringify(request)}`);
+    }
+    if (!JSON.stringify(request.options.filters).includes('[0,"*.[bB][aA][cC][kK][uU][pP]"]')) {
+      throw new Error(`the backup's filters: ${JSON.stringify(request.options.filters)}`);
+    }
+    const chosen = await waitFor("the backup chosen", async () => (await uiState()).backups?.chosen);
+    if (chosen !== "chosen.backup") throw new Error(`the settings show ${chosen}`);
+    await command({ cmd: "backups", action: { do: "cancel" } });
+    await waitFor("the choice dropped", async () => !(await uiState()).backups?.chosen);
+
+    // Install a plugin: the package is read (and refused, being none).
+    const pkg = join(dir, "chosen.nlplugin");
+    writeFileSync(pkg, "not a package");
+    await showCategory("Plugins", "#plugin-choose");
+    answerWith(answers, { response: 0, uris: [uri(pkg)] });
+    const install = await ask("#plugin-choose");
+    if (install.method !== "OpenFile" || install.title !== "Install a plugin") throw new Error(`the package was asked as ${JSON.stringify(install)}`);
+    // Plugins' own notices are listed in their category.
+    await waitFor("the package refused", () =>
+      ui.eval(`[...document.querySelectorAll(".plugin-notice")].some((p) => p.textContent.startsWith("The package cannot be installed"))`),
+    );
+
+    // Sync through a folder: asked as a folder, connected, then left.
+    const folder = join(dir, "sync folder");
+    mkdirSync(folder);
+    await showCategory("Sync", "#sync-choose-folder");
+    answerWith(answers, { response: 0, uris: [uri(folder)] });
+    const sync = await ask("#sync-choose-folder");
+    if (sync.method !== "OpenFile" || sync.options.directory !== true) throw new Error(`the folder was asked as ${JSON.stringify(sync)}`);
+    await waitFor("the folder connected", async () => (await uiState()).sync?.phase === "new");
+    await command({ cmd: "sync", action: { do: "cancel" } });
+    await waitFor("sync left off", async () => (await uiState()).sync?.phase === "off");
+  } finally {
+    fake.stop();
+    await command({ cmd: "set_settings_open", open: false });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

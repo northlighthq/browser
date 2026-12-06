@@ -8,8 +8,10 @@
 //! download's does while its file is named. Without a portal the chooser is cancelled
 //! and the UI says what is missing.
 //!
-//! Pop-up windows use this handler too: the portal draws the chooser, so no prompt of
-//! the browser's is needed.
+//! Pop-up windows and the UI page use this handler too: the portal draws the chooser,
+//! so no prompt of the browser's is needed. The UI page's choosers are the browser's
+//! own (`BrowserHost::run_file_dialog` in the settings), which CEF hands to the page's
+//! client like a page's request; without this handler they were cancelled at once.
 //!
 //! A tab's request to open files goes to the upload menu first when the user chose it
 //! (`settings::FileChooser`, `upload_menu`); its "From your computer" comes back here
@@ -26,7 +28,7 @@ static UNAVAILABLE_REPORTED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "linux")]
 const NO_PORTAL_NOTICE: &str = "Choosing files needs xdg-desktop-portal with a file chooser \
      backend (such as xdg-desktop-portal-gtk or -kde), and none is running. \
-     The page got no file.";
+     Nothing was chosen.";
 
 /// The strings of a list CEF lends to a handler. A list built from the raw pointer
 /// borrows CEF's list and does not free it.
@@ -131,7 +133,7 @@ wrap_task! {
                 portal::Outcome::Failed(why) => {
                     eprintln!("error: file chooser cancelled: {why}");
                     with_shell(|s| {
-                        s.notices.push(Level::Error, Topic::Files, format!("The file chooser failed: {why}. The page got no file."));
+                        s.notices.push(Level::Error, Topic::Files, format!("The file chooser failed: {why}. Nothing was chosen."));
                     });
                     push_state();
                     callback.cancel();

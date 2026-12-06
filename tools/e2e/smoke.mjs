@@ -226,6 +226,7 @@ await runSuite([
   downloads.downloadDrags,
   files.noPortalNotice,
   files.portalChooses,
+  files.settingsChoosers,
   files.uploadMenuAnchored,
   files.uploadMenuLink,
   files.uploadMenuRecent,
