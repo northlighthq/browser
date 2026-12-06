@@ -183,6 +183,42 @@ fn a_plugins_directory_that_is_a_link_is_refused() {
 }
 
 #[test]
+fn tombstones_and_the_sealed_copy_are_never_reached_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let profile = Profile::new("tomblink");
+    let store = Store::of_profile(&profile.0);
+    let elsewhere = profile.0.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join(REVOKED), b"planted").unwrap();
+    fs::write(elsewhere.join(SEALED_RECORDS), b"planted").unwrap();
+    fs::create_dir_all(store.root()).unwrap();
+    // A plugin directory that is a link: nothing is read, written or removed there.
+    symlink(&elsewhere, store.root().join("org.example.a")).unwrap();
+    assert!(store.read_revoked("org.example.a").is_err());
+    assert!(store.write_revoked("org.example.a", Some(b"x")).is_err());
+    assert!(store.write_revoked("org.example.a", None).is_err());
+    assert_eq!(fs::read(elsewhere.join(REVOKED)).unwrap(), b"planted");
+    // A copy that is a link is not read.
+    symlink(
+        elsewhere.join(SEALED_RECORDS),
+        store.root().join(SEALED_RECORDS),
+    )
+    .unwrap();
+    assert!(store.read_sealed_records().is_err());
+    // A plugins directory that is a link: nothing either.
+    let other = Profile::new("tombrootlink");
+    symlink(&elsewhere, other.0.join(DIR)).unwrap();
+    let store = Store::of_profile(&other.0);
+    assert!(store.write_revoked("org.example.a", None).is_err());
+    assert!(store.read_sealed_records().is_err());
+    assert!(store.write_sealed_records(b"x").is_err());
+    assert_eq!(
+        fs::read(elsewhere.join(SEALED_RECORDS)).unwrap(),
+        b"planted"
+    );
+}
+
+#[test]
 fn oversized_files_are_refused() {
     let profile = Profile::new("sizes");
     let store = Store::of_profile(&profile.0);

@@ -16,6 +16,10 @@
 //! from before the profile's format stamp do then. From the stamp on, a build does not
 //! open a profile of a newer generation at all (`system::generation`); the fixture
 //! predates the stamp and opens as a legacy profile.
+//!
+//! The fixture is also the realistic profile, with a keyring and an installed plugin,
+//! on which the plugin-set seal is checked across a restart after a session in which
+//! the keyring stayed locked (ADR 0067).
 
 use crate::backup::snapshots;
 use crate::installed::{self, Store};
@@ -29,6 +33,7 @@ use crate::syncing::records;
 use crate::workspace::saved_session::files::{self, RestoreMode};
 use crate::workspace::session::{Container, Containers, migrate_legacy, remove_leftovers};
 use crate::workspace::spaces::{Color, Spaces};
+use plugins::install::records as installed_records;
 use plugins::install::seal::Seal;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -473,9 +478,141 @@ fn a_plugin_installed_by_an_older_build_loads_and_its_seal_matches() {
         .expect("the plugin-set seal");
     let records: Vec<_> = loaded.entries.iter().map(|e| &e.installed.record).collect();
     let changed = Seal::decode(&plain.0)
-        .and_then(|seal| seal.changed(&loaded.file, &records))
+        .and_then(|seal| seal.changed(&loaded.file, &records, loaded.sealed_file.as_deref()))
         .unwrap();
     assert!(changed.is_empty(), "{changed:?}");
+}
+
+impl Vaults {
+    /// Opens `file` under the unlocked Passwords keyring.
+    fn open_plugin_file(&mut self, file: PluginFile) -> Option<Vec<u8>> {
+        let events = self.run(Job::OpenPluginFile { op: 3, file }).unwrap();
+        events.into_iter().find_map(|e| match e {
+            Event::PluginFile { plain, .. } => plain.map(|p| p.0.to_vec()),
+            _ => None,
+        })
+    }
+
+    /// Seals `plain` as `file` under the unlocked Passwords keyring.
+    fn seal_plugin_file(&mut self, file: PluginFile, plain: Vec<u8>) {
+        self.run(Job::SealPluginFile {
+            op: 4,
+            file,
+            plain: crate::passwords::keys::Plain(vault::Zeroizing::new(plain)),
+        })
+        .unwrap();
+    }
+}
+
+/// The records as this build writes and seals them with the keyring open
+/// (`shell::plugin_install::sealing::after_save`): the file, the seal, and the copy of
+/// what was sealed.
+fn save_and_seal(store: &Store, vaults: &mut Vaults, records: &[&installed_records::Record]) {
+    let file = store.write_records(records).unwrap();
+    let seal = Seal::of(&file, records).unwrap().encode().unwrap();
+    vaults.seal_plugin_file(PluginFile::Set, seal);
+    store.write_sealed_records(&file).unwrap();
+}
+
+/// What the first unlock after a start finds changed (`sealing::compare`).
+fn changed_at_unlock(root: &Path, with_copy: bool) -> Vec<String> {
+    let loaded = installed::load(&Store::of_profile(root));
+    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    let mut vaults = Vaults::open(root);
+    let passwords = vaults.keyrings().0.unwrap();
+    vaults.unlock(passwords, PASSWORDS_PASSWORD);
+    let plain = vaults.open_plugin_file(PluginFile::Set).expect("the seal");
+    let records: Vec<_> = loaded.entries.iter().map(|e| &e.installed.record).collect();
+    let copy = loaded.sealed_file.as_deref().filter(|_| with_copy);
+    Seal::decode(&plain)
+        .and_then(|seal| seal.changed(&loaded.file, &records, copy))
+        .unwrap()
+}
+
+#[test]
+fn a_plugin_narrowed_while_the_keyring_stayed_locked_stays_on_after_a_restart() {
+    let copy = Copy::new("narrowed");
+    let root = copy.profile();
+    start_settings(&root);
+    let store = Store::of_profile(&root);
+    let loaded = installed::load(&store);
+    let record = loaded.entries[0].installed.record.clone();
+    // A session with the keyring open: this build seals the records and keeps the copy.
+    {
+        let mut vaults = Vaults::open(&root);
+        let passwords = vaults.keyrings().0.unwrap();
+        vaults.unlock(passwords, PASSWORDS_PASSWORD);
+        save_and_seal(&store, &mut vaults, &[&record]);
+    }
+    assert!(changed_at_unlock(&root, true).is_empty());
+    // A session that never unlocks: the grant is revoked and the plugin turned off,
+    // written without a seal, as the browser does then.
+    let mut narrowed = record.clone();
+    assert!(narrowed.grants.remove("tabs.read"));
+    narrowed.enabled = false;
+    store.write_records(&[&narrowed]).unwrap();
+    // Without the copy the plugin would be turned off as changed outside the browser.
+    assert_eq!(changed_at_unlock(&root, false), [PLUGIN]);
+    assert!(changed_at_unlock(&root, true).is_empty());
+    // Another program that adds a grant instead is still found.
+    let mut widened = record.clone();
+    widened.grants.insert("tabs.urls".to_string());
+    store.write_records(&[&widened]).unwrap();
+    assert_eq!(changed_at_unlock(&root, true), [PLUGIN]);
+    // And so is one that also rewrites the copy to match.
+    store
+        .write_sealed_records(&installed_records::serialize(&[&widened]).unwrap())
+        .unwrap();
+    assert_eq!(changed_at_unlock(&root, true), [PLUGIN]);
+}
+
+#[test]
+fn a_sensitive_grant_revoked_while_the_keyring_stayed_locked_stays_revoked() {
+    use plugins::capabilities::Capability;
+    use plugins::install::seal::{decode_grants, encode_grants, encode_revoked};
+    use std::collections::BTreeSet;
+    let copy = Copy::new("revoked");
+    let root = copy.profile();
+    start_settings(&root);
+    let store = Store::of_profile(&root);
+    let key = installed::load(&store).entries[0].installed.key;
+    let granted = BTreeSet::from([Capability::Automation]);
+    let grants = PluginFile::Grants {
+        id: PLUGIN.to_string(),
+        key,
+    };
+    {
+        let mut vaults = Vaults::open(&root);
+        let passwords = vaults.keyrings().0.unwrap();
+        vaults.unlock(passwords, PASSWORDS_PASSWORD);
+        vaults.seal_plugin_file(
+            grants.clone(),
+            encode_grants(PLUGIN, &key, &granted).unwrap(),
+        );
+    }
+    // Revoked while locked: only the tombstone can be written.
+    store
+        .write_revoked(PLUGIN, Some(&encode_revoked(PLUGIN, &granted).unwrap()))
+        .unwrap();
+    // After a restart the sealed grants still hold it, and the tombstone takes it away
+    // (`sealing::grants_after_check`).
+    let loaded = installed::load(&store);
+    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    assert_eq!(loaded.entries[0].revoked, granted);
+    let mut vaults = Vaults::open(&root);
+    let passwords = vaults.keyrings().0.unwrap();
+    vaults.unlock(passwords, PASSWORDS_PASSWORD);
+    let sealed = decode_grants(&vaults.open_plugin_file(grants).unwrap(), PLUGIN, &key).unwrap();
+    assert_eq!(sealed, granted);
+    assert!((&sealed - &loaded.entries[0].revoked).is_empty());
+    // Once the grants are sealed again, the tombstone goes.
+    store.write_revoked(PLUGIN, None).unwrap();
+    assert!(installed::load(&store).entries[0].revoked.is_empty());
+    // A tombstone that does not parse revokes every sensitive grant, and says so.
+    store.write_revoked(PLUGIN, Some(b"{")).unwrap();
+    let loaded = installed::load(&store);
+    assert!(loaded.entries[0].revoked.contains(&Capability::Automation));
+    assert_eq!(loaded.problems.len(), 1, "{:?}", loaded.problems);
 }
 
 #[test]

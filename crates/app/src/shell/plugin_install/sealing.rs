@@ -9,6 +9,12 @@
 //! at start-up there was nothing to compare with, and the first seal is made then.
 //! Sensitive grants are read only after that check, so a plugin added behind the
 //! browser's back never gets them.
+//!
+//! What the browser changes while the keyring is locked only takes access away
+//! (ADR 0067): each successful seal keeps a copy of the records it sealed
+//! (`installed::SEALED_RECORDS`), which the check uses to accept a record that only
+//! narrows the sealed one, and a sensitive grant revoked while locked is written to the
+//! plugin's tombstone and taken from its sealed grants when they are next read.
 
 use super::*;
 use crate::passwords::keys::{Plain, PluginFile};
@@ -57,16 +63,19 @@ pub(in crate::shell) fn keyring_unlocked(opened: &[KeyringId]) {
 
 /// Compares the seal with the records read at start-up.
 fn compare(plain: Option<Zeroizing<Vec<u8>>>) {
-    let (file, records, had_keyring) = with_plugins(|p| {
+    let (file, sealed_file, records, had_keyring) = with_plugins(|p| {
         (
             p.loaded_file.clone(),
+            p.loaded_sealed.clone(),
             p.loaded_records.clone(),
             p.keyring_at_start == Some(true),
         )
     });
     let list: Vec<&Record> = records.iter().collect();
     match plain {
-        Some(plain) => match Seal::decode(&plain).and_then(|s| s.changed(&file, &list)) {
+        Some(plain) => match Seal::decode(&plain)
+            .and_then(|s| s.changed(&file, &list, sealed_file.as_deref()))
+        {
             Ok(changed) => flag(Some(changed)),
             Err(e) => {
                 notice(format!(
@@ -163,11 +172,17 @@ fn grants_after_check() {
                     });
                 match grants {
                     Ok(grants) => {
-                        with_plugins(|p| {
-                            if let Some(plugin) = p.list.get_mut(&for_id) {
-                                plugin.sensitive = grants;
-                            }
+                        // Without what was revoked while the keyring was locked; the
+                        // keyring is open now, so that is sealed, and the tombstone
+                        // goes once it is.
+                        let reseal = with_plugins(|p| {
+                            let plugin = p.list.get_mut(&for_id)?;
+                            plugin.sensitive = &grants - &plugin.revoked;
+                            (!plugin.revoked.is_empty()).then(|| plugin.sensitive.clone())
                         });
+                        if let Some(sensitive) = reseal {
+                            seal_grants(&for_id, &key, &sensitive);
+                        }
                         refresh_grants(&for_id);
                     }
                     Err(e) => notice(format!(
@@ -201,11 +216,23 @@ pub(super) fn after_save(file: Vec<u8>, records: Vec<Record>) {
     let sealed = seal_plugin_file(
         PluginFile::Set,
         Plain(Zeroizing::new(plain)),
-        Box::new(|result| {
+        Box::new(move |result| {
             if let Err(e) = result {
                 notice(format!("The plugin seal could not be written: {e}"));
-                push();
+                return push();
             }
+            // What the seal now proves, for changes made while the keyring is locked.
+            let store = store();
+            on_worker(Box::new(move || {
+                if let Err(e) = store.write_sealed_records(&file) {
+                    to_ui(Box::new(move || {
+                        notice(format!(
+                            "The copy of the sealed plugin list could not be kept: {e}"
+                        ));
+                        push();
+                    }));
+                }
+            }));
         }),
     );
     if let Err(e) = sealed {
@@ -227,6 +254,7 @@ pub(super) fn seal_grants(id: &str, key: &PublicKey, grants: &BTreeSet<Capabilit
     };
     with_plugins(|p| p.grants_dirty.remove(id));
     let for_id = id.to_string();
+    let sealed_grants = grants.clone();
     let sealed = seal_plugin_file(
         PluginFile::Grants {
             id: id.to_string(),
@@ -237,7 +265,17 @@ pub(super) fn seal_grants(id: &str, key: &PublicKey, grants: &BTreeSet<Capabilit
             if let Err(e) = result {
                 with_plugins(|p| p.grants_dirty.insert(for_id.clone()));
                 notice(format!("The grants of {for_id} could not be sealed: {e}"));
-                push();
+                return push();
+            }
+            // A revocation this seal reflects (the capability is not in it) needs its
+            // tombstone no longer; one made since, which the seal may still hold, stays.
+            let revoked = with_plugins(|p| {
+                let plugin = p.list.get_mut(&for_id)?;
+                plugin.revoked.retain(|c| sealed_grants.contains(c));
+                Some(plugin.revoked.clone())
+            });
+            if let Some(revoked) = revoked {
+                write_revoked(&for_id, &revoked);
             }
         }),
     );

@@ -12,8 +12,9 @@
 //!   change.
 //!
 //! Formats with neither (`run-state.json`, the fields of `installed.json` and of the
-//! other JSON files, Chromium's own files within a major version) are not seen: the
-//! rule in the parent module applies to them all the same.
+//! other JSON files, Chromium's own files within a major version) are not seen, nor is
+//! a new file that older builds would ignore to the user's loss (such as a tombstone of
+//! revoked grants): the rule in the parent module applies to them all the same.
 //!
 //! When the test fails: decide whether the previous build can read what this one
 //! writes without losing data. If it cannot, or if in doubt, raise [`GENERATION`] by

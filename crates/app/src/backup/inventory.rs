@@ -81,6 +81,8 @@ pub fn kind_of(name: &EntryName) -> Result<Kind, String> {
         ["plugins", "installed.json"] => Kind::Records,
         ["plugins", "marketplaces.json"] => Kind::Marketplaces,
         ["plugins", crate::installed::SEAL] => Kind::Opaque,
+        // Proved by the seal, which it travels with (ADR 0067).
+        ["plugins", crate::installed::SEALED_RECORDS] => Kind::Opaque,
         ["plugins", _] => return refuse(),
         ["plugins", id, file] => {
             if package::manifest::check_id(id).is_err() {
@@ -163,6 +165,8 @@ mod tests {
             ("plugins/installed.json", Kind::Records),
             ("plugins/marketplaces.json", Kind::Marketplaces),
             ("plugins/seal", Kind::Opaque),
+            ("plugins/sealed_records.json", Kind::Opaque),
+            ("plugins/org.example.a/grants.revoked", Kind::Opaque),
             ("plugins/org.example.a/config.json", Kind::PluginConfig),
             ("plugins/org.example.a/store.json", Kind::PluginStore),
             ("plugins/org.example.a/grants.sealed", Kind::Opaque),

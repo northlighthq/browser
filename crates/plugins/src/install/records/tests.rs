@@ -212,7 +212,7 @@ fn a_record_that_allows_no_container_keeps_its_bytes_and_its_seal() {
     let written = serialize(&[a]).unwrap();
     assert!(!String::from_utf8_lossy(&written).contains("containers"));
     assert_eq!(
-        sealed.changed(&written, &[a]).unwrap(),
+        sealed.changed(&written, &[a], None).unwrap(),
         Vec::<String>::new()
     );
     // Allowing a container outside the browser changes the plugin's digest.
@@ -220,7 +220,7 @@ fn a_record_that_allows_no_container_keeps_its_bytes_and_its_seal() {
     widened.containers.insert(3);
     let written = serialize(&[&widened]).unwrap();
     assert_eq!(
-        sealed.changed(&written, &[&widened]).unwrap(),
+        sealed.changed(&written, &[&widened], None).unwrap(),
         ["org.example.a"]
     );
 }

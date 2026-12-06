@@ -1,4 +1,4 @@
-generation 1
+generation 2
 chromium 158
 constant app/src/backup/format.rs::ARCHIVE_MAGIC ARCHIVE_MAGIC: &[u8; 8] = b"NLBKLIST";
 constant app/src/backup/format.rs::MAGIC MAGIC: &[u8; 8] = b"NLBACKUP";

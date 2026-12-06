@@ -1290,6 +1290,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- An installed plugin was turned off as "added or changed outside the browser" after a
+  restart when, in a session in which the saved passwords stayed locked, one of its
+  grants was revoked, a protected container was turned off for it or deleted, or it or
+  one of its event kinds was turned off. Such changes now only take access away and
+  are accepted; one that adds anything still turns the plugin off. See
+  `docs/adr/0067-plugin-changes-while-the-keyring-is-locked.md`.
 - Downloads started in a pop-up window (a sign-in or "export" window) are saved;
   before, every one was cancelled. They go where a download of the tab that opened
   the pop-up would: its container's own folder, the browser's folder otherwise, with
@@ -1550,6 +1556,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- A sensitive plugin grant (such as automation) revoked while the saved passwords
+  were locked came back at the next start if they stayed locked until the browser
+  quit. The revocation is now kept on disk at once and applied when the grants are
+  next read.
 - Protected containers are hidden from every plugin, whatever it was granted, the
   permission to see private tabs included. Before, plugins were told of their tabs
   (opening, loading, moves, closing) and could list them; their menu entries,
