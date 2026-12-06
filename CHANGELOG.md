@@ -969,6 +969,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Starting the browser again while it runs on the same profile no longer opens a
+  window with Chrome's new tab page in the running browser; that start opens nothing.
+  Before, the stray window kept the browser running after its last tab was closed.
 - A window cannot be made smaller than 468 by 348, and a restored window comes back at
   least that large and on a display (the primary one when its own is gone), whatever
   size and position its saved session holds. Before, a saved session could bring a

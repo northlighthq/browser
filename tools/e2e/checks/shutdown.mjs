@@ -3,12 +3,48 @@
 //
 // Order: last. "closing every tab exits the browser" ends the browser; the two checks
 // after it read the profile it left and need the private token (sessions.mjs) and the
-// saved login (passwords.mjs) to have been used.
+// saved login (passwords.mjs) to have been used. "a second browser started on the
+// profile" needs the browser running.
 
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { origin, privateToken, loginPassword, loginUser, lockedPassword, lockedUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
-import { sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
+import { allTargets, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
+
+export const secondBrowser = check("a second browser started on the profile refuses to run and opens nothing in the running one", async () => {
+  if (child.exitCode !== null) throw new Error("the browser is not running");
+  // Pages and browser interface targets only: workers come and go by themselves.
+  const pages = async () => (await allTargets()).filter((t) => t.type === "page" || t.type === "browser_ui")
+    .map((t) => `${t.type} ${t.url}`).sort();
+  const before = await pages();
+  const tabs = (await uiState()).tabs.length;
+  const logged = stderr.length;
+  const env = { ...process.env, LD_LIBRARY_PATH: dirname(binary), ...display?.env };
+  for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
+  const second = spawn(binary, [`--user-data-dir=${profile}`, ...(display?.args ?? [])], { env, stdio: ["ignore", "ignore", "pipe"] });
+  let err = "";
+  second.stderr.on("data", (d) => { err += d; });
+  const result = await Promise.race([
+    new Promise((r) => second.on("exit", (code, signal) => r({ code, signal }))),
+    sleep(30000).then(() => null),
+  ]);
+  if (!result) {
+    second.kill("SIGKILL");
+    throw new Error("the second browser was still running after 30 s");
+  }
+  if (result.code === 0) throw new Error(`the second browser exited with 0:\n${err}`);
+  if (!err.includes("does not hold the run lock")) throw new Error(`the second browser did not say it lacks the run lock:\n${err}`);
+  // Chromium hands the start to the running browser, which says it opens nothing.
+  await waitFor("the running browser told of the second start", () => stderr.slice(logged).includes("the browser was started again on this profile"));
+  await sleep(1000);
+  const after = await pages();
+  const chrome = (await allTargets()).map((t) => t.url).filter((u) => /^chrome(-untrusted)?:/.test(u));
+  if (chrome.length) throw new Error(`Chrome pages appeared: ${chrome.join(", ")}`);
+  if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`the targets changed: ${JSON.stringify(after.filter((t) => !before.includes(t)))}`);
+  if (child.exitCode !== null) throw new Error("the running browser exited");
+  if ((await uiState()).tabs.length !== tabs) throw new Error("the running browser's tabs changed");
+});
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {
   // With DevTools open, which close with their tab.
