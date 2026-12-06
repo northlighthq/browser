@@ -208,6 +208,10 @@ pub(super) struct Shell {
     pub(super) filters: shield::FilterStatus,
     /// The download folder chosen in the settings, if any (`download_dir` is the one used).
     pub(super) custom_download_dir: Option<std::path::PathBuf>,
+    /// Why the folder last chosen for downloads was refused, and for which container
+    /// (`None`: the browser's folder); shown in the settings until a folder is chosen
+    /// again.
+    pub(super) folder_problem: Option<(Option<ContainerId>, String)>,
     pub(super) memory_budget_mb: Option<u64>,
     /// The first-run flow was finished or skipped (`Settings::onboarded`). While it is
     /// not, the settings are open and the UI page shows the flow in their place.

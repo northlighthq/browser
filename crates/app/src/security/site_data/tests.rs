@@ -552,6 +552,7 @@ fn the_profile_and_every_container_are_listed_but_never_a_private_session() {
         color: Color::Blue,
         keyring: None,
         protection: None,
+        download_dir: None,
     };
     let protected = Container {
         id: 2,
@@ -561,6 +562,7 @@ fn the_profile_and_every_container_are_listed_but_never_a_private_session() {
             KeyringRef::try_from("0123456789abcdef0123456789abcdef".to_string()).unwrap(),
         ),
         protection: Some(Protection::Everything),
+        download_dir: None,
     };
     let open = |s: Session| matches!(s, Session::Default);
     let listed = listed_contexts(&[plain.clone(), protected.clone()], open);

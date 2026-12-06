@@ -18,4 +18,11 @@ keyring?: KeyringRef | null,
 /**
  * What is sealed under `keyring`; only with a keyring. Absent: `Cookies`.
  */
-protection?: Protection | null, };
+protection?: Protection | null, 
+/**
+ * The folder its tabs' downloads go to, an absolute path; absent: the browser's
+ * download folder. Text, like every path in `settings.json`, so that a folder the
+ * user chose is kept as chosen. Downloaded files are ordinary files there, never
+ * sealed, even for a protected container.
+ */
+download_dir?: string | null, };

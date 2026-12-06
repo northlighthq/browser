@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Each container can have a download folder of its own, chosen in Settings,
+  Containers: downloads, saved pages and PDFs from its tabs go there. By default a
+  container uses the browser's download folder; private tabs always do. A protected
+  container's settings say that its downloaded files are ordinary files, not
+  encrypted.
 - Plugins that change pages can be paused on a site. A mark next to the address shows
   when plugins change the page in the tab (their scripts or styles apply, or their
   lists or rules acted on its requests); it opens the lock card, whose "Plugins on
@@ -893,6 +898,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The download folder is chosen in the system's folder chooser ("Choose…" in
+  Settings, General) instead of typed. A folder that cannot hold downloads is refused
+  and the settings say why.
 - Tab groups are folders in the sidebar: a folder in the group's colour, its name, and
   its tabs indented along a line in that colour. Over the row the folder turns into a
   chevron and a button opens a new tab in the group; a collapsed folder shows how many
@@ -1433,6 +1441,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- A download folder is never the browser's profile or inside it, the root of the file
+  system, a system folder (`/usr`, `/etc`, `/dev` and others) or a folder the browser
+  cannot write to, also when a link leads there; before, any absolute path was taken,
+  so a website's file could be saved among the files the browser reads. A folder in
+  the settings file that is relative, goes up with `..` or names a system folder is
+  dropped with a warning. A folder path sent by the interface is taken only on
+  throwaway profiles; otherwise folders are chosen in the system's chooser.
 - Plugins allowed to read downloads were told of downloads, saved pages and printed
   PDFs from private tabs, by file name. They no longer learn of anything downloaded or
   saved from a private tab, or from a tab the browser could not place.

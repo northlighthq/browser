@@ -441,6 +441,16 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | `downloads_list` gives file names and origins, never paths or addresses, and never lists a download hidden from plugins. | Verified | `shell::handlers::download::tests::plugins_get_names_states_and_origins_never_paths_or_private_downloads`, `supervisor::tests::requests::the_download_list_needs_downloads_read_and_is_carried_to_the_browser` |
 | Downloads, saved pages and prints from private tabs, or from a tab the browser could not place, are hidden from plugins: neither listed nor reported in `download.*` events. | Verified (code path only) | `DownloadHandler::on_download_updated`, `list_saved_file`; no end-to-end check |
 
+## Download folders (`crates/app/src/navigation/downloads.rs`, `crates/app/src/shell/handlers/download.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| A download folder, the browser's or a container's, is never relative, the root of the file system, inside a system folder (`downloads::SYSTEM_DIRS`), the profile or inside it; a folder whose existing part is a link is judged where the link leads, and a folder the browser cannot write to is refused. The settings say why. | Verified on Linux; Windows UNVERIFIED | `downloads::tests::download_folders_are_absolute_and_never_the_system_or_the_profile`; "the download folder is chosen in the system's folder chooser and used; links into the profile, system and read-only folders are refused ..." |
+| On a profile that is not a throwaway one, the UI page cannot set a download folder by path: folders come from the system's chooser. | Verified (code path only) | `dispatch::options::throwaway_path` |
+| A folder in `settings.json` that is relative, goes up with `..` or names a system folder is dropped with a warning; for a container only the folder is dropped, never the container. | Verified | `settings::tests::unusable_values_are_dropped_with_a_warning`, `session::tests::a_container_with_a_bad_download_folder_keeps_everything_but_the_folder` |
+| Downloads, saved pages and PDFs from a container's tabs go to its own folder when it has one; other tabs and private tabs use the browser's. | Verified | `session::tests::downloads_go_to_the_containers_own_folder_else_the_browsers`; "a container's downloads go to the folder chosen for it ..." (downloads only; saved pages and PDFs by code path) |
+| A protected container's downloaded files are encrypted. | Not claimed | They are ordinary files in the chosen folder, as the container's settings say; they also show in the downloads list while the browser runs, and plugins allowed to read downloads learn their names and origins. |
+
 ## Dragging downloads (`crates/app/src/shell/download_drag.rs`)
 
 | Claim | Status | Test |

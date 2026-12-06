@@ -82,6 +82,13 @@ pub enum Command {
         id: ContainerId,
         protection: crate::workspace::session::Protection,
     },
+    /// Saves the downloads of container `id`'s tabs in `path` (absolute, checked before
+    /// it is set; taken only on throwaway profiles, where automated tests run), or in
+    /// the browser's download folder when `None`.
+    SetContainerDownloadDir {
+        id: ContainerId,
+        path: Option<String>,
+    },
     /// Forgets a container and closes its tabs; its data is removed at the next start.
     DeleteContainer {
         id: ContainerId,
@@ -535,9 +542,19 @@ pub enum Command {
     SetSiteAllowed {
         allowed: bool,
     },
-    /// Saves downloads in `path` (absolute), or in the system's folder when `None`.
+    /// Saves downloads in `path` (absolute, checked before it is set; taken only on
+    /// throwaway profiles, where automated tests run), or in the system's folder when
+    /// `None`.
     SetDownloadDir {
         path: Option<String>,
+    },
+    /// Opens the system's folder chooser for the download folder of `container`, or
+    /// the browser's when `None`; the folder chosen is checked, then set, or the
+    /// settings say why not.
+    ChooseDownloadDir {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        container: Option<ContainerId>,
     },
     /// Memory budget of the tab governor in MiB (Linux), or the default when `None`.
     SetMemoryBudget {
@@ -1490,6 +1507,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::RenameContainer { .. }
         | Command::SetContainerColor { .. }
         | Command::SetContainerProtection { .. }
+        | Command::SetContainerDownloadDir { .. }
         | Command::SetWorkspaceContainer { .. } => Silent(
             "containers are not in the event catalog: which identities the user keeps apart is not passed on",
         ),
@@ -1621,6 +1639,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::SetReducedMotion { .. } => {
             Silent("a system preference the UI page reports; no setting changes")
         }
+        Command::ChooseDownloadDir { .. } => Silent(
+            "opens the system's folder chooser; a folder chosen for the browser reports settings.changed once it is set, a container's is not passed on",
+        ),
         Command::ExportTheme { .. } => {
             Silent("writes a file the user asked for; no setting changes")
         }
@@ -2445,6 +2466,7 @@ mod tests {
                 id: 1,
                 protection: crate::workspace::session::Protection::Everything,
             },
+            Command::SetContainerDownloadDir { id: 1, path: None },
             Command::DeleteContainer { id: 1 },
             Command::SetWorkspaceContainer {
                 id: 1,
@@ -2641,6 +2663,7 @@ mod tests {
             Command::UpdateFilterLists,
             Command::SetSiteAllowed { allowed: true },
             Command::SetDownloadDir { path: None },
+            Command::ChooseDownloadDir { container: None },
             Command::SetMemoryBudget { mib: None },
             Command::SetChromiumOption {
                 id: "back-forward-cache".into(),

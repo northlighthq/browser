@@ -152,23 +152,183 @@ pub(super) fn set_site_allowed(w: WindowId, allowed: bool) -> Result<(), String>
     }
 }
 
-/// Sets the download folder; `None` goes back to the default one.
+/// Refuses a folder path sent by the UI page on a profile that is not a throwaway one:
+/// there the user chooses folders in the system's chooser (`ChooseDownloadDir`), and a
+/// path comes only from automated tests.
+pub(super) fn throwaway_path(path: &Option<String>) -> Result<(), String> {
+    if path.is_some() && !with_shell(|s| s.throwaway) {
+        return Err(
+            "a download folder path is taken only on throwaway profiles; choose the folder instead"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// Sets the download folder; `None` goes back to the default one. A folder is checked
+/// first, its spelling here and where it really is on the downloads thread, and set
+/// once the check passes (`folder_checked`).
 pub(in crate::shell) fn set_download_dir(path: Option<String>) -> Result<(), String> {
-    match path.map(std::path::PathBuf::from) {
-        Some(dir) if !dir.is_absolute() => Err(format!(
-            "cannot save downloads in {}: not an absolute path",
-            dir.display()
-        )),
-        custom => {
-            let default = custom.is_none();
+    match path {
+        Some(path) => request_download_dir(None, std::path::PathBuf::from(path)),
+        None => {
             with_shell(|s| {
-                s.download_dir = custom.clone();
-                s.custom_download_dir = custom;
+                s.download_dir = None;
+                s.custom_download_dir = None;
+                s.folder_problem = None;
             });
-            if default {
-                find_default_download_dir();
-            }
+            find_default_download_dir();
             settings_changed(Setting::DownloadDir)
+        }
+    }
+}
+
+/// Sets the folder container `id`'s downloads go to, checked as `set_download_dir`
+/// checks the browser's; `None` goes back to the browser's folder.
+pub(super) fn set_container_download_dir(
+    id: ContainerId,
+    path: Option<String>,
+) -> Result<(), String> {
+    match path {
+        Some(path) => {
+            with_shell(|s| s.containers.get(id).map(drop)).ok_or(format!("no container {id}"))?;
+            request_download_dir(Some(id), std::path::PathBuf::from(path))
+        }
+        None => {
+            with_shell(|s| s.folder_problem.take_if(|(c, _)| *c == Some(id)));
+            containers_changed(with_shell(|s| s.containers.set_download_dir(id, None)))
+                .map_err(|e| format!("cannot change the download folder of container {id}: {e}"))
+        }
+    }
+}
+
+/// Checks `dir` as the download folder of `container` (`None`: the browser's): its
+/// spelling now, where it really is on the downloads thread. A refusal is shown in the
+/// settings as well as returned.
+fn request_download_dir(
+    container: Option<ContainerId>,
+    dir: std::path::PathBuf,
+) -> Result<(), String> {
+    let profile = with_shell(|s| s.data_dir.clone());
+    let checked = match downloads::folder_problem(&dir, &profile) {
+        Some(problem) => Err(problem),
+        None => check_download_folder(container, dir.clone()),
+    };
+    checked.map_err(|problem| {
+        refuse_folder(container, &problem);
+        format!("cannot save downloads in {}: {problem}", dir.display())
+    })
+}
+
+/// Shows in the settings why the folder chosen for `container` was refused.
+fn refuse_folder(container: Option<ContainerId>, problem: &str) {
+    let message = format!("This folder cannot hold downloads: {problem}.");
+    with_shell(|s| s.folder_problem = Some((container, message)));
+    push_state();
+}
+
+/// The downloads thread's answer for folder `dir`, chosen for `container` (`None`: the
+/// browser's): set it, or say why not.
+pub(in crate::shell) fn folder_checked(
+    container: Option<ContainerId>,
+    dir: std::path::PathBuf,
+    checked: Result<(), String>,
+) {
+    if let Err(problem) = checked {
+        eprintln!("warning: a download folder was refused: {problem}");
+        return refuse_folder(container, &problem);
+    }
+    let set = match container {
+        None => {
+            with_shell(|s| {
+                s.download_dir = Some(dir.clone());
+                s.custom_download_dir = Some(dir);
+            });
+            settings_changed(Setting::DownloadDir)
+        }
+        Some(id) => match dir.to_str() {
+            Some(text) => containers_changed(with_shell(|s| {
+                s.containers.set_download_dir(id, Some(text.to_string()))
+            })),
+            None => Err("its name is not valid UTF-8".to_string()),
+        },
+    };
+    match set {
+        Ok(()) => {
+            with_shell(|s| s.folder_problem = None);
+            push_state();
+        }
+        Err(e) => {
+            eprintln!("error: cannot set the download folder: {e}");
+            refuse_folder(container, &e);
+        }
+    }
+}
+
+/// Opens the system's folder chooser, starting in the folder in use, for the download
+/// folder of `container` (`None`: the browser's); the folder chosen is checked and set
+/// as `set_download_dir` does.
+pub(super) fn choose_download_dir(
+    w: WindowId,
+    container: Option<ContainerId>,
+) -> Result<(), String> {
+    let (ui, current, title) = with_shell(|s| {
+        let (current, title) = match container {
+            None => (
+                s.download_dir.clone(),
+                "Choose where downloads are saved".to_string(),
+            ),
+            Some(id) => {
+                let name = &s
+                    .containers
+                    .get(id)
+                    .ok_or(format!("no container {id}"))?
+                    .name;
+                (
+                    s.containers
+                        .download_folder(Session::Container { id }, s.download_dir.as_deref()),
+                    format!("Choose where downloads of {name} are saved"),
+                )
+            }
+        };
+        s.folder_problem = None;
+        Ok::<_, String>((s.win(w).ui_browser.clone(), current, title))
+    })?;
+    push_state();
+    let host = ui
+        .and_then(|b| b.host())
+        .ok_or("the browser's interface has no host to show a folder chooser")?;
+    let start = current.map(|dir| CefString::from(dir.to_string_lossy().as_ref()));
+    // An empty list, never none: libcef reads the list without checking for null.
+    let mut no_filters = CefStringList::new();
+    let mut callback = DownloadFolderChosen::new(container);
+    host.run_file_dialog(
+        FileDialogMode::OPEN_FOLDER,
+        Some(&CefString::from(title.as_str())),
+        start.as_ref(),
+        Some(&mut no_filters),
+        Some(&mut callback),
+    );
+    Ok(())
+}
+
+wrap_run_file_dialog_callback! {
+    struct DownloadFolderChosen {
+        container: Option<ContainerId>,
+    }
+
+    impl RunFileDialogCallback {
+        fn on_file_dialog_dismissed(&self, file_paths: Option<&mut CefStringList>) {
+            let picked = file_paths.and_then(|list| {
+                let raw: *mut cef::sys::_cef_string_list_t = list.into();
+                CefStringList::from(raw).into_iter().next()
+            });
+            // Nothing picked: the chooser was cancelled, and nothing changes.
+            if let Some(path) = picked
+                && let Err(e) = request_download_dir(self.container, std::path::PathBuf::from(path))
+            {
+                eprintln!("warning: {e}");
+            }
         }
     }
 }

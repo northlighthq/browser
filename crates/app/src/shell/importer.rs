@@ -25,7 +25,7 @@ use crate::importing::{self, EngineChoice, TabToOpen};
 use crate::passwords::keys::{Failure, ImportCounts};
 use crate::ui::commands::{ImportAction, SecretText};
 use crate::workspace::container_state::{self, SavedCookie};
-use dispatch::{save_search_engine, set_download_dir, set_search_engine};
+use dispatch::{folder_checked, save_search_engine, set_search_engine};
 use import::chromium::crypt::KeySource;
 use import::chromium::keyring::Libsecret;
 use import::read::{self, Imported, Stop};
@@ -293,10 +293,10 @@ fn now_secs() -> i64 {
 }
 
 /// What a read gives the UI thread: what was read, and whether the download folder it
-/// names exists.
+/// names exists and can hold downloads (`None`: it names none).
 struct Arrived {
     imported: Imported,
-    download_dir_exists: bool,
+    download_dir: Option<Result<(), String>>,
     sync: SyncState,
 }
 
@@ -334,6 +334,7 @@ fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
     }
     let test = with_importer(|i| i.test_home.is_some());
     let reading = profile.clone();
+    let profile_root = with_shell(|s| s.data_dir.clone());
     off_thread(
         move || -> Result<Arrived, String> {
             if let Some(why) = held(&reading) {
@@ -351,7 +352,7 @@ fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
                 .map_err(|Stop::PrimaryPassword| {
                     "that is not the primary password of this Firefox profile".to_string()
                 })?;
-            let download_dir_exists = imported
+            let download_dir = imported
                 .settings
                 .as_ref()
                 .and_then(|s| s.as_ref().ok())
@@ -361,7 +362,10 @@ fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
                         _ => None,
                     })
                 })
-                .is_some_and(|d| d.is_dir());
+                .map(|d| match d.is_dir() {
+                    true => check_folder(&d, &profile_root),
+                    false => Err("the folder does not exist here".to_string()),
+                });
             // Only to warn before removing secrets from the source; the review lists it.
             let sync = if choices.passwords || choices.cookies {
                 sync::of_profile(&reading).unwrap_or_else(|e| {
@@ -373,7 +377,7 @@ fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
             };
             Ok(Arrived {
                 imported,
-                download_dir_exists,
+                download_dir,
                 sync,
             })
         },
@@ -394,7 +398,7 @@ fn skipped_line<T>(read: &Read<T>) -> Option<String> {
 fn apply(profile: Profile, arrived: Arrived) {
     let Arrived {
         imported,
-        download_dir_exists,
+        download_dir,
         sync,
     } = arrived;
     let mut lines = Vec::new();
@@ -409,7 +413,7 @@ fn apply(profile: Profile, arrived: Arrived) {
     }
     if let Some(read) = imported.settings {
         match read {
-            Ok(settings) => lines.extend(apply_settings(&settings, download_dir_exists)),
+            Ok(settings) => lines.extend(apply_settings(&settings, download_dir)),
             Err(e) => lines.push(format!(
                 "Settings: not imported. {}",
                 sentence(&e.to_string())
@@ -502,7 +506,10 @@ fn bookmarks_line(read: &Read<import::Bookmark>) -> String {
     line
 }
 
-fn apply_settings(settings: &[import::Setting], download_dir_exists: bool) -> Vec<String> {
+fn apply_settings(
+    settings: &[import::Setting],
+    download_dir: Option<Result<(), String>>,
+) -> Vec<String> {
     let mut lines = Vec::new();
     let mut unmapped = Vec::new();
     for setting in settings {
@@ -511,13 +518,13 @@ fn apply_settings(settings: &[import::Setting], download_dir_exists: bool) -> Ve
                 lines.push(search_engine(name, template));
             }
             import::Setting::DownloadDir(dir) => {
-                lines.push(match importing::download_dir(dir) {
-                    Some(path) if download_dir_exists => {
-                        match set_download_dir(Some(path.to_string_lossy().into_owned())) {
-                            Ok(()) => format!("Download folder: set to {}.", path.display()),
-                            Err(e) => format!("Download folder: not changed. {}", sentence(&e)),
-                        }
+                lines.push(match (importing::download_dir(dir), &download_dir) {
+                    // Checked on the reading thread (`check_folder`).
+                    (Some(path), Some(Ok(()))) => {
+                        folder_checked(None, path.clone(), Ok(()));
+                        format!("Download folder: set to {}.", path.display())
                     }
+                    (_, Some(Err(e))) => format!("Download folder: not changed; {e}."),
                     _ => {
                         "Download folder: not changed; the folder does not exist here.".to_string()
                     }

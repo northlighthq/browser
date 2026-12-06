@@ -156,6 +156,16 @@ struct UiShield {
     allowed: bool,
 }
 
+/// A folder chosen for downloads that was refused, and why.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiFolderProblem<'a> {
+    /// The container whose folder it was to be; `None`: the browser's.
+    container: Option<ContainerId>,
+    /// What is wrong with it, as a sentence.
+    message: &'a str,
+}
+
 /// The settings as the UI shows them.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
@@ -189,6 +199,9 @@ struct UiSettings<'a> {
     /// The folder downloads go to, and whether it was chosen in the settings.
     download_dir: &'a str,
     custom_download_dir: bool,
+    /// Why the folder last chosen for downloads was refused, and whose folder it was to
+    /// be; `None` once a folder is chosen again.
+    folder_problem: Option<UiFolderProblem<'a>>,
     /// The memory budget in MiB; `None` where the platform has no memory budget.
     #[cfg_attr(test, ts(type = "number | null"))]
     memory_budget_mb: Option<u64>,
@@ -789,6 +802,12 @@ fn send_state(w: WindowId) {
                     .and_then(|d| d.to_str())
                     .unwrap_or(""),
                 custom_download_dir: s.custom_download_dir.is_some(),
+                folder_problem: s.folder_problem.as_ref().map(|(container, message)| {
+                    UiFolderProblem {
+                        container: *container,
+                        message,
+                    }
+                }),
                 memory_budget_mb: cfg!(target_os = "linux")
                     .then_some(s.policy.budget_bytes / (1024 * 1024)),
                 address_bar: s.address_bar,
@@ -1103,7 +1122,7 @@ mod tests {
     fn every_setting_the_ui_shows_has_a_default() {
         // What `UiSettings` holds that the user does not choose, so it has no default:
         // lists the user fills, states and counts.
-        const NOT_SETTINGS: [&str; 7] = [
+        const NOT_SETTINGS: [&str; 8] = [
             // Engines the user added; which one searches is `search`.
             "customEngines",
             // Whether the system asks for more contrast now.
@@ -1118,6 +1137,8 @@ mod tests {
             "filters",
             // The folder in use; whether one was chosen is `customDownloadDir`.
             "downloadDir",
+            // Why a folder chosen for downloads was refused.
+            "folderProblem",
         ];
         // Defaults of settings the UI page reads elsewhere than in `UiSettings`.
         const ELSEWHERE: [&str; 10] = [

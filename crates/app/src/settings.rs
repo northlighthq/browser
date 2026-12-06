@@ -304,10 +304,10 @@ impl Settings {
         self.bookmarks = kept;
         warnings.extend(bookmark_warnings);
         if let Some(dir) = &self.download_dir
-            && !dir.is_absolute()
+            && let Some(problem) = crate::navigation::downloads::spelling_problem(dir)
         {
             warnings.push(format!(
-                "ignoring the download folder {}: it is not an absolute path",
+                "ignoring the download folder {}: {problem}",
                 dir.display()
             ));
             self.download_dir = None;
@@ -814,6 +814,14 @@ mod tests {
         assert_eq!(clean.memory_budget_mb, None);
         assert_eq!(clean.search, EngineId::Builtin(SearchEngine::Bing));
         assert_eq!(warnings.len(), 2);
+        // A system folder is no download folder either.
+        #[cfg(not(windows))]
+        {
+            let system = parse(r#"{"download_dir":"/etc/cron.d"}"#).unwrap();
+            let (clean, warnings) = system.sanitized();
+            assert_eq!(clean.download_dir, None);
+            assert_eq!(warnings.len(), 1, "{warnings:?}");
+        }
         // Absolute as the platform understands it: `/home/u/dl` names no drive on Windows.
         let absolute = if cfg!(windows) {
             r"C:\Users\u\dl"
@@ -1201,6 +1209,7 @@ mod tests {
                 color: crate::workspace::spaces::Color::Blue,
                 keyring: None,
                 protection: None,
+                download_dir: Some("/home/u/work-downloads".to_string()),
             }],
             deleted_containers: vec![5],
             search: EngineId::Custom(CustomRef { custom: 9 }),

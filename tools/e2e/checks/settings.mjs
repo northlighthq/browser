@@ -14,10 +14,13 @@
 // `defaultsOnNewProfile` runs on the first-run checks' second profile, right after
 // "Skip" (checks/onboarding.mjs), where nothing was chosen yet.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { child, display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session } from "../lib/harness.mjs";
+import { origin } from "../lib/fixtures.mjs";
+import { child, display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session, Skipped } from "../lib/harness.mjs";
+import { answerWith, startFakePortal } from "../lib/portal.mjs";
 import { centerOf, fixturePage, rightClick } from "../lib/input.mjs";
 import { chooseItem, openMenu } from "../lib/surface.mjs";
 import { keyReaches, nativeKeyboard } from "../lib/keyboard.mjs";
@@ -27,12 +30,20 @@ export const settingsOverWindow = check("settings open over the window, change t
   await waitFor("settings shown", async () => (await uiState()).settingsOpen && (await ui.eval("!!document.querySelector('.settings')")));
   await command({ cmd: "set_search_engine", engine: "startpage" });
   await waitFor("engine", async () => (await uiState()).settings.search === "startpage");
-  const dir = join(profile, "my-downloads");
+  // Outside the profile: a folder inside it is refused below.
+  const outside = mkdtempSync(join(tmpdir(), "browser-e2e-folder-"));
+  const dir = join(outside, "my-downloads");
   await command({ cmd: "set_download_dir", path: dir });
   await waitFor("folder", async () => { const st = (await uiState()).settings; return st.customDownloadDir && st.downloadDir === dir; });
   // A relative folder is refused (commands run asynchronously; the refusal is logged).
   await command({ cmd: "set_download_dir", path: "relative/dir" });
   await waitFor("refusal logged", () => stderr.includes("cannot save downloads in relative/dir"));
+  // So is a folder inside the profile, and the settings say why.
+  await command({ cmd: "set_download_dir", path: join(profile, "my-downloads") });
+  const problem = await waitFor("refusal shown", async () => (await uiState()).settings.folderProblem);
+  if (problem.container !== null || !problem.message.includes("profile")) throw new Error(`the refusal: ${JSON.stringify(problem)}`);
+  await openCategory("General");
+  await waitFor("refusal on the page", () => ui.eval(`document.querySelector("[data-setting='general/download-dir'] .setting-error")?.textContent?.includes("profile") ?? false`));
   if ((await uiState()).settings.downloadDir !== dir) throw new Error("folder changed after a refusal");
   const saved = await waitFor("saved", () => {
     try { const j = JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")); return j.search === "startpage" && j.download_dir === dir && j; } catch { return null; }
@@ -44,7 +55,79 @@ export const settingsOverWindow = check("settings open over the window, change t
   await waitFor("searched with the chosen engine", async () => (await uiState()).url.startsWith("https://www.startpage.com/do/search?q=settings+test"));
   await command({ cmd: "set_download_dir", path: null });
   await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
-  await waitFor("restored", async () => { const st = (await uiState()).settings; return st.search === "duck_duck_go" && !st.customDownloadDir; });
+  await waitFor("restored", async () => { const st = (await uiState()).settings; return st.search === "duck_duck_go" && !st.customDownloadDir && !st.folderProblem; });
+  rmSync(outside, { recursive: true, force: true });
+});
+
+export const downloadFolderChooser = check("the download folder is chosen in the system's folder chooser and used; links into the profile, system and read-only folders are refused and the settings say why", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "browser-e2e-folder-"));
+  const answers = join(dir, "answer.json");
+  let fake;
+  try {
+    fake = await startFakePortal(answers);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    if (process.env.BROWSER_E2E_PORTAL) throw new Error(`BROWSER_E2E_PORTAL asks for the fake portal: ${e.message}`);
+    throw new Skipped(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
+  }
+  const uri = (path) => `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+  const item = "[data-setting='general/download-dir']";
+  /** Answers the next chooser with `folder`, clicks Choose and returns the request. */
+  const choose = async (folder) => {
+    answerWith(answers, folder === null ? null : { response: 0, uris: [uri(folder)] });
+    const asked = fake.requests.length;
+    await ui.eval(`document.querySelector("${item} .folder-choose").click(), true`);
+    return waitFor("the chooser asked", () => fake.requests.length > asked && fake.requests[fake.requests.length - 1]);
+  };
+  const refused = async (folder, words) => {
+    await choose(folder);
+    const problem = await waitFor(`the refusal of ${folder}`, async () => (await uiState()).settings.folderProblem);
+    if (!problem.message.includes(words)) throw new Error(`${folder}: "${problem.message}" lacks "${words}"`);
+    const shown = await waitFor("the refusal shown", () => ui.eval(`document.querySelector("${item} .setting-error")?.textContent ?? null`));
+    if (shown !== problem.message) throw new Error(`the settings show "${shown}" for "${problem.message}"`);
+    if ((await uiState()).settings.customDownloadDir) throw new Error(`${folder} was set`);
+  };
+  try {
+    await openCategory("General");
+    const before = (await uiState()).settings.downloadDir;
+    // Cancelled: nothing changes.
+    const cancelled = await choose(null);
+    if (cancelled.method !== "OpenFile" || cancelled.options.directory !== true || cancelled.title !== "Choose where downloads are saved") {
+      throw new Error(`the folder was asked as ${JSON.stringify(cancelled)}`);
+    }
+    if (cancelled.options.current_folder !== before) throw new Error(`the chooser starts in ${cancelled.options.current_folder}, not ${before}`);
+    await sleep(500);
+    if ((await uiState()).settings.customDownloadDir) throw new Error("a cancelled chooser set a folder");
+
+    // Refused: the profile through a link, a system folder, a folder the browser cannot write to.
+    const link = join(dir, "link");
+    symlinkSync(profile, link);
+    await refused(link, "profile");
+    await refused("/usr", "system folder");
+    const readOnly = join(dir, "read-only");
+    mkdirSync(readOnly);
+    chmodSync(readOnly, 0o555);
+    await refused(readOnly, "cannot write");
+
+    // Chosen: set, shown, and used by the next download.
+    const chosen = join(dir, "chosen folder");
+    mkdirSync(chosen);
+    await choose(chosen);
+    await waitFor("the folder set", async () => { const st = (await uiState()).settings; return st.customDownloadDir && st.downloadDir === chosen && !st.folderProblem; });
+    await waitFor("the folder shown", () => ui.eval(`document.querySelector("${item} .path")?.textContent === ${JSON.stringify(chosen)}`));
+    await command({ cmd: "set_settings_open", open: false });
+    await command({ cmd: "open_tab", url: `${origin}/attachment?name=chosen-folder.txt` });
+    await waitFor("downloaded", async () => (await uiState()).downloads.some((d) => d.name === "chosen-folder.txt" && d.state === "done"));
+    if (!existsSync(join(chosen, "chosen-folder.txt"))) throw new Error("the download is not in the chosen folder");
+    await command({ cmd: "close_tab", id: (await uiState()).active });
+  } finally {
+    fake.stop();
+    await command({ cmd: "set_download_dir", path: null });
+    await waitFor("the default folder back", async () => !(await uiState()).settings.customDownloadDir);
+    await command({ cmd: "set_settings_open", open: false });
+    if (existsSync(join(dir, "read-only"))) chmodSync(join(dir, "read-only"), 0o755);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 export const lightTheme = check("the light theme can be switched on and off and is saved", async () => {
@@ -185,7 +268,8 @@ export const themeEditor = check("the gallery draws each theme in its colours; t
     await waitFor("the accent saved", () => JSON.parse(readFileSync(file, "utf8")).theme_overrides?.[variant]?.accent === "#c04090");
 
     // Exported, it reads back as a theme with that value.
-    const dir = join(profile, "theme-export");
+    // Outside the profile, where no download folder may be.
+    const dir = join(mkdtempSync(join(tmpdir(), "browser-e2e-folder-")), "theme-export");
     await command({ cmd: "set_download_dir", path: dir });
     await waitFor("the folder", async () => (await uiState()).settings.downloadDir === dir);
     try {
@@ -200,6 +284,7 @@ export const themeEditor = check("the gallery draws each theme in its colours; t
       }
     } finally {
       await command({ cmd: "set_download_dir", path: null });
+      rmSync(join(dir, ".."), { recursive: true, force: true });
     }
   } finally {
     await command({ cmd: "reset_theme_overrides" });
