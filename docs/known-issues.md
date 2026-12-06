@@ -21,10 +21,10 @@ the build has.
   can be read, the file is left in place with a copy in `backups/broken/`, the browser
   prints a warning naming the file and the unknown field ("using the default interface
   settings") and runs with default settings, which replace the file the next time
-  settings are saved. There is no other downgrade protection: nothing records which
-  version wrote a profile, and nothing warns before an older build starts on it.
+  settings are saved. There is no other downgrade protection: nothing warns before an
+  older build starts on a newer profile.
   Verified for `settings.json` with an older build and by
-  `profile_upgrade::tests::a_settings_file_from_a_newer_build_is_set_aside_and_restored`;
+  `profile_upgrade::a_settings_file_from_a_newer_build_is_set_aside_and_restored`;
   the other files the browser keeps were not checked against an older build.
 - **Upgrades are tested from one older build only.** `crates/app/tests/fixtures/README.md`
   names the commit the upgrade fixture was written by and what it holds; profiles
@@ -74,9 +74,9 @@ libcef:
 ## Missing Chromium features
 
 `docs/chromium-feature-gaps.md` lists what desktop Chrome users expect and whether the
-browser has it, as checked on 2026-12-04. Some of its rows were addressed after that
-date (page full screen in ADR 0047, printing in ADR 0043, importing in ADR 0046, the
-site data manager in ADR 0060); for those, the ADR and `CHANGELOG.md` are current.
+browser has it, as checked on 2026-12-04. Some of its rows are out of date: page full
+screen (ADR 0047), printing to a PDF (ADR 0043) and importing from other browsers (ADR
+0046) are in `CHANGELOG.md`; for those, the ADR and the changelog are current.
 
 ## Installing and updating
 
