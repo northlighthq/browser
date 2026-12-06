@@ -1,9 +1,9 @@
 // Notices: where each kind is drawn (`ui::notices` decides, notices/host.tsx draws). A
 // message about what was just done in the page hangs from the address bar, a message of
-// the browser's own rises in the tray from the sidebar's bottom over its footer, as the
-// sheets do, and a page's question comes before a message about the page, which waits
-// behind it. The tray's order with a plugin's notice is checked in plugin-requests.mjs.
-// SponsorBlock's notices are drawn in the video's player, not here (sponsorblock.mjs).
+// the browser's own waits in the tray above the sidebar's footer, and a page's question
+// comes before a message about the page, which waits behind it. The tray's order with a
+// plugin's notice is checked in plugin-requests.mjs. SponsorBlock's notices are drawn in
+// the video's player, not here (sponsorblock.mjs).
 //
 // Order: any time the seeded protected container 7 ("Bank") is still locked and its
 // keyring missing, and the address bar is in the sidebar. The checks dismiss what they
@@ -32,7 +32,7 @@ const rectOf = (selector) =>
 const regionEmpty = (region) =>
   waitFor(`nothing in the ${region}`, () => ui.eval(`!document.querySelector(".notice-${region} .notice:not(.leaving *):not(.leaving)")`));
 
-export const placements = check("a refused address hangs from the address bar, a browser message rises over the footer, and neither takes the keyboard", async () => {
+export const placements = check("a refused address hangs from the address bar, a browser message rises over the footer like a sheet, and neither takes the keyboard", async () => {
   if (await noticeMatching(REFUSED)) throw new Error("a refused address is still waiting from an earlier check");
   await command({ cmd: "navigate", input: "user:hunter2@127.0.0.1" });
   const refused = await waitFor("the refused address's message", () => noticeMatching(REFUSED));
@@ -42,17 +42,15 @@ export const placements = check("a refused address hangs from the address bar, a
     const order = (await uiState()).noticeOrder;
     const placed = (id) => order.find((s) => s.kind === "notice" && s.id === id)?.placement;
     if (placed(refused.id) !== "page" || placed(locked.id) !== "tray") throw new Error(`arranged as ${JSON.stringify(order)}`);
-    // Each in its place, at once: under the address bar, and over the footer from the
-    // sidebar's bottom edge.
+    // Each in its place, at once: under the address bar, and over the footer down to the
+    // window's bottom edge, as the sheets rise.
     const page = await waitFor("the page's card", () => rectOf(".notice-page .notice.browser-notice"));
     const tray = await waitFor("the tray's card", () => rectOf(".notice-tray .notice.browser-notice"));
     const address = await rectOf(".omnibox-wrap");
     const footer = await rectOf(".footer");
     if (Math.abs(page.top - address.bottom) > 16) throw new Error(`the page's card starts at ${page.top}, the address bar ends at ${address.bottom}`);
-    const bottom = await ui.eval("innerHeight");
-    if (Math.abs(tray.bottom - bottom) > 1 || tray.top >= footer.top) {
-      throw new Error(`the tray's card spans ${tray.top}-${tray.bottom}, the footer starts at ${footer.top} and the sidebar ends at ${bottom}`);
-    }
+    const height = await ui.eval("innerHeight");
+    if (Math.abs(tray.bottom - height) > 1 || tray.top > footer.top) throw new Error(`the tray's card spans ${tray.top}-${tray.bottom}, the footer starts at ${footer.top}, the page ends at ${height}`);
     const texts = JSON.parse(await ui.eval(`JSON.stringify([".notice-page", ".notice-tray"].map((r) => document.querySelector(r + " .notice:not(.leaving *)")?.innerText ?? ""))`));
     if (!texts[0].includes("Address not opened") || !texts[0].includes(REFUSED)) throw new Error(`the page's card reads ${texts[0]}`);
     if (!texts[1].includes("Containers") || !texts[1].includes(LOCKED)) throw new Error(`the tray's card reads ${texts[1]}`);
