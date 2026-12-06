@@ -225,7 +225,8 @@ scripts where CEF allows it.
   exists, and when a gate message has not yet reached a renderer that starts a
   document (a few milliseconds after the change). Whether this holds on YouTube today
   is UNVERIFIED by any repeatable test: the end-to-end test checks the mechanism with
-  fixture scriptlets only.
+  fixture scriptlets only. One manual visit on 2026-12-06 is in
+  `docs/spikes/youtube-scriptlets.md`.
 - The index costs memory in every live tab and time at a document start: one
   compressed copy per tab in the browser process (CEF copies `extra_info` into each
   browser; discarding a tab frees its copy), one per renderer process that holds a
