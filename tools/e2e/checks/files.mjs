@@ -407,11 +407,16 @@ export const uploadMenuLink = check("From a link hands the page the file under t
     await clickUpload('[data-upload="link"]');
     const failure = async (link, words) => {
       await fetchLink(link);
+      // The previous link's refusal stays in the last message until this one is
+      // judged, so wait for a refusal with these words rather than the first one seen.
+      let last = null;
       const state = await waitFor(`refusal of ${link}`, async () => {
         const m = await uploadMenuSent();
-        return m?.body.link.state === "failed" ? m.body.link : null;
+        last = m?.body.link ?? null;
+        return last?.state === "failed" && last.error.includes(words) ? last : null;
+      }).catch(() => {
+        throw new Error(`${link}: "${last?.error}" lacks "${words}"`);
       });
-      if (!state.error.includes(words)) throw new Error(`${link}: "${state.error}" lacks "${words}"`);
       const shown = await surf.eval(`document.querySelector(".upload-error")?.textContent ?? ""`);
       if (shown !== state.error) throw new Error(`the menu shows "${shown}" for "${state.error}"`);
       // The address never comes back to the page or the UI.
