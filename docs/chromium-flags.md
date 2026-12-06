@@ -125,7 +125,7 @@ offering, and `--no-experiments` keeps the `Local State` list inert.
    | Group | Names | Why |
    |---|---|---|
    | Sandbox | `guard::SANDBOX_SWITCHES` | Web content without the sandbox; refused on every profile |
-   | Startup guard | `guard::DANGEROUS_SWITCHES` | Debugging channels, code loading, isolation, certificate and logging switches; throwaway profiles only |
+   | Startup guard | `guard::DANGEROUS_SWITCHES` | Debugging channels, code loading, isolation, certificate, traffic redirection and logging switches; throwaway profiles only |
    | Site isolation and secure origins | `SitePerProcess`, `IsolateOrigins`, `site-isolation-trial-opt-out`, `unsafely-treat-insecure-origin-as-secure`, `WebRtcHideLocalIpsWithMdns` | One site's page in another's process, plain HTTP treated as secure, local addresses revealed to WebRTC |
    | Wider attack surface | `ignore-gpu-blocklist`, `enable-unsafe-webgpu`, `enable-unsafe-swiftshader`, `enable-experimental-web-platform-features` | Drivers Chromium keeps from pages, unfinished APIs all at once |
    | Google services and ad APIs | `privacy::DISABLED_FEATURES` | Chromium would contact Google on its own, pages would get ad APIs (`docs/privacy.md`) |

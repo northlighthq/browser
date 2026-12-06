@@ -10,6 +10,8 @@
 //! `sign` signs the manifest again unchanged but for a new serial and expiry (before
 //! it expires, which is at most two weeks after signing), carrying the current
 //! delegation. Both raise the serial, so browsers refuse the older copy from then on.
+//! `embed` appends the signed manifest to an AppImage it lists, which the root-owned
+//! installer reads before anything else of the file (ADR 0058).
 //! Nothing here talks to a network: hosting the two files is the maintainers'.
 
 use crate::{Failure, open_key, read_bounded, read_key_file, write_replacing};
@@ -367,6 +369,82 @@ pub(crate) fn delegate(
         dir.join(DELEGATION_FILE).display(),
         key.fingerprint(),
         package::index::format_time(expires)
+    );
+    Ok(())
+}
+
+/// `devkit release embed`: writes `out`, the AppImage `image` followed by the signed
+/// manifest in `dir` (`package::releases::embedded_trailer`). The manifest must verify
+/// under the root key of the delegation in `dir` and list `image`'s exact size and
+/// SHA-256 as an AppImage: the published file is the one the installer accepts.
+pub(crate) fn embed(dir: &Path, image: &Path, out: &Path) -> Result<(), Failure> {
+    let (root, _) = read_delegation(dir)?.ok_or_else(|| {
+        Failure::Failed(format!(
+            "{} has no {DELEGATION_FILE}; delegate to the release key first (devkit release \
+             delegate)",
+            dir.display()
+        ))
+    })?;
+    let manifest = read_existing(dir, &root)?.ok_or_else(|| {
+        Failure::Failed(format!(
+            "{} has no {MANIFEST_FILE}; add the release first (devkit release add)",
+            dir.display()
+        ))
+    })?;
+    let artifact = artifact(image)?;
+    if artifact.kind != Kind::AppImage {
+        return Err(Failure::Failed(format!(
+            "{} is not an AppImage; only an AppImage carries its manifest",
+            image.display()
+        )));
+    }
+    let release = manifest
+        .release_of(Kind::AppImage, artifact.size, &artifact.sha256)
+        .ok_or_else(|| {
+            Failure::Failed(format!(
+                "the manifest in {} does not list {} with its size and SHA-256; add it (devkit \
+                 release add) and embed the file that was added",
+                dir.display(),
+                image.display()
+            ))
+        })?;
+    let mut bytes =
+        fs::read(image).map_err(|err| format!("cannot read {}: {err}", image.display()))?;
+    let tail = &bytes[bytes.len() - releases::embedded_tail_len(bytes.len() as u64)..];
+    if releases::split_embedded(bytes.len() as u64, tail)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        return Err(Failure::Failed(format!(
+            "{} already carries a manifest",
+            image.display()
+        )));
+    }
+    let manifest_bytes = read_bounded(&dir.join(MANIFEST_FILE), MAX_MANIFEST)?;
+    let signature: [u8; SIGNATURE_LEN] = read_bounded(&dir.join(SIGNATURE_FILE), SIGNATURE_LEN)?
+        .try_into()
+        .map_err(|_| format!("{} is not a signature", dir.join(SIGNATURE_FILE).display()))?;
+    let trailer = releases::embedded_trailer(&manifest_bytes, &signature).ok_or_else(|| {
+        format!(
+            "{} is too large to embed",
+            dir.join(MANIFEST_FILE).display()
+        )
+    })?;
+    bytes.extend_from_slice(&trailer);
+    write_replacing(out, &bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(out, fs::Permissions::from_mode(0o755))
+            .map_err(|err| format!("cannot make {} executable: {err}", out.display()))?;
+    }
+    println!(
+        "{}: release {} with manifest serial {} ({} bytes before it)",
+        out.display(),
+        release.version,
+        manifest.serial,
+        artifact.size
     );
     Ok(())
 }

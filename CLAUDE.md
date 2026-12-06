@@ -69,7 +69,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs,
                       backups.rs (Settings › Backups and its worker thread),
                       update_check.rs (when the update check runs, its setting and
-                      notice);
+                      notice), installation.rs (the AppImage's install card, the
+                      installation in Settings, the restart sheet, ADR 0058);
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
                       grants, event batches to and from `plugins::hosts`, kept settings
                       and stores, notices), dispatch/plugin.rs (Linux: the plugin
@@ -98,8 +99,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       (what the shield and lock cards show; gathered in shell/site_cards/),
                       certificate.rs (DER facts, fingerprint; hostile input), cookies.rs
                       (names and attributes, never values), prompts.rs (words for
-                      permission requests; unknown ones are denied); all pure and tested
-                      except the shield's I/O
+                      permission requests; unknown ones are denied), web_store.rs (keeps
+                      the Chrome Web Store from Chromium's installer, ADR 0059); all pure
+                      and tested except the shield's I/O and the renderer scripts
   src/passwords/      keys/ (the vault's worker thread: keyrings, unlock methods,
                       saved-login jobs; policy.rs method rules, throttle.rs, hints.rs,
                       tpm.rs client of the TPM helper), logins/ (origin.rs exact-origin
@@ -141,7 +143,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   src/updates/        the update check (ADR 0056): release root key and manifest URL
                       (unset until the maintainers configure them), install kind,
                       timing, the stored manifest and last serials, the notices'
-                      decisions; tested
+                      decisions; install.rs (a copy from an AppImage: its sandbox,
+                      the installation's files, `pkexec` of the updater); tested
   build.rs            refuses a missing or stale UI build
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
@@ -232,7 +235,7 @@ crates/package/       plugin packages: manifest, container reader and writer, Ed
   fuzz/               `cargo +nightly fuzz` targets for the manifest, container and
                       rotation parsers (own workspace)
 crates/devkit/        plugin authors' CLI (`new`, `build`, `check`, `key new|show|rotate`,
-                      `pack`, `sign`; maintainers' `release delegate|add|sign`):
+                      `pack`, `sign`; maintainers' `release delegate|add|sign|embed`):
                       file and terminal I/O around `package`, Node and cargo builds;
                       templates/ for `new`; MIT OR Apache-2.0
 crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
@@ -249,6 +252,16 @@ crates/import/        reading other browsers' profiles for the importer (ADR 004
                       cookies, mozlz4 sessions, prefs), whether the profile syncs
                       (sync.rs), removal of imported secrets; parsers pure and tested,
                       SQLite opened in memory, never copied
+crates/updater/       the root-owned updater of AppImage installs (ADR 0058), run through
+                      pkexec or a systemd timer, never linked into the browser:
+                      squashfs.rs (the image's reader, hostile input), appimage.rs (the
+                      file's parts, fixed names and modes), install.rs (staging, the
+                      exchange, files outside /opt, polkit policy, timer, uninstall),
+                      update.rs (manifest checks and floors, installs from a file or the
+                      network), source.rs (compiled-in key and URL; `test-source` for
+                      the container tests only), net.rs; tested in scratch directories;
+                      examples/test_releases.rs signs the container tests' releases;
+                      GPL-3.0-or-later
 crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF work):
   src/capabilities.rs one capability catalog for events and contributions, grades (pure,
                       tested)
@@ -330,8 +343,9 @@ packaging/            Linux install tree and packages (ADR 0056, packaging/READM
                       build in a Debian 12 container), stage.sh (the tree and its
                       tarball), deb/, rpm/, aur/ (each format built in its
                       distribution's container), linux/ and icons/ (desktop file,
-                      AppStream, icons), test/ (install, sandbox and uninstall tests
-                      in containers)
+                      AppStream, icons), appimage/ (the AppImage, ADR 0058), test/
+                      (install, sandbox and uninstall tests in containers; appimage.sh
+                      the AppImage's installer and updater)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
 results/              measurement runs: JSON plus a README per run
@@ -375,6 +389,7 @@ cargo run -p sealer --example tpm_check [-- --wrong-pin]   # manual: this machin
 cargo run -p sealer --example tpm_check -- --swtpm         # manual: two swtpm simulators
 target/debug/examples/cgroup_check                 # manual: a plugin host starts in its cgroup (build it with `cargo build -p host -p plugins --examples`; run from a delegated cgroup)
 packaging/build.sh && packaging/stage.sh --libcef <dir> --cef-dist <dir>   # Linux install tree; then packaging/{deb,rpm}/build.sh, packaging/test/run.sh <distro> (packaging/README.md)
+packaging/appimage/build.sh; packaging/test/appimage.sh <distro>   # the AppImage, and its installer and updater in a container (needs packaging/build.sh --test-updater)
 ```
 
 Building the workspace needs tpm2-tss (headers and `.pc` files; the Arch package has
@@ -941,6 +956,15 @@ let a human decide (for example a separate `style:` commit).
 - **cef-rs defaults are not CEF's defaults:** trait methods return `Default::default()`.
   `can_download` then cancels every download and `on_before_resource_load` returns
   `ReturnValue` 0, which is `CANCEL`. Return explicit values.
+- **The Chrome Web Store reaches Chromium's installer:** even with
+  `--disable-extensions`, Chromium gives pages of `https://chromewebstore.google.com`
+  `chrome.webstorePrivate` and `chrome.management`; with them "Add to Chrome" opens
+  Chromium's own install dialog and downloads the package before Chromium refuses it.
+  CEF's `on_context_created` runs before Chromium adds `window.chrome`, so
+  `security::web_store` defines it there with both fixed to `undefined` (Chromium then
+  logs "Failed to create API on Chrome object.", expected). The end-to-end check serves
+  a fixture at the store's address (`--host-resolver-rules`), which gets the real
+  bindings; if a CEF bump changes how they are added, it fails.
 - **Known CEF Alloy crashes:** `RequestContext::CloseAllConnections` while tabs are
   being discarded crashed the browser (SIGSEGV in an `AlloyBrowserHostImpl` cookie-flush
   callback); do not call it. FedCM shows a Chrome dialog Alloy lacks and crashed the

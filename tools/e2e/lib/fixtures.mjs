@@ -558,6 +558,19 @@ export async function startFixtures() {
         res.end(body ?? undefined);
         return;
       }
+      // The Chrome Web Store's address resolves here (lib/harness.mjs): a detail page
+      // whose first script, and an about:blank frame it adds, record which of
+      // Chromium's store bindings the page got (checks/security.mjs).
+      if (req.headers.host === "chromewebstore.google.com" && url.pathname.startsWith("/detail/")) {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(`<!doctype html><title>Store fixture</title><script>
+          const kinds = (w) => ({ webstorePrivate: typeof w.chrome?.webstorePrivate, management: typeof w.chrome?.management, runtime: typeof w.chrome?.runtime });
+          const frame = document.createElement("iframe");
+          document.documentElement.append(frame);
+          window.storeBindings = { page: kinds(window), frame: kinds(frame.contentWindow) };
+        </script><p>store fixture`);
+        return;
+      }
       const q = url.searchParams.get("q") ?? "";
       if (url.pathname === "/search") {
         res.writeHead(200, { "content-type": "text/html" });
