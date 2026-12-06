@@ -121,8 +121,6 @@ body {
   --scrollbar-thumb: rgba(255, 255, 255, 0.12);
   --scrollbar-thumb-card: rgba(255, 255, 255, 0.14);
   --grabber: rgba(255, 255, 255, 0.16);
-  --group-card: rgba(255, 255, 255, 0.07);
-  --group-card-hover: rgba(255, 255, 255, 0.1);
   /* Floating surfaces: the suggestions' frosted glass (the surface lightened, at the
      theme's opacity), its edges, and shadows. */
   --glass: color-mix(in srgb, color-mix(in srgb, var(--surface), #fff 9%) calc(var(--glass-opacity) * 100%), transparent);
@@ -204,8 +202,6 @@ body.light {
   --scrollbar-thumb: rgba(0, 0, 0, 0.16);
   --scrollbar-thumb-card: rgba(0, 0, 0, 0.16);
   --grabber: rgba(0, 0, 0, 0.16);
-  --group-card: color-mix(in srgb, var(--surface) 75%, transparent);
-  --group-card-hover: var(--surface);
   --glass: color-mix(in srgb, var(--surface) calc(var(--glass-opacity) * 100%), transparent);
   --glass-edge: rgba(0, 0, 0, 0.08);
   --edge-highlight: rgba(0, 0, 0, 0.04);

@@ -106,6 +106,13 @@ export const windowOpenOpensTab = check("window.open from a page opens a tab", a
   s.close();
   await waitFor("2 tabs", async () => (await uiState()).tabs.length === 2);
   await waitFor("popup title", async () => (await activeTitle()) === "Fixture One");
+  // By default the opener and its link form a group (groups.mjs checks where links
+  // go); the checks after this one expect tabs in no group.
+  const st = await uiState();
+  const group = st.tabs.find((t) => t.id === st.active)?.group;
+  if (group === null || st.tabs.some((t) => t.group !== group)) throw new Error("the tab and its opener are not in one group");
+  await command({ cmd: "ungroup", id: group });
+  await waitFor("no group", async () => (await uiState()).groups.length === 0);
 });
 
 export const popupWindows = check("window.open with a size opens a pop-up window, not a tab, that answers its opener", async () => {

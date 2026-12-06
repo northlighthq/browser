@@ -1,49 +1,90 @@
-/* Tab groups: one card per group, header and members. */
+/* Tab groups: a folder row for each group, its tabs indented under it along a guide in
+   the group's colour. */
 
-/* A group is drawn as one card: its header and its tabs share a neutral background a
-   step lighter than the sidebar, rounded at the ends. The group's colour is on its
-   folder icon only. */
-.group-header,
-.tab.in-group {
-  --card: var(--group-card);
-  background: var(--card);
-}
-
-body.light .group-header,
-body.light .tab.in-group {
-  --card: var(--group-card);
-}
-
+/* The folder row. It is as tall as a tab, so rows that make room during a drag move
+   by one row whichever they pass (drag.css). */
 .group-header {
   gap: 8px;
-  height: 30px;
   margin-top: 4px;
   padding-left: 8px;
-  border-radius: 8px 8px 0 0;
   color: var(--text-2);
   font-weight: 600;
   cursor: default;
+  outline: none;
+}
+
+.tabs > .group-header:first-child {
+  margin-top: 0;
+}
+
+.group-header:hover {
+  color: var(--text);
+}
+
+.group-header:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+
+/* The folder in the group's colour; while the pointer or the focus is on the row it
+   turns into the chevron that says what a click does. */
+.group-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.group-icon > span {
+  display: flex;
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--fast) ease,
+    transform 200ms var(--spring);
+}
+
+.group-folder,
+.group-glyph {
+  color: var(--tint);
+}
+
+.group-folder > span {
+  display: flex;
+  grid-area: 1 / 1;
+  transition: opacity var(--fast) ease;
+}
+
+.group-icon > .group-folder {
+  display: grid;
+}
+
+.group-header:not(.collapsed) .folder-closed,
+.group-header.collapsed .folder-open {
+  opacity: 0;
 }
 
 .group-header .chevron {
-  display: flex;
-  color: var(--text-3);
-  transition: transform 180ms var(--spring);
-}
-
-.group-header.collapsed:not(.joined) {
-  margin-bottom: 4px;
-  border-radius: 8px;
+  color: var(--text-2);
+  opacity: 0;
+  transform: rotate(0deg) scale(0.8);
 }
 
 .group-header.collapsed .chevron {
+  transform: rotate(-90deg) scale(0.8);
+}
+
+.group-header:is(:hover, :focus-visible) .chevron {
+  opacity: 1;
+  transform: rotate(0deg);
+}
+
+.group-header.collapsed:is(:hover, :focus-visible) .chevron {
   transform: rotate(-90deg);
 }
 
-.group-folder {
-  display: flex;
-  flex: none;
-  color: var(--text-2);
+.group-header:is(:hover, :focus-visible) :is(.group-folder, .group-glyph) {
+  opacity: 0;
+  transform: scale(0.8);
 }
 
 .group-header .title {
@@ -54,58 +95,131 @@ body.light .tab.in-group {
   text-overflow: ellipsis;
 }
 
-.group-count {
-  min-width: 18px;
-  padding: 1px 6px;
-  border-radius: 9px;
-  background: var(--fill-active);
-  color: var(--text-3);
-  font-size: calc(11px * var(--ui-scale));
-  text-align: center;
-  animation: badge-in 180ms var(--spring);
+/* The end of the row: the number of tabs while the group is collapsed, and a button
+   for a new tab in the group while the pointer is on the row. Both share one place, so
+   the title never moves. */
+.group-end-slot {
+  display: grid;
+  flex: none;
+  place-items: center end;
+  min-width: 24px;
 }
 
-/* Tabs dropped on a header join its group; a dragged group only passes it. */
+.group-end-slot > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--fast) ease,
+    transform 180ms var(--spring);
+}
+
+.group-count {
+  min-width: 18px;
+  margin-right: 3px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tint) 22%, transparent);
+  color: var(--text-2);
+  font-size: calc(11px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+
+.group-header:not(.collapsed) .group-count,
+.group-header:is(:hover, :focus-within) .group-count {
+  opacity: 0;
+  transform: scale(0.85);
+}
+
+.group-add {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.group-header:is(:hover, :focus-within) .group-add {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Dragged tabs over a folder row join its group; a dragged group only passes it. */
 body[data-drag="tab"] .group-header.drag-over {
-  background: var(--fill-active);
+  background: color-mix(in srgb, var(--tint) 18%, transparent);
 }
 
 /* A dragged group's image counts its tabs in the drag badge instead. */
-.drag-image .group-count {
+.drag-image :is(.group-count, .group-add) {
   display: none;
 }
 
-/* Grouped tabs sit inside the card; the shadow fills the gap between rows. */
+/* The group's tabs: indented under the folder, along a guide in its colour that runs
+   from the folder row to the group's last tab (across the gaps between rows). */
 .tab.in-group {
-  padding-left: 26px;
-  border-radius: 0;
-  box-shadow: 0 -2px 0 var(--card);
+  padding-left: 28px;
 }
 
-.tab.in-group:hover {
-  background: var(--group-card-hover);
-}
-
-body.light .tab.in-group:hover {
-  background: var(--group-card-hover);
+.tab.in-group::before {
+  position: absolute;
+  top: -2px;
+  bottom: 0;
+  left: 16px;
+  width: 2px;
+  background: color-mix(in srgb, var(--tint) 55%, transparent);
+  content: "";
 }
 
 .tab.in-group.group-end {
   margin-bottom: 4px;
-  border-radius: 0 0 8px 8px;
+}
+
+.tab.in-group.group-end::before {
+  bottom: 8px;
+  border-radius: 0 0 1px 1px;
+}
+
+/* A tab dragged out of the list or into a drag image leaves its guide behind. */
+:is(.drag-image, .pick-ghost).tab::before {
+  display: none;
+}
+
+/* Compact sidebar: the folder alone, with the count on its corner while collapsed, and
+   the guide along the rows' leading edge. */
+body.compact .group-header {
+  position: relative;
+  padding: 0;
+}
+
+body.compact .group-header :is(.title, .chevron, .group-add) {
+  display: none;
+}
+
+body.compact .group-header:is(:hover, :focus-visible) :is(.group-folder, .group-glyph) {
+  opacity: 1;
+  transform: none;
+}
+
+body.compact .group-end-slot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 0;
+}
+
+body.compact .group-count {
+  min-width: 14px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: calc(9px * var(--ui-scale));
+}
+
+body.compact .group-header.collapsed:is(:hover, :focus-within) .group-count {
+  opacity: 1;
+  transform: none;
 }
 
 body.compact .tab.in-group {
   padding: 0;
 }
 
-body.compact .group-header .title,
-body.compact .group-header .chevron {
-  display: none;
-}
-
-.group-glyph {
-  display: flex;
-  flex: none;
-  color: var(--text-2);
+body.compact .tab.in-group::before {
+  left: 0;
 }

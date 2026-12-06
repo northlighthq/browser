@@ -138,7 +138,7 @@ no grant needed. Limits are initial values.
 | `tabs_list { workspace? }`, `tab_get { tab }` | `tabs.read` | Fields beyond ids and state need `tabs.origins` or `tabs.urls` (redacted like events) |
 | `tab_open { url, workspace?, background }` | `tabs.write` | `http` and `https` only, checked like the address bar; 10 per minute; opens in the default session, never in a private session or a container |
 | `tab_close`, `tab_activate`, `tab_move`, `tab_pin`, `tab_mute` | `tabs.write` | 60 per minute; never on private tabs |
-| `workspaces_list`, `groups_list` | `workspaces.read` | |
+| `workspaces_list`, `groups_list` | `workspaces.read` | A group named after the site of one of its tabs (the name a group formed by a link gets) is listed as "Group" without `tabs.origins` or `tabs.urls` |
 | `workspace_create/rename/style`, `group_create/rename/recolour` | `workspaces.write` | 30 per minute |
 | `downloads_list` | `downloads.read` | Names, sizes, states, source origins; never paths |
 | `history_query { text?, limit }` | `history.read` | The session's history (`history.rs`), at most 100 rows per call |

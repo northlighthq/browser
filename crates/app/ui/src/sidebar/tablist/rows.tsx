@@ -6,7 +6,7 @@ import type { Group } from "../../bindings/Group";
 import type { UiTab } from "../../bindings/UiTab";
 import { send } from "../../app/bridge";
 import { editInline } from "../../app/editinline";
-import { ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, IncognitoIcon, MutedIcon, SpeakerIcon } from "../../components/icons";
+import { ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, IncognitoIcon, MutedIcon, PlusIcon, SpeakerIcon } from "../../components/icons";
 import { draggable, target } from "../../app/interact";
 import { closeTab, closing, ui } from "../../app/store";
 import {
@@ -45,7 +45,7 @@ function Tab(props: { tab: UiTab }) {
   const host = () => shownAddress(props.tab.url, false);
   const label = () => props.tab.title || host() || "New tab";
   const group = () => groupById(props.tab.group);
-  // The last tab of its group closes the group's card.
+  // The last tab of its group ends the group's guide.
   const groupEnd = () => {
     if (group() === undefined) return false;
     const list = items();
@@ -164,14 +164,24 @@ export function renameGroup(id: number) {
 
 function GroupHeader(props: { group: Group }) {
   const count = () => membersOf(props.group.id).length;
-  // A collapsed group still shows its active tab below the header; the card then
-  // continues into that row instead of ending at the header.
-  const joined = () => {
-    const list = items();
-    const next = list[list.indexOf(props.group) + 1];
-    return next !== undefined && !isGroup(next) && next.group === props.group.id;
+  const isPrivate = () => props.group.private !== null;
+  const setCollapsed = (collapsed: boolean) => {
+    if (collapsed !== props.group.collapsed) send({ cmd: "set_group_collapsed", id: props.group.id, collapsed });
   };
-  const toggle = () => send({ cmd: "set_group_collapsed", id: props.group.id, collapsed: !props.group.collapsed });
+  const toggle = () => setCollapsed(!props.group.collapsed);
+  const rename = () => renameGroup(props.group.id);
+  // The row is a button: Enter and Space open or close the folder, the arrows open
+  // (right) or close (left) it as in a tree, F2 renames it; the menu key opens its menu.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "Enter" || e.key === " ") toggle();
+    else if (e.key === "ArrowLeft") setCollapsed(true);
+    else if (e.key === "ArrowRight") setCollapsed(false);
+    else if (e.key === "F2") rename();
+    else return;
+    e.preventDefault();
+  };
+  const stop = (e: Event) => e.stopPropagation();
   return (
     <div
       ref={(el) => {
@@ -191,8 +201,7 @@ function GroupHeader(props: { group: Group }) {
       class="row group-header"
       classList={{
         collapsed: props.group.collapsed,
-        joined: joined(),
-        private: props.group.private !== null,
+        private: isPrivate(),
         landing: landing()?.group === props.group.id,
         "shift-up": shiftOf(props.group) === "up",
         "shift-down": shiftOf(props.group) === "down",
@@ -200,33 +209,58 @@ function GroupHeader(props: { group: Group }) {
       data-color={props.group.color}
       data-group={props.group.id}
       role="button"
+      tabindex="0"
       aria-expanded={!props.group.collapsed}
-      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}${props.group.private !== null ? ", one private session" : ""}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click to rename, drag to move`}
+      aria-label={`${props.group.name}, group of ${count()} tab${count() === 1 ? "" : "s"}${isPrivate() ? ", private" : ""}`}
+      title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}${isPrivate() ? ", one private session" : ""}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click or F2 to rename, drag to move`}
       onClick={toggle}
+      onKeyDown={onKeyDown}
       onDblClick={(e) => {
         e.stopPropagation();
-        renameGroup(props.group.id);
+        rename();
       }}
     >
-      <span class="chevron">
-        <ChevronDownIcon />
-      </span>
-      <Show
-        when={props.group.private !== null}
-        fallback={
-          <span class="group-folder">
-            <Show when={props.group.collapsed} fallback={<FolderOpenIcon />}>
-              <FolderIcon />
-            </Show>
+      <span class="group-icon" aria-hidden="true">
+        <Show
+          when={isPrivate()}
+          fallback={
+            <span class="group-folder">
+              <span class="folder-open">
+                <FolderOpenIcon />
+              </span>
+              <span class="folder-closed">
+                <FolderIcon />
+              </span>
+            </span>
+          }
+        >
+          <span class="group-glyph">
+            <IncognitoIcon />
           </span>
-        }
-      >
-        <span class="group-glyph" aria-label="Private group">
-          <IncognitoIcon />
+        </Show>
+        <span class="chevron">
+          <ChevronDownIcon />
         </span>
-      </Show>
-      <span class="title">
-        {props.group.name}
+      </span>
+      <span class="title">{props.group.name}</span>
+      <span class="group-end-slot">
+        <span class="group-count" aria-hidden="true">
+          {count()}
+        </span>
+        <button
+          class="icon small group-add"
+          title="New tab in this group"
+          aria-label={`New tab in ${props.group.name}`}
+          draggable="false"
+          onPointerDown={stop}
+          onDblClick={stop}
+          onClick={(e) => {
+            stop(e);
+            send({ cmd: "new_tab_in_group", group: props.group.id });
+          }}
+        >
+          <PlusIcon />
+        </button>
       </span>
     </div>
   );

@@ -56,6 +56,34 @@ wrap_request_handler! {
             i32::from(cancel)
         }
 
+        // Called on the UI thread when a link is to open somewhere other than its frame
+        // without a pop-up: Ctrl+click, middle click and Shift+click on a link. CEF's
+        // default (0) loads it in the opener's own tab instead. Blink does not block
+        // these without a click (Chrome's pop-up blocker does, above the content
+        // layer), so a page's script clicking its own links with a modifier would open
+        // tabs at will: without a user gesture nothing opens.
+        fn on_open_urlfrom_tab(
+            &self,
+            browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            target_url: Option<&CefString>,
+            target_disposition: WindowOpenDisposition,
+            user_gesture: i32,
+        ) -> i32 {
+            let Some(show) = link_disposition(target_disposition) else {
+                return 0;
+            };
+            if user_gesture == 0 {
+                eprintln!("warning: blocked a page's link to a new tab opened without a click");
+                return 1;
+            }
+            let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            if !url.is_empty() {
+                open_from(browser.as_deref(), url, show);
+            }
+            1
+        }
+
         // Called on the UI thread when the renderer of a tab's page ends without the
         // browser asking. CEF then keeps the dead page's last frame on screen.
         fn on_render_process_terminated(

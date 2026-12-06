@@ -960,6 +960,8 @@ pub fn item_of_native(command_id: i32) -> Option<u32> {
 #[derive(Debug, Clone, Copy)]
 enum Generator {
     MoveToWorkspace,
+    /// The group's workspace for each other workspace (`GroupMoveToWorkspace`).
+    MoveGroupToWorkspace,
     /// A new tab in each container (`TabNewInContainer`).
     NewTabInContainer,
     /// The link in each container (`LinkOpenInContainerTab`).
@@ -1206,8 +1208,10 @@ const ENTRIES: &[Entry] = &[
     item(C::Group, 0, A::GroupNewTab, "New private tab in group").when("group.private").icon(I::Private),
     item(C::Group, 0, A::GroupRename, "Rename group…").icon(I::Edit),
     submenu(C::Group, 0, "Color", Generator::GroupColors),
+    submenu(C::Group, 1, "Move to workspace", Generator::MoveGroupToWorkspace).when("workspaces.others").icon(I::Workspace),
+    item(C::Group, 1, A::GroupMoveToNewWindow, "Move to new window").when("window.more_tabs").icon(I::Window),
     item(C::Group, 1, A::GroupUngroup, "Ungroup").icon(I::Group),
-    item(C::Group, 1, A::GroupClose, "Close group").icon(I::Close),
+    item(C::Group, 2, A::GroupClose, "Close group").icon(I::Close),
     // Workspaces.
     item(C::Workspace, 0, A::WorkspaceSwitch, "Switch to workspace").when("!workspace.active").icon(I::Workspace),
     item(C::Workspace, 0, A::WorkspaceRename, "Rename workspace…").icon(I::Edit),
@@ -1473,13 +1477,17 @@ impl Assembler<'_> {
                     zoom_in: shown(Bound::ZoomIn),
                 });
             }
-            Generator::MoveToWorkspace => {
+            Generator::MoveToWorkspace | Generator::MoveGroupToWorkspace => {
+                let action = match generator {
+                    Generator::MoveGroupToWorkspace => A::GroupMoveToWorkspace,
+                    _ => A::TabMoveToWorkspace,
+                };
                 for w in &data.workspaces {
                     let label = w.name.clone();
                     let param = Param::Workspace(w.id);
                     self.push(
                         out,
-                        A::TabMoveToWorkspace,
+                        action,
                         param,
                         label,
                         None,

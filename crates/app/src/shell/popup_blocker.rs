@@ -83,24 +83,17 @@ fn blocked(popup: contents::BlockedPopup) {
     }
 }
 
-/// Opens blocked pop-up `popup` of tab `tab` in a new tab of the same session and
-/// group, after the tab's own (from a task, as for any pop-up). Only an http(s)
+/// Opens blocked pop-up `popup` of tab `tab` as a link of the tab (see `link_tab`; from
+/// a task, as for any pop-up). Only an http(s)
 /// address is opened: a blank, `javascript:`, `data:` or `blob:` pop-up is the
 /// opener's to fill or run, and means nothing in a tab of its own (the prompt says so).
 pub(super) fn open_blocked_popup(tab: TabId, popup: contents::BlockedPopup) {
-    let Some(w) = with_shell(|s| s.window_of_tab(tab)) else {
-        return;
-    };
     if opened_host(&popup.url).is_none() {
         let scheme = popup.url.split_once(':').map_or("", |(scheme, _)| scheme);
         eprintln!("warning: not opening a blocked pop-up to a {scheme}: address in a tab");
         return;
     }
-    let Some((session, group)) = with_shell(|s| s.entries.get(&tab).map(|e| (e.session, e.group)))
-    else {
-        return;
-    };
-    open_in_session(w, popup.url, session, group);
+    open_link(tab, popup.url, true);
 }
 
 /// The host (and port) an http(s) pop-up address goes to; `None` for any other.

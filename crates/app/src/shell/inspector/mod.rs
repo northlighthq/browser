@@ -334,7 +334,7 @@ wrap_life_span_handler! {
                     .and_then(|e| e.browser.clone())
             });
             match inspected {
-                Some(inspected) if is_web(&url) => open_from(Some(&inspected), url),
+                Some(inspected) if is_web(&url) => open_from(Some(&inspected), url, true),
                 _ => eprintln!("warning: blocked a window opened by DevTools"),
             }
             1

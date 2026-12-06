@@ -72,6 +72,8 @@ pub(super) struct Shell {
     pub(super) sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
     pub(super) new_tab_position: NewTabPosition,
+    /// Where links opened from a tab go (see `spaces::link_landing`).
+    pub(super) link_tabs: LinkTabs,
     /// Whether the address takes its tints under the pointer (see `settings`).
     pub(super) address_colours: bool,
     /// The browser's own layout (`theme::builtin::default_layout`), read when the
@@ -437,6 +439,9 @@ pub(super) struct TabEntry {
     pub(super) workspace: WorkspaceId,
     /// Group the tab belongs to, always one of its workspace.
     pub(super) group: Option<GroupId>,
+    /// The tab it was opened from as a link, so links opened one after another from the
+    /// same tab keep their order (see `spaces::link_landing`).
+    pub(super) opener: Option<TabId>,
     /// The user typed into an editable field since the page last navigated.
     pub(super) user_input: bool,
     /// The last characters typed into the page's editable fields, compared with saved
@@ -486,6 +491,7 @@ impl TabEntry {
             zoom: 0.0,
             workspace: 0,
             group: None,
+            opener: None,
             user_input: false,
             typed: Default::default(),
             lock_probe: None,
