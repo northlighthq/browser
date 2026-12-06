@@ -11,7 +11,9 @@
 // other: the fixture is granted nothing when the first one starts, the first grants
 // tabs.read (a new tab wakes it), the second notify, the fourth revokes notify and the
 // last revokes tabs.read and closes the tabs they opened. The settings check puts the
-// greeting back and closes the settings. Linux only (plugin hosts).
+// greeting back and closes the settings. A check waits until the browser's state shows
+// the grants it starts from and the one it changed, and a failure lists every grant
+// change the fixture had. Linux only (plugin hosts).
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -67,15 +69,41 @@ async function openTab(path) {
 }
 
 const pluginEntry = async () => (await uiState()).plugins.find((p) => p.id === ID);
+/** The capabilities the fixture holds, as the browser's state shows them. */
+const granted = async () => (await pluginEntry()).grants.filter((g) => g.granted).map((g) => g.capability).sort();
+/**
+ * Waits until the fixture holds exactly `list`: a request is judged by the grants of the
+ * moment it arrives, so each check starts from the grants it expects.
+ */
+const holding = (list) => waitFor(`the fixture holding ${list.join(", ") || "nothing"}`, async () => {
+  const now = await granted();
+  if (JSON.stringify(now) !== JSON.stringify([...list].sort())) throw new Error(`it holds [${now}]`);
+  return true;
+});
+/** Every grant change the browser reported for the fixture, in order. */
+const grantLog = () => stderr.split("\n")
+  .filter((l) => l.startsWith(`plugin ${ID}: granted `) || l.startsWith(`plugin ${ID}: revoked `))
+  .map((l) => l.slice(`plugin ${ID}: `.length));
+/** `fn`, whose failure also says every grant change the fixture had until then. */
+const withGrantLog = (fn) => async () => {
+  try {
+    await fn();
+  } catch (e) {
+    e.message += `\n      grant changes so far: ${grantLog().join(", ") || "none"}`;
+    throw e;
+  }
+};
 const settingValue = async (key) => JSON.parse((await pluginEntry()).settings.find((s) => s.key === key).value);
 const keptFile = (name) => join(profile, "plugins", ID, name);
 const kept = (name) => (existsSync(keptFile(name)) ? JSON.parse(readFileSync(keptFile(name), "utf8")) : null);
 
-export const answeredByGrant = check("a plugin's requests are answered by its grants: notify is refused without one", async () => {
+export const answeredByGrant = check("a plugin's requests are answered by its grants: notify is refused without one", withGrantLog(async () => {
   await waitFor("the request fixture loaded unpacked", async () => stderr.includes(`plugin ${ID}: loaded unpacked from`), 15000);
   if ((await pluginEntry())?.storage !== "local") throw new Error(`storage: ${JSON.stringify(await pluginEntry())}`);
+  await holding([]);
   const mark = stderr.length;
   await ok({ cmd: "plugin_grant", plugin: ID, capability: "tabs.read", granted: true });
+  await holding(["tabs.read"]);
   await openTab("/echo?plugin-requests");
   const timer = await replyTo("timer_set", mark);
   if (!timer.result.ok) throw new Error(`timer_set: ${JSON.stringify(timer)}`);
@@ -93,14 +121,16 @@ export const answeredByGrant = check("a plugin's requests are answered by its gr
   if (!set.result.ok) throw new Error(`storage_set: ${JSON.stringify(set)}`);
   // A local store is kept in the profile, 2 s after the change.
   await waitFor("store.json written", () => kept("store.json")?.entries?.some(([key, value]) => key === "seen" && value === true), 10000);
-});
+}));
 
-export const notifyAttributed = check("a granted plugin's notice is shown with the plugin's name", async () => {
+export const notifyAttributed = check("a granted plugin's notice is shown with the plugin's name", withGrantLog(async () => {
   // Any delivery after the grant (an event of the tab the check before opened) makes the
   // fixture send a notice, which takes the one-per-10-s window; the new tab's own notice
   // is then refused 429. The first notice the grant let through is the one to check.
   const mark = stderr.length;
+  await holding(["tabs.read"]);
   await ok({ cmd: "plugin_grant", plugin: ID, capability: "notify", granted: true });
+  await holding(["notify", "tabs.read"]);
   await openTab("/echo?plugin-notify");
   const notify = await replyTo("notify", mark, (r) => r.result.ok || r.result.err?.code !== 403);
   if (!notify.result.ok) throw new Error(`notify with the grant: ${JSON.stringify(notify)}`);
@@ -118,7 +148,7 @@ export const notifyAttributed = check("a granted plugin's notice is shown with t
   await ok({ cmd: "plugin_notice", id: notice.id, command: null });
   await waitFor("the notice dismissed", async () => !(await uiState()).pluginNotices.length
     && !(await ui.eval(`!!document.querySelector(".plugin-notice-sheet")`)));
-});
+}));
 
 export const settingsCategory = check("a plugin's settings category renders, refuses an invalid value and changes its config", async () => {
   await ok({ cmd: "set_settings_open", open: true });
@@ -160,8 +190,10 @@ export const settingsCategory = check("a plugin's settings category renders, ref
   await waitFor("settings closed", async () => !(await uiState()).settingsOpen);
 });
 
-export const revokedForbidden = check("revoking a grant turns the plugin's next request into 403", async () => {
+export const revokedForbidden = check("revoking a grant turns the plugin's next request into 403", withGrantLog(async () => {
   await ok({ cmd: "plugin_grant", plugin: ID, capability: "notify", granted: false });
+  // tabs.read stays, so the new tab below wakes the fixture.
+  await holding(["tabs.read"]);
   // Notices the settings check's deliveries caused.
   for (const n of (await uiState()).pluginNotices) await ok({ cmd: "plugin_notice", id: n.id, command: null });
   const mark = stderr.length;
@@ -169,7 +201,7 @@ export const revokedForbidden = check("revoking a grant turns the plugin's next 
   const notify = await replyTo("notify", mark);
   if (notify.result.err?.code !== 403) throw new Error(`notify after revoking: ${JSON.stringify(notify)}`);
   if ((await uiState()).pluginNotices.length) throw new Error("a notice after revoking");
-});
+}));
 
 export const timerOutlivesHost = check("a plugin's timer wakes it in a new host, and its store outlives the old one", async () => {
   await ok({ cmd: "plugin_grant", plugin: ID, capability: "tabs.read", granted: false });
