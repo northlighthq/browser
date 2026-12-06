@@ -55,17 +55,23 @@ pub fn base(id: &str, version: &str) -> Value {
 /// `value` with `capabilities` set to these lists, and what some of them need to be
 /// listed: the scopes of `automation`, `page.rules` and `page.redirect`, a filter list
 /// for `shield.lists`, a rule file for `page.rules`, a content script's style sheet
-/// for `page.styles`, a content script's script for `page.scripts`, and `page.rules`
-/// (in the same list) for `page.redirect`.
+/// for `page.styles`, a content script's script for `page.scripts`, one for the page's
+/// own world and `page.scripts` (in the same list) for `page.scripts.main`, and
+/// `page.rules` (in the same list) for `page.redirect`.
 pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str]) -> Value {
     let listed = |name: &str| required.contains(&name) || optional.contains(&name);
     let mut required = required.to_vec();
     let mut optional = optional.to_vec();
-    if listed("page.redirect") && !listed("page.rules") {
-        if required.contains(&"page.redirect") {
-            required.push("page.rules");
-        } else {
-            optional.push("page.rules");
+    for (needing, needed) in [
+        ("page.redirect", "page.rules"),
+        ("page.scripts.main", "page.scripts"),
+    ] {
+        if listed(needing) && !listed(needed) {
+            if required.contains(&needing) {
+                required.push(needed);
+            } else {
+                optional.push(needed);
+            }
         }
     }
     value["capabilities"] = json!({ "required": required, "optional": optional });
@@ -97,9 +103,14 @@ pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str])
             { "matches": ["https://*.news.example/*", "https://mail.example/*"], "css": ["dark.css"] }
         ));
     }
-    if listed("page.scripts") {
+    if listed("page.scripts") || listed("page.scripts.main") {
         content_scripts.push(json!(
             { "matches": ["https://mail.example/*"], "js": ["translate.js"] }
+        ));
+    }
+    if listed("page.scripts.main") {
+        content_scripts.push(json!(
+            { "matches": ["https://mail.example/*"], "js": ["hook.js"], "world": "MAIN" }
         ));
     }
     if !content_scripts.is_empty() {

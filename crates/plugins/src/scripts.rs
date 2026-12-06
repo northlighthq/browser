@@ -76,6 +76,22 @@ pub fn check_script(bytes: &[u8]) -> Result<String, String> {
 /// The source registered in a plugin's world: the prologue with `sets` (the plugin's
 /// entries for this world) as data, and `binding` as the name of the world's binding.
 pub fn world_source(sets: &[&ScriptSet], binding: &str) -> String {
+    fill(ISOLATED, sets, json!(binding))
+}
+
+/// The source registered in the page's own world for a plugin's `world: "MAIN"`
+/// entries: the same check, then each file compiled as the body of a function while
+/// the registered script first runs, and called at its timing. The page's
+/// Content-Security-Policy refuses `eval` in its own world once the document runs,
+/// but not during that first run (ADR 0035, "Main-world scripts"), and a file that
+/// closes the function early only runs sooner, still behind the check. The page's
+/// world gets no binding and no `nl`: the page could call them as well as the plugin.
+pub fn main_world_source(sets: &[&ScriptSet]) -> String {
+    fill(MAIN, sets, Value::Null)
+}
+
+/// `template` with the matcher and the entries of `sets` as data.
+fn fill(template: &str, sets: &[&ScriptSet], binding: Value) -> String {
     let parts = |patterns: &[MatchPattern]| -> Value {
         patterns
             .iter()
@@ -102,20 +118,19 @@ pub fn world_source(sets: &[&ScriptSet], binding: &str) -> String {
         })
         .collect();
     let data = json!({ "b": binding, "e": entries });
-    PROLOGUE.replacen("__DATA__", &data.to_string(), 1)
+    // The matcher goes in first: the data holds plugin code, which may contain the
+    // placeholders' names.
+    template
+        .replacen("__MATCHER__", MATCHER, 1)
+        .replacen("__DATA__", &data.to_string(), 1)
 }
 
-/// The prologue; `__DATA__` is replaced by a JSON object, which is a JavaScript
-/// expression. The matcher mirrors `MatchPattern::matches`: scheme `http` or `https`,
-/// the host without a trailing dot, the path with the query, `*` matching any run.
+/// The check both prologues share; it returns from the prologue unless an entry runs
+/// here, and leaves `chosen` (those entries) and `at` (runs a function at an entry's
+/// timing). The matcher mirrors `MatchPattern::matches`: scheme `http` or `https`, the
+/// host without a trailing dot, the path with the query, `*` matching any run.
 /// Documents of other schemes (`about:blank`, `srcdoc`, `data:`) never match.
-const PROLOGUE: &str = r#"(() => {
-  "use strict";
-  const data = __DATA__;
-  const send = globalThis[data.b];
-  try { delete globalThis[data.b]; } catch (_) {}
-  if (typeof send !== "function") return;
-  let url;
+const MATCHER: &str = r#"  let url;
   try { url = new URL(location.href); } catch (_) { return; }
   const scheme = url.protocol.slice(0, -1);
   if (scheme !== "http" && scheme !== "https") return;
@@ -140,7 +155,28 @@ const PROLOGUE: &str = r#"(() => {
   const top = window === window.top;
   const chosen = data.e.filter((e) => (top || e.f) && e.m.some(matches) && !e.x.some(matches));
   if (chosen.length === 0) return;
-  const listeners = [];
+  const at = (timing, go) => {
+    if (timing === "document_start") go();
+    else if (timing === "document_end") {
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go, { once: true });
+      else go();
+    } else {
+      const idle = () => setTimeout(go, 0);
+      if (document.readyState === "complete") idle();
+      else addEventListener("load", idle, { once: true });
+    }
+  };
+"#;
+
+/// The prologue of a plugin's isolated world; `__DATA__` is replaced by a JSON object,
+/// which is a JavaScript expression, and `__MATCHER__` by [`MATCHER`].
+const ISOLATED: &str = r#"(() => {
+  "use strict";
+  const data = __DATA__;
+  const send = globalThis[data.b];
+  try { delete globalThis[data.b]; } catch (_) {}
+  if (typeof send !== "function") return;
+__MATCHER__  const listeners = [];
   const nl = Object.freeze({
     post(message) { send(String(message)); },
     onMessage(listener) { if (typeof listener === "function") listeners.push(listener); },
@@ -154,17 +190,27 @@ const PROLOGUE: &str = r#"(() => {
     },
   });
   const run = (code) => { try { (0, eval)(code); } catch (error) { console.error(error); } };
+  for (const e of chosen) at(e.r, () => e.c.forEach(run));
+})();
+"#;
+
+/// The prologue of a plugin's scripts in the page's own world, filled like
+/// [`ISOLATED`]. Each file is compiled now, while `eval` is allowed, as a function
+/// body: a newline before the closing brace keeps a last line comment from hiding it.
+const MAIN: &str = r#"(() => {
+  "use strict";
+  const data = __DATA__;
+__MATCHER__  const compile = (code) => {
+    try { return (0, eval)("(function () {\n" + code + "\n})"); }
+    catch (error) { console.error(error); return null; }
+  };
+  const call = (f) => {
+    if (typeof f !== "function") return;
+    try { f.call(globalThis); } catch (error) { console.error(error); }
+  };
   for (const e of chosen) {
-    const go = () => e.c.forEach(run);
-    if (e.r === "document_start") go();
-    else if (e.r === "document_end") {
-      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go, { once: true });
-      else go();
-    } else {
-      const idle = () => setTimeout(go, 0);
-      if (document.readyState === "complete") idle();
-      else addEventListener("load", idle, { once: true });
-    }
+    const compiled = e.c.map(compile);
+    at(e.r, () => compiled.forEach(call));
   }
 })();
 "#;
@@ -340,7 +386,11 @@ impl Tracker {
         if params["name"] != world.binding.as_str() {
             return Step::Dropped("a binding call by another name than its world's");
         }
-        if !world.sets.iter().any(|s| s.reaches_origin(&context.origin)) {
+        if !world
+            .sets
+            .iter()
+            .any(|s| s.world == World::Isolated && s.reaches_origin(&context.origin))
+        {
             return Step::Dropped("a message from a document outside its scripts' patterns");
         }
         let Some(data) = params["payload"].as_str() else {
@@ -383,12 +433,20 @@ impl Tracker {
             .map(|((session, id), _)| (session.as_str(), *id))
     }
 
-    /// The plugins whose worlds exist in a document of origin `origin` in the tab.
+    /// The plugins whose worlds exist in a document of origin `origin` in the tab, and
+    /// those with scripts for the page's own world whose patterns reach the origin
+    /// (the browser does not follow those scripts' contexts, which are the page's).
     pub fn plugins_at(&self, origin: &str) -> BTreeSet<&str> {
+        let main = self.worlds.iter().filter(|w| {
+            w.sets
+                .iter()
+                .any(|s| s.world == World::Main && s.reaches_origin(origin))
+        });
         self.contexts
             .values()
             .filter(|c| c.origin == origin)
             .map(|c| c.plugin.as_str())
+            .chain(main.map(|w| w.plugin.as_str()))
             .collect()
     }
 }
@@ -441,19 +499,31 @@ pub fn allowed(method: &str) -> bool {
 pub fn setup_messages(worlds: &[WorldSpec], frame: bool) -> Vec<(&'static str, Value)> {
     let mut out = vec![("Page.enable", json!({})), ("Runtime.enable", json!({}))];
     for world in worlds {
-        let sets: Vec<&ScriptSet> = world.sets.iter().collect();
-        out.push((
-            "Runtime.addBinding",
-            json!({ "name": world.binding, "executionContextName": world.world }),
-        ));
-        out.push((
-            "Page.addScriptToEvaluateOnNewDocument",
-            json!({
-                "source": world_source(&sets, &world.binding),
-                "worldName": world.world,
-                "runImmediately": true,
-            }),
-        ));
+        let (isolated, main): (Vec<&ScriptSet>, Vec<&ScriptSet>) =
+            world.sets.iter().partition(|s| s.world == World::Isolated);
+        if !isolated.is_empty() {
+            out.push((
+                "Runtime.addBinding",
+                json!({ "name": world.binding, "executionContextName": world.world }),
+            ));
+            out.push((
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({
+                    "source": world_source(&isolated, &world.binding),
+                    "worldName": world.world,
+                    "runImmediately": true,
+                }),
+            ));
+        }
+        // Not run in documents that exist already: there the page's scripts ran first
+        // and could have changed what the prologue's check relies on (`URL`, string
+        // and array methods). Such documents get them from their next load.
+        if !main.is_empty() {
+            out.push((
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({ "source": main_world_source(&main) }),
+            ));
+        }
     }
     out.push((
         "Target.setAutoAttach",

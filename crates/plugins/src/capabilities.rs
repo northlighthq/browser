@@ -65,6 +65,11 @@ pub enum Capability {
     /// to its logic only through the browser (ADR 0035, tier 3).
     #[serde(rename = "page.scripts")]
     PageScripts,
+    /// Its content scripts marked `world: "MAIN"` run in the pages' own world, where
+    /// the pages see them and can change what they do; asked on a sheet of its own
+    /// whatever sites they reach, beside `page.scripts` (ADR 0035, "Main-world scripts").
+    #[serde(rename = "page.scripts.main")]
+    PageScriptsMain,
     /// The origin (scheme, host, port) of tabs and navigations.
     #[serde(rename = "tabs.origins")]
     TabsOrigins,
@@ -117,7 +122,7 @@ pub enum Grade {
 
 impl Capability {
     /// The whole catalog, so that rules over capabilities can be checked for each.
-    pub const ALL: [Capability; 25] = [
+    pub const ALL: [Capability; 26] = [
         Capability::BrowserEvents,
         Capability::Notify,
         Capability::ClipboardWrite,
@@ -140,6 +145,7 @@ impl Capability {
         Capability::PageRedirect,
         Capability::PageRead,
         Capability::PageScripts,
+        Capability::PageScriptsMain,
         Capability::ClipboardRead,
         Capability::Automation,
         Capability::CredentialsFill,
@@ -167,19 +173,21 @@ impl Capability {
             | Capability::ShieldRead
             | Capability::UiHtml
             | Capability::PageRedirect => Grade::High,
-            Capability::PageRead | Capability::PageScripts | Capability::ClipboardRead => {
-                Grade::Critical
-            }
+            Capability::PageRead
+            | Capability::PageScripts
+            | Capability::PageScriptsMain
+            | Capability::ClipboardRead => Grade::Critical,
             Capability::Automation | Capability::CredentialsFill => Grade::Sensitive,
         }
     }
 
     /// Whether a plugin whose manifest lists it runs in a plugin host of its own: every
-    /// sensitive capability, and `page.scripts`, whose logic takes messages written by
-    /// pages on every site its patterns name, the most hostile input a plugin gets
-    /// (ADR 0035, "Placement").
+    /// sensitive capability, and `page.scripts` (with `page.scripts.main`, which never
+    /// comes without it), whose logic takes messages written by pages on every site its
+    /// patterns name, the most hostile input a plugin gets (ADR 0035, "Placement").
     pub fn runs_alone(self) -> bool {
-        self.grade() == Grade::Sensitive || self == Capability::PageScripts
+        self.grade() == Grade::Sensitive
+            || matches!(self, Capability::PageScripts | Capability::PageScriptsMain)
     }
 
     /// The name users and plugin manifests know it by, as it is serialized.
@@ -207,6 +215,7 @@ impl Capability {
             Capability::PageRedirect => "page.redirect",
             Capability::PageRead => "page.read",
             Capability::PageScripts => "page.scripts",
+            Capability::PageScriptsMain => "page.scripts.main",
             Capability::ClipboardRead => "clipboard.read",
             Capability::Automation => "automation",
             Capability::CredentialsFill => "credentials.fill",

@@ -188,6 +188,16 @@ fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -
             ),
             "Its scripts can send what they read anywhere the pages themselves could.".to_string(),
         ),
+        Some(Capability::PageScriptsMain) => (
+            format!("Let {plugin} run scripts inside the pages' own code?"),
+            format!(
+                "{plugin}'s scripts marked for the page's own world will run as part of the \
+                 pages its install card lists, and can do anything those pages can"
+            ),
+            "Those pages can see these scripts and change what they do, and the scripts \
+             can act as the pages, including with what you type there."
+                .to_string(),
+        ),
         Some(Capability::CredentialsFill) => (
             format!("Let {plugin} sign you in with your saved passwords?"),
             "Ask the browser to sign you in with your saved passwords. It never sees the \
@@ -261,6 +271,10 @@ pub fn text(capability: Capability) -> &'static str {
             "Run its scripts on the pages listed; they can read and change what you see \
              there, including what you type"
         }
+        Capability::PageScriptsMain => {
+            "Run some of its scripts inside the pages' own code on the pages listed, where \
+             the pages can see and change them"
+        }
         Capability::ClipboardRead => "Read the clipboard when you click its controls",
         Capability::Automation => "Control your browser as an agent on the sites it lists",
         Capability::CredentialsFill => "Sign you in with your saved passwords, without seeing them",
@@ -277,7 +291,9 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
         Capability::DownloadsRead => Some("your downloads"),
         Capability::ShieldRead => Some("what was blocked on your pages"),
         Capability::PageRead => Some("the pages you use it on"),
-        Capability::PageScripts => Some("what you see on the pages its scripts run on"),
+        Capability::PageScripts | Capability::PageScriptsMain => {
+            Some("what you see on the pages its scripts run on")
+        }
         Capability::ClipboardRead => Some("your clipboard"),
         Capability::Automation => Some("the pages it acts on"),
         Capability::BrowserEvents
@@ -463,12 +479,17 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                 }
                 // `page.scripts` has a sentence of its own, below.
                 if capability.grade() >= Grade::High
-                    && capability != Capability::PageScripts
+                    && !matches!(
+                        capability,
+                        Capability::PageScripts | Capability::PageScriptsMain
+                    )
                     && let Some(what) = reads(capability)
                 {
                     readers.push(what);
                 }
+                // Scripts in the pages' own world are always asked on a sheet.
                 let sensitive = capability.grade() == Grade::Sensitive
+                    || capability == Capability::PageScriptsMain
                     || (capability == Capability::PageScripts && scripts_reach_all_sites);
                 if sensitive && required {
                     holds.push(HoldItem::Capability {
@@ -498,6 +519,13 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                             .filter(|c| !c.css.is_empty()),
                     ),
                     (Capability::PageScripts, None) => script_patterns.clone(),
+                    (Capability::PageScriptsMain, None) => patterns_text(
+                        manifest
+                            .contributes
+                            .content_scripts
+                            .iter()
+                            .filter(|c| c.world == package::manifest::World::Main),
+                    ),
                     _ => Vec::new(),
                 };
                 (

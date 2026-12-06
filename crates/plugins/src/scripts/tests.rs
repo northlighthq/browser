@@ -143,10 +143,13 @@ fn the_prologue_matches_addresses_exactly_as_match_patterns_do() {
     let mut expected = Vec::new();
     for pattern in patterns {
         let s = set(&[pattern], &[], true, &[COUNTER]);
-        let source = world_source(&[&s], BINDING);
-        for url in urls {
-            cases.push((source.clone(), url, true));
-            expected.push((pattern, url, s.matches[0].matches(url)));
+        let main = in_main(set(&[pattern], &[], true, &[MAIN_COUNTER]));
+        // The page's own world shares the matcher.
+        for source in [world_source(&[&s], BINDING), main_world_source(&[&main])] {
+            for url in urls {
+                cases.push((source.clone(), url, true));
+                expected.push((pattern, url, s.matches[0].matches(url)));
+            }
         }
     }
     let outcomes = run(&cases);
@@ -183,18 +186,23 @@ fn exclusions_and_frames_decide_as_the_entry_says() {
     assert_eq!(outcomes[0].ran, 1);
 }
 
+/// Code written to close the prologue's function or comment, or the function a
+/// main-world file is compiled into, and run outside the check.
+const HOSTILE: [&str; 9] = [
+    r#"})(); globalThis.escaped = 1; (() => {"#,
+    r#"})(); globalThis.escaped = 1; (function () {"#,
+    "\n}); globalThis.escaped = 1; (function () {",
+    r#"`; globalThis.escaped = 1; `"#,
+    "*/ globalThis.escaped = 1; /*",
+    "\"]}; globalThis.escaped = 1; ({\"",
+    "</script><script>globalThis.escaped = 1</script>",
+    "\u{2028}globalThis.escaped = 1;\u{2029}",
+    "\\\"; globalThis.escaped = 1; //",
+];
+
 #[test]
 fn plugin_code_cannot_escape_the_check() {
-    // Code written to close the prologue's function or comment and run outside it.
-    let hostile = [
-        r#"})(); globalThis.escaped = 1; (() => {"#,
-        r#"`; globalThis.escaped = 1; `"#,
-        "*/ globalThis.escaped = 1; /*",
-        "\"]}; globalThis.escaped = 1; ({\"",
-        "</script><script>globalThis.escaped = 1</script>",
-        "\u{2028}globalThis.escaped = 1;\u{2029}",
-        "\\\"; globalThis.escaped = 1; //",
-    ];
+    let hostile = HOSTILE;
     for code in hostile {
         let s = set(&["https://example.org/*"], &[], true, &[code]);
         let outcomes = run(&[(
@@ -215,6 +223,44 @@ fn plugin_code_cannot_escape_the_check() {
     );
     let outcomes = run(&[(world_source(&[&s], BINDING), "https://example.org/", true)]);
     assert_eq!(outcomes[0].ran, 1);
+}
+
+/// Plugin code for the page's own world, which has no `nl`.
+const MAIN_COUNTER: &str = "globalThis.ran = (globalThis.ran || 0) + 1;";
+
+fn in_main(mut s: ScriptSet) -> ScriptSet {
+    s.world = World::Main;
+    s
+}
+
+#[test]
+fn main_world_code_cannot_escape_the_check_and_gets_no_way_to_the_plugin() {
+    for code in HOSTILE {
+        let s = in_main(set(&["https://example.org/*"], &[], true, &[code]));
+        let outcomes = run(&[(main_world_source(&[&s]), "https://elsewhere.example/", true)]);
+        assert!(!outcomes[0].escaped, "{code:?}");
+        assert_eq!(outcomes[0].ran, 0, "{code:?}");
+    }
+    // Where it runs, it sees no `nl` and no dispatch function (the probe adds 100
+    // only then); a broken file stops only itself, the files run once each, and a
+    // last line comment does not hide the end of its function.
+    let probe = r#"if (typeof nl === "undefined" && typeof __nlDispatch === "undefined") {
+  globalThis.ran = (globalThis.ran || 0) + 100;
+}"#;
+    let s = in_main(set(
+        &["https://example.org/*"],
+        &[],
+        true,
+        &[
+            "}{",
+            probe,
+            MAIN_COUNTER,
+            "globalThis.ran += 1; // a last comment",
+        ],
+    ));
+    let outcomes = run(&[(main_world_source(&[&s]), "https://example.org/", true)]);
+    assert_eq!(outcomes[0].ran, 102);
+    assert!(outcomes[0].posted.is_empty() && outcomes[0].received.is_empty());
 }
 
 #[test]
@@ -544,4 +590,81 @@ fn sessions_send_only_allowed_methods_in_order() {
     ] {
         assert!(!allowed(method), "{method}");
     }
+}
+
+#[test]
+fn main_world_entries_get_a_script_of_their_own_and_count_where_their_patterns_reach() {
+    let spec = |plugin: &str, n: &str, sets: Vec<ScriptSet>| WorldSpec {
+        plugin: plugin.to_string(),
+        world: format!("nl_{n}_w"),
+        binding: format!("__nl_{n}"),
+        sets,
+    };
+    let worlds = vec![
+        spec(
+            "org.example.a",
+            "a",
+            vec![
+                set(&["https://mail.example/*"], &[], true, &["1"]),
+                in_main(set(&["https://bank.example/*"], &[], true, &["2"])),
+            ],
+        ),
+        spec(
+            "org.example.m",
+            "m",
+            vec![in_main(set(
+                &["https://*.bank.example/*"],
+                &[],
+                true,
+                &["3"],
+            ))],
+        ),
+    ];
+    let messages = setup_messages(&worlds, false);
+    assert!(messages.iter().all(|(m, _)| allowed(m)), "{messages:?}");
+    let methods: Vec<&str> = messages.iter().map(|(m, _)| *m).collect();
+    assert_eq!(
+        methods,
+        [
+            "Page.enable",
+            "Runtime.enable",
+            "Runtime.addBinding",
+            "Page.addScriptToEvaluateOnNewDocument",
+            "Page.addScriptToEvaluateOnNewDocument",
+            "Page.addScriptToEvaluateOnNewDocument",
+            "Target.setAutoAttach",
+        ]
+    );
+    // The isolated world's source holds only its own entry; the page's world gets the
+    // others, without a world name, and never in documents that exist already. A
+    // plugin with scripts for the page's world only gets no binding.
+    let source = |i: usize| messages[i].1["source"].as_str().unwrap().to_string();
+    assert_eq!(messages[3].1["worldName"], "nl_a_w");
+    assert!(source(3).contains(r#""c":["1"]"#) && !source(3).contains(r#""c":["2"]"#));
+    for (i, code) in [(4, "2"), (5, "3")] {
+        assert!(messages[i].1.get("worldName").is_none(), "{i}");
+        assert!(messages[i].1.get("runImmediately").is_none(), "{i}");
+        assert!(source(i).contains(&format!(r#""c":["{code}"]"#)), "{i}");
+        assert!(!source(i).contains("nl.post") && source(i).contains("(function () {"));
+    }
+    let mut t = Tracker::new(worlds);
+    t.attached("ROOT");
+    // Each counts where its page-world patterns reach, whatever the path (`*.` takes
+    // the domain itself too).
+    assert_eq!(
+        t.plugins_at("https://bank.example"),
+        BTreeSet::from(["org.example.a", "org.example.m"])
+    );
+    assert_eq!(
+        t.plugins_at("https://www.bank.example"),
+        BTreeSet::from(["org.example.m"])
+    );
+    assert!(t.plugins_at("https://mail.example").is_empty());
+    // A message from plugin a's world in a document only its page-world entry
+    // reaches is dropped: messages come from where its isolated scripts run.
+    created(&mut t, "ROOT", 4, "nl_a_w", "TOP", "https://bank.example");
+    assert!(matches!(
+        call(&mut t, "ROOT", 4, "__nl_a", "x"),
+        Step::Dropped(_)
+    ));
 }

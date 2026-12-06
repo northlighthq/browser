@@ -30,7 +30,8 @@ All notable changes to this project are documented in this file. The format is b
   with a hold to confirm. They never run in private tabs or protected containers, and
   revoking the permission stops them from the next page. Where a plugin's script runs,
   the login dropdown says that it can read what is filled, and a login fills only when
-  chosen a second time.
+  chosen a second time. Scripts a plugin runs inside the pages' own code need a
+  permission of their own, always asked for with a hold to confirm.
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.

@@ -316,6 +316,7 @@ await runSuite([
     pluginCapabilities.pluginAppliesOnlyItsOwnTheme,
     pluginCapabilities.pluginStylesApplyWhileGranted,
     pluginCapabilities.pluginScriptsRunIsolatedWhileGranted,
+    pluginCapabilities.pluginMainWorldScriptsNeedTheirOwnGrant,
     pluginCapabilities.pluginScriptsMakeFillsAsk,
     install.buildAndInstall,
     install.grantsAndRevoke,

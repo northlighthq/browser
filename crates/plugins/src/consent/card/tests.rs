@@ -31,8 +31,12 @@ fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
                 )),
                 &facts(),
             );
-            // `page.redirect` is listed with `page.rules`, which it needs.
-            let others = usize::from(capability == Capability::PageRedirect);
+            // `page.redirect` is listed with `page.rules`, and `page.scripts.main` with
+            // `page.scripts`, which they need.
+            let others = usize::from(matches!(
+                capability,
+                Capability::PageRedirect | Capability::PageScriptsMain
+            ));
             assert_eq!(lines(&card).len(), 1 + others, "{capability:?}");
             let group = card
                 .grades
@@ -53,7 +57,9 @@ fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
             assert_eq!(line.required, required);
             assert!(!line.text.is_empty(), "{capability:?}");
             assert_eq!(line.text, text(capability));
-            let sensitive = capability.grade() == Grade::Sensitive;
+            // Scripts in the pages' own world are always asked on a sheet of their own.
+            let sensitive =
+                capability.grade() == Grade::Sensitive || capability == Capability::PageScriptsMain;
             assert_eq!(line.asks_separately, sensitive, "{capability:?}");
             // Only required sensitive capabilities are held right after Install; optional
             // ones are held when the plugin asks for them.
@@ -105,10 +111,11 @@ fn each_host_and_site_is_listed_one_by_one() {
 
 #[test]
 fn reading_and_sending_are_said_in_one_sentence() {
-    // `page.scripts` has a sentence of its own (`page_scripts_always_say_they_can_send_anywhere`).
+    // `page.scripts` has a sentence of its own (`page_scripts_always_say_they_can_send_anywhere`),
+    // and `page.scripts.main` comes with it.
     for capability in Capability::ALL
         .into_iter()
-        .filter(|c| *c != Capability::PageScripts)
+        .filter(|c| !matches!(c, Capability::PageScripts | Capability::PageScriptsMain))
     {
         let reading = capability.grade() >= Grade::High && reads(capability).is_some();
         for network in ["net:api.example.org", "net:user"] {
@@ -162,6 +169,7 @@ fn every_capability_of_grade_high_or_above_that_reads_says_what() {
                 | Capability::ShieldRead
                 | Capability::PageRead
                 | Capability::PageScripts
+                | Capability::PageScriptsMain
                 | Capability::ClipboardRead
                 | Capability::Automation
         );
@@ -483,4 +491,59 @@ fn every_field_a_menu_entry_may_receive_is_described() {
     for field in package::manifest::MENU_FIELDS {
         assert_ne!(field_text(field), "data from the page", "{field}");
     }
+}
+
+#[test]
+fn page_scripts_in_the_pages_own_world_always_need_a_hold_and_list_their_sites() {
+    let mut value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["page.scripts", "page.scripts.main"],
+        &[],
+    );
+    value["contributes"]["content_scripts"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "matches": ["https://bank.example/*"],
+            "js": ["main.js"],
+            "world": "MAIN"
+        }));
+    let card = card(&manifest(&value), &facts());
+    // Only the page's own world is held: the isolated scripts reach listed sites.
+    assert_eq!(
+        card.holds,
+        [HoldItem::Capability {
+            capability: "page.scripts.main".to_string()
+        }]
+    );
+    let line = card
+        .grades
+        .iter()
+        .flat_map(|g| &g.lines)
+        .find(|l| l.capability == "page.scripts.main")
+        .unwrap();
+    assert!(line.asks_separately);
+    // The fixture adds an entry of its own for the page's world on mail.example.
+    assert_eq!(
+        line.details,
+        ["https://mail.example/*", "https://bank.example/*"]
+    );
+    // The one sentence about reading names the sites of both worlds, once.
+    assert_eq!(
+        card.sentences
+            .iter()
+            .filter(|s| s.contains("can send it anywhere"))
+            .count(),
+        1
+    );
+    let sheet = card.holds[0].sheet("Translator", None);
+    assert_eq!(
+        sheet.title,
+        "Let Translator run scripts inside the pages' own code?"
+    );
+    assert!(
+        sheet
+            .risk
+            .contains("can see these scripts and change what they do")
+    );
 }

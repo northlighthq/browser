@@ -286,17 +286,42 @@ that modifies the current page, with "Pause on this site".
   `nl.onMessage(listener)`; the binding is removed from the world's global scope.
   Messages are at most 16,384 characters (at most 64 KiB of UTF-8, and within a message
   frame even escaped as JSON), 50 a second per tab; `page_post` takes a frame id from
-  a `page_message`, or none for the top frame, at most 50 a second. A world whose
-  `eval` a page's Trusted Types policy would stop was not tested (UNVERIFIED). Not
+  a `page_message`, or none for the top frame, at most 50 a second. A page's policy
+  does not reach the isolated world's `eval`: under `script-src 'self'` and under
+  `require-trusted-types-for 'script'` a string passed to `eval` in a world of a
+  registered script ran both while the document started and after it loaded (CEF 158,
+  a DevTools probe; not an end-to-end check). Not
   built yet: the clipboard wrapping of ADR 0033 (proposed), the indicator, "Pause on
   this site", the audit counts, and turning scripts on for a protected container
   (they never run there). When a grant is revoked or the plugin's scripts change, the
   tab's session is detached, which unregisters the worlds; code already running in a
   document keeps running until the document goes, and its messages are dropped at
-  once. Scripts for the page's main world (`world: "MAIN"`) are not run by this step.
-  Logins: the dropdown names the plugins whose worlds exist in a document of the
+  once. Logins: the dropdown names the plugins whose worlds exist in a document of the
   field's origin in the tab, and a login row then fills only when chosen a second
   time.
+- Main-world scripts: entries with `world: "MAIN"` need `page.scripts.main` (Critical,
+  beside `page.scripts`), which the install card lists with the entries' patterns and
+  always asks for on a hold-to-confirm sheet of its own ("Let {plugin} run scripts
+  inside the pages' own code?"; the risk: the pages can see these scripts and change
+  what they do, and the scripts can act as the pages). The grant covers the patterns
+  of the manifest; choosing sites one by one on the sheet is not built. The browser
+  registers one more script without a world name in the same sessions. Probe in CEF
+  158: in the page's world, `eval` and `new Function` work while the registered script
+  first runs, even under `script-src 'self'` and Trusted Types, but `eval` fails with
+  an `EvalError` once the page's policy is in force (at `DOMContentLoaded`). So the
+  prologue (the same matcher) compiles each file as the body of a function during that
+  first run, after the check, and calls it at its `run_at`; a file that closes that
+  function early only runs sooner, never outside the check. The files' top-level
+  declarations stay inside their functions, unlike Chrome's: they assign to `window`
+  to share. The script is not run in documents that exist already (`runImmediately`
+  off): there the page's own scripts ran first and could have changed `URL` or the
+  string and array methods the check uses; those documents get it from their next
+  load. The page's world gets no binding and no `nl`, since the page could call them
+  too; as in Chrome, a main-world script reaches its plugin through the plugin's
+  isolated script (`window.postMessage`). The login dropdown also names a plugin whose
+  main-world patterns reach the field's origin. The honest limit is stronger here: the
+  page runs in the same world, so it can watch, wrap or replace what these scripts
+  define, and nothing the browser does separates them.
 
 ### The honest limit
 

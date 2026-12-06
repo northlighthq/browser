@@ -422,6 +422,17 @@ export const server = createServer((req, res) => {
       <iframe onload="window.frameLoaded = 1" src="http://localhost:${server.address().port}/plugin-script.html?frame"></iframe>`);
     return;
   }
+  if (req.url === "/plugin-main.html") {
+    // For the capabilities fixture's script in the page's own world: a policy that
+    // refuses `eval` and inline scripts and requires Trusted Types.
+    res.writeHead(200, {
+      "content-type": "text/html",
+      "cache-control": "no-store",
+      "content-security-policy": "script-src 'self'; require-trusted-types-for 'script'",
+    });
+    res.end(`<!doctype html><title>Fixture Plugin Main World</title><p id=m>main</p>`);
+    return;
+  }
   if (req.url === "/plugin-script.html?frame") {
     res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
     res.end(`<!doctype html><title>Fixture Plugin Script Frame</title><p>frame</p>`);

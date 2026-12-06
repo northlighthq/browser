@@ -779,20 +779,22 @@ fn blocking_changed() {
     super::page_scripts::plugins_changed();
 }
 
-/// The content scripts each plugin holding `page.scripts` has for its isolated world,
-/// by plugin id. Scripts for the page's main world need a capability of their own and
-/// are left out.
+/// The content scripts of each plugin holding `page.scripts`, by plugin id: those for
+/// its isolated world, and those for the pages' own world while it also holds
+/// `page.scripts.main`.
 pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>)> {
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
             .filter(|(_, plugin)| plugin.grants.contains(&Capability::PageScripts))
             .filter_map(|(id, plugin)| {
+                // Scripts for the pages' own world need their grant too.
+                let main = plugin.grants.contains(&Capability::PageScriptsMain);
                 let sets: Vec<_> = plugin
                     .blocking
                     .scripts
                     .iter()
-                    .filter(|s| s.world == package::manifest::World::Isolated)
+                    .filter(|s| s.world == package::manifest::World::Isolated || main)
                     .cloned()
                     .collect();
                 (!sets.is_empty()).then(|| (id.clone(), sets))

@@ -170,6 +170,15 @@ mod tests {
                     manifest["contributes"]["content_scripts"] =
                         json!([{ "matches": ["https://example.org/*"], "js": ["s.js"] }]);
                 }
+                Capability::PageScriptsMain => {
+                    manifest["contributes"]["content_scripts"] = json!([
+                        { "matches": ["https://example.org/*"], "js": ["s.js"], "world": "MAIN" }
+                    ]);
+                    manifest["capabilities"]["optional"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!("page.scripts"));
+                }
                 _ => {}
             }
             let result = check(&manifest);

@@ -408,6 +408,65 @@ export const pluginScriptsRunIsolatedWhileGranted = check("a plugin's content sc
   }
 });
 
+const mainView = (page) => page.eval(`JSON.stringify({
+  mark: window.fixtureMainMark ?? null,
+  marked: document.documentElement.dataset.pluginMain ?? null,
+  loaded: document.readyState === "complete" && !!document.getElementById("m"),
+})`).then(JSON.parse);
+
+async function reloadMainPage(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", async () => (await mainView(page)).loaded);
+}
+
+export const pluginMainWorldScriptsNeedTheirOwnGrant = check("a plugin's script for the page's own world runs there only with page.scripts.main, under a policy that refuses eval, and never in private tabs", async () => {
+  const url = `${origin}/plugin-main.html`;
+  const opened = await openPage(url);
+  const { page } = opened;
+  let privately;
+  try {
+    await waitFor("loaded", async () => (await mainView(page)).loaded);
+    // page.scripts alone runs only the isolated scripts, which do not name this page.
+    await grant("page.scripts", true);
+    await new Promise((r) => setTimeout(r, 500));
+    await reloadMainPage(page);
+    await new Promise((r) => setTimeout(r, 1500));
+    let view = await mainView(page);
+    if (view.mark !== null || view.marked !== null) throw new Error(`ran without page.scripts.main: ${JSON.stringify(view)}`);
+    // With its own grant it runs in the page's world: the page sees its global, and it
+    // saw no `nl`. It ran after load, where the page's policy refuses eval.
+    await grant("page.scripts.main", true);
+    view = await waitFor("the page's world ran the script", async () => {
+      await reloadMainPage(page);
+      const seen = await waitFor("its mark", async () => {
+        const v = await mainView(page);
+        return v.mark !== null && v;
+      }, 3000).catch(() => null);
+      return seen;
+    }, 20000);
+    if (view.mark !== "main" || view.marked !== "no-nl") throw new Error(`in the page's world: ${JSON.stringify(view)}`);
+    // Not in a private tab.
+    privately = await openPage(url, true);
+    await new Promise((r) => setTimeout(r, 1500));
+    const seenPrivately = await mainView(privately.page);
+    if (seenPrivately.mark !== null) throw new Error("ran in a private tab");
+    await closePage(privately);
+    privately = undefined;
+    // Revoked: the next document runs nothing, though page.scripts stays granted.
+    await grant("page.scripts.main", false);
+    await new Promise((r) => setTimeout(r, 500));
+    await reloadMainPage(page);
+    await new Promise((r) => setTimeout(r, 1500));
+    view = await mainView(page);
+    if (view.mark !== null || view.marked !== null) throw new Error(`still runs once revoked: ${JSON.stringify(view)}`);
+  } finally {
+    if (privately) await closePage(privately);
+    await grant("page.scripts.main", false).catch(() => {});
+    await grant("page.scripts", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
 export const pluginScriptsMakeFillsAsk = check("a login filled where a plugin's content script runs says so and fills only when chosen twice", async () => {
   // Relies on the saved login of passwords.mjs ("a submitted login offers to save") and
   // its unlocked keyring.
