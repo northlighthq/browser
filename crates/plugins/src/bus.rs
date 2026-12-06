@@ -422,7 +422,10 @@ mod tests {
         allowed.containers = [3, 4].into();
         bus.subscribe(allowed.clone());
         assert!(bus.emit_views(EventKind::TabClosed, || in_container_3(&closed)));
-        assert_eq!(deliver(&mut bus, start)[0].events, std::slice::from_ref(&closed));
+        assert_eq!(
+            deliver(&mut bus, start)[0].events,
+            std::slice::from_ref(&closed)
+        );
 
         // Container 3 turned off, the grant kept: the queued event goes, and no event
         // of the container is queued from then on.
