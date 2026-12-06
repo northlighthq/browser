@@ -138,30 +138,38 @@ export const tabListArrows = check("the tab list is driven with the arrow keys, 
     await expectRegion(second, "page", "Escape in the tab list");
     // Folder rows: Up and Down visit them, Left and Right on one close and open it and
     // keep the focus there, and the tabs a closed folder hides are skipped.
+    // A new group of its own: the tabs may have opened into a group an earlier check left.
+    const groupsBefore = new Set((await uiState()).groups.map((x) => x.id));
     await command({ cmd: "new_group", tab: oneId });
-    const g = await waitFor("a group", async () => (await uiState()).tabs.find((t) => t.id === oneId)?.group);
+    const g = await waitFor("a new group", async () => {
+      const group = (await uiState()).tabs.find((t) => t.id === oneId)?.group;
+      return group != null && !groupsBefore.has(group) ? group : null;
+    });
     await command({ cmd: "move_tab", id: twoId, before: null, workspace: null, group: g });
-    await waitFor("both tabs in the group", async () => (await uiState()).tabs.filter((t) => t.group === g).length === 2);
+    await waitFor("both tabs in the group", async () => {
+      const members = (await uiState()).tabs.filter((t) => t.group === g).map((t) => t.id);
+      return members.length === 2 && members.includes(oneId) && members.includes(twoId);
+    });
     await waitFor("the folder row drawn", () => ui.eval(`!!document.querySelector('.group-header[data-group="${g}"]')`));
     const collapsed = async () => (await uiState()).groups.find((x) => x.id === g)?.collapsed;
-    const focusedRow = `document.activeElement.matches(".group-header") ? "folder" : document.activeElement.dataset.id`;
+    const focusedRow = `document.activeElement.matches(".group-header") ? "folder " + document.activeElement.dataset.group : document.activeElement.dataset.id`;
     await focusPage(second);
     keyboard.press("F6");
     keyboard.press("F6");
     await expectRegion(second, "tab_list", "F6 twice with a folder");
     keyboard.press("Up");
     keyboard.press("Up");
-    await waitFor("the folder row focused", async () => (await ui.eval(focusedRow)) === "folder", 3000);
+    await waitFor("the folder row focused", async () => (await ui.eval(focusedRow)) === `folder ${g}`, 3000);
     keyboard.press("Left");
     await waitFor("Left closes the folder", async () => (await collapsed()) === true);
     keyboard.press("Down");
     await waitFor("Down past the hidden tab to the shown one", async () => (await ui.eval(focusedRow)) === String(twoId), 3000);
     keyboard.press("Up");
-    await waitFor("the folder row focused again", async () => (await ui.eval(focusedRow)) === "folder", 3000);
+    await waitFor("the folder row focused again", async () => (await ui.eval(focusedRow)) === `folder ${g}`, 3000);
     keyboard.press("Right");
     await waitFor("Right opens the folder", async () => (await collapsed()) === false);
     await sleep(200);
-    if ((await ui.eval(focusedRow)) !== "folder") throw new Error("the folder row lost the focus to Right");
+    if ((await ui.eval(focusedRow)) !== `folder ${g}`) throw new Error("the folder row lost the focus to Right");
     keyboard.press("Escape");
     await expectRegion(second, "page", "Escape on a folder row");
   } finally {
