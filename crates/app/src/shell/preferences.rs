@@ -100,6 +100,8 @@ pub(super) fn save_settings() {
             Settings {
                 light: LIGHT_THEME.load(Ordering::Relaxed),
                 reduced_motion: REDUCED_MOTION.load(Ordering::Relaxed),
+                system_contrast: SYSTEM_CONTRAST.load(Ordering::Relaxed),
+                follow_system_contrast: s.follow_system_contrast,
                 follow_system: s.follow_system,
                 compact: s.compact,
                 search: s.search,

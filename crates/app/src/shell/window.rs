@@ -86,6 +86,10 @@ static FADE_GENERATION: AtomicU64 = AtomicU64::new(0);
 /// at once.
 pub(super) static REDUCED_MOTION: AtomicBool = AtomicBool::new(false);
 
+/// The system asks for more contrast (reported by the UI page): with
+/// `Shell::follow_system_contrast`, the high contrast theme replaces the chosen one.
+pub(super) static SYSTEM_CONTRAST: AtomicBool = AtomicBool::new(false);
+
 pub(super) fn argb_colour(argb: u32) -> theme::Rgba {
     let [a, r, g, b] = argb.to_be_bytes();
     theme::Rgba { r, g, b, a }
@@ -246,7 +250,19 @@ pub(super) fn look_of(s: &Shell) -> theme::Look {
 pub(super) fn refresh_look() {
     let variant = variant();
     let warnings = with_shell(|s| {
-        let (look, warnings) = looks::resolve(&s.themes, &s.theme, &s.theme_overrides, variant);
+        // The high contrast theme as it is, without the user's overrides, which could
+        // take contrast away again; the chosen theme stays chosen.
+        let (look, warnings) =
+            if SYSTEM_CONTRAST.load(Ordering::Relaxed) && s.follow_system_contrast {
+                looks::resolve(
+                    &s.themes,
+                    theme::builtin::CONTRAST_ID,
+                    &Overrides::default(),
+                    variant,
+                )
+            } else {
+                looks::resolve(&s.themes, &s.theme, &s.theme_overrides, variant)
+            };
         s.look = Some(look);
         warnings
     });

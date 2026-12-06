@@ -414,6 +414,35 @@ pub(super) fn set_reduced_motion(reduced: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Records whether the system asks for more contrast, as the UI page reports it, and
+/// redraws with the high contrast theme or the chosen one. Saved for the next start.
+pub(super) fn set_system_contrast(more: bool) -> Result<(), String> {
+    let before = SYSTEM_CONTRAST.swap(more, Ordering::Relaxed);
+    if before == more {
+        return Ok(());
+    }
+    redraw_contrast();
+    save_settings();
+    Ok(())
+}
+
+/// Lets the high contrast theme replace the chosen one while the system asks, or not.
+pub(super) fn set_follow_system_contrast(follow: bool) -> Result<(), String> {
+    with_shell(|s| s.follow_system_contrast = follow);
+    if SYSTEM_CONTRAST.load(Ordering::Relaxed) {
+        redraw_contrast();
+    }
+    settings_changed(Setting::Appearance)
+}
+
+/// Draws everything with the look the contrast preference now gives.
+fn redraw_contrast() {
+    #[cfg(target_os = "linux")]
+    super::plugin_hosts::appearance_changed();
+    apply_look();
+    push_state();
+}
+
 /// Switches between the light and dark variant of the theme: the window, its panels,
 /// the masks, the UI page and DevTools follow.
 pub(super) fn set_theme(light: bool) -> Result<(), String> {

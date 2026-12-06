@@ -34,6 +34,10 @@ All notable changes to this project are documented in this file. The format is b
   focuses the address bar and t opens a tab. Keys never act while typing in a field,
   while a page is fullscreen, or when the page handles the key itself; i passes every
   key to the page until Escape. Each key can be changed or removed in the settings.
+- A High contrast theme, in dark and light: pure black or white grounds, text at 7:1,
+  strong borders and a bright focus ring, with no translucency. While the system asks
+  for more contrast or forces its colours, the browser draws with it in place of the
+  chosen theme, which stays chosen; Settings › Appearance can turn that off.
 - Plugins' context menu entries: an entry a plugin's manifest declares appears in the
   page, link, image, selection, tab and other menus it names, after the browser's own
   entries in a section of its own (more than two entries of one plugin go into a

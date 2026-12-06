@@ -1,6 +1,7 @@
 // Keyboard navigation: F6 between the window's regions, the tab list with the arrow
 // keys, Escape giving the page the focus back, caret browsing, link hints in pages and
-// in the interface, Vim mode (which these checks leave off, with its default keys).
+// in the interface, Vim mode and the high contrast theme (which these checks leave off,
+// with Vim's default keys and the emulated contrast preference withdrawn).
 //
 // Order: after the focus checks, which leave a tab of the default session active with
 // the settings closed. These checks need the isolated display and xdotool
@@ -382,6 +383,32 @@ export const vimMode = check("Vim mode is off by default; on, its keys scroll pa
     await command({ cmd: "close_tab", id: tab });
     page.close();
   }
+});
+
+/** The interface's ground colour, as the look sets it on the body. */
+const GROUND = `document.body.style.getPropertyValue("--ground").trim().toLowerCase()`;
+
+export const highContrast = check("the high contrast theme replaces the chosen one while the system asks for more contrast", async () => {
+  const before = await ui.eval(GROUND);
+  const emulate = (value) => ui.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value }] });
+  try {
+    if ((await uiState()).settings.systemContrast) throw new Error("the system asks for more contrast before the check");
+    await emulate("more");
+    await waitFor("the system's ask reported", async () => (await uiState()).settings.systemContrast);
+    const light = (await uiState()).light;
+    await waitFor("the high contrast ground", async () => (await ui.eval(GROUND)) === (light ? "#ffffff" : "#000000"));
+    // Turned off, the chosen theme comes back though the system still asks.
+    await command({ cmd: "set_follow_system_contrast", follow: false });
+    await waitFor("the chosen theme's ground", async () => (await ui.eval(GROUND)) === before);
+    await command({ cmd: "set_follow_system_contrast", follow: true });
+    await waitFor("the high contrast ground again", async () => (await ui.eval(GROUND)) !== before);
+    await emulate("");
+    await waitFor("the chosen theme's ground once the system stops asking", async () => (await ui.eval(GROUND)) === before);
+  } finally {
+    await emulate("");
+    await command({ cmd: "set_follow_system_contrast", follow: true });
+  }
+  if ((await uiState()).settings.systemContrast) throw new Error("the system's ask was not withdrawn");
 });
 
 export const vimSettings = check("Vim keys are shown and changed in Settings, Shortcuts, with clashes reported", async () => {

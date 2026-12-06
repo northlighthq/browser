@@ -156,6 +156,10 @@ struct UiSettings<'a> {
     custom_engines: &'a [CustomEngine],
     remote_suggestions: bool,
     follow_system: bool,
+    /// The high contrast theme replaces the chosen one while the system asks for more
+    /// contrast, and whether the system asks now.
+    follow_system_contrast: bool,
+    system_contrast: bool,
     ad_blocking: bool,
     privacy: crate::security::privacy::Choices,
     /// Which scam protections are on.
@@ -609,6 +613,8 @@ fn send_state(w: WindowId) {
                 custom_engines: &s.custom_engines,
                 remote_suggestions: s.remote_suggestions,
                 follow_system: s.follow_system,
+                follow_system_contrast: s.follow_system_contrast,
+                system_contrast: SYSTEM_CONTRAST.load(Ordering::Relaxed),
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
                 scam: s.scam,

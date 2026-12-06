@@ -19,7 +19,12 @@ import type { UiUpdates } from "./UiUpdates";
 /**
  * The settings as the UI shows them.
  */
-export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, adBlocking: boolean, privacy: Choices, 
+export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, 
+/**
+ * The high contrast theme replaces the chosen one while the system asks for more
+ * contrast, and whether the system asks now.
+ */
+followSystemContrast: boolean, systemContrast: boolean, adBlocking: boolean, privacy: Choices, 
 /**
  * Which scam protections are on.
  */

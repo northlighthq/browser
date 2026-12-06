@@ -201,6 +201,15 @@ createRoot(() =>
   reduced.addEventListener("change", report);
 }
 
+// The browser draws with its high contrast theme while the system asks for more contrast
+// or forces its colours, which only this page can see.
+{
+  const more = matchMedia("(prefers-contrast: more), (forced-colors: active)");
+  const report = () => send({ cmd: "set_system_contrast", more: more.matches });
+  report();
+  more.addEventListener("change", report);
+}
+
 // Layout classes for the styles; set here, as the settings follow the sidebar's side too.
 createRoot(() => {
   bodyClass(document, "right", sidebarRight);

@@ -451,6 +451,16 @@ pub enum Command {
     SetReducedMotion {
         reduced: bool,
     },
+    /// The system asks for more contrast (`prefers-contrast: more` or forced colours), or
+    /// no longer does (the UI page reports it): the high contrast theme replaces the
+    /// chosen one while `SetFollowSystemContrast` allows it.
+    SetSystemContrast {
+        more: bool,
+    },
+    /// Whether the high contrast theme replaces the chosen one while the system asks.
+    SetFollowSystemContrast {
+        follow: bool,
+    },
     /// Follows the system's light or dark preference (the UI page reports it with
     /// `SetTheme`), or keeps the chosen theme.
     SetFollowSystemTheme {
@@ -1430,6 +1440,9 @@ pub fn announced(command: &Command) -> Announced {
             Silent("the pages the user visited are not in the event catalog")
         }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
+        Command::SetSystemContrast { .. } => {
+            Silent("a system preference the UI page reports; no setting changes")
+        }
         Command::SetReducedMotion { .. } => {
             Silent("a system preference the UI page reports; no setting changes")
         }
@@ -1437,6 +1450,7 @@ pub fn announced(command: &Command) -> Announced {
             Silent("writes a file the user asked for; no setting changes")
         }
         Command::ChooseTheme { .. }
+        | Command::SetFollowSystemContrast { .. }
         | Command::SetThemeOverride { .. }
         | Command::ResetThemeOverrides
         | Command::SetFollowSystemTheme { .. }
@@ -2345,6 +2359,8 @@ mod tests {
             Command::ResetThemeOverrides,
             Command::ExportTheme { name: "a".into() },
             Command::SetReducedMotion { reduced: true },
+            Command::SetSystemContrast { more: true },
+            Command::SetFollowSystemContrast { follow: false },
             Command::SetFollowSystemTheme { follow: true },
             Command::SetSettingsOpen { open: true },
             Command::SetSearchEngine {

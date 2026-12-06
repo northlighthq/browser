@@ -222,6 +222,8 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::ResetThemeOverrides => reset_theme_overrides(),
         Command::ExportTheme { name } => export_theme(&name),
         Command::SetReducedMotion { reduced } => set_reduced_motion(reduced),
+        Command::SetSystemContrast { more } => set_system_contrast(more),
+        Command::SetFollowSystemContrast { follow } => set_follow_system_contrast(follow),
         Command::SetFollowSystemTheme { follow } => set_follow_system_theme(follow),
         Command::SetSettingsOpen { open } => {
             show_settings(w, open);

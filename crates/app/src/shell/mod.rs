@@ -280,6 +280,7 @@ pub fn open(
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     // Until the UI page reports it again, for the startup cover (see `startup_cover`).
     REDUCED_MOTION.store(prefs.reduced_motion, Ordering::Relaxed);
+    SYSTEM_CONTRAST.store(prefs.system_contrast, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
     passwords::start(
@@ -334,6 +335,7 @@ pub fn open(
         s.bookmarks = prefs.bookmarks.clone();
         s.remote_suggestions = prefs.remote_suggestions;
         s.follow_system = prefs.follow_system;
+        s.follow_system_contrast = prefs.follow_system_contrast;
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
         s.scam = prefs.scam;

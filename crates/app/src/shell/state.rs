@@ -169,6 +169,9 @@ pub(super) struct Shell {
     pub(super) bookmarks: Vec<bookmarks::Bookmark>,
     pub(super) remote_suggestions: bool,
     pub(super) follow_system: bool,
+    /// Use the high contrast theme while the system asks for more contrast
+    /// (`window::SYSTEM_CONTRAST`).
+    pub(super) follow_system_contrast: bool,
     pub(super) ad_blocking: bool,
     /// Privacy signals, cookies and tracking parameters (see `privacy`).
     pub(super) privacy: crate::security::privacy::Choices,

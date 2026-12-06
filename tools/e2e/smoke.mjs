@@ -301,6 +301,7 @@ await runSuite([
   keyboard.uiHints,
   keyboard.vimMode,
   keyboard.vimSettings,
+  keyboard.highContrast,
   // Plugin hosts exist on Linux only.
   ...(process.platform === "win32" ? [] : [
     plugins.nothingWithoutAGrant,

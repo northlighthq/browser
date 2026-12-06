@@ -34,6 +34,13 @@ pub struct Settings {
     /// The system asked for reduced motion when the UI page last reported it: the
     /// startup cover shows before the page can report it again.
     pub reduced_motion: bool,
+    /// The system asked for more contrast (`prefers-contrast: more` or forced colours)
+    /// when the UI page last reported it, so that the next start draws with the high
+    /// contrast theme from the first frame.
+    pub system_contrast: bool,
+    /// Use the high contrast theme in place of the chosen one while the system asks for
+    /// more contrast.
+    pub follow_system_contrast: bool,
     /// Sidebar shows icons only.
     pub compact: bool,
     /// Where address-bar searches go: a built-in engine or one of `custom_engines`.
@@ -194,6 +201,8 @@ impl Default for Settings {
             light: false,
             follow_system: false,
             reduced_motion: false,
+            system_contrast: false,
+            follow_system_contrast: true,
             compact: false,
             search: EngineId::default(),
             custom_engines: Vec::new(),
@@ -597,6 +606,15 @@ fn newest<T>(first: T, queued: impl Iterator<Item = T>) -> T {
 mod tests {
     use super::*;
     use crate::navigation::omnibox::SearchEngine;
+
+    #[test]
+    fn high_contrast_follows_the_system_by_default() {
+        let settings = Settings::default();
+        assert!(settings.follow_system_contrast);
+        assert!(!settings.system_contrast);
+        assert!(parse("{}").unwrap().follow_system_contrast);
+        assert!(parse(r#"{"system_contrast":"yes"}"#).is_err());
+    }
 
     #[test]
     fn reduced_motion_is_off_until_saved_on() {
@@ -1013,6 +1031,8 @@ mod tests {
         let saved = Settings {
             light: true,
             reduced_motion: true,
+            system_contrast: true,
+            follow_system_contrast: false,
             compact: true,
             theme: "builtin.fjord".to_string(),
             theme_overrides: Overrides::default()

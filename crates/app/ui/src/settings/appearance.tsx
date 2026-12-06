@@ -71,6 +71,19 @@ registerCategory({
             send({ cmd: "set_theme", light });
           },
         },
+        {
+          kind: "toggle",
+          id: "high-contrast",
+          label: "High contrast when the system asks",
+          note: () =>
+            ui.settings.systemContrast
+              ? ui.settings.followSystemContrast
+                ? "The system asks for more contrast: the High contrast theme is in use"
+                : "The system asks for more contrast"
+              : "Uses the High contrast theme while the system asks for more contrast or forces its colours",
+          value: () => ui.settings.followSystemContrast,
+          set: (follow) => send({ cmd: "set_follow_system_contrast", follow }),
+        },
         { kind: "custom", id: "customize", label: "Customize", render: () => <ThemeEditor /> },
       ],
     },
