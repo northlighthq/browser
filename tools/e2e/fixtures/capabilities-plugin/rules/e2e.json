@@ -11,5 +11,10 @@
       "requestHeaders": [{ "header": "x-e2e-plugin", "operation": "set", "value": "yes" }]
     },
     "condition": { "urlFilter": "/e2e-echo-header^" }
+  },
+  {
+    "id": 3,
+    "action": { "type": "redirect", "redirect": { "url": "https://redirect-landing.example/e2e-landing" } },
+    "condition": { "urlFilter": "/e2e-redirect-me^", "resourceTypes": ["main_frame"] }
   }
 ]

@@ -11,12 +11,19 @@ pub(super) fn lock_card_now(
     session: Session,
     token: u32,
 ) -> LockCard {
-    let (scheme, origin) = with_shell(|s| {
+    let (scheme, origin, url) = with_shell(|s| {
         s.win(w)
             .card
             .as_ref()
             .filter(|c| c.token == token)
-            .map(|c| (c.address.scheme.clone(), c.address.origin.clone()))
+            .map(|c| {
+                let url = s
+                    .entries
+                    .get(&c.tab)
+                    .map(|e| e.url.clone())
+                    .unwrap_or_default();
+                (c.address.scheme.clone(), c.address.origin.clone(), url)
+            })
     })
     .unwrap_or_default();
     let (ssl, cert, pems) = ssl_facts(browser);
@@ -42,6 +49,71 @@ pub(super) fn lock_card_now(
         can_clear: web,
         cleared: false,
         clear_error: None,
+        plugins: plugins_on_page(browser, &url, session),
+    }
+}
+
+/// Lists again the plugins of every open lock card, after the user paused or resumed
+/// one, and sends the cards that changed.
+pub(in crate::shell) fn refresh_lock_plugins() {
+    let open: Vec<(WindowId, u32, Browser, String, Session)> = with_shell(|s| {
+        s.window_ids()
+            .into_iter()
+            .filter_map(|w| {
+                let card = s
+                    .win(w)
+                    .card
+                    .as_ref()
+                    .filter(|c| c.open && c.lock.is_some())?;
+                let entry = s.entries.get(&card.tab)?;
+                Some((
+                    w,
+                    card.token,
+                    card.browser.clone(),
+                    entry.url.clone(),
+                    entry.session,
+                ))
+            })
+            .collect()
+    });
+    for (w, token, browser, url, session) in open {
+        let listed = plugins_on_page(&browser, &url, session);
+        let changed = with_shell(|s| {
+            let lock = s
+                .win_mut(w)
+                .card
+                .as_mut()
+                .filter(|c| c.token == token)
+                .and_then(|c| c.lock.as_mut())?;
+            (lock.plugins != listed).then(|| lock.plugins = listed)
+        });
+        if changed.is_some() {
+            send_card(w, token);
+        }
+    }
+}
+
+/// The plugins acting on the page at `url` shown by `browser`, and those paused on its
+/// site, for the lock card; none where plugins never act (private tabs, or other
+/// systems than Linux).
+pub(in crate::shell) fn plugins_on_page(
+    browser: &Browser,
+    url: &str,
+    session: Session,
+) -> Vec<sitecard::PluginOnPage> {
+    #[cfg(target_os = "linux")]
+    {
+        if session.private_id().is_some() {
+            return Vec::new();
+        }
+        let counts = shield::plugin_counts(browser.identifier());
+        let facts = with_shell(|s| plugin_hosts::facts_on_page(s, url, session, &counts));
+        sitecard::plugins_on_page(facts)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (browser, url, session);
+        Vec::new()
     }
 }
 

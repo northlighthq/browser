@@ -10,6 +10,10 @@
 //! Plugin code is never concatenated into the prologue, where it could close the check
 //! and run outside it. The patterns travel as their parts, and one fixed matcher reads
 //! them; a test runs it under Node against [`MatchPattern::matches`] so the two agree.
+//! The same check leaves out every document of a page whose top-level host the user
+//! paused the plugin on (`crate::pause`): a frame reads its page's host from
+//! `location.ancestorOrigins`, and a frame that cannot tell it runs nothing while the
+//! plugin is paused anywhere.
 //!
 //! The prologue also takes the binding the browser added to the world (its only way to
 //! the plugin's logic) out of the global scope and hands it on as `nl.post`, and gives
@@ -55,6 +59,13 @@ pub struct ScriptSet {
 }
 
 impl ScriptSet {
+    /// Whether it runs in a top-level document at `url`: a pattern of `matches` names
+    /// it and none of `exclude_matches` does.
+    pub fn runs_in_top(&self, url: &str) -> bool {
+        self.matches.iter().any(|p| p.matches(url))
+            && !self.exclude_matches.iter().any(|p| p.matches(url))
+    }
+
     /// Whether a document of origin `origin` can be one it runs in: a pattern of
     /// `matches` names its scheme and host. Messages from a document of any other
     /// origin are dropped.
@@ -74,9 +85,10 @@ pub fn check_script(bytes: &[u8]) -> Result<String, String> {
 }
 
 /// The source registered in a plugin's world: the prologue with `sets` (the plugin's
-/// entries for this world) as data, and `binding` as the name of the world's binding.
-pub fn world_source(sets: &[&ScriptSet], binding: &str) -> String {
-    fill(ISOLATED, sets, json!(binding))
+/// entries for this world) and `paused` (the hosts where the user paused the plugin)
+/// as data, and `binding` as the name of the world's binding.
+pub fn world_source(sets: &[&ScriptSet], binding: &str, paused: &[String]) -> String {
+    fill(ISOLATED, sets, json!(binding), paused)
 }
 
 /// The source registered in the page's own world for a plugin's `world: "MAIN"`
@@ -86,12 +98,13 @@ pub fn world_source(sets: &[&ScriptSet], binding: &str) -> String {
 /// but not during that first run (ADR 0035, "Main-world scripts"), and a file that
 /// closes the function early only runs sooner, still behind the check. The page's
 /// world gets no binding and no `nl`: the page could call them as well as the plugin.
-pub fn main_world_source(sets: &[&ScriptSet]) -> String {
-    fill(MAIN, sets, Value::Null)
+pub fn main_world_source(sets: &[&ScriptSet], paused: &[String]) -> String {
+    fill(MAIN, sets, Value::Null, paused)
 }
 
-/// `template` with the matcher and the entries of `sets` as data.
-fn fill(template: &str, sets: &[&ScriptSet], binding: Value) -> String {
+/// `template` with the matcher, and the entries of `sets` and the `paused` hosts as
+/// data.
+fn fill(template: &str, sets: &[&ScriptSet], binding: Value, paused: &[String]) -> String {
     let parts = |patterns: &[MatchPattern]| -> Value {
         patterns
             .iter()
@@ -117,7 +130,7 @@ fn fill(template: &str, sets: &[&ScriptSet], binding: Value) -> String {
             })
         })
         .collect();
-    let data = json!({ "b": binding, "e": entries });
+    let data = json!({ "b": binding, "e": entries, "p": paused });
     // The matcher goes in first: the data holds plugin code, which may contain the
     // placeholders' names.
     template
@@ -129,7 +142,11 @@ fn fill(template: &str, sets: &[&ScriptSet], binding: Value) -> String {
 /// here, and leaves `chosen` (those entries) and `at` (runs a function at an entry's
 /// timing). The matcher mirrors `MatchPattern::matches`: scheme `http` or `https`, the
 /// host without a trailing dot, the path with the query, `*` matching any run.
-/// Documents of other schemes (`about:blank`, `srcdoc`, `data:`) never match.
+/// Documents of other schemes (`about:blank`, `srcdoc`, `data:`) never match. In a page
+/// whose top-level host is one of `data.p` nothing runs; a frame takes that host from
+/// the last of `location.ancestorOrigins`, and runs nothing while `data.p` is not empty
+/// if it has none or it is opaque (`"null"`, which Chromium reports for a frame whose
+/// embedder hides its origin).
 const MATCHER: &str = r#"  let url;
   try { url = new URL(location.href); } catch (_) { return; }
   const scheme = url.protocol.slice(0, -1);
@@ -153,6 +170,16 @@ const MATCHER: &str = r#"  let url;
     (rule === "any" || host === h || (rule === "under" && host.endsWith("." + h))) &&
     glob(p, path);
   const top = window === window.top;
+  if (data.p.length > 0) {
+    let page = host;
+    if (!top) {
+      const ancestors = location.ancestorOrigins;
+      const last = ancestors && ancestors.length > 0 ? ancestors[ancestors.length - 1] : "null";
+      try { page = new URL(last).hostname.toLowerCase(); } catch (_) { return; }
+      if (page.endsWith(".")) page = page.slice(0, -1);
+    }
+    if (page === "" || data.p.includes(page)) return;
+  }
   const chosen = data.e.filter((e) => (top || e.f) && e.m.some(matches) && !e.x.some(matches));
   if (chosen.length === 0) return;
   const at = (timing, go) => {
@@ -226,13 +253,15 @@ pub fn world_names(plugin: &str, random: &str) -> (String, String) {
     (format!("nl_{id}_{random}"), format!("__nl_{random}"))
 }
 
-/// One plugin's world in a tab: its names there and the entries it runs.
+/// One plugin's world in a tab: its names there, the entries it runs and the hosts
+/// where the user paused the plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorldSpec {
     pub plugin: String,
     pub world: String,
     pub binding: String,
     pub sets: Vec<ScriptSet>,
+    pub paused: Vec<String>,
 }
 
 /// A document's context of a plugin's world, as DevTools reported it.
@@ -509,7 +538,7 @@ pub fn setup_messages(worlds: &[WorldSpec], frame: bool) -> Vec<(&'static str, V
             out.push((
                 "Page.addScriptToEvaluateOnNewDocument",
                 json!({
-                    "source": world_source(&isolated, &world.binding),
+                    "source": world_source(&isolated, &world.binding, &world.paused),
                     "worldName": world.world,
                     "runImmediately": true,
                 }),
@@ -521,7 +550,7 @@ pub fn setup_messages(worlds: &[WorldSpec], frame: bool) -> Vec<(&'static str, V
         if !main.is_empty() {
             out.push((
                 "Page.addScriptToEvaluateOnNewDocument",
-                json!({ "source": main_world_source(&main) }),
+                json!({ "source": main_world_source(&main, &world.paused) }),
             ));
         }
     }

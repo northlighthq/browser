@@ -264,6 +264,39 @@ function BrowserArea(props: { id: string }) {
               )}
             </For>
           </Show>
+          <Show when={p().pieces.length > 0}>
+            <h3 class="settings-subtitle">Parts of the browser it draws</h3>
+            <For each={p().pieces}>
+              {(piece) => (
+                <label class="setting plugin-piece" data-piece={piece.piece}>
+                  <span class="setting-text">
+                    <span class="setting-label">{piece.label[0]?.toUpperCase() + piece.label.slice(1)}</span>
+                    <span class="setting-note">
+                      {!piece.available
+                        ? "The browser does not let plugins draw it yet"
+                        : piece.drawn
+                          ? `Drawn by ${p().name} instead of the browser`
+                          : piece.accepted
+                            ? "Accepted; not drawn while replacements are off or in safe mode"
+                            : "The browser draws it"}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    class="switch-input"
+                    checked={piece.accepted}
+                    disabled={!piece.available && !piece.accepted}
+                    onChange={(e) => {
+                      const accepted = e.currentTarget.checked;
+                      // The browser's state decides; the switch follows its next message.
+                      e.currentTarget.checked = piece.accepted;
+                      send({ cmd: "plugin_piece", plugin: props.id, piece: piece.piece, accepted });
+                    }}
+                  />
+                </label>
+              )}
+            </For>
+          </Show>
           <Show when={p().hosts.length > 0}>
             <h3 class="settings-subtitle">Servers from its settings</h3>
             <For each={p().hosts}>

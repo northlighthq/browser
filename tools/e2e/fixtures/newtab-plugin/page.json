@@ -1,0 +1,7 @@
+{
+  "id": "page",
+  "title": "Fixture page",
+  "placements": { "newtab.page": { "sizes": ["page"] } },
+  "layouts": {},
+  "logic": true
+}

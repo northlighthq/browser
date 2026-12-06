@@ -140,7 +140,9 @@ wrap_resource_request_handler! {
                     shield::reset_blocked(id);
                 }
                 let url = CefString::from(&request.url()).to_string();
-                if self.plugins && plugin_rules_cancel(request, &url, None, &self.initiator, &url) {
+                if self.plugins
+                    && plugin_rules_cancel(request, &url, None, &self.initiator, &url, browser_id)
+                {
                     return ReturnValue::CANCEL;
                 }
                 strip_navigation(request, &self.initiator);
@@ -168,7 +170,9 @@ wrap_resource_request_handler! {
             let method = CefString::from(&request.method()).to_string();
             let blocked = shield::should_block(&url, &source, &top, kind, &method, self.plugins);
             let Some(blocked) = blocked else {
-                if self.plugins && plugin_rules_cancel(request, &url, Some(kind), &source, &top) {
+                if self.plugins
+                    && plugin_rules_cancel(request, &url, Some(kind), &source, &top, browser_id)
+                {
                     return ReturnValue::CANCEL;
                 }
                 return ReturnValue::CONTINUE;
@@ -222,13 +226,15 @@ wrap_resource_request_handler! {
 /// Applies the plugins' request rules to `request` (at `url`, of adblock type `kind`,
 /// `None` for a top-level navigation, made by `source` in a page at `top`): changes
 /// its headers or address as they say, and returns whether it is to be cancelled.
-/// Addresses without a web host are left alone.
+/// Addresses without a web host are left alone. The plugins whose rules matched are
+/// counted in the page of `browser` (`shield::record_rule_matches`).
 fn plugin_rules_cancel(
     request: &mut Request,
     url: &str,
     kind: Option<&str>,
     source: &str,
     top: &str,
+    browser: Option<i32>,
 ) -> bool {
     let Some(host) = shield::site(url) else {
         return false;
@@ -253,6 +259,12 @@ fn plugin_rules_cancel(
         first_party: initiator_host.is_empty() || shield::same_site(url, source),
     };
     let verdict = shield::plugin_lists::verdict(&rule_request, top);
+    if let Some(id) = browser
+        && shield::record_rule_matches(id, verdict.matched.iter().map(|(p, _)| p.as_str()))
+    {
+        let mut task = BlockedCountTask::new();
+        post_delayed_task(ThreadId::UI, Some(&mut task), BLOCKED_REFRESH_MS);
+    }
     if verdict.block {
         return true;
     }

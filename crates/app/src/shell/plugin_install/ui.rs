@@ -178,7 +178,7 @@ fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiInstalledPlug
                 Some(c) => (
                     card::text(c).to_string(),
                     card::grade_name(c.grade()),
-                    c.grade() == Grade::Sensitive,
+                    card::asks_with_hold(c, m),
                 ),
                 // `net:<host>`: a host it connects to.
                 None => (
@@ -310,6 +310,7 @@ pub(in crate::shell) fn categories_not_loaded(
                     lists: Vec::new(),
                     // Shown once it runs (`plugin_hotkeys::fill`).
                     hotkeys: Vec::new(),
+                    pieces: Vec::new(),
                 })
             })
             .collect()

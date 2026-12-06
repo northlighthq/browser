@@ -8,6 +8,8 @@
 
 use crate::navigation::history;
 use crate::navigation::search::Template;
+use ipc::delivery::SizeClass;
+use plugins::widgets;
 use theme::{Colour, Look, Variant};
 
 /// The site a failed address names, as the error page shows it: the host (with its port)
@@ -354,6 +356,29 @@ pub struct NewTabStats {
     pub tabs: usize,
 }
 
+/// A plugin's widget placed in the new tab page's grid, as the page shows it.
+pub struct PluginTile<'a> {
+    /// The plugin's name, shown on the tile, which the plugin cannot leave out.
+    pub plugin: &'a str,
+    pub title: &'a str,
+    /// One of the grid's sizes (`1x1`, `2x1`, `2x2`).
+    pub size: SizeClass,
+    /// Its HTML, written by the browser from its tree (`plugins::newtab::render`), or
+    /// why it cannot be shown.
+    pub body: Result<&'a str, &'a str>,
+}
+
+/// What plugins add to the browser's new tab page: nothing in private tabs and
+/// containers, where the caller passes the default.
+#[derive(Default)]
+pub struct FromPlugins<'a> {
+    /// The plugin the user chose to draw the page, and why its page is not shown, when
+    /// it is not: the browser's page then says so.
+    pub instead: Option<(&'a str, &'a str)>,
+    /// Its grid's widgets, in the order they were placed.
+    pub tiles: Vec<PluginTile<'a>>,
+}
+
 /// The new tab page's only script: it shows the local time and date and updates them.
 /// The page's Content-Security-Policy allows it by its hash (`CLOCK_HASH`) and nothing
 /// else; it reads and sends nothing.
@@ -449,6 +474,7 @@ pub fn new_tab(
     bookmarks: &[Pinned<'_>],
     pinned: &[Pinned<'_>],
     stats: NewTabStats,
+    plugins: &FromPlugins<'_>,
     look: &Look,
 ) -> String {
     let origin = escape(template.origin());
@@ -509,6 +535,16 @@ pub fn new_tab(
         "ads and trackers"
     };
     let tabs = if stats.tabs == 1 { "tab" } else { "tabs" };
+    let note = match plugins.instead {
+        Some((plugin, why)) => format!(
+            "<p class=\"plugin-note\" role=\"status\">{}'s new tab page is not shown: {}.</p>",
+            escape(plugin),
+            escape(why)
+        ),
+        None => String::new(),
+    };
+    let tiles = plugin_tiles(&plugins.tiles);
+    let plugin_style = plugin_style(look);
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
@@ -575,9 +611,23 @@ pub fn new_tab(
          .stat svg{{width:14px;height:14px;fill:currentColor}}\
          .stat strong{{color:#fff;font-weight:600}}\
          .credit{{position:fixed;right:16px;bottom:16px;margin:0;color:rgba(255,255,255,.5);font-size:11px}}\
+         .plugin-note{{max-width:560px;margin:0;padding:8px 16px;border-radius:18px;background:rgba(16,18,24,.56);\
+         box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);color:rgba(255,255,255,.88);font-size:13px;text-align:center}}\
+         .pw-tiles{{display:grid;grid-template-columns:repeat(auto-fill,160px);grid-auto-rows:120px;gap:12px;\
+         justify-content:center;width:100%}}\
+         .pw-tile-2x1{{grid-column:span 2}}.pw-tile-2x2{{grid-column:span 2;grid-row:span 2}}\
+         .pw-tile{{box-sizing:border-box;display:flex;flex-direction:column;min-width:0;overflow:hidden;padding:9px 12px 10px;\
+         border-radius:16px;background:rgba(20,22,28,.42);backdrop-filter:blur(20px) saturate(1.3);\
+         box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 8px 22px rgba(0,0,0,.28);color:#fff;font-size:13px;\
+         text-shadow:none}}\
+         .pw-tile-head{{display:flex;align-items:baseline;gap:6px;margin-bottom:6px;overflow:hidden;white-space:nowrap}}\
+         .pw-tile-name{{color:rgba(255,255,255,.6);font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}}\
+         .pw-tile-title{{overflow:hidden;color:rgba(255,255,255,.85);font-size:11px;text-overflow:ellipsis}}\
+         .pw-tile .pw-body{{flex:1;min-height:0;overflow:hidden}}\
+         {plugin_style}\
          </style></head><body><img class=\"photo\" alt=\"\" src=\"{PHOTO_URL}\">\
-         <main><div class=\"time\" aria-live=\"off\"><span id=\"clock\"></span><span id=\"date\"></span></div>\
-         {search}{marks}{pins}</main>\
+         <main>{note}<div class=\"time\" aria-live=\"off\"><span id=\"clock\"></span><span id=\"date\"></span></div>\
+         {search}{marks}{pins}{tiles}</main>\
          <p class=\"stats\"><span class=\"stat\">{SHIELD_ICON}<strong>{blocked_count}</strong> {blocked} blocked</span>\
          <span class=\"stat\">{MOON_ICON}<strong>{asleep_count}</strong> of {tab_count} {tabs} asleep</span></p>\
          <p class=\"credit\">{PHOTO_CREDIT}</p>\
@@ -590,6 +640,100 @@ pub fn new_tab(
         blocked_count = stats.blocked,
         asleep_count = stats.asleep,
         tab_count = stats.tabs,
+    )
+}
+
+/// The grid of plugins' widgets, each in a tile that names its plugin; nothing without
+/// any.
+fn plugin_tiles(tiles: &[PluginTile<'_>]) -> String {
+    if tiles.is_empty() {
+        return String::new();
+    }
+    let tiles: String = tiles
+        .iter()
+        .map(|t| {
+            let body = match t.body {
+                Ok(html) => html.to_string(),
+                Err(why) => format!(
+                    "<p class=\"pw-text pw-tone-warning pw-size-small\">Not shown: {}</p>",
+                    escape(why)
+                ),
+            };
+            format!(
+                "<article class=\"pw-tile pw-tile-{size}\" aria-label=\"{title}, from {plugin}\">\
+                 <header class=\"pw-tile-head\"><span class=\"pw-tile-name\">{plugin}</span>\
+                 <span class=\"pw-tile-title\">{title}</span></header><div class=\"pw-body\">{body}</div></article>",
+                size = widgets::size_name(t.size),
+                title = escape(t.title),
+                plugin = escape(t.plugin),
+            )
+        })
+        .collect();
+    format!("<section><h2>From plugins</h2><div class=\"pw-tiles\">{tiles}</div></section>")
+}
+
+/// The look of the nodes `plugins::newtab::render` writes (classes `pw-*`): tones from
+/// the theme's look, everything else in the page's own text colour.
+fn plugin_style(look: &Look) -> String {
+    let colour = |c: Colour| look.colour(c).to_string();
+    format!(
+        ":root{{--tone-accent:{};--tone-positive:{};--tone-warning:{};--tone-danger:{}}}\
+         .pw-stack{{display:flex;flex-direction:column;min-width:0}}\
+         .pw-row{{flex-direction:row;flex-wrap:wrap;align-items:center}}\
+         .pw-gap-none{{gap:0}}.pw-gap-small{{gap:4px}}.pw-gap-medium{{gap:8px}}.pw-gap-large{{gap:16px}}\
+         .pw-spacer{{display:block}}.pw-spacer.pw-gap-small{{height:4px}}.pw-spacer.pw-gap-medium{{height:8px}}\
+         .pw-spacer.pw-gap-large{{height:16px}}\
+         .pw-grid{{display:grid;gap:8px}}\
+         .pw-columns-1{{grid-template-columns:minmax(0,1fr)}}.pw-columns-2{{grid-template-columns:repeat(2,minmax(0,1fr))}}\
+         .pw-columns-3{{grid-template-columns:repeat(3,minmax(0,1fr))}}.pw-columns-4{{grid-template-columns:repeat(4,minmax(0,1fr))}}\
+         .pw-divider{{width:100%;height:1px;margin:4px 0;border:0;background:currentColor;opacity:.16}}\
+         .pw-text{{margin:0;overflow-wrap:anywhere}}.pw-size-small{{font-size:12px;opacity:.78}}\
+         .pw-tone-accent{{color:var(--tone-accent)}}.pw-tone-positive{{color:var(--tone-positive)}}\
+         .pw-tone-warning{{color:var(--tone-warning)}}.pw-tone-danger{{color:var(--tone-danger)}}\
+         .pw-badge{{align-self:flex-start;padding:1px 8px;border-radius:9px;background:color-mix(in srgb,currentColor 18%,transparent);\
+         font-size:11px;font-weight:600}}\
+         .pw-icon{{display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor}}\
+         .pw-image{{display:block;width:32px;height:32px;border-radius:6px;background:color-mix(in srgb,currentColor 18%,transparent)}}\
+         .pw-meter{{display:flex;flex-direction:column;gap:4px;width:100%}}.pw-label{{font-size:12px}}\
+         .pw-tag{{font-size:11px;opacity:.7}}\
+         .pw-bar{{appearance:none;width:100%;height:6px;border:0;border-radius:3px;overflow:hidden;\
+         background:color-mix(in srgb,currentColor 22%,transparent)}}\
+         .pw-bar::-webkit-progress-bar{{background:transparent}}\
+         .pw-bar::-webkit-progress-value{{border-radius:3px;background:currentColor}}\
+         .pw-spark{{display:block;width:100%;height:32px}}\
+         .pw-spark polyline{{fill:none;stroke:currentColor;stroke-width:1.5;vector-effect:non-scaling-stroke}}\
+         .pw-link{{display:inline-flex;align-items:baseline;gap:6px;border-radius:4px;color:inherit;text-decoration:none}}\
+         .pw-link:hover{{text-decoration:underline}}\
+         .pw-link:focus-visible{{outline:2px solid currentColor;outline-offset:2px}}\
+         .pw-host{{font-size:11px;opacity:.6}}\
+         .pw-list{{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}}",
+        colour(Colour::Accent),
+        colour(Colour::Good),
+        colour(Colour::Warn),
+        colour(Colour::Bad),
+    )
+}
+
+/// The new tab page drawn by the plugin `plugin` (its name), which the user chose to
+/// replace the browser's (ADR 0032): `body` is HTML the browser wrote from the plugin's
+/// tree (`plugins::newtab::render`). It runs no script, loads nothing and submits
+/// nothing; its links are ordinary navigations. A line at the bottom names the plugin.
+pub fn plugin_new_tab(plugin: &str, body: &str, look: &Look) -> String {
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width\">\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
+         <title>New tab</title><style>{style}\
+         body{{display:block}}\
+         main{{box-sizing:border-box;width:min(960px,100%);margin:0 auto;padding:56px 32px 72px;\
+         animation:rise .4s cubic-bezier(.16,1,.3,1)}}\
+         @keyframes rise{{from{{opacity:0;transform:translateY(6px)}}}}\
+         .credit{{position:fixed;right:16px;bottom:12px;margin:0;color:var(--text-3);font-size:11px}}\
+         {plugin_style}</style></head><body><main class=\"plugin-page\">{body}</main>\
+         <p class=\"credit\">New tab page from {plugin}</p></body></html>",
+        style = page_style(look),
+        plugin_style = plugin_style(look),
+        plugin = escape(plugin),
     )
 }
 
@@ -829,6 +973,7 @@ mod tests {
                         &[],
                         &[],
                         NewTabStats::default(),
+                        &FromPlugins::default(),
                         &look,
                     ),
                 ),
@@ -948,6 +1093,7 @@ mod tests {
             &marks,
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(html.matches("<script").count() == 2 && !html.contains("<b>"));
@@ -988,6 +1134,7 @@ mod tests {
             &[],
             &pinned,
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(html.contains("<img alt=\"\" src=\"data:image/png;base64,iVBORw0KGgo=\">"));
@@ -1010,6 +1157,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(html.contains(&format!(
@@ -1039,6 +1187,7 @@ mod tests {
             &marks,
             &pins,
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         let (b, p) = (
@@ -1052,6 +1201,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(!none.contains("aria-label=\"Bookmarks\""));
@@ -1069,6 +1219,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(html.contains(&format!(
@@ -1097,6 +1248,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(!html.contains(SUGGEST_HASH) && !html.contains("fetch("));
@@ -1139,6 +1291,7 @@ mod tests {
             &[],
             &[],
             stats,
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(html.contains("<strong>42</strong> ads and trackers blocked"));
@@ -1173,6 +1326,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(!html.contains("aria-label=\"Pinned tabs\""));
@@ -1186,6 +1340,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(!html.contains("Recent"));
@@ -1200,6 +1355,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(html.contains("action=\"https://duckduckgo.com/\""));
@@ -1218,6 +1374,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(html.contains("action=\"https://s.example:8443/find\""));
@@ -1234,6 +1391,7 @@ mod tests {
             &[],
             &[],
             NewTabStats::default(),
+            &FromPlugins::default(),
             &dark(),
         );
         assert!(!html.contains("<form"));
@@ -1257,10 +1415,97 @@ mod tests {
                     &[],
                     &[],
                     NewTabStats::default(),
+                    &FromPlugins::default(),
                     &variant(light)
                 )
                 .contains(scheme)
             );
+        }
+    }
+
+    fn hostile_plugins() -> FromPlugins<'static> {
+        FromPlugins {
+            instead: Some(("<b>Evil</b>", "it said \"<script>\"")),
+            tiles: vec![
+                PluginTile {
+                    plugin: "<i>Weather</i>",
+                    title: "Now\" onmouseover=\"x",
+                    size: SizeClass::Grid2x1,
+                    body: Ok("<p class=\"pw-text pw-tone-neutral pw-size-body\">12 °C</p>"),
+                },
+                PluginTile {
+                    plugin: "Feeds",
+                    title: "Latest",
+                    size: SizeClass::Grid1x1,
+                    body: Err("it has a <button>"),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn plugins_on_the_browsers_page_are_named_escaped_and_add_no_script() {
+        let plain = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            NewTabStats::default(),
+            &FromPlugins::default(),
+            &dark(),
+        );
+        assert!(!plain.contains("<h2>From plugins") && !plain.contains("class=\"plugin-note"));
+        let html = new_tab(
+            template("https://duckduckgo.com/?q=%s"),
+            "DuckDuckGo",
+            &[],
+            &[],
+            NewTabStats::default(),
+            &hostile_plugins(),
+            &dark(),
+        );
+        assert!(html.contains(
+            "&lt;b&gt;Evil&lt;/b&gt;'s new tab page is not shown: it said &quot;&lt;script&gt;&quot;."
+        ));
+        assert!(html.contains(
+            "aria-label=\"Now&quot; onmouseover=&quot;x, from &lt;i&gt;Weather&lt;/i&gt;\""
+        ));
+        assert!(html.contains("<article class=\"pw-tile pw-tile-2x1\""));
+        assert!(html.contains("Not shown: it has a &lt;button&gt;"));
+        // The same scripts and policy as without plugins.
+        assert_eq!(html.matches("<script>").count(), 2);
+        let policy = |page: &str| page.split("<title>").next().unwrap().to_string();
+        assert_eq!(policy(&html), policy(&plain));
+    }
+
+    #[test]
+    fn a_plugins_new_tab_page_runs_no_script_and_names_the_plugin() {
+        let html = plugin_new_tab(
+            "<b>Feeds</b>",
+            "<p class=\"pw-text pw-tone-neutral pw-size-body\">Hi</p>",
+            &dark(),
+        );
+        assert!(html.contains("content=\"default-src 'none'; style-src 'unsafe-inline'\""));
+        assert!(!html.contains("<script") && !html.contains("script-src"));
+        assert!(html.contains("New tab page from &lt;b&gt;Feeds&lt;/b&gt;"));
+        assert!(html.contains("<main class=\"plugin-page\"><p class=\"pw-text"));
+    }
+
+    #[test]
+    fn pages_with_plugins_declare_every_property_they_use() {
+        for look in [dark(), variant(true)] {
+            let with_tiles = new_tab(
+                template("https://duckduckgo.com/?q=%s"),
+                "DuckDuckGo",
+                &[],
+                &[],
+                NewTabStats::default(),
+                &hostile_plugins(),
+                &look,
+            );
+            assert_eq!(undeclared_properties(&with_tiles), Vec::<String>::new());
+            let page = plugin_new_tab("Feeds", "", &look);
+            assert_eq!(undeclared_properties(&page), Vec::<String>::new());
         }
     }
 }

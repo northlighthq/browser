@@ -7,6 +7,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Plugins that change pages can be paused on a site. A mark next to the address shows
+  when plugins change the page in the tab (their scripts or styles apply, or their
+  lists or rules acted on its requests); it opens the lock card, whose "Plugins on
+  this page" says what each did and offers "Pause on this site". A paused plugin's
+  lists, rules, styles and scripts do nothing on that site from the page's next load,
+  including in frames of other sites inside its pages, and it stays listed there with
+  "Resume". Pauses are kept until resumed and are not synced.
+- Plugins can draw the new tab page. A plugin that declares it shows its page in new
+  tabs once you accept it, on installing or in its settings category ("Parts of the
+  browser it draws"), and only one plugin draws it at a time. Plugins' widgets can also
+  be placed in the new tab page's grid from "Arrange widgets", each tile naming its
+  plugin. Both are written by the browser as plain content, with no script of the
+  plugin's; private tabs always show the browser's own page. While the plugin is off,
+  has failed, has not drawn its page within 5 seconds or drew something the page
+  cannot show, new tabs show the browser's page with a line saying why.
 - Settings say which value is the default: a list of choices marks its default option,
   and an item changed from its default names it ("Default: Off"). "Reset to default" in
   an item's menu puts any setting back, including plugins' settings.
@@ -1190,6 +1205,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- An installed plugin's settings category marks every permission that asks with a
+  hold to confirm, including scripts in the pages' own code and scripts on every site;
+  before, only the sensitive ones were marked.
 - Text on the accent colour (link hints, drag badges) is readable with every accent:
   it is black where white text would fall below 4.5:1, which is the case for every
   accent swatch, and stays white on High contrast's accent.

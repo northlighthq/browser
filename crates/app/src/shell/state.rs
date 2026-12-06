@@ -279,6 +279,9 @@ pub(super) struct Shell {
     /// Whether plugins may replace pieces of the interface, and the pieces the user
     /// accepted for each (see `pieces`).
     pub(super) consent: plugins::pieces::Consent,
+    /// Where the user paused plugins (`Settings::plugin_paused`), kept for plugins that
+    /// are not loaded too.
+    pub(super) paused: plugins::pause::Paused,
     /// Started with `--safe-mode`: nothing is replaced and the window has the browser's
     /// own layout, whatever the settings say.
     pub(super) safe_mode: bool,

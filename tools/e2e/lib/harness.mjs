@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { origin, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures, uploadHost } from "./fixtures.mjs";
+import { origin, redirectFrom, redirectLanding, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures, uploadHost } from "./fixtures.mjs";
 import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 import { DEVTOOLS_PORT_SWITCH, forgetEndpoint, ownEndpoint } from "./devtools-endpoint.mjs";
 
@@ -41,6 +41,9 @@ export const requestsPluginId = "org.example.e2e.requests";
  * (checks/plugin-capabilities.mjs); it logs every delivery. */
 export const capabilitiesFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/capabilities-plugin");
 export const capabilitiesPluginId = "org.example.e2e.capabilities";
+/** The plugin that replaces the new tab page and offers a widget for its grid. */
+export const newTabFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/newtab-plugin");
+export const newTabPluginId = "org.example.e2e.newtab";
 /** The throwaway profile, set by `launch`. */
 export let profile = null;
 // On Windows the browser saves to the user's Downloads known folder, which no environment
@@ -130,8 +133,8 @@ function spawnBrowser(url, extra = []) {
       // never the user's, and the system keyring is never asked.
       `--import-sources-home=${importHome}`,
       // The fixture plugins (checks/plugins.mjs, checks/widgets.mjs,
-      // checks/plugin-requests.mjs, checks/plugin-capabilities.mjs); plugin hosts exist
-      // on Linux only.
+      // checks/plugin-requests.mjs, checks/plugin-capabilities.mjs, checks/newtab.mjs);
+      // plugin hosts exist on Linux only.
       ...(windows
         ? []
         : [
@@ -139,6 +142,7 @@ function spawnBrowser(url, extra = []) {
           `--load-plugin=${widgetPluginFixture}`,
           `--load-plugin=${requestsFixture}`,
           `--load-plugin=${capabilitiesFixture}`,
+          `--load-plugin=${newTabFixture}`,
         ]),
       // A camera and a microphone made up by Chromium, so the media permission checks
       // never touch the machine's devices. It replaces the devices only: every request
@@ -154,8 +158,10 @@ function spawnBrowser(url, extra = []) {
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
       // The Chrome Web Store's host is the HTTPS fixture, so its pages get Chromium's
       // store bindings without the network (checks/security.mjs); so is the host the
-      // upload menu's links name (checks/files.mjs).
-      ...(secure ? [`--host-resolver-rules=MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}`] : []),
+      // upload menu's links name (checks/files.mjs). The capabilities fixture's redirect
+      // goes from a site of the HTTP fixture to a fixed https address of the HTTPS one
+      // (checks/plugin-capabilities.mjs).
+      ...(secure ? [`--host-resolver-rules=MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}, MAP ${redirectFrom} ${new URL(origin).host}, MAP ${new URL(redirectLanding).hostname} ${new URL(secure).host}`] : []),
       // Scriptlets come from the fixture server, never uBlock Origin's repository
       // (checks/shield.mjs); downloaded only once they are turned on.
       `--test-scriptlet-resources=${scriptletSource}`,

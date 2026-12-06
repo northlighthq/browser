@@ -212,6 +212,7 @@ pixel sizes.
 | `l` | full width x 224 | Sidebar top and bottom, settings section |
 | `panel` | the sidebar's area below the top bar and above the footer | Sidebar panel |
 | `1x1`, `2x1`, `2x2` | grid cells of 160 x 120 with 12 gaps | New tab page |
+| `page` | the whole new tab page, with a line naming the plugin | A replaced new tab page |
 | `float-s`, `float-m` | 240 x 120, 320 x 240 | Floating over the page |
 
 "Full width" is the sidebar's 248 less its padding (232 at the time of writing) or the
@@ -271,7 +272,8 @@ the shield card's sections are ([components](components.md), section 5).
 
 | Placement | Where | Sizes | Limits | Needs | Rules |
 |---|---|---|---|---|---|
-| `newtab.grid` | The new tab page's grid, after bookmarks and pinned tabs | `1x1`, `2x1`, `2x2` | 4 per plugin, 12 total | - | The new tab page is static HTML without script (`error_page::new_tab`): the browser renders the widget's last tree into it when it generates the page, from a subset of nodes (text, number, time, icon, image, meter, progress, sparkline as inline SVG, and `link`). No controls; no live updates while the page is shown. Never in private tabs or containers |
+| `newtab.grid` | The new tab page's grid, after bookmarks and pinned tabs | `1x1`, `2x1`, `2x2` | 4 per plugin, 12 total | - | The new tab page is static HTML without script (`error_page::new_tab`): the browser renders the widget's last tree into it when it generates the page, from a subset of nodes (stacks, grids of at most 4 columns, text, badge, icon, meter, progress, sparkline and a chart's first series as inline SVG, lists, and `link`, https only, its host shown; an image is a placeholder). A layout with a control is refused when the widget file is read, and a logic tree with one is not shown. No live updates while the page is shown. Each tile names its plugin. Never in private tabs or containers |
+| `newtab.page` | The whole new tab page, in place of the browser's | `page` | 1 per plugin, 1 total | the `new_tab_page` piece accepted (ADR 0032) | Never offered in the widget library: the browser places the copy of the one plugin whose `new_tab_page` piece the user accepted. Written as the grid's tiles are, into a page of its own whose policy allows no script (`default-src 'none'`); a line names the plugin. The browser's page is shown instead, with a line saying why, while the plugin is off or failed, has not drawn its page (and after 5 s says it did not), or drew a tree that cannot be shown. Never in private tabs or containers |
 | `shield.sections` | The shield card | component trees | 2 per plugin | per field ([components](components.md), section 5) | Implemented contribution point |
 | `settings.section` | Top of the plugin's own settings category | `s`, `m`, `l` | 2 per plugin | - | Only in its own category |
 | `menu.header` | Above the entries of the context menus the widget declares (`page`, `link`, `tab`, `sidebar`, `profile`, ...) | `row` | 1 per menu, chosen by the user | - | Rendered from the last tree; opening a menu never waits for a plugin |
@@ -333,7 +335,8 @@ buttons, the navigation buttons and the address text itself.
 
 - Drawn placements: `sidebar.top`, `sidebar.compact`, `sidebar.bottom`, `footer`,
   `status`, `titlebar.leading` and `titlebar.trailing` (the title bar's only while the
-  top bar is shown). The others in the catalog are accepted in widget files but never
+  top bar is shown), and `newtab.grid` and `newtab.page` on the new tab page, written
+  when a tab opens it (`plugins::newtab`, `error_page::new_tab`). The others in the catalog are accepted in widget files but never
   offered; the title bar's width cap and draggable-space rule are not enforced yet.
 - "Arrange widgets" in the profile menu (shown while a loaded plugin has widgets) opens
   the layout mode: the widget library in the sidebar lists every loaded plugin's
@@ -428,7 +431,11 @@ dialog and card ([packages](packages.md), section 4). A package with widgets and
   `/`, `?`, `#`, `%` and non-ASCII values, hosts not granted, `every_min` bounds,
   budget accounting with an injected clock, back-off;
 - unit: the new tab renderer escapes every text and builds inline SVG only from
-  numbers;
+  numbers; done in `plugins::newtab` (`newtab/tests.rs`: escaping, classes only from
+  enums, https links only, controls refused, the size cap, the fallback reasons with an
+  injected wait) and `error_page`'s tests (no script on either page, the plugin named);
+  e2e in `tools/e2e/checks/newtab.mjs` (the page only once accepted and never in
+  private tabs, a grid tile, the fallback when the plugin fails);
 - done: the placement checks in `plugins::widgets` (`widgets/tests.rs`: catalog sizes,
   limits per plugin and in total, undrawn placements, `multiple`, restoring stored
   placements), the e2e checks in `tools/e2e/checks/widgets.mjs` (a placed copy renders

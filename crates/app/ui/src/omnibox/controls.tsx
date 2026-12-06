@@ -1,11 +1,12 @@
 // The address bar's controls around the field: the site's lock (or the insecure mark),
-// the page's zoom, and the blocking shield. The lock and the shield open the site cards
-// (sitecard/), anchored to the control's visible icon.
+// the page's zoom, the mark of plugins changing the page, and the blocking shield. The
+// lock, the plugins' mark and the shield open the site cards (sitecard/), anchored to
+// the control's visible icon; the plugins' mark opens the lock card, which lists them.
 
 import { Show } from "solid-js";
 import { addressKind } from "../app/address";
 import { send } from "../app/bridge";
-import { InsecureIcon, ShieldFillIcon, SiteIcon } from "../components/icons";
+import { InsecureIcon, PuzzleIcon, ShieldFillIcon, SiteIcon } from "../components/icons";
 import { openCard, openSiteCard, pressSiteIcon } from "../overlays/sitecard/state";
 import { ui } from "../app/store";
 
@@ -60,6 +61,37 @@ export function ZoomButton() {
       }}
     >
       {ui.zoom}%
+    </button>
+  );
+}
+
+/**
+ * Plugins changing the page (their scripts, styles, lists or rules): drawn by the
+ * browser, never by a plugin, whenever one acts here. Opens the lock card, whose
+ * "Plugins on this page" lists them with "Pause on this site".
+ */
+export function PluginsButton(props: { bar: boolean }) {
+  const label = () => `${ui.pagePlugins} ${ui.pagePlugins === 1 ? "plugin changes" : "plugins change"} this page`;
+  return (
+    <button
+      class="page-plugins"
+      classList={{ open: openCard() === "lock" }}
+      title={`${label()}; show which, or pause them on this site`}
+      aria-label={`${label()}; show which`}
+      aria-haspopup="dialog"
+      aria-expanded={openCard() === "lock"}
+      onMouseDown={(e) => {
+        keepFocus(e);
+        pressSiteIcon("lock");
+      }}
+      onClick={(e) => openSiteCard("lock", faceOf(e.currentTarget), props.bar)}
+    >
+      <span class="icon-face">
+        <PuzzleIcon size={14} />
+        <Show when={ui.pagePlugins > 1}>
+          <span class="page-plugins-count">{ui.pagePlugins > 9 ? "9+" : ui.pagePlugins}</span>
+        </Show>
+      </span>
     </button>
   );
 }

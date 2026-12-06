@@ -139,6 +139,7 @@ pub(super) fn current_settings(s: &Shell) -> Settings {
         replaced_pieces: s.consent.saved(),
         plugin_widgets: plugin_widgets::saved_placements(),
         plugin_lists: s.plugin_lists.clone(),
+        plugin_paused: s.paused.saved(),
         plugin_hotkeys: s.plugin_hotkeys.clone(),
         auto_lock_minutes: s.passwords.auto_lock_minutes(),
         restore_session: s.session_restore.mode,

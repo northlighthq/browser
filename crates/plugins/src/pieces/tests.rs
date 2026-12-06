@@ -264,3 +264,34 @@ fn consent_is_kept_for_a_bounded_number_of_plugins() {
     assert!(consent.accept("org.example.new", Piece::Footer).is_err());
     consent.accept("org.example.p0000", Piece::TabList).unwrap();
 }
+
+#[test]
+fn accepting_a_piece_for_one_plugin_takes_it_from_every_other() {
+    let declared = [Piece::NewTabPage, Piece::Footer];
+    let mut consent = Consent::default();
+    consent.accept("org.example.a", Piece::NewTabPage).unwrap();
+    consent.accept("org.example.a", Piece::Footer).unwrap();
+    consent.accept("org.example.b", Piece::NewTabPage).unwrap();
+    assert_eq!(
+        consent.replaced("org.example.b", &declared, false),
+        [Piece::NewTabPage]
+    );
+    // The first keeps its other piece and loses only the one taken.
+    assert_eq!(
+        consent.replaced("org.example.a", &declared, false),
+        [Piece::Footer]
+    );
+    consent.accept("org.example.c", Piece::Footer).unwrap();
+    assert_eq!(
+        consent.replaced("org.example.a", &declared, false),
+        Vec::<Piece>::new()
+    );
+    // A plugin left with nothing accepted is no longer kept.
+    assert!(!consent.saved().contains_key("org.example.a"));
+    // Accepting again for the same plugin changes nothing.
+    consent.accept("org.example.b", Piece::NewTabPage).unwrap();
+    assert_eq!(
+        consent.replaced("org.example.b", &declared, false),
+        [Piece::NewTabPage]
+    );
+}

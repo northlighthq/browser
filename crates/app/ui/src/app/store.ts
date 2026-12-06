@@ -151,6 +151,7 @@ export const [ui, setUi] = createStore<UiState>({
   vimKeys: [],
   vimNotice: null,
   shield: { blocked: 0, applies: false, allowed: false },
+  pagePlugins: 0,
   menu: null,
   card: null,
   pluginWidgets: { widgets: [], library: [], modal: null },

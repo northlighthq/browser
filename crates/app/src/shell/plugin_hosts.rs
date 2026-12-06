@@ -35,6 +35,7 @@ use plugins::capabilities::Grade;
 use plugins::events::KindRules;
 use plugins::hosts::{self, Command as HostCommand, Config, Handle, Output};
 use plugins::net;
+use plugins::pieces::{self, Piece};
 use plugins::settings::{Kept, Kind, Schema};
 use plugins::supervisor::{Appearance, PluginSpec, State, Timings};
 use plugins::unpacked::{self, Unpacked, check_dev_grant};
@@ -87,6 +88,9 @@ struct Plugin {
     keyword: Option<String>,
     /// The shortcuts its manifest suggests for its commands.
     hotkeys: Vec<Hotkey>,
+    /// The pieces of the interface its manifest says it replaces (ADR 0032); it draws
+    /// one only once the user accepted it (`pieces::Consent::replaced`).
+    replaces: Vec<Piece>,
 }
 
 /// A shortcut a plugin suggests for one of its commands (`contributes.hotkeys`).
@@ -467,6 +471,7 @@ fn add_plugins(mut read: Vec<Read>) {
         // After `AddPlugin`: placing a copy of a logic widget loads the plugin to draw it.
         plugin_widgets::plugin_loaded(&id, &manifest.name, widgets, true);
     }
+    pieces_changed();
     push_state();
 }
 
@@ -522,6 +527,12 @@ fn plugin_of(
             .as_ref()
             .map(|o| o.keyword.clone()),
         hotkeys: hotkeys_of(manifest),
+        // The manifest's check refused unknown pieces.
+        replaces: manifest
+            .replaces
+            .iter()
+            .filter_map(|name| Piece::from_name(name))
+            .collect(),
     }
 }
 
@@ -773,8 +784,10 @@ fn list_on(plugin: &Plugin, key: &str) -> bool {
 
 /// Hands the shield the lists and rules of every plugin that apply: those turned on,
 /// of plugins granted `shield.lists` (lists) or `page.rules` (rules); cross-site
-/// redirects only from the sites of a granted `page.redirect`.
+/// redirects only from the sites of a granted `page.redirect`; and the sites where the
+/// user paused each plugin.
 fn blocking_changed() {
+    let paused = with_shell(|s| s.paused.by_site());
     let (lists, rules, styles) = PLUGINS.with(|p| {
         let plugins = p.borrow();
         let mut lists = Vec::new();
@@ -785,7 +798,8 @@ fn blocking_changed() {
                 continue;
             }
             if plugin.grants.contains(&Capability::ShieldLists) {
-                lists.push(
+                lists.push((
+                    id.clone(),
                     plugin
                         .blocking
                         .lists
@@ -793,7 +807,7 @@ fn blocking_changed() {
                         .filter(|l| list_on(plugin, &format!("lists/{}", l.id)))
                         .map(|l| l.text.clone())
                         .collect(),
-                );
+                ));
             }
             if plugin.grants.contains(&Capability::PageRules) {
                 let sets: Vec<plugins::netrules::RuleSet> = plugin
@@ -818,34 +832,79 @@ fn blocking_changed() {
                 }
             }
             if plugin.grants.contains(&Capability::PageStyles) {
-                styles.extend(plugin.blocking.styles.iter().cloned());
+                styles.extend(
+                    plugin
+                        .blocking
+                        .styles
+                        .iter()
+                        .map(|sheet| (id.clone(), sheet.clone())),
+                );
             }
         }
         (lists, rules, styles)
     });
-    shield::plugin_lists::configure(lists, rules, styles);
+    shield::plugin_lists::configure(lists, rules, styles, paused);
     super::page_scripts::plugins_changed();
 }
 
 /// The content scripts of each plugin holding `page.scripts`, by plugin id: those for
 /// its isolated world, and those for the pages' own world while it also holds
-/// `page.scripts.main`.
-pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>)> {
+/// `page.scripts.main`; with the hosts where the user paused the plugin.
+pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>, Vec<String>)> {
+    let paused = with_shell(|s| s.paused.clone());
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
-            .filter(|(_, plugin)| plugin.grants.contains(&Capability::PageScripts))
             .filter_map(|(id, plugin)| {
-                // Scripts for the pages' own world need their grant too.
-                let main = plugin.grants.contains(&Capability::PageScriptsMain);
-                let sets: Vec<_> = plugin
-                    .blocking
-                    .scripts
-                    .iter()
-                    .filter(|s| s.world == package::manifest::World::Isolated || main)
-                    .cloned()
-                    .collect();
-                (!sets.is_empty()).then(|| (id.clone(), sets))
+                let sets: Vec<_> = granted_scripts(plugin).cloned().collect();
+                (!sets.is_empty()).then(|| (id.clone(), sets, paused.sites_of(id)))
+            })
+            .collect()
+    })
+}
+
+/// The content scripts `plugin` may run: none without `page.scripts`, and those for
+/// the pages' own world only with `page.scripts.main` too.
+fn granted_scripts(plugin: &Plugin) -> impl Iterator<Item = &plugins::scripts::ScriptSet> {
+    let scripts = plugin.grants.contains(&Capability::PageScripts);
+    let main = plugin.grants.contains(&Capability::PageScriptsMain);
+    plugin
+        .blocking
+        .scripts
+        .iter()
+        .filter(move |s| scripts && (s.world == package::manifest::World::Isolated || main))
+}
+
+/// What each loaded plugin does in a page at `url` of a tab in `session`: whether its
+/// scripts (not in a protected container, as `page_scripts`) and style sheets apply to
+/// the top document, the page's requests it acted on (`counts`), and whether the user
+/// paused it on the page's site. For the lock card and the address bar's mark; private
+/// tabs are the caller's to leave out.
+pub(super) fn facts_on_page(
+    s: &Shell,
+    url: &str,
+    session: Session,
+    counts: &std::collections::BTreeMap<String, u32>,
+) -> Vec<crate::security::sitecard::PluginFacts> {
+    let paused = shield::site(url)
+        .map(|site| s.paused.plugins_at(&site))
+        .unwrap_or_default();
+    let scripts_here = match session {
+        Session::Default => true,
+        Session::Private { .. } => false,
+        Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_none()),
+    };
+    let styling = shield::plugin_lists::styling(url);
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .map(|(id, plugin)| crate::security::sitecard::PluginFacts {
+                plugin: id.clone(),
+                name: plugin.name.clone(),
+                scripts: scripts_here && granted_scripts(plugin).any(|set| set.runs_in_top(url)),
+                styles: styling.contains(id),
+                requests: counts.get(id).copied().unwrap_or(0),
+                paused: paused.contains(id),
             })
             .collect()
     })
@@ -1308,7 +1367,158 @@ fn ui_plugin(id: &str, plugin: &Plugin) -> UiPlugin {
         lists: ui_lists(plugin),
         // Filled in by `plugin_hotkeys::fill`, which reads the keymap.
         hotkeys: Vec::new(),
+        // Filled in by `fill_pieces`, which reads the user's consent.
+        pieces: Vec::new(),
     }
+}
+
+/// The pieces the browser lets a plugin draw so far: only the new tab page has a
+/// replacement runtime (`plugin_widgets::set_new_tab_page`).
+const DRAWN_PIECES: [Piece; 1] = [Piece::NewTabPage];
+
+/// Fills in each loaded plugin's pieces as its category shows them, from the user's
+/// consent in `s`.
+pub(super) fn fill_pieces(s: &Shell, plugins: &mut [UiPlugin]) {
+    PLUGINS.with(|p| {
+        let loaded = p.borrow();
+        for ui in plugins.iter_mut() {
+            let Some(plugin) = loaded.get(&ui.id) else {
+                continue;
+            };
+            let drawn = s.consent.replaced(&ui.id, &plugin.replaces, s.safe_mode);
+            ui.pieces = plugin
+                .replaces
+                .iter()
+                .map(|piece| UiPluginPiece {
+                    piece: piece.name(),
+                    label: plugins::consent::card::piece_label(*piece),
+                    trust: piece.grade() == pieces::Grade::Trust,
+                    accepted: !s.consent.pending(&ui.id, &[*piece]).contains(piece),
+                    drawn: drawn.contains(piece),
+                    available: DRAWN_PIECES.contains(piece),
+                })
+                .collect();
+        }
+    });
+}
+
+/// Which plugin draws each piece the browser lets plugins draw, from the user's consent
+/// and the loaded plugins' manifests; called after either changes. Several plugins
+/// accepted for the new tab page cannot happen through the browser (accepting it for
+/// one takes it from the others); from an edited settings file, the first by id wins.
+pub(super) fn pieces_changed() {
+    let (consent, safe_mode) = with_shell(|s| (s.consent.clone(), s.safe_mode));
+    let new_tab = PLUGINS.with(|p| {
+        let plugins = p.borrow();
+        let chosen = plugins
+            .iter()
+            .find(|(id, plugin)| {
+                consent
+                    .replaced(id, &plugin.replaces, safe_mode)
+                    .contains(&Piece::NewTabPage)
+            })
+            .map(|(id, _)| id.clone());
+        // An installed plugin that is off keeps the page while still accepted, so
+        // that new tabs say why they show the browser's.
+        chosen.or_else(|| {
+            plugin_widgets::new_tab_page_plugin().filter(|current| {
+                !plugins.contains_key(current)
+                    && consent
+                        .replaced(current, &[Piece::NewTabPage], safe_mode)
+                        .contains(&Piece::NewTabPage)
+            })
+        })
+    });
+    plugin_widgets::set_new_tab_page(new_tab.as_deref());
+}
+
+/// The user installed or updated `manifest`'s plugin through its card, which listed
+/// every piece it replaces that the installed version (declaring `before`) did not:
+/// those are accepted (each taken from any other plugin), pieces declared
+/// before keep the user's choice, and pieces this version no longer declares are
+/// forgotten. Who draws what is decided again once the plugin loads.
+pub(super) fn accept_pieces(manifest: &package::manifest::Manifest, before: &[String]) {
+    let declared: Vec<Piece> = manifest
+        .replaces
+        .iter()
+        .filter_map(|name| Piece::from_name(name))
+        .collect();
+    let new: Vec<Piece> = declared
+        .iter()
+        .filter(|p| !before.iter().any(|b| b == p.name()))
+        .copied()
+        .collect();
+    let id = manifest.id.clone();
+    let accepted = with_shell(|s| {
+        s.consent.keep_declared(&id, &declared);
+        new.iter()
+            .try_for_each(|piece| s.consent.accept(&id, *piece))
+    });
+    if let Err(e) = accepted {
+        eprintln!("error: plugin {id}: {e}");
+    }
+    save_settings();
+}
+
+/// The user accepts (`accepted`) or takes back the piece `piece` for `plugin`, in its
+/// settings category. Only pieces its manifest declares and the browser lets plugins
+/// draw can be accepted; any can be taken back. Accepting a piece for one plugin takes
+/// it from every other (`Consent::accept`).
+pub(super) fn set_piece(plugin: &str, piece: &str, accepted: bool) -> Result<(), String> {
+    let found = Piece::from_name(piece)
+        .ok_or_else(|| format!("{piece:?} is not a piece of the interface"))?;
+    let declares = PLUGINS.with(|p| p.borrow().get(plugin).map(|f| f.replaces.contains(&found)));
+    match declares {
+        None => return Err(format!("no plugin {plugin:?} is loaded")),
+        Some(false) => return Err(format!("plugin {plugin} does not replace {found}")),
+        Some(true) => {}
+    }
+    if accepted && !DRAWN_PIECES.contains(&found) {
+        return Err(format!(
+            "the browser does not let plugins draw {} yet",
+            plugins::consent::card::piece_label(found)
+        ));
+    }
+    with_shell(|s| {
+        if accepted {
+            s.consent.accept(plugin, found)?;
+        } else {
+            s.consent.revoke(plugin, found);
+        }
+        Ok::<(), String>(())
+    })?;
+    save_settings();
+    pieces_changed();
+    push_state();
+    let verb = if accepted { "accepted" } else { "taken back" };
+    eprintln!("plugin {plugin}: replacing {found} {verb}");
+    Ok(())
+}
+
+/// Pauses `plugin` on `site` (`paused`), or lets it act there again ("Pause on this
+/// site", ADR 0035): its lists, rules and styles stop or start applying at once in
+/// requests and documents from then on, and its scripts from each page's next load. Only
+/// a loaded plugin can be paused; any can be resumed.
+pub(super) fn set_paused(plugin: &str, site: &str, paused: bool) -> Result<(), String> {
+    if paused && !PLUGINS.with(|p| p.borrow().contains_key(plugin)) {
+        return Err(format!("no plugin {plugin:?} is loaded"));
+    }
+    let key = plugins::pause::site_key(site).ok_or_else(|| format!("{site:?} is not a site"))?;
+    with_shell(|s| {
+        if paused {
+            s.paused.pause(plugin, &key)
+        } else {
+            s.paused.resume(plugin, &key);
+            Ok(())
+        }
+    })?;
+    save_settings();
+    blocking_changed();
+    super::site_cards::refresh_lock_plugins();
+    push_state();
+    let verb = if paused { "paused" } else { "resumed" };
+    eprintln!("plugin {plugin}: {verb} on {key}");
+    Ok(())
 }
 
 /// The plugin's filter lists, then its rule files, as its category shows them.
@@ -1721,6 +1931,7 @@ fn add_installed_read(read: InstalledRead) {
     }
     // After `AddPlugin`: placing a copy of a logic widget loads the plugin to draw it.
     plugin_widgets::plugin_loaded(&id, &read.manifest.name, read.widgets, false);
+    pieces_changed();
     push_state();
 }
 
@@ -1874,6 +2085,7 @@ mod tests {
             list_switches: BTreeMap::new(),
             keyword: None,
             hotkeys: Vec::new(),
+            replaces: Vec::new(),
         }
     }
 

@@ -76,7 +76,7 @@ export const GAPS = ["none", "small", "medium", "large"] as const;
 export const IMAGE_FITS = ["contain", "cover"] as const;
 export const CHART_KINDS = ["bar", "line"] as const;
 export const SIZE_CLASSES = [
-  "icon", "chip", "row", "s", "m", "l", "panel", "1x1", "2x1", "2x2", "float-s", "float-m",
+  "icon", "chip", "row", "s", "m", "l", "panel", "1x1", "2x1", "2x2", "float-s", "float-m", "page",
 ] as const;
 export const ICON_NAMES = [
   "book", "box", "briefcase", "check", "chevron_down", "chevron_right", "chevron_up",

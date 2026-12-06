@@ -50,6 +50,7 @@ import * as sync from "./checks/sync.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
 import * as widgets from "./checks/widgets.mjs";
+import * as newtab from "./checks/newtab.mjs";
 import * as pluginRequests from "./checks/plugin-requests.mjs";
 import * as pluginCapabilities from "./checks/plugin-capabilities.mjs";
 import * as permissions from "./checks/permissions.mjs";
@@ -350,6 +351,7 @@ await runSuite([
     pluginCapabilities.pluginListBlocksOnlyWhenOn,
     pluginCapabilities.pluginRulesApplyWhileGranted,
     pluginCapabilities.noListsOrRulesInPrivateTabs,
+    pluginCapabilities.pluginRedirectsOnlyFromItsSitesWhileGranted,
     pluginCapabilities.pluginAppliesOnlyItsOwnTheme,
     pluginCapabilities.pluginStylesApplyWhileGranted,
     pluginCapabilities.pluginScriptsRunIsolatedWhileGranted,
@@ -358,9 +360,14 @@ await runSuite([
     pluginCapabilities.keywordInputReachesOnlyItsPlugin,
     pluginCapabilities.pluginListsDownloadsButNoPrivateOnes,
     pluginCapabilities.pluginShortcutRunsOnlyOnceTurnedOn,
+    pluginCapabilities.pausedPluginChangesNothingOnItsSite,
+    newtab.pageOnlyOnceAccepted,
+    newtab.gridWidgetOnBrowsersPage,
+    newtab.failingPageFallsBackVisibly,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,
+    install.mainWorldGrantHolds,
     install.offKeepsCategory,
     install.demoPackage,
     marketplaces.addBrowseInstall,

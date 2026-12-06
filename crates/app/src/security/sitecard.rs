@@ -871,6 +871,67 @@ pub struct LockCard {
     pub cleared: bool,
     /// Why clearing it failed, if it did.
     pub clear_error: Option<String>,
+    /// The plugins changing the page, then those the user paused on its site
+    /// ([`plugins_on_page`]); none in private tabs.
+    pub plugins: Vec<PluginOnPage>,
+}
+
+/// A plugin that changes the page in the tab, or that the user paused on its site, as
+/// the lock card lists it with "Pause on this site" or "Resume".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub struct PluginOnPage {
+    pub plugin: String,
+    pub name: String,
+    /// Its content scripts run in the page's top document.
+    pub scripts: bool,
+    /// Its style sheets apply to the page's top document.
+    pub styles: bool,
+    /// Requests of the page its filter lists blocked or its request rules matched.
+    pub requests: u32,
+    /// The user paused it on the page's site: from each page's next load it changes
+    /// nothing there, so nothing else is shown of it.
+    pub paused: bool,
+}
+
+/// What the browser knows of one loaded plugin in a page: its id and name, whether its
+/// scripts or styles apply to the page's top document, the page's requests it blocked
+/// or changed, and whether it is paused on the page's site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginFacts {
+    pub plugin: String,
+    pub name: String,
+    pub scripts: bool,
+    pub styles: bool,
+    pub requests: u32,
+    pub paused: bool,
+}
+
+/// The plugins the lock card lists: those whose scripts or styles apply or whose lists
+/// or rules acted on a request, by name, then those paused on the site, by name. A
+/// plugin that does nothing in the page and is not paused is left out.
+pub fn plugins_on_page(facts: Vec<PluginFacts>) -> Vec<PluginOnPage> {
+    let mut listed: Vec<PluginOnPage> = facts
+        .into_iter()
+        .filter(|f| f.paused || f.scripts || f.styles || f.requests > 0)
+        .map(|f| PluginOnPage {
+            scripts: f.scripts && !f.paused,
+            styles: f.styles && !f.paused,
+            requests: if f.paused { 0 } else { f.requests },
+            plugin: f.plugin,
+            name: f.name,
+            paused: f.paused,
+        })
+        .collect();
+    listed.sort_by(|a, b| {
+        (a.paused, a.name.to_lowercase(), &a.plugin).cmp(&(
+            b.paused,
+            b.name.to_lowercase(),
+            &b.plugin,
+        ))
+    });
+    listed
 }
 
 #[cfg(test)]
@@ -879,6 +940,53 @@ mod tests {
 
     fn address(url: &str) -> Option<(String, String, Option<String>)> {
         site_address(url).map(|a| (a.scheme, a.host, a.origin))
+    }
+
+    fn facts(
+        plugin: &str,
+        name: &str,
+        scripts: bool,
+        styles: bool,
+        requests: u32,
+        paused: bool,
+    ) -> PluginFacts {
+        PluginFacts {
+            plugin: plugin.to_string(),
+            name: name.to_string(),
+            scripts,
+            styles,
+            requests,
+            paused,
+        }
+    }
+
+    #[test]
+    fn the_lock_card_lists_plugins_acting_on_the_page_then_those_paused() {
+        let listed = plugins_on_page(vec![
+            facts("org.example.idle", "Idle", false, false, 0, false),
+            facts("org.example.z", "zebra", false, true, 0, false),
+            facts("org.example.p", "Paused one", true, true, 7, true),
+            facts("org.example.a", "Alpha", true, false, 0, false),
+            facts("org.example.r", "Rules", false, false, 3, false),
+        ]);
+        let order: Vec<(&str, bool)> = listed
+            .iter()
+            .map(|p| (p.plugin.as_str(), p.paused))
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("org.example.a", false),
+                ("org.example.r", false),
+                ("org.example.z", false),
+                ("org.example.p", true),
+            ]
+        );
+        assert_eq!(listed[1].requests, 3);
+        // A paused plugin is said to do nothing on the site.
+        let paused = &listed[3];
+        assert!(!paused.scripts && !paused.styles && paused.requests == 0);
+        assert!(plugins_on_page(Vec::new()).is_empty());
     }
 
     #[test]
@@ -1089,6 +1197,7 @@ mod tests {
                 host: (*host).into(),
                 third_party: *third_party,
                 kind,
+                plugin: None,
             });
         }
         record
@@ -1164,12 +1273,14 @@ mod tests {
                 host: format!("h{}.test", i % 300),
                 third_party: i % 2 == 0,
                 kind: "script",
+                plugin: None,
             });
         }
         r.add(&crate::security::shield::Blocked {
             host: "x".repeat(10_000),
             third_party: true,
             kind: "nonsense",
+            plugin: None,
         });
         r.cosmetic_rules = u32::MAX;
         let card = shield_card(&state(&r), "site.test", &shield_sections());

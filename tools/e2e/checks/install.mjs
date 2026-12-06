@@ -2,26 +2,33 @@
 // another id) is installed through its card in Settings, Plugins; its grants show in
 // its own settings category, where `plugin_grant` cannot change them, an optional one
 // is granted and counted in the audit, and one is revoked; a sensitive grant asks with
-// a hold-to-confirm sheet; its kept package is changed while the browser is stopped
+// a hold-to-confirm sheet, confirmed by typing its name; later grants of `page.scripts`
+// (its scripts name every host) and `page.scripts.main` ask with one each, confirmed
+// by holding the control, and only then does its script run in the page's own world;
+// its kept package is changed while the browser is stopped
 // and the plugin is disabled at the next start; uninstalling deletes its files. The
 // demo plugin (`examples/plugins/demo-counter`) is built with `devkit build`, signed,
 // installed the same way, and its widget placed, drawn by its logic and uninstalled.
 //
 // Order: after the Passwords keyring exists (installing may ask to unlock it) and
-// after the unpacked plugin's checks. `buildAndInstall`, `grantsAndRevoke`,
-// `sensitiveGrantHolds`, `offKeepsCategory` and `demoPackage` run in one session;
+// after the unpacked plugin's checks (the capabilities fixture's main-world script,
+// which also names /plugin-main.html, is revoked by then). `buildAndInstall`,
+// `grantsAndRevoke`, `sensitiveGrantHolds`, `mainWorldGrantHolds`, `offKeepsCategory`
+// and `demoPackage` run in one session;
 // `tamperWhileStopped` runs between a clean exit and a restart; `disabledAfterTamper`
 // and `uninstallDeletes` run after that restart. Each leaves the settings closed.
 // `demoPackage` needs the JavaScript SDK's dependencies (`npm --prefix sdk/js ci`).
 // Linux only (plugin hosts).
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { origin, vaultPassword } from "../lib/fixtures.mjs";
 import { binary, check, command, pluginFixture, profile, sleep, step, stderr, surf, ui, uiState, waitFor } from "../lib/harness.mjs";
+import { centerOf, mouse } from "../lib/input.mjs";
 import { clickInPasswordCard, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
+import { closePage, openPage } from "./plugin-capabilities.mjs";
 
 const ID = "org.example.e2e.install";
 const NAME = "Install fixture";
@@ -70,7 +77,13 @@ function buildPackage() {
   const manifest = JSON.parse(readFileSync(join(dir, "plugin.json"), "utf8"));
   manifest.id = ID;
   manifest.name = NAME;
-  manifest.capabilities = { required: ["tabs.read"], optional: ["tabs.origins", "credentials.fill"] };
+  manifest.capabilities = { required: ["tabs.read"], optional: ["tabs.origins", "credentials.fill", "page.scripts", "page.scripts.main"] };
+  // A script for the page's own world: it marks the page, and whether it saw `nl`.
+  // Any host (patterns name no IP address), so `page.scripts` asks with a sheet too.
+  manifest.contributes = { content_scripts: [{ matches: ["*://*/plugin-main.html*"], js: ["scripts/main.js"], world: "MAIN" }] };
+  mkdirSync(join(dir, "scripts"));
+  writeFileSync(join(dir, "scripts", "main.js"),
+    `document.documentElement.dataset.installedMain = typeof nl === "undefined" ? "no-nl" : "nl";\n`);
   writeFileSync(join(dir, "plugin.json"), JSON.stringify(manifest));
   writeFileSync(join(work, "passphrase"), "a throwaway passphrase for the end-to-end test\n");
   const run = (...args) => execFileSync(devkit, args, { cwd: work, stdio: ["ignore", "pipe", "pipe"] });
@@ -254,6 +267,119 @@ export const sensitiveGrantHolds = check("a sensitive grant asks with a hold-to-
     throw new Error("a sensitive grant was written in plain text");
   }
   await closeSettings();
+}));
+
+/** The hold-to-confirm sheet's text, or null while none is shown. */
+const holdSheet = () => ui.eval(`document.querySelector(".plugin-hold")?.innerText ?? null`);
+
+/** Presses the sheet's control with the mouse for `ms` and releases it. */
+async function holdControl(ms) {
+  const at = await centerOf(ui, "#plugin-hold");
+  if (!at) throw new Error("the sheet has no control");
+  await mouse("mouseMoved", at.x, at.y);
+  await mouse("mousePressed", at.x, at.y);
+  await sleep(ms);
+  await mouse("mouseReleased", at.x, at.y);
+}
+
+/** What the installed plugin's main-world script left on /plugin-main.html. */
+const mainMark = (page) => page.eval(`JSON.stringify({
+  marked: document.documentElement.dataset.installedMain ?? null,
+  loaded: document.readyState === "complete" && !!document.getElementById("m"),
+})`).then(JSON.parse);
+
+async function reloadMain(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", async () => (await mainMark(page)).loaded);
+}
+
+/** Waits for the sheet, then holds its control: the browser arms it three seconds
+ * after the sheet is shown, by its own clock, and once its text was scrolled to its
+ * end. A press shorter than the hold first: the sheet stays and nothing is refused. */
+async function confirmByHolding(capability) {
+  await waitFor("the sheet", holdSheet);
+  const shown = Date.now();
+  await ui.eval(`(() => { const t = document.querySelector(".plugin-hold-text"); t.scrollTop = t.scrollHeight;
+    t.dispatchEvent(new Event("scroll")); return 1; })()`);
+  await waitFor("the control armed", () => ui.eval(`document.querySelector("#plugin-hold")?.disabled === false`));
+  await sleep(Math.max(0, shown + 3500 - Date.now()));
+  await holdControl(600);
+  await sleep(800);
+  if (!(await holdSheet())) throw new Error("a short press ended the sheet");
+  const refused = await ui.eval(`document.querySelector(".plugin-hold .plugin-refusal")?.innerText ?? null`);
+  if (refused) throw new Error(`the short press was refused instead of being too short: ${refused}`);
+  if ((await consent()).grants[capability] !== false) throw new Error(`a short press granted ${capability}`);
+  await holdControl(2400);
+  await unlockIfAsked(async () => (await consent())?.grants[capability] === true);
+  await waitFor(`${capability} granted`, async () => (await consent())?.grants[capability] === true, 15000);
+}
+
+export const mainWorldGrantHolds = check("later grants of page.scripts on every site and of page.scripts.main ask with a sheet held for two seconds, and only then does the script run in the page", tidy(async () => {
+  let opened = null;
+  try {
+    opened = await openPage(`${origin}/plugin-main.html`);
+    await openCategory();
+    // Its category says which grants ask with a sheet.
+    const notes = await ui.eval(`JSON.stringify(Object.fromEntries([...document.querySelectorAll('.plugin-area[data-plugin="${ID}"] .plugin-grant')]
+      .map((g) => [g.dataset.capability, g.querySelector(".setting-note").innerText])))`).then(JSON.parse);
+    for (const [capability, holds] of [["page.scripts", true], ["page.scripts.main", true], ["tabs.origins", false]]) {
+      if (notes[capability]?.includes("asks with a hold to confirm") !== holds) throw new Error(`the notes: ${JSON.stringify(notes)}`);
+    }
+    // Its scripts name every host, so page.scripts asks with a sheet; cancelled,
+    // nothing is granted.
+    await toggle("page.scripts");
+    const sheet = await waitFor("the sheet for page.scripts", holdSheet);
+    if (!sheet.includes(`Let ${NAME} run its scripts on every site?`) || !sheet.includes("responsible")) throw new Error(`the sheet: ${sheet}`);
+    await ui.eval(`[...document.querySelectorAll(".plugin-hold .plugin-card-actions button")].find((b) => b.textContent.trim() === "Cancel").click(), 1`);
+    await waitFor("the sheet gone", async () => (await holdSheet()) === null);
+    await sleep(500);
+    if ((await consent()).grants["page.scripts"] !== false) throw new Error("granted though the sheet was cancelled");
+    // Asked again and held. page.scripts alone does not run scripts for the page's own world.
+    await toggle("page.scripts");
+    await confirmByHolding("page.scripts");
+    await closeSettings();
+    await sleep(500);
+    await reloadMain(opened.page);
+    await sleep(1500);
+    if ((await mainMark(opened.page)).marked !== null) throw new Error("its main-world script ran with page.scripts alone");
+    // page.scripts.main has a sheet of its own.
+    await openCategory();
+    await toggle("page.scripts.main");
+    const main = await waitFor("the sheet for page.scripts.main", holdSheet);
+    if (!main.includes(`Let ${NAME} run scripts inside the pages' own code?`)) throw new Error(`the sheet: ${main}`);
+    await confirmByHolding("page.scripts.main");
+    const record = JSON.parse(readFileSync(join(profile, "plugins", "installed.json"), "utf8")).plugins.find((p) => p.id === ID);
+    for (const capability of ["page.scripts", "page.scripts.main"]) {
+      if (!record.grants.includes(capability)) throw new Error(`${capability} not recorded: ${JSON.stringify(record.grants)}`);
+    }
+    await closeSettings();
+    // Its script runs in the page's own world from the next document, and saw no `nl`.
+    const seen = await waitFor("the script ran in the page", async () => {
+      await reloadMain(opened.page);
+      return waitFor("its mark", async () => (await mainMark(opened.page)).marked, 3000).catch(() => null);
+    }, 20000);
+    if (seen !== "no-nl") throw new Error(`in the page's own world: ${seen}`);
+    // Revoked without a sheet: the next document runs nothing.
+    await openCategory();
+    await toggle("page.scripts.main");
+    await waitFor("page.scripts.main revoked", async () => (await consent())?.grants["page.scripts.main"] === false);
+    if (await holdSheet()) throw new Error("revoking asked with a sheet");
+    await closeSettings();
+    await sleep(500);
+    await reloadMain(opened.page);
+    await sleep(1500);
+    const after = (await mainMark(opened.page)).marked;
+    if (after !== null) throw new Error(`still runs once revoked: ${after}`);
+  } finally {
+    await openCategory().catch(() => {});
+    for (const capability of ["page.scripts.main", "page.scripts"]) {
+      if ((await consent().catch(() => null))?.grants[capability]) {
+        await toggle(capability);
+        await waitFor(`${capability} revoked`, async () => (await consent())?.grants[capability] === false).catch(() => {});
+      }
+    }
+    if (opened) await closePage(opened).catch(() => {});
+  }
 }));
 
 /** Turns the plugin on or off from its entry in Settings, Plugins, and waits for it. */

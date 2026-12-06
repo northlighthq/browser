@@ -173,6 +173,9 @@ const pages = {
     setInterval(() => { document.title = "probe ad=" + ad + " shown=" + (shown().join(",") || "none"); }, 100);</script>`,
   // What the capabilities fixture plugin's list and rules act on (checks/plugin-capabilities.mjs):
   // an element its list hides; the pings and the header echo are fetched by the check.
+  // The address the capabilities fixture's redirect rule sends elsewhere; shown only
+  // where it does not (checks/plugin-capabilities.mjs).
+  "/e2e-redirect-me": `<!doctype html><title>Fixture Not Redirected</title><p>not redirected`,
   "/plugin-lists.html": `<!doctype html><title>Fixture Plugin Lists</title>
     <div id=plugin-hidden class=e2e-plugin-hide>hide me</div><div id=plugin-shown>keep me</div>
     <div id=plugin-styled>styled</div>`,
@@ -584,6 +587,12 @@ export const suggestLog = [];
 export const marketplace = { dir: null, log: [], overrides: new Map(), redirects: new Map() };
 /** The host the upload menu's links name; mapped to the HTTPS fixture (lib/harness.mjs). */
 export const uploadHost = "uploads.e2e.example";
+/** The site the capabilities fixture may redirect from, mapped to the HTTP fixture, and
+ * the fixed https address on another site it redirects to, whose host is mapped to the
+ * HTTPS fixture (lib/harness.mjs; the fixture's manifest and rules name both). The two
+ * are different sites: a redirect within one site needs no `page.redirect`. */
+export const redirectFrom = "redirect-from.example";
+export const redirectLanding = "https://redirect-landing.example/e2e-landing";
 /** Requests for the upload menu's files: path and headers. */
 export const uploadLog = [];
 const escapeHtml = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -675,6 +684,11 @@ export async function startFixtures() {
         const [status, head, body] = answers[what] ?? answers.missing;
         res.writeHead(status, head);
         res.end(body);
+        return;
+      }
+      if (url.pathname === "/e2e-landing") {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(`<!doctype html><title>Fixture Redirect Landing</title><p>landed`);
         return;
       }
       const q = url.searchParams.get("q") ?? "";

@@ -3,6 +3,7 @@
 import { createSignal, For, Match, Show, Switch } from "solid-js";
 import { formatBytes } from "../../app/address";
 import type { LockCard } from "../../bindings/LockCard";
+import type { PluginOnPage } from "../../bindings/PluginOnPage";
 import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
 import { ui } from "../../app/store";
@@ -11,6 +12,17 @@ import { Count, failed, Fold, Hero, ready, sessionNote, Stat, StatText } from ".
 
 /** Subject alternative names shown before "Show all". */
 const NAMES_SHOWN = 4;
+
+/** What a plugin does in the page, as one line of the lock card. */
+function pluginDoes(p: PluginOnPage): string {
+  if (p.paused) return "Paused on this site; it changes nothing here from the next load";
+  const parts: string[] = [];
+  if (p.scripts) parts.push("runs scripts");
+  if (p.styles) parts.push("changes styles");
+  if (p.requests > 0) parts.push(`blocked or changed ${p.requests} ${p.requests === 1 ? "request" : "requests"}`);
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 const SECURITY_TITLES = {
   secure: "Connection is secure",
@@ -94,6 +106,35 @@ export function LockBody(props: { card: UiSiteCard; lock: LockCard }) {
               <p class="card-problem">The protocol is obsolete and no longer considered secure.</p>
             </Show>
           </div>
+        </Fold>
+      </Show>
+      <Show when={l().plugins.length > 0}>
+        <Fold
+          id="lock.plugins"
+          title="Plugins on this page"
+          folded={false}
+          summary={String(l().plugins.filter((p) => !p.paused).length)}
+        >
+          <ul class="card-plugins">
+            <For each={l().plugins}>
+              {(p) => (
+                <li class="card-plugin" classList={{ paused: p.paused }} data-plugin={p.plugin}>
+                  <span class="card-plugin-text">
+                    <span class="card-plugin-name">{p.name}</span>
+                    <span class="card-quiet">{pluginDoes(p)}</span>
+                  </span>
+                  <button
+                    class="button"
+                    aria-label={p.paused ? `Let ${p.name} change pages of ${props.card.site} again` : `Pause ${p.name} on ${props.card.site}`}
+                    onClick={() => send({ cmd: "plugin_pause", plugin: p.plugin, site: props.card.site, paused: !p.paused })}
+                  >
+                    {p.paused ? "Resume" : "Pause on this site"}
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+          <p class="card-quiet card-more">A pause or resume takes effect when the page loads again.</p>
         </Fold>
       </Show>
       <Show when={cert()}>

@@ -154,6 +154,16 @@ pub const PLACEMENTS: &[PlacementSpec] = &[
         sizes: &[S::Grid1x1, S::Grid2x1, S::Grid2x2],
         per_plugin: 4,
         total: 12,
+        drawn: true,
+    },
+    // The whole new tab page of the plugin that replaces it (ADR 0032): never placed
+    // by the user, whose consent to the `new_tab_page` piece decides which plugin
+    // draws it (`shell::plugin_widgets`).
+    PlacementSpec {
+        name: "newtab.page",
+        sizes: &[S::Page],
+        per_plugin: 1,
+        total: 1,
         drawn: false,
     },
     PlacementSpec {
@@ -213,6 +223,7 @@ pub fn size_name(size: SizeClass) -> &'static str {
         S::Grid2x2 => "2x2",
         S::FloatSmall => "float-s",
         S::FloatMedium => "float-m",
+        S::Page => "page",
     }
 }
 
@@ -375,6 +386,12 @@ pub fn parse(bytes: &[u8], declared: &Declared) -> Result<WidgetFile, String> {
         let node: WidgetNode = serde_json::from_value(tree.clone())
             .map_err(|e| format!("layouts.{}: {e}", size_name(parsed)))?;
         layout::validate(&node).map_err(|e| format!("layouts.{}: {e}", size_name(parsed)))?;
+        if is_new_tab_size(parsed) && has_control(&node) {
+            return Err(format!(
+                "layouts.{}: has a control, and the new tab page has none",
+                size_name(parsed)
+            ));
+        }
         layouts.push((parsed, node));
     }
     if !raw.logic {
@@ -409,6 +426,31 @@ pub fn parse(bytes: &[u8], declared: &Declared) -> Result<WidgetFile, String> {
         multiple: raw.multiple,
         pause_when_hidden: raw.pause_when_hidden,
     })
+}
+
+/// The sizes of the new tab page, which is HTML without script: controls cannot work
+/// there (`newtab`).
+pub fn is_new_tab_size(size: SizeClass) -> bool {
+    matches!(size, S::Grid1x1 | S::Grid2x1 | S::Grid2x2 | S::Page)
+}
+
+/// Whether `node` or anything under it, in either branch of a `when`, is a control.
+fn has_control(node: &WidgetNode) -> bool {
+    match node {
+        WidgetNode::Toggle { .. }
+        | WidgetNode::Button { .. }
+        | WidgetNode::Select { .. }
+        | WidgetNode::TextInput { .. } => true,
+        WidgetNode::Stack { children, .. }
+        | WidgetNode::Grid { children, .. }
+        | WidgetNode::ListItem { children, .. } => children.iter().any(has_control),
+        WidgetNode::List { items } => items.iter().any(has_control),
+        WidgetNode::When {
+            then, otherwise, ..
+        } => has_control(then) || otherwise.as_deref().is_some_and(has_control),
+        WidgetNode::Each { item, .. } => has_control(item),
+        _ => false,
+    }
 }
 
 /// A placed copy of a widget, as the settings keep it. The order of copies in one

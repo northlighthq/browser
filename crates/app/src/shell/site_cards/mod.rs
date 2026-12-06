@@ -9,8 +9,8 @@ use super::*;
 
 mod lock;
 mod site_data;
-pub(super) use lock::forget_card_permission;
 use lock::*;
+pub(super) use lock::{forget_card_permission, refresh_lock_plugins};
 pub(super) use site_data::*;
 
 /// Longest wait for the cookies and storage of a lock card before it is shown; what has
@@ -278,6 +278,8 @@ pub(super) fn close_card_tab_unprompted(w: WindowId) -> Result<(), String> {
 /// lock card). Safe mode leaves the setting as it is and replaces nothing either way.
 pub(super) fn set_replacements(enabled: bool) -> Result<(), String> {
     with_shell(|s| s.consent.set_enabled(enabled));
+    #[cfg(target_os = "linux")]
+    plugin_hosts::pieces_changed();
     push_state();
     save_settings();
     Ok(())

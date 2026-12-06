@@ -445,7 +445,7 @@ pub fn on_browser_message(
     // shield's, so they are not counted above).
     let mut start_text = start_rules.join("\n");
     if with_start && plugins {
-        let styles = super::plugin_lists::style_rules(&url, frame.is_main() == 1);
+        let styles = super::plugin_lists::style_rules(&url, &top, frame.is_main() == 1);
         if !styles.is_empty() {
             if !start_text.is_empty() {
                 start_text.push('\n');

@@ -460,3 +460,27 @@ fn warnings_never_carry_control_characters_from_the_file() {
         );
     }
 }
+
+#[test]
+fn new_tab_layouts_have_no_controls_in_any_branch() {
+    let button = json!({ "kind": "button", "key": "go", "label": "Go", "tone": "neutral" });
+    let hidden = json!({ "kind": "when", "test": { "bind": "/config/x", "op": "exists" },
+        "then": text("a"), "else": { "kind": "stack", "direction": "row", "gap": "none", "children": [button] } });
+    for (placement, size) in PLACEMENTS
+        .iter()
+        .flat_map(|p| p.sizes.iter().map(move |s| (p.name, *s)))
+    {
+        let v = json!({
+            "id": "counter", "title": "Counter",
+            "placements": { placement: { "sizes": [size_name(size)] } },
+            "layouts": { size_name(size): hidden.clone() }
+        });
+        let result = parsed(&v);
+        if is_new_tab_size(size) {
+            let e = result.unwrap_err();
+            assert!(e.contains("has a control"), "{placement} {e}");
+        } else {
+            assert!(result.is_ok(), "{placement}: {result:?}");
+        }
+    }
+}
