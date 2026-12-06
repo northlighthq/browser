@@ -956,6 +956,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Up to 2000 bookmarks are kept (500 before). The settings file now also holds bookmark
+  folders, each bookmark's folder, colour, icon, tags, note and workspace, and the
+  read-later list, so the profile format moves to generation 3: builds before this one
+  refuse to start on a profile this one used. Bookmarks of older profiles keep their
+  order (ADR 0068).
 - Switching an installed plugin's event kind on, or turning its automatic updates on,
   asks to unlock the saved passwords first, as granting already did, so that the
   plugin is not turned off at a later start as changed outside the browser.

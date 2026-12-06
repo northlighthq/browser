@@ -519,6 +519,19 @@ struct UiTab<'a> {
     from_program: bool,
 }
 
+/// The bookmarks and their folders, sent before the state whenever they may have
+/// changed (each time the settings are saved, `Shell::bookmarks_rev`): with their
+/// favicons they are too large to go with every state.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiBookmarks<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"bookmarks\""))]
+    kind: &'static str,
+    bookmarks: &'a [bookmarks::Bookmark],
+    folders: &'a [bookmarks::Folder],
+}
+
 /// Tabs' favicons that changed since the last push, sent before the state: a tab's
 /// favicon is `None` when it has none any more or the tab is gone.
 #[derive(Serialize)]
@@ -577,6 +590,8 @@ struct Pushes {
     last_state: Option<u64>,
     /// Hash of each tab's favicon as last sent; tabs without one are absent.
     favicons: HashMap<TabId, u64>,
+    /// `Shell::bookmarks_rev` when the bookmarks were last sent.
+    bookmarks: Option<u64>,
 }
 
 impl Pushes {
@@ -621,6 +636,7 @@ impl Pushes {
     fn restart(&mut self) {
         self.last_state = None;
         self.favicons.clear();
+        self.bookmarks = None;
     }
 }
 
@@ -990,17 +1006,37 @@ fn send_state(w: WindowId) {
                 favicons,
             })
         });
+        let rev = s.bookmarks_rev;
+        let library = PUSHES
+            .with(|p| p.borrow_mut().entry(w).or_default().bookmarks.replace(rev) != Some(rev))
+            .then(|| {
+                serde_json::to_string(&UiBookmarks {
+                    kind: "bookmarks",
+                    bookmarks: &s.bookmarks,
+                    folders: &s.bookmark_folders,
+                })
+            });
+        let library = match library.transpose() {
+            Ok(library) => library,
+            Err(e) => {
+                eprintln!("error: cannot serialize the bookmarks for the UI: {e}");
+                None
+            }
+        };
         match (serde_json::to_string(&state), favicons.transpose()) {
-            (Ok(json), Ok(favicons)) => Some((subscriber, json, favicons)),
+            (Ok(json), Ok(favicons)) => Some((subscriber, json, favicons, library)),
             (Err(e), _) | (_, Err(e)) => {
                 eprintln!("error: cannot serialize UI state: {e}");
                 None
             }
         }
     });
-    let Some((subscriber, json, favicons)) = message else {
+    let Some((subscriber, json, favicons, library)) = message else {
         return;
     };
+    if let Some(library) = library {
+        deliver(&subscriber, &library);
+    }
     if let Some(favicons) = favicons {
         deliver(&subscriber, &favicons);
     }

@@ -4,6 +4,7 @@
 use super::*;
 
 mod appearance;
+mod bookmarking;
 mod navigation;
 mod options;
 #[cfg(target_os = "linux")]
@@ -15,6 +16,7 @@ use appearance::*;
 pub(super) use appearance::{
     PeekMotion, SidebarMotion, overridden, quit, sidebar_width, theme_refusal,
 };
+use bookmarking::*;
 // What applying synced settings changes (`syncing`).
 pub(super) use appearance::{
     set_address_bar, set_address_colours, set_compact, set_follow_system_contrast, set_link_tabs,
@@ -127,6 +129,54 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::PreviousTab => step_tab(w, -1),
         Command::NewWorkspace => new_workspace(w),
         Command::ToggleBookmark { id } => toggle_bookmark(id),
+        Command::BookmarkTab { id, folder } => bookmark_tab(id, folder),
+        Command::EditBookmark {
+            url,
+            title,
+            colour,
+            icon,
+            tags,
+            note,
+            favourite,
+            workspace,
+        } => edit_bookmark(BookmarkEdit {
+            url,
+            title,
+            colour,
+            icon,
+            tags,
+            note,
+            favourite,
+            workspace,
+        }),
+        Command::MoveBookmarks {
+            nodes,
+            folder,
+            before,
+        } => move_bookmarks(nodes, folder, before),
+        Command::RemoveBookmarks { nodes } => remove_bookmarks(nodes),
+        Command::NewBookmarkFolder { name, parent, rule } => {
+            new_bookmark_folder(name, parent, rule)
+        }
+        Command::EditBookmarkFolder {
+            id,
+            name,
+            colour,
+            icon,
+            workspace,
+            rule,
+        } => edit_bookmark_folder(FolderEdit {
+            id,
+            name,
+            colour,
+            icon,
+            workspace,
+            rule,
+        }),
+        Command::SetBookmarkFolderCollapsed { id, collapsed } => {
+            set_bookmark_folder_collapsed(id, collapsed)
+        }
+        Command::OpenBookmarkFolder { id } => open_bookmark_folder(w, id),
         Command::NewContainerWorkspace { container } => new_container_workspace(w, container),
         Command::SwitchWorkspace { id, focus } => switch_workspace(w, id, focus),
         Command::SwitchWorkspaceAt { index } => switch_workspace_at(w, index),

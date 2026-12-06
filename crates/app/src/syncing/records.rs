@@ -204,6 +204,7 @@ pub fn apply(
                         url: key.id.clone(),
                         title: title.to_string(),
                         favicon: favicon.map(str::to_string),
+                        ..Bookmark::default()
                     },
                 ))
             })

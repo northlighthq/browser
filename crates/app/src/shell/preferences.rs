@@ -100,6 +100,8 @@ pub(super) fn current_settings(s: &Shell) -> Settings {
         search: s.search,
         custom_engines: s.custom_engines.clone(),
         bookmarks: s.bookmarks.clone(),
+        bookmark_folders: s.bookmark_folders.clone(),
+        read_later: s.read_later.clone(),
         remote_suggestions: s.remote_suggestions,
         ad_blocking: s.ad_blocking,
         privacy: s.privacy,
@@ -156,6 +158,7 @@ static SETTINGS_WRITER: Mutex<Option<settings::Writer>> = Mutex::new(None);
 /// the disk, and saves reach the file in the order they were made.
 pub(super) fn save_settings() {
     syncing::settings_saved();
+    with_shell(|s| s.bookmarks_rev += 1);
     let (file, prefs) = with_shell(|s| (s.settings_file.clone(), current_settings(s)));
     let Some(file) = file else { return };
     let Ok(mut writer) = SETTINGS_WRITER.lock() else {

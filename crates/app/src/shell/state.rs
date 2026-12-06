@@ -179,8 +179,13 @@ pub(super) struct Shell {
     /// Settings the UI shows and changes (see `settings::Settings`).
     pub(super) search: EngineId,
     pub(super) custom_engines: Vec<CustomEngine>,
-    /// The user's bookmarks, newest first (see `bookmarks`).
+    /// The user's bookmarks, their folders and the read-later list (see `bookmarks`).
     pub(super) bookmarks: Vec<bookmarks::Bookmark>,
+    pub(super) bookmark_folders: Vec<bookmarks::Folder>,
+    pub(super) read_later: Vec<bookmarks::ReadLater>,
+    /// Goes up each time the settings are saved, which every change to the bookmarks
+    /// does: the UI page is sent the bookmarks again when it changed.
+    pub(super) bookmarks_rev: u64,
     pub(super) remote_suggestions: bool,
     pub(super) follow_system: bool,
     /// Use the high contrast theme while the system asks for more contrast

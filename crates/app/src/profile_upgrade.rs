@@ -249,6 +249,22 @@ fn settings_of_an_older_build_keep_containers_workspaces_and_bookmarks() {
             ("https://news.example.test/", "News")
         ]
     );
+    // From before folders (ADR 0068): at the top level, in the order they were listed.
+    let top = crate::navigation::bookmarks::tree::children(
+        &settings.bookmarks,
+        &settings.bookmark_folders,
+        None,
+    );
+    assert_eq!(
+        top,
+        [
+            crate::navigation::bookmarks::Node::Bookmark(
+                "https://docs.example.test/guide".to_string()
+            ),
+            crate::navigation::bookmarks::Node::Bookmark("https://news.example.test/".to_string())
+        ]
+    );
+    assert!(settings.bookmark_folders.is_empty() && settings.read_later.is_empty());
     // The containers, validated as the window takes them; the protected one keeps its
     // keyring, which the vault has.
     let (containers, warnings) = Containers::restore(&settings.containers, &[]);

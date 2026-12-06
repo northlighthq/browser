@@ -42,7 +42,7 @@ fn bookmark(url: &str, title: &str) -> Bookmark {
     Bookmark {
         url: url.into(),
         title: title.into(),
-        favicon: None,
+        ..Bookmark::default()
     }
 }
 
@@ -232,9 +232,11 @@ fn a_record_no_device_holds_any_more_is_removed() {
     let mut records = projection(&local(&theirs, &all()));
     records.retain(|k, _| k.id != "https://old.example/" && !k.id.starts_with("keys:"));
     let (mine, _) = apply(&theirs, &records, &all());
-    assert_eq!(
-        mine.bookmarks,
-        vec![bookmark("https://new.example/", "New")]
-    );
+    let kept: Vec<(&str, &str)> = mine
+        .bookmarks
+        .iter()
+        .map(|b| (b.url.as_str(), b.title.as_str()))
+        .collect();
+    assert_eq!(kept, [("https://new.example/", "New")]);
     assert!(mine.shortcuts.is_empty());
 }
