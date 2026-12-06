@@ -12,7 +12,7 @@ import { fieldMenuOpen } from "../overlays/menu/state";
 import { openEscapeCard } from "../overlays/sitecard/state";
 import { ui } from "../app/store";
 import { surfaceDoc } from "../layout/surface";
-import { ShieldButton, SiteButton, ZoomButton } from "./controls";
+import { PluginsButton, ShieldButton, SiteButton, ZoomButton } from "./controls";
 import { Dropdown } from "./dropdown";
 import { type Row, SuggestionList } from "./suggestions";
 
@@ -280,6 +280,9 @@ export function Omnibox(props: { bar?: boolean }) {
         </div>
         <Show when={ui.zoom !== 100}>
           <ZoomButton />
+        </Show>
+        <Show when={ui.pagePlugins > 0 && !focused()}>
+          <PluginsButton bar={!!props.bar} />
         </Show>
         <Show when={ui.settings.adBlocking && ui.shield.applies && !focused()}>
           <ShieldButton bar={!!props.bar} />

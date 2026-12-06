@@ -104,6 +104,9 @@ struct UiState<'a> {
     vim_notice: Option<UiShortcutNotice>,
     /// Blocking in the active tab.
     shield: UiShield,
+    /// Plugins changing the page in the active tab, those paused on its site left out;
+    /// the address bar marks them, and the lock card lists them.
+    page_plugins: u32,
     /// The context menu on screen.
     menu: Option<UiMenu<'a>>,
     /// The site card on screen (its contents come in `UiSiteCard`).
@@ -655,6 +658,34 @@ pub(super) fn send_pending_state() {
 }
 
 /// The plugin whose keyword mode window `w`'s address bar is in.
+/// How many plugins change the page `entry` shows (`plugin_hosts::facts_on_page`), not
+/// counting those paused on its site; none in private tabs and on systems without
+/// plugins.
+fn page_plugins(s: &Shell, entry: &TabEntry) -> u32 {
+    #[cfg(target_os = "linux")]
+    {
+        if entry.session.private_id().is_some() {
+            return 0;
+        }
+        let counts = entry
+            .browser
+            .as_ref()
+            .map(|b| shield::plugin_counts(b.identifier()))
+            .unwrap_or_default();
+        let facts = super::plugin_hosts::facts_on_page(s, &entry.url, entry.session, &counts);
+        let acting = crate::security::sitecard::plugins_on_page(facts)
+            .iter()
+            .filter(|p| !p.paused)
+            .count();
+        u32::try_from(acting).unwrap_or(u32::MAX)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (s, entry);
+        0
+    }
+}
+
 fn keyword_mode(w: WindowId) -> Option<String> {
     #[cfg(target_os = "linux")]
     return super::plugin_omnibox::keyword_name(w);
@@ -841,6 +872,7 @@ fn send_state(w: WindowId) {
                     allowed: site.is_some_and(|s| shield::is_site_allowed(&s)),
                 }
             },
+            page_plugins: current.map_or(0, |e| page_plugins(s, e)),
             menu: s.win(w).menu.as_ref().filter(|m| m.open).map(|m| UiMenu {
                 token: m.token,
                 items: &m.built.items,

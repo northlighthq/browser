@@ -33,7 +33,7 @@ use adblock::Engine;
 use adblock::request::Request;
 use lists::FilterList;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -630,6 +630,9 @@ pub struct Blocked {
     pub third_party: bool,
     /// The adblock request type (see [`request_type`]).
     pub kind: &'static str,
+    /// The plugin whose filter list blocked it; `None` for the shield's own lists,
+    /// which are asked first.
+    pub plugin: Option<String>,
 }
 
 /// The request types a blocked request is counted under, in the order cards list them;
@@ -677,16 +680,22 @@ pub fn should_block(
     }
     // URLs without a host (data:, blob:) are never blocked.
     let request = Request::new(url, source_url, request_type, method).ok()?;
-    let blocked = engine.is_some_and(|e| e.check_network_request(&request).should_block())
-        || plugins.is_some_and(|engines| {
+    let by_shield = engine.is_some_and(|e| e.check_network_request(&request).should_block());
+    let by_plugin = if by_shield {
+        None
+    } else {
+        plugins.and_then(|engines| {
             engines
-                .iter()
-                .any(|e| e.check_network_request(&request).should_block())
-        });
-    blocked.then(|| Blocked {
+                .with_ids()
+                .find(|(_, e)| e.check_network_request(&request).should_block())
+                .map(|(plugin, _)| plugin.to_string())
+        })
+    };
+    (by_shield || by_plugin.is_some()).then(|| Blocked {
         host: request.hostname.to_ascii_lowercase(),
         third_party: request.is_third_party,
         kind: REQUEST_KINDS[kind_index(request_type)],
+        plugin: by_plugin,
     })
 }
 
@@ -859,10 +868,28 @@ pub struct PageRecord {
     pub kinds: [u32; REQUEST_KINDS.len()],
     /// Cosmetic rules sent to the page's frames (a rule sent to two frames counts twice).
     pub cosmetic_rules: u32,
+    /// Per plugin id, the requests its filter lists blocked and those its request rules
+    /// matched in the page (at most [`MAX_PLUGINS`] plugins).
+    pub plugins: BTreeMap<String, u32>,
 }
 
+/// Most plugins counted per page; more plugins acting on one page are not counted.
+pub const MAX_PLUGINS: usize = 64;
+
 impl PageRecord {
+    /// Counts a request `plugin`'s lists blocked or its rules matched.
+    pub fn add_plugin(&mut self, plugin: &str) {
+        if let Some(count) = self.plugins.get_mut(plugin) {
+            *count = count.saturating_add(1);
+        } else if self.plugins.len() < MAX_PLUGINS {
+            self.plugins.insert(plugin.to_string(), 1);
+        }
+    }
+
     pub fn add(&mut self, blocked: &Blocked) {
+        if let Some(plugin) = &blocked.plugin {
+            self.add_plugin(plugin);
+        }
         self.requests = self.requests.saturating_add(1);
         let kind = kind_index(blocked.kind);
         self.kinds[kind] = self.kinds[kind].saturating_add(1);
@@ -918,6 +945,23 @@ pub fn record_blocked(browser: i32, blocked: &Blocked) -> bool {
     !BLOCKED_DIRTY.swap(true, Ordering::AcqRel)
 }
 
+/// Records that the request rules of `plugins` matched a request of a browser's page.
+/// Returns true when the UI should be refreshed soon, as [`record_blocked`].
+pub fn record_rule_matches<'a>(browser: i32, plugins: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut any = false;
+    if let Ok(mut pages) = BLOCKED.lock() {
+        let page = pages
+            .get_or_insert_with(HashMap::new)
+            .entry(browser)
+            .or_default();
+        for plugin in plugins {
+            page.add_plugin(plugin);
+            any = true;
+        }
+    }
+    any && !BLOCKED_DIRTY.swap(true, Ordering::AcqRel)
+}
+
 /// Records that `rules` cosmetic rules were sent to a frame of a browser's page.
 pub fn record_cosmetic(browser: i32, rules: usize) {
     if rules == 0 {
@@ -931,6 +975,20 @@ pub fn record_cosmetic(browser: i32, rules: usize) {
         let rules = u32::try_from(rules).unwrap_or(u32::MAX);
         page.cosmetic_rules = page.cosmetic_rules.saturating_add(rules);
     }
+}
+
+/// The requests of a browser's page each plugin's lists blocked or rules matched
+/// ([`PageRecord::plugins`]), without copying the rest of the record.
+pub fn plugin_counts(browser: i32) -> BTreeMap<String, u32> {
+    BLOCKED
+        .lock()
+        .ok()
+        .and_then(|pages| {
+            pages
+                .as_ref()
+                .and_then(|p| p.get(&browser).map(|r| r.plugins.clone()))
+        })
+        .unwrap_or_default()
 }
 
 /// What was blocked in a browser's page since its last top-level navigation.
@@ -1279,6 +1337,7 @@ mod tests {
             host: host.to_string(),
             third_party,
             kind: "script",
+            plugin: None,
         }
     }
 
@@ -1296,6 +1355,36 @@ mod tests {
         assert_eq!((blocked(9001), blocked(9002)), (0, 2));
         // A new page starts with nothing recorded.
         assert_eq!(page_record(9001), PageRecord::default());
+    }
+
+    #[test]
+    fn plugins_are_counted_per_page_for_their_lists_and_rules_and_bounded() {
+        // Whether the UI is asked to refresh is shared with the other tests; only the
+        // counts are checked here.
+        let mut by_list = hit("ads.test", true);
+        by_list.plugin = Some("org.example.a".to_string());
+        record_blocked(9101, &by_list);
+        record_rule_matches(9101, ["org.example.a", "org.example.b"]);
+        let page = page_record(9101);
+        assert_eq!(page.requests, 1);
+        assert_eq!(
+            page.plugins,
+            BTreeMap::from([
+                ("org.example.a".to_string(), 2),
+                ("org.example.b".to_string(), 1)
+            ])
+        );
+        // Nothing matched: no refresh.
+        assert!(!record_rule_matches(9101, []));
+        reset_blocked(9101);
+        assert!(page_record(9101).plugins.is_empty());
+        let mut page = PageRecord::default();
+        for i in 0..MAX_PLUGINS + 5 {
+            page.add_plugin(&format!("org.example.p{i}"));
+        }
+        page.add_plugin("org.example.p0");
+        assert_eq!(page.plugins.len(), MAX_PLUGINS);
+        assert_eq!(page.plugins["org.example.p0"], 2);
     }
 
     #[test]
@@ -1336,6 +1425,7 @@ mod tests {
                 host: "ads.test".into(),
                 third_party: true,
                 kind,
+                plugin: None,
             });
         }
         assert_eq!(page.kinds[0], 2);
@@ -1430,6 +1520,7 @@ mod tests {
             other_requests: 0,
             kinds: [u32::MAX; REQUEST_KINDS.len()],
             cosmetic_rules: 0,
+            plugins: BTreeMap::new(),
         };
         page.add(&hit("a.test", true));
         assert_eq!(page.requests, u32::MAX);

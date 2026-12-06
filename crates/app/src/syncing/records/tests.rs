@@ -111,6 +111,7 @@ fn fields_left_out_never_sync() {
         "replaced_pieces",
         "plugin_widgets",
         "plugin_lists",
+        "plugin_paused",
         "plugin_hotkeys",
         "download_dir",
         "memory_budget_mb",

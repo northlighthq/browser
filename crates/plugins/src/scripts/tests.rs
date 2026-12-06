@@ -35,16 +35,16 @@ struct Outcome {
     escaped: bool,
 }
 
-/// Runs each `(source, href, top)` in a context of its own, with the binding, a
-/// location and a document already complete, and reports what happened.
-fn run(cases: &[(String, &str, bool)]) -> Vec<Outcome> {
-    const DRIVER: &str = r#"
+/// The Node program that runs each case's source in a `vm` context of its own.
+const DRIVER: &str = r#"
 const vm = require("node:vm");
 const cases = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-const out = cases.map(([source, href, top, binding]) => {
+const out = cases.map(([source, href, top, binding, ancestors]) => {
   const posted = [];
+  const location = { href };
+  if (ancestors !== null) location.ancestorOrigins = ancestors;
   const ctx = vm.createContext({
-    location: { href }, URL, console: { error() {} },
+    location, URL, console: { error() {} },
     setTimeout: (f) => f(), addEventListener() {},
     document: { readyState: "complete", addEventListener() {} },
   });
@@ -57,10 +57,28 @@ const out = cases.map(([source, href, top, binding]) => {
 });
 process.stdout.write(JSON.stringify(out));
 "#;
+
+/// Runs each `(source, href, top)` in a context of its own, with the binding, a
+/// location and a document already complete, and reports what happened.
+fn run(cases: &[(String, &str, bool)]) -> Vec<Outcome> {
     let input: Vec<Value> = cases
         .iter()
-        .map(|(source, href, top)| json!([source, href, top, BINDING]))
+        .map(|(source, href, top)| json!([source, href, top, BINDING, null]))
         .collect();
+    run_input(input)
+}
+
+/// Runs each `(source, href, ancestors)` as a frame whose `location.ancestorOrigins`
+/// is `ancestors` (absent when `None`), as [`run`] does.
+fn run_frames(cases: &[(String, &str, Option<Vec<&str>>)]) -> Vec<Outcome> {
+    let input: Vec<Value> = cases
+        .iter()
+        .map(|(source, href, ancestors)| json!([source, href, false, BINDING, ancestors]))
+        .collect();
+    run_input(input)
+}
+
+fn run_input(input: Vec<Value>) -> Vec<Outcome> {
     let mut child = Command::new("node")
         .args(["-e", DRIVER])
         .stdin(Stdio::piped())
@@ -145,7 +163,10 @@ fn the_prologue_matches_addresses_exactly_as_match_patterns_do() {
         let s = set(&[pattern], &[], true, &[COUNTER]);
         let main = in_main(set(&[pattern], &[], true, &[MAIN_COUNTER]));
         // The page's own world shares the matcher.
-        for source in [world_source(&[&s], BINDING), main_world_source(&[&main])] {
+        for source in [
+            world_source(&[&s], BINDING, &[]),
+            main_world_source(&[&main], &[]),
+        ] {
             for url in urls {
                 cases.push((source.clone(), url, true));
                 expected.push((pattern, url, s.matches[0].matches(url)));
@@ -168,7 +189,7 @@ fn exclusions_and_frames_decide_as_the_entry_says() {
         false,
         &[COUNTER],
     );
-    let source = world_source(&[&both], BINDING);
+    let source = world_source(&[&both], BINDING, &[]);
     let outcomes = run(&[
         (source.clone(), "https://www.example.org/", true),
         (source.clone(), "https://admin.example.org/", true),
@@ -179,11 +200,85 @@ fn exclusions_and_frames_decide_as_the_entry_says() {
     assert_eq!(ran, [1, 0, 0]);
     let frames = set(&["https://*.example.org/*"], &[], true, &[COUNTER]);
     let outcomes = run(&[(
-        world_source(&[&frames], BINDING),
+        world_source(&[&frames], BINDING, &[]),
         "https://www.example.org/",
         false,
     )]);
     assert_eq!(outcomes[0].ran, 1);
+}
+
+#[test]
+fn nothing_runs_in_a_page_whose_host_the_plugin_is_paused_on() {
+    let paused = vec!["mail.example.org".to_string()];
+    let s = set(&["https://*.example.org/*"], &[], true, &[COUNTER]);
+    let main = in_main(set(
+        &["https://*.example.org/*"],
+        &[],
+        true,
+        &[MAIN_COUNTER],
+    ));
+    for source in [
+        world_source(&[&s], BINDING, &paused),
+        main_world_source(&[&main], &paused),
+    ] {
+        let tops = run(&[
+            (source.clone(), "https://mail.example.org/inbox", true),
+            (source.clone(), "https://MAIL.example.org./inbox", true),
+            // Another host of the same site is not paused.
+            (source.clone(), "https://www.example.org/", true),
+        ]);
+        let ran: Vec<u64> = tops.iter().map(|o| o.ran).collect();
+        assert_eq!(ran, [0, 0, 1]);
+        let frames = run_frames(&[
+            // A frame in a paused page, whatever its own host.
+            (
+                source.clone(),
+                "https://www.example.org/frame",
+                Some(vec!["https://www.example.org", "https://mail.example.org"]),
+            ),
+            // A frame of the paused host in a page of another.
+            (
+                source.clone(),
+                "https://mail.example.org/frame",
+                Some(vec!["https://www.example.org"]),
+            ),
+            // A page that cannot be told: nothing runs.
+            (
+                source.clone(),
+                "https://www.example.org/frame",
+                Some(vec!["null"]),
+            ),
+            (
+                source.clone(),
+                "https://www.example.org/frame",
+                Some(vec![]),
+            ),
+            (source.clone(), "https://www.example.org/frame", None),
+        ]);
+        let ran: Vec<u64> = frames.iter().map(|o| o.ran).collect();
+        assert_eq!(ran, [0, 1, 0, 0, 0]);
+    }
+    // Not paused anywhere: a frame runs without asking where its page is.
+    let outcomes = run_frames(&[(
+        world_source(&[&s], BINDING, &[]),
+        "https://www.example.org/frame",
+        None,
+    )]);
+    assert_eq!(outcomes[0].ran, 1);
+}
+
+#[test]
+fn a_paused_host_is_data_and_cannot_escape_the_check() {
+    for code in HOSTILE {
+        let s = set(&["https://example.org/*"], &[], true, &[COUNTER]);
+        let outcomes = run(&[(
+            world_source(&[&s], BINDING, &[code.to_string()]),
+            "https://example.org/",
+            true,
+        )]);
+        assert!(!outcomes[0].escaped, "{code:?}");
+        assert_eq!(outcomes[0].ran, 1, "{code:?}");
+    }
 }
 
 /// Code written to close the prologue's function or comment, or the function a
@@ -206,7 +301,7 @@ fn plugin_code_cannot_escape_the_check() {
     for code in hostile {
         let s = set(&["https://example.org/*"], &[], true, &[code]);
         let outcomes = run(&[(
-            world_source(&[&s], BINDING),
+            world_source(&[&s], BINDING, &[]),
             "https://elsewhere.example/",
             true,
         )]);
@@ -221,7 +316,11 @@ fn plugin_code_cannot_escape_the_check() {
         true,
         &[hostile[0], COUNTER],
     );
-    let outcomes = run(&[(world_source(&[&s], BINDING), "https://example.org/", true)]);
+    let outcomes = run(&[(
+        world_source(&[&s], BINDING, &[]),
+        "https://example.org/",
+        true,
+    )]);
     assert_eq!(outcomes[0].ran, 1);
 }
 
@@ -237,7 +336,11 @@ fn in_main(mut s: ScriptSet) -> ScriptSet {
 fn main_world_code_cannot_escape_the_check_and_gets_no_way_to_the_plugin() {
     for code in HOSTILE {
         let s = in_main(set(&["https://example.org/*"], &[], true, &[code]));
-        let outcomes = run(&[(main_world_source(&[&s]), "https://elsewhere.example/", true)]);
+        let outcomes = run(&[(
+            main_world_source(&[&s], &[]),
+            "https://elsewhere.example/",
+            true,
+        )]);
         assert!(!outcomes[0].escaped, "{code:?}");
         assert_eq!(outcomes[0].ran, 0, "{code:?}");
     }
@@ -258,7 +361,7 @@ fn main_world_code_cannot_escape_the_check_and_gets_no_way_to_the_plugin() {
             "globalThis.ran += 1; // a last comment",
         ],
     ));
-    let outcomes = run(&[(main_world_source(&[&s]), "https://example.org/", true)]);
+    let outcomes = run(&[(main_world_source(&[&s], &[]), "https://example.org/", true)]);
     assert_eq!(outcomes[0].ran, 102);
     assert!(outcomes[0].posted.is_empty() && outcomes[0].received.is_empty());
 }
@@ -266,7 +369,11 @@ fn main_world_code_cannot_escape_the_check_and_gets_no_way_to_the_plugin() {
 #[test]
 fn the_binding_is_handed_on_as_nl_post_and_messages_come_back_through_dispatch() {
     let s = set(&["https://example.org/*"], &[], true, &[COUNTER]);
-    let outcomes = run(&[(world_source(&[&s], BINDING), "https://example.org/a", true)]);
+    let outcomes = run(&[(
+        world_source(&[&s], BINDING, &[]),
+        "https://example.org/a",
+        true,
+    )]);
     assert_eq!(
         outcomes[0],
         Outcome {
@@ -279,7 +386,11 @@ fn the_binding_is_handed_on_as_nl_post_and_messages_come_back_through_dispatch()
     );
     // Several files run in order in the same world.
     let s = set(&["https://example.org/*"], &[], true, &[COUNTER, COUNTER]);
-    let outcomes = run(&[(world_source(&[&s], BINDING), "https://example.org/", true)]);
+    let outcomes = run(&[(
+        world_source(&[&s], BINDING, &[]),
+        "https://example.org/",
+        true,
+    )]);
     assert_eq!(outcomes[0].ran, 2);
 }
 
@@ -313,6 +424,7 @@ fn tracker() -> Tracker {
         world: format!("nl_{n}_w"),
         binding: format!("__nl_{n}"),
         sets: vec![set(&[pattern], &[], true, &["1"])],
+        paused: Vec::new(),
     };
     let mut t = Tracker::new(vec![
         world("org.example.a", "a", "https://*.example.org/*"),
@@ -599,6 +711,7 @@ fn main_world_entries_get_a_script_of_their_own_and_count_where_their_patterns_r
         world: format!("nl_{n}_w"),
         binding: format!("__nl_{n}"),
         sets,
+        paused: Vec::new(),
     };
     let worlds = vec![
         spec(

@@ -652,6 +652,14 @@ pub enum Command {
         piece: String,
         accepted: bool,
     },
+    /// Pauses (`paused`) a plugin on the site `site` (an exact host, as the lock card
+    /// shows it), or lets it act there again: its lists, rules, styles and scripts do
+    /// nothing in pages of that site from their next load. Kept in the settings.
+    PluginPause {
+        plugin: String,
+        site: String,
+        paused: bool,
+    },
     /// Dismisses a plugin's notice, or chooses its button for `command`.
     PluginNotice {
         id: u32,
@@ -1682,6 +1690,9 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::PluginPiece { .. } => Silent(
             "which pieces of the interface a plugin draws; the plugin is not told of the consent, only asked to draw what it was accepted for",
+        ),
+        Command::PluginPause { .. } => Silent(
+            "where a plugin may change pages; the plugin is not told, and its scripts are simply not run there",
         ),
         Command::PluginHotkey { .. } => Silent(
             "which keys run a plugin's command; the plugin is not told, and hears only its own command when the key is pressed",

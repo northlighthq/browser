@@ -194,22 +194,23 @@ fn refresh(only: Option<TabId>) {
     }
 }
 
-fn refresh_tab(tab: TabId, wanted: &[(String, Vec<scripts::ScriptSet>)]) {
+fn refresh_tab(tab: TabId, wanted: &[(String, Vec<scripts::ScriptSet>, Vec<String>)]) {
     let browser = with_shell(|s| eligible(s, tab));
-    let wanted: &[(String, Vec<scripts::ScriptSet>)] = if browser.is_some() { wanted } else { &[] };
-    let same = TABS.with(|t| {
-        t.borrow().get(&tab).is_some_and(|state| {
-            browser.as_ref().map(Browser::identifier) == Some(state.browser)
-                && state.tracker.root().is_some()
-                && state.tracker.worlds().len() == wanted.len()
-                && state
-                    .tracker
-                    .worlds()
-                    .iter()
-                    .zip(wanted)
-                    .all(|(w, (plugin, sets))| w.plugin == *plugin && w.sets == *sets)
-        })
-    });
+    let wanted: &[(String, Vec<scripts::ScriptSet>, Vec<String>)] =
+        if browser.is_some() { wanted } else { &[] };
+    let same =
+        TABS.with(|t| {
+            t.borrow().get(&tab).is_some_and(|state| {
+                browser.as_ref().map(Browser::identifier) == Some(state.browser)
+                    && state.tracker.root().is_some()
+                    && state.tracker.worlds().len() == wanted.len()
+                    && state.tracker.worlds().iter().zip(wanted).all(
+                        |(w, (plugin, sets, paused))| {
+                            w.plugin == *plugin && w.sets == *sets && w.paused == *paused
+                        },
+                    )
+            })
+        });
     if same {
         return;
     }
@@ -236,7 +237,7 @@ fn refresh_tab(tab: TabId, wanted: &[(String, Vec<scripts::ScriptSet>)]) {
         return;
     }
     let mut worlds = Vec::new();
-    for (plugin, sets) in wanted {
+    for (plugin, sets, paused) in wanted {
         let random = match random_name() {
             Ok(random) => random,
             Err(e) => {
@@ -250,6 +251,7 @@ fn refresh_tab(tab: TabId, wanted: &[(String, Vec<scripts::ScriptSet>)]) {
             world,
             binding,
             sets: sets.clone(),
+            paused: paused.clone(),
         });
     }
     let Some(host) = browser.host() else { return };

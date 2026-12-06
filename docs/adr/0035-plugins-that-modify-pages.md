@@ -291,9 +291,9 @@ that modifies the current page, with "Pause on this site".
   `require-trusted-types-for 'script'` a string passed to `eval` in a world of a
   registered script ran both while the document started and after it loaded (CEF 158,
   a DevTools probe; not an end-to-end check). Not
-  built yet: the clipboard wrapping of ADR 0033 (proposed), the indicator, "Pause on
-  this site", the audit counts, and turning scripts on for a protected container
-  (they never run there). When a grant is revoked or the plugin's scripts change, the
+  built yet: the clipboard wrapping of ADR 0033 (proposed), the per-session audit
+  counts on the plugin's page, the mark on the tab row, and turning scripts on for a
+  protected container (they never run there). When a grant is revoked or the plugin's scripts change, the
   tab's session is detached, which unregisters the worlds; code already running in a
   document keeps running until the document goes, and its messages are dropped at
   once. Logins: the dropdown names the plugins whose worlds exist in a document of the
@@ -330,6 +330,33 @@ that modifies the current page, with "Pause on this site".
   without it, as for sensitive capabilities. The honest limit is stronger here: the
   page runs in the same world, so it can watch, wrap or replace what these scripts
   define, and nothing the browser does separates them.
+- Pause and indicator, as built (`plugins::pause`, `shield::plugin_lists`,
+  `plugins::scripts`): "Pause on this site" keys a site as one exact host, lowercase
+  and without a trailing dot, as the shield's "allow ads on this site" does, so pausing
+  on `mail.example` leaves `www.example` alone; the "never on this site" list is these
+  pauses, kept per plugin in `settings.json` (`plugin_paused`, local, never synced).
+  A paused plugin's lists, rules and style sheets stop applying in pages whose
+  top-level host is paused (a navigation's page is the one it goes to), and its
+  scripts from each document's next load: the prologue carries the paused hosts as
+  data and returns before any entry runs when the page's host is one of them. A frame
+  reads its page's host from the last of `location.ancestorOrigins` (the frame's own
+  origin is not the page's); a frame that cannot tell (none, or `"null"`, which
+  Chromium reports when the embedder hides its origin) runs nothing while the plugin
+  is paused anywhere. In CEF 158 a cross-site frame sees its page's origin there (an
+  end-to-end check). Pausing re-registers the tab's worlds as a grant change does.
+  The indicator is a mark in the address bar, drawn by the browser beside the lock
+  while any plugin changes the page in the active tab (its scripts or styles apply to
+  the top document, or its lists or rules acted on one of the page's requests), with
+  the number of plugins when more than one; it opens the lock card, whose "Plugins on
+  this page" lists each of them with what it did (scripts, styles, the page's requests
+  it blocked or changed) and "Pause on this site", then the plugins paused on the
+  site with "Resume". Deviations: there is no mark on the tab row; a request the
+  shield's own lists block first is not counted for a plugin; hiding rules of a
+  plugin's list are not counted; scripts are judged from the top document's address,
+  so a plugin whose scripts run only in frames is not marked; and the login dropdown
+  still names a paused plugin whose world exists in a document of the field's origin
+  (its world is registered there; the prologue returns before running anything), so
+  it warns more than needed.
 
 ### The honest limit
 

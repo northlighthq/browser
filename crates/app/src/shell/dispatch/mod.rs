@@ -306,6 +306,11 @@ pub(super) fn run(w: WindowId, command: Command) {
             piece,
             accepted,
         } => plugin_hosts::set_piece(&plugin, &piece, accepted),
+        Command::PluginPause {
+            plugin,
+            site,
+            paused,
+        } => plugin_hosts::set_paused(&plugin, &site, paused),
         #[cfg(target_os = "linux")]
         Command::PluginNotice { id, command } => {
             plugin_hosts::answer_notice(id, command.as_deref())
@@ -318,6 +323,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         | Command::PluginList { .. }
         | Command::PluginHotkey { .. }
         | Command::PluginPiece { .. }
+        | Command::PluginPause { .. }
         | Command::PluginNotice { .. } => Err(format!(
             "plugins are not supported on {}",
             std::env::consts::OS

@@ -160,6 +160,11 @@ vimKeys: Array<UiShortcut>, vimNotice: UiShortcutNotice | null,
  */
 shield: UiShield, 
 /**
+ * Plugins changing the page in the active tab, those paused on its site left out;
+ * the address bar marks them, and the lock card lists them.
+ */
+pagePlugins: number, 
+/**
  * The context menu on screen.
  */
 menu: UiMenu | null, 

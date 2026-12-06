@@ -23,6 +23,7 @@ pub mod net;
 pub mod netrules;
 pub mod newtab;
 pub mod patch;
+pub mod pause;
 pub mod pieces;
 pub mod placement;
 pub mod rate;

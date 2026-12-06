@@ -184,6 +184,10 @@ pub struct Settings {
     /// switch is as its manifest says: lists off, rule files as `enabled`. Entries of
     /// plugins that are not loaded are kept; malformed ones are dropped alone.
     pub plugin_lists: BTreeMap<String, BTreeMap<String, bool>>,
+    /// The sites where the user paused a plugin ("Pause on this site", ADR 0035), per
+    /// plugin id, as exact hosts. Validated by `plugins::pause::Paused::restore`, so one
+    /// malformed site is dropped alone; entries of plugins that are not loaded are kept.
+    pub plugin_paused: BTreeMap<String, Vec<String>>,
     /// The plugins' suggested shortcuts the user turned on, per plugin id, by command
     /// id, with the chord as it was suggested then: a plugin that suggests another
     /// chord later is asked about again. Entries of plugins that are not loaded are
@@ -274,6 +278,7 @@ impl Default for Settings {
             replaced_pieces: BTreeMap::new(),
             plugin_widgets: Vec::new(),
             plugin_lists: BTreeMap::new(),
+            plugin_paused: BTreeMap::new(),
             plugin_hotkeys: BTreeMap::new(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
@@ -407,6 +412,9 @@ impl Settings {
             Consent::restore(self.replacements, &self.replaced_pieces);
         warnings.extend(consent_warnings);
         self.replaced_pieces = consent.saved();
+        let (paused, paused_warnings) = plugins::pause::Paused::restore(&self.plugin_paused);
+        warnings.extend(paused_warnings);
+        self.plugin_paused = paused.saved();
         let (blocked, blocked_warnings) =
             crate::security::site_data::blocked_from_names(&self.blocked_permissions);
         warnings.extend(blocked_warnings);
@@ -960,6 +968,24 @@ mod tests {
     }
 
     #[test]
+    fn paused_sites_keep_only_host_names() {
+        let settings =
+            parse(r#"{"plugin_paused":{"org.example.a":["Mail.Example.","https://x.example/"]}}"#)
+                .unwrap();
+        let (clean, warnings) = settings.sanitized();
+        assert_eq!(
+            clean.plugin_paused,
+            [(
+                "org.example.a".to_string(),
+                vec!["mail.example".to_string()]
+            )]
+            .into()
+        );
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(parse(r#"{"plugin_paused":{"org.example.a":"mail.example"}}"#).is_err());
+    }
+
+    #[test]
     fn plugin_shortcuts_keep_only_command_ids_with_chords_plugins_may_bind() {
         let settings = parse(
             r#"{"plugin_hotkeys":{
@@ -1233,6 +1259,11 @@ mod tests {
             plugin_lists: [(
                 "org.example.blocker".to_string(),
                 [("lists/ads".to_string(), true)].into(),
+            )]
+            .into(),
+            plugin_paused: [(
+                "org.example.blocker".to_string(),
+                vec!["mail.example".to_string()],
             )]
             .into(),
             plugin_hotkeys: [(

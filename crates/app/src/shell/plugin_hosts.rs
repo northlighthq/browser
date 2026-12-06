@@ -784,8 +784,10 @@ fn list_on(plugin: &Plugin, key: &str) -> bool {
 
 /// Hands the shield the lists and rules of every plugin that apply: those turned on,
 /// of plugins granted `shield.lists` (lists) or `page.rules` (rules); cross-site
-/// redirects only from the sites of a granted `page.redirect`.
+/// redirects only from the sites of a granted `page.redirect`; and the sites where the
+/// user paused each plugin.
 fn blocking_changed() {
+    let paused = with_shell(|s| s.paused.by_site());
     let (lists, rules, styles) = PLUGINS.with(|p| {
         let plugins = p.borrow();
         let mut lists = Vec::new();
@@ -796,7 +798,8 @@ fn blocking_changed() {
                 continue;
             }
             if plugin.grants.contains(&Capability::ShieldLists) {
-                lists.push(
+                lists.push((
+                    id.clone(),
                     plugin
                         .blocking
                         .lists
@@ -804,7 +807,7 @@ fn blocking_changed() {
                         .filter(|l| list_on(plugin, &format!("lists/{}", l.id)))
                         .map(|l| l.text.clone())
                         .collect(),
-                );
+                ));
             }
             if plugin.grants.contains(&Capability::PageRules) {
                 let sets: Vec<plugins::netrules::RuleSet> = plugin
@@ -829,34 +832,79 @@ fn blocking_changed() {
                 }
             }
             if plugin.grants.contains(&Capability::PageStyles) {
-                styles.extend(plugin.blocking.styles.iter().cloned());
+                styles.extend(
+                    plugin
+                        .blocking
+                        .styles
+                        .iter()
+                        .map(|sheet| (id.clone(), sheet.clone())),
+                );
             }
         }
         (lists, rules, styles)
     });
-    shield::plugin_lists::configure(lists, rules, styles);
+    shield::plugin_lists::configure(lists, rules, styles, paused);
     super::page_scripts::plugins_changed();
 }
 
 /// The content scripts of each plugin holding `page.scripts`, by plugin id: those for
 /// its isolated world, and those for the pages' own world while it also holds
-/// `page.scripts.main`.
-pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>)> {
+/// `page.scripts.main`; with the hosts where the user paused the plugin.
+pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>, Vec<String>)> {
+    let paused = with_shell(|s| s.paused.clone());
     PLUGINS.with(|p| {
         p.borrow()
             .iter()
-            .filter(|(_, plugin)| plugin.grants.contains(&Capability::PageScripts))
             .filter_map(|(id, plugin)| {
-                // Scripts for the pages' own world need their grant too.
-                let main = plugin.grants.contains(&Capability::PageScriptsMain);
-                let sets: Vec<_> = plugin
-                    .blocking
-                    .scripts
-                    .iter()
-                    .filter(|s| s.world == package::manifest::World::Isolated || main)
-                    .cloned()
-                    .collect();
-                (!sets.is_empty()).then(|| (id.clone(), sets))
+                let sets: Vec<_> = granted_scripts(plugin).cloned().collect();
+                (!sets.is_empty()).then(|| (id.clone(), sets, paused.sites_of(id)))
+            })
+            .collect()
+    })
+}
+
+/// The content scripts `plugin` may run: none without `page.scripts`, and those for
+/// the pages' own world only with `page.scripts.main` too.
+fn granted_scripts(plugin: &Plugin) -> impl Iterator<Item = &plugins::scripts::ScriptSet> {
+    let scripts = plugin.grants.contains(&Capability::PageScripts);
+    let main = plugin.grants.contains(&Capability::PageScriptsMain);
+    plugin
+        .blocking
+        .scripts
+        .iter()
+        .filter(move |s| scripts && (s.world == package::manifest::World::Isolated || main))
+}
+
+/// What each loaded plugin does in a page at `url` of a tab in `session`: whether its
+/// scripts (not in a protected container, as `page_scripts`) and style sheets apply to
+/// the top document, the page's requests it acted on (`counts`), and whether the user
+/// paused it on the page's site. For the lock card and the address bar's mark; private
+/// tabs are the caller's to leave out.
+pub(super) fn facts_on_page(
+    s: &Shell,
+    url: &str,
+    session: Session,
+    counts: &std::collections::BTreeMap<String, u32>,
+) -> Vec<crate::security::sitecard::PluginFacts> {
+    let paused = shield::site(url)
+        .map(|site| s.paused.plugins_at(&site))
+        .unwrap_or_default();
+    let scripts_here = match session {
+        Session::Default => true,
+        Session::Private { .. } => false,
+        Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_none()),
+    };
+    let styling = shield::plugin_lists::styling(url);
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .map(|(id, plugin)| crate::security::sitecard::PluginFacts {
+                plugin: id.clone(),
+                name: plugin.name.clone(),
+                scripts: scripts_here && granted_scripts(plugin).any(|set| set.runs_in_top(url)),
+                styles: styling.contains(id),
+                requests: counts.get(id).copied().unwrap_or(0),
+                paused: paused.contains(id),
             })
             .collect()
     })
@@ -1444,6 +1492,32 @@ pub(super) fn set_piece(plugin: &str, piece: &str, accepted: bool) -> Result<(),
     push_state();
     let verb = if accepted { "accepted" } else { "taken back" };
     eprintln!("plugin {plugin}: replacing {found} {verb}");
+    Ok(())
+}
+
+/// Pauses `plugin` on `site` (`paused`), or lets it act there again ("Pause on this
+/// site", ADR 0035): its lists, rules and styles stop or start applying at once in
+/// requests and documents from then on, and its scripts from each page's next load. Only
+/// a loaded plugin can be paused; any can be resumed.
+pub(super) fn set_paused(plugin: &str, site: &str, paused: bool) -> Result<(), String> {
+    if paused && !PLUGINS.with(|p| p.borrow().contains_key(plugin)) {
+        return Err(format!("no plugin {plugin:?} is loaded"));
+    }
+    let key = plugins::pause::site_key(site).ok_or_else(|| format!("{site:?} is not a site"))?;
+    with_shell(|s| {
+        if paused {
+            s.paused.pause(plugin, &key)
+        } else {
+            s.paused.resume(plugin, &key);
+            Ok(())
+        }
+    })?;
+    save_settings();
+    blocking_changed();
+    super::site_cards::refresh_lock_plugins();
+    push_state();
+    let verb = if paused { "paused" } else { "resumed" };
+    eprintln!("plugin {plugin}: {verb} on {key}");
     Ok(())
 }
 

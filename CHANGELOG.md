@@ -7,6 +7,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Plugins that change pages can be paused on a site. A mark next to the address shows
+  when plugins change the page in the tab (their scripts or styles apply, or their
+  lists or rules acted on its requests); it opens the lock card, whose "Plugins on
+  this page" says what each did and offers "Pause on this site". A paused plugin's
+  lists, rules, styles and scripts do nothing on that site from the page's next load,
+  including in frames of other sites inside its pages, and it stays listed there with
+  "Resume". Pauses are kept until resumed and are not synced.
 - Plugins can draw the new tab page. A plugin that declares it shows its page in new
   tabs once you accept it, on installing or in its settings category ("Parts of the
   browser it draws"), and only one plugin draws it at a time. Plugins' widgets can also

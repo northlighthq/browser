@@ -359,6 +359,7 @@ await runSuite([
     pluginCapabilities.keywordInputReachesOnlyItsPlugin,
     pluginCapabilities.pluginListsDownloadsButNoPrivateOnes,
     pluginCapabilities.pluginShortcutRunsOnlyOnceTurnedOn,
+    pluginCapabilities.pausedPluginChangesNothingOnItsSite,
     newtab.pageOnlyOnceAccepted,
     newtab.gridWidgetOnBrowsersPage,
     newtab.failingPageFallsBackVisibly,

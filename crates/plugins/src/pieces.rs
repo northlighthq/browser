@@ -310,7 +310,7 @@ impl Consent {
 
 /// Text from the settings file as a warning shows it: quoted, escaped, and cut short,
 /// since any program of the user can write that file.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     const MAX: usize = 64;
     let cut: String = text.chars().take(MAX).collect();
     if cut.len() < text.len() {

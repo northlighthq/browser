@@ -728,6 +728,44 @@ dd.card-good {
 }
 
 /* The escape chord's offer to turn plugins' replacements of the interface off. */
+/* Plugins changing the page, each with "Pause on this site" or "Resume". */
+.card-plugins {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-plugin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-plugin-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card-plugin-name {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-plugin.paused .card-plugin-name {
+  color: var(--text-3);
+}
+
+.card-plugin .button {
+  flex: none;
+}
+
 .card-escape {
   display: flex;
   align-items: center;

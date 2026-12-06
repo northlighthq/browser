@@ -916,8 +916,8 @@ fn host_range(url: &[u8]) -> Option<(usize, usize)> {
 /// The verdict of every plugin's enabled rules for `request`. `same_site(a, b)` says
 /// whether two hosts belong to one site (the browser's registrable-domain rule).
 /// Only `http`, `https`, `ws` and `wss` requests are ever matched.
-pub fn verdict(
-    plugins: &[PluginRules],
+pub fn verdict<'a>(
+    plugins: impl IntoIterator<Item = &'a PluginRules>,
     request: &Request,
     same_site: &dyn Fn(&str, &str) -> bool,
 ) -> Verdict {

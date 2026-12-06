@@ -4,14 +4,17 @@
 // The plugin logs every delivery as "plugin <id> log info: delivery <json>".
 //
 // Order: anywhere after the window is up. Each check closes the tabs it opened and
-// revokes what it granted; the menu checks need /menu.html of the fixture server. Linux
+// revokes what it granted; the menu checks need /menu.html of the fixture server. The
+// pause check resumes the plugin on 127.0.0.1 and settings.json keeps no pause. Linux
 // only (plugin hosts).
 
 import { origin, loginUrl, loginUser, loginPassword } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, sleep, capabilitiesPluginId } from "../lib/harness.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, sleep, capabilitiesPluginId, profile, atRest, allTargets } from "../lib/harness.mjs";
 import { centerOf, rightClick, leftClick } from "../lib/input.mjs";
 import { drawnPassword, clickInPasswordCard, passwordCardGone } from "./passwords.mjs";
-import { findItem, labelsOf, openMenu, menuClosed, surfaceAway, chooseItem } from "../lib/surface.mjs";
+import { findItem, labelsOf, openMenu, menuClosed, surfaceAway, chooseItem, drawnCard, cardClosed } from "../lib/surface.mjs";
 
 const LOG = `plugin ${capabilitiesPluginId} log info: delivery `;
 
@@ -682,3 +685,134 @@ export const pluginShortcutRunsOnlyOnceTurnedOn = check("a plugin's suggested sh
     await closePage(opened);
   }
 });
+
+/** The capabilities fixture's row of the open lock card, as the card's data has it. */
+const lockRow = async () => {
+  const card = JSON.parse(await ui.eval("JSON.stringify(globalThis.siteCard ?? null)"));
+  return card?.lock?.plugins?.find((p) => p.plugin === capabilitiesPluginId) ?? null;
+};
+
+/** Opens the lock card from the address bar's mark of plugins changing the page. */
+async function openPluginsCard() {
+  await leftClick(ui, await centerOf(ui, ".omnibox .page-plugins"));
+  await waitFor("the lock card", async () => (await uiState()).card?.card === "lock");
+  await waitFor("the card drawn", () => drawnCard());
+}
+
+/** Presses the fixture's button in the open lock card's plugin list. */
+async function pressRowButton(label) {
+  await atRest(surf);
+  await sleep(250);
+  const at = await surf.call((plugin, label) => {
+    const b = document.querySelector(`.site-card .card-plugin[data-plugin="${plugin}"] button`);
+    if (!b || b.textContent.trim() !== label) return null;
+    b.scrollIntoView({ block: "nearest" });
+    const r = b.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, capabilitiesPluginId, label);
+  if (!at) throw new Error(`no "${label}" for the fixture in the lock card`);
+  await leftClick(surf, at);
+}
+
+const pausedInSettings = () => {
+  try {
+    return JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).plugin_paused?.[capabilitiesPluginId] ?? [];
+  } catch {
+    return [];
+  }
+};
+
+/** Whether the fixture's content script ran in the page, or reported in from any frame
+ * of its tab since `mark`. */
+async function scriptsRan(opened, mark) {
+  await reloadScriptPage(opened.page);
+  await sleep(1500);
+  const view = await scriptView(opened.page);
+  const messages = deliveriesSince(mark).filter((d) => d.d === "page_message" && d.tab === opened.tab.id);
+  return { ran: view.ran !== null, frames: messages.map((d) => d.origin) };
+}
+
+export const pausedPluginChangesNothingOnItsSite = check("a plugin paused on a site from the lock card changes nothing there from the next load, elsewhere still does, and resumes", async () => {
+  const host = new URL(origin).hostname;
+  const elsewhere = `http://localhost:${new URL(origin).port}`;
+  const opened = [];
+  try {
+    for (const capability of ["shield.lists", "page.rules", "page.styles", "page.scripts"]) await grant(capability, true);
+    await switchList("lists/e2e", true);
+    const lists = await openPage(`${origin}/plugin-lists.html`);
+    opened.push(lists);
+    // Everything of the fixture applies on the page first.
+    await waitFor("the fixture's list, rules and style applying", async () => {
+      await reload(lists.page);
+      const s = await listState(lists.page);
+      return s.list === "blocked" && s.rule === "blocked" && s.header === "yes" && s.hidden && (await styledColour(lists.page)) === STYLED;
+    }, 20000);
+    await waitFor("the address bar's mark", async () => (await uiState()).pagePlugins >= 1);
+    await openPluginsCard();
+    const row = await waitFor("the fixture listed", lockRow);
+    if (row.paused || !row.styles || row.requests < 1 || row.name !== "Capabilities fixture") throw new Error(`its row: ${JSON.stringify(row)}`);
+    await pressRowButton("Pause on this site");
+    await waitFor("the row paused", async () => (await lockRow())?.paused === true);
+    await waitFor("the pause saved", () => pausedInSettings().includes(host));
+    await leftClick(surf, { x: 2, y: 2 });
+    await cardClosed();
+    // From the next load, none of it applies on the paused site, and no mark is shown.
+    await reload(lists.page);
+    let state = await listState(lists.page);
+    if (state.list !== "loaded" || state.rule !== "loaded" || state.header !== "none" || state.hidden || (await styledColour(lists.page)) === STYLED) {
+      throw new Error(`applies while paused: ${JSON.stringify(state)}`);
+    }
+    await waitFor("no mark while paused", async () => (await uiState()).pagePlugins === 0);
+    // Its scripts run neither in the paused page nor in the other site's frame inside it.
+    const script = await openPage(`${origin}/plugin-script.html`);
+    opened.push(script);
+    let mark = stderr.length;
+    const paused = await scriptsRan(script, mark);
+    if (paused.ran || paused.frames.length) throw new Error(`scripts ran while paused: ${JSON.stringify(paused)}`);
+    // The other site's frame can tell its page's origin, which the scripts' check reads:
+    // it is left out because its page is paused, not because it cannot tell.
+    const frame = await waitFor("the frame's target", async () =>
+      (await allTargets()).find((t) => t.type === "iframe" && t.url.endsWith("/plugin-script.html?frame")));
+    const frameSession = new Session(frame.webSocketDebuggerUrl);
+    try {
+      const ancestors = await frameSession.eval("JSON.stringify([...location.ancestorOrigins])");
+      if (ancestors !== JSON.stringify([origin])) throw new Error(`the frame's ancestor origins: ${ancestors}`);
+    } finally {
+      frameSession.close();
+    }
+    // Another site is not paused.
+    const other = await openPage(`${elsewhere}/plugin-lists.html`);
+    opened.push(other);
+    await waitFor("the fixture applying on another site", async () => {
+      await reload(other.page);
+      const s = await listState(other.page);
+      return s.list === "blocked" && s.rule === "blocked" && s.hidden && (await styledColour(other.page)) === STYLED;
+    }, 15000);
+    // Resumed from the lock card of the paused page: everything is back from the next load.
+    await ok({ cmd: "activate", id: lists.tab.id, focus: true });
+    await waitFor("the paused page active", async () => (await uiState()).active === lists.tab.id);
+    await leftClick(ui, await centerOf(ui, ".omnibox .site-button"));
+    await waitFor("the lock card", async () => (await uiState()).card?.card === "lock");
+    await waitFor("the fixture listed as paused", async () => (await lockRow())?.paused === true);
+    await pressRowButton("Resume");
+    await waitFor("the pause removed", () => !pausedInSettings().includes(host));
+    await leftClick(surf, { x: 2, y: 2 });
+    await cardClosed();
+    await waitFor("the fixture applying again", async () => {
+      await reload(lists.page);
+      const s = await listState(lists.page);
+      return s.list === "blocked" && s.rule === "blocked" && s.hidden && (await styledColour(lists.page)) === STYLED;
+    }, 15000);
+    mark = stderr.length;
+    const resumed = await waitFor("the scripts running again", async () => {
+      const r = await scriptsRan(script, mark);
+      return r.ran && r.frames.some((o) => o.startsWith("http://localhost:")) && r;
+    }, 20000);
+    if (!resumed.ran) throw new Error("scripts did not run again");
+  } finally {
+    await ok({ cmd: "plugin_pause", plugin: capabilitiesPluginId, site: host, paused: false }).catch(() => {});
+    await switchList("lists/e2e", false).catch(() => {});
+    for (const capability of ["shield.lists", "page.rules", "page.styles", "page.scripts"]) await grant(capability, false).catch(() => {});
+    for (const page of opened) await closePage(page).catch(() => {});
+  }
+}, 180000);

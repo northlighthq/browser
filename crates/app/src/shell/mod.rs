@@ -395,6 +395,8 @@ pub fn open(
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         // Validated by `Settings::sanitized`.
         s.plugin_lists = prefs.plugin_lists.clone();
+        // Validated by `Settings::sanitized`, which reported what it dropped.
+        s.paused = plugins::pause::Paused::restore(&prefs.plugin_paused).0;
         s.plugin_hotkeys = prefs.plugin_hotkeys.clone();
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;

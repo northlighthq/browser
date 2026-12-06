@@ -4,6 +4,7 @@ import type { Connection } from "./Connection";
 import type { CookieList } from "./CookieList";
 import type { Pending } from "./Pending";
 import type { PermissionAnswer } from "./PermissionAnswer";
+import type { PluginOnPage } from "./PluginOnPage";
 import type { StorageUse } from "./StorageUse";
 
 /**
@@ -21,4 +22,9 @@ cleared: boolean,
 /**
  * Why clearing it failed, if it did.
  */
-clearError: string | null, };
+clearError: string | null, 
+/**
+ * The plugins changing the page, then those the user paused on its site
+ * ([`plugins_on_page`]); none in private tabs.
+ */
+plugins: Array<PluginOnPage>, };
