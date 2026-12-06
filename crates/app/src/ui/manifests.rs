@@ -139,8 +139,30 @@ mod tests {
     fn every_capability_of_the_catalog_is_accepted() {
         for capability in Capability::ALL {
             let mut manifest = with("/capabilities/optional/0", json!(capability.name()));
-            if capability == Capability::Automation {
-                manifest["scopes"] = json!({ "automation": { "sites": ["example.org"] } });
+            // What some capabilities need beside them: a scope, their contributions,
+            // and `page.rules` for `page.redirect`.
+            match capability {
+                Capability::Automation => {
+                    manifest["scopes"] = json!({ "automation": { "sites": ["example.org"] } });
+                }
+                Capability::ShieldLists => {
+                    manifest["contributes"]["filter_lists"] =
+                        json!([{ "id": "ads", "title": "Ads", "file": "ads.txt" }]);
+                }
+                Capability::PageRules | Capability::PageRedirect => {
+                    manifest["contributes"]["rule_resources"] = json!([
+                        { "id": "r", "title": "Rules", "file": "r.json", "enabled": true }
+                    ]);
+                    manifest["scopes"] = json!({ "page.rules": { "sites": ["*"] } });
+                    if capability == Capability::PageRedirect {
+                        manifest["scopes"]["page.redirect"] = json!({ "sites": ["example.org"] });
+                        manifest["capabilities"]["optional"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!("page.rules"));
+                    }
+                }
+                _ => {}
             }
             let result = check(&manifest);
             assert!(result.is_ok(), "{}: {result:?}", capability.name());

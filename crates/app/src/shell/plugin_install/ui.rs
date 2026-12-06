@@ -306,6 +306,8 @@ pub(in crate::shell) fn categories_not_loaded(
                     grants,
                     events,
                     hosts: Vec::new(),
+                    // Shown once it runs, with the switches (`plugin_hosts::ui_lists`).
+                    lists: Vec::new(),
                 })
             })
             .collect()

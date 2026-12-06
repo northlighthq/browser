@@ -111,6 +111,15 @@ pub fn widgets(checked: &Checked<'_>) -> Result<Vec<crate::widgets::WidgetFile>,
     .map_err(|(path, e)| format!("its widget file {path}: {e}"))
 }
 
+/// The filter lists and request rule files a checked package declares, checked as for
+/// a plugin directory (`blocking::blocking_of`).
+pub fn blocking(checked: &Checked<'_>) -> Result<crate::blocking::Blocking, String> {
+    crate::blocking::blocking_of(&checked.manifest, |path, limit| {
+        package_file(checked, path, limit)
+    })
+    .map_err(|(path, e)| format!("its list or rule file {path}: {e}"))
+}
+
 /// The bytes of the package's file at `path`, refused over `limit` bytes.
 fn package_file(checked: &Checked<'_>, path: &str, limit: usize) -> Result<Vec<u8>, String> {
     let bytes = checked

@@ -31,16 +31,25 @@ fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
                 )),
                 &facts(),
             );
-            assert_eq!(card.grades.len(), 1, "{capability:?}");
-            let group = &card.grades[0];
+            // `page.redirect` is listed with `page.rules`, which it needs.
+            let others = usize::from(capability == Capability::PageRedirect);
+            assert_eq!(lines(&card).len(), 1 + others, "{capability:?}");
+            let group = card
+                .grades
+                .iter()
+                .find(|g| g.lines.iter().any(|l| l.capability == capability.name()))
+                .unwrap();
             assert_eq!(group.grade, grade_name(capability.grade()));
             assert_eq!(
                 group.emphasised,
                 capability.grade() >= Grade::High,
                 "{capability:?}"
             );
-            let line = &group.lines[0];
-            assert_eq!(line.capability, capability.name());
+            let line = group
+                .lines
+                .iter()
+                .find(|l| l.capability == capability.name())
+                .unwrap();
             assert_eq!(line.required, required);
             assert!(!line.text.is_empty(), "{capability:?}");
             assert_eq!(line.text, text(capability));
@@ -323,6 +332,27 @@ fn sheets_have_fixed_text_and_the_scope_one_by_one() {
     }
     .sheet("Agent", None);
     assert_eq!(piece.title, "Let Agent draw the address bar?");
+}
+
+#[test]
+fn list_and_rule_lines_name_the_lists_and_the_sites() {
+    let value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["shield.lists", "page.redirect", "net:links.example"],
+        &[],
+    );
+    let card = card(&manifest(&value), &facts());
+    let details = |name: &str| {
+        lines(&card)
+            .into_iter()
+            .find(|l| l.capability == name)
+            .unwrap()
+            .details
+            .clone()
+    };
+    assert_eq!(details("shield.lists"), ["Ads and trackers"]);
+    assert_eq!(details("page.rules"), ["all sites"]);
+    assert_eq!(details("page.redirect"), ["video.example"]);
 }
 
 #[test]

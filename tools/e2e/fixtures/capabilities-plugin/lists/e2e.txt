@@ -1,0 +1,4 @@
+! The capabilities fixture plugin's filter list (checks/plugin-capabilities.mjs):
+! one request it blocks and one element it hides on /plugin-lists.html.
+/e2e-plugin-ping^
+##.e2e-plugin-hide

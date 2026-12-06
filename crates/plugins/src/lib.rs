@@ -7,6 +7,7 @@
 //! the clock and the browser's state passed in, lets them be tested without a browser
 //! and keeps CEF's threading rules out of them.
 
+pub mod blocking;
 pub mod broker;
 pub mod bus;
 pub mod capabilities;
@@ -19,6 +20,7 @@ pub mod hosts;
 pub mod install;
 pub mod layout;
 pub mod net;
+pub mod netrules;
 pub mod patch;
 pub mod pieces;
 pub mod placement;

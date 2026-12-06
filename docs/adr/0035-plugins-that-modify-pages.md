@@ -126,6 +126,44 @@ that modifies the current page, with "Pause on this site".
   browser's scheme are never redirected.
 - The plugin never sees traffic. It may read, with `page.rules`, the number of times
   each of its rules matched in the session, without addresses.
+- Implementation (first step): rule files are `contributes.rule_resources` entries
+  (`id`, `title`, `file`, `enabled`, as Chrome's `rule_resources`), in a subset of
+  Chrome's `declarativeNetRequest` rule shape (`plugins::netrules`): `urlFilter`
+  without regular expressions, request and initiator domains, resource types, methods,
+  `domainType`; refused whole at the first problem, with Chrome-only fields
+  (`regexFilter`, `transform`, `responseHeaders`, tab ids) named. The sites are
+  `scopes["page.rules"].sites` (all sites allowed) and `scopes["page.redirect"].sites`
+  (never all sites); listing `page.redirect` needs `page.rules`. A redirect to a host the
+  plugin holds `net:` for applies across sites only on the redirect sites and with
+  `page.redirect` granted, and otherwise only within the request's site. Each plugin's
+  rules are decided as Chrome decides one extension's (highest priority; at equal
+  priority allow, block, upgrade, redirect); a block of any plugin wins, and one
+  plugin's allow never lifts another's. The user switches each rule file on and off in
+  the plugin's settings category; it starts as `enabled` says. Rules are matched in a
+  matcher swapped in by the UI thread, without compiling. Match counts are not exposed
+  yet.
+
+### Filter lists (`shield.lists`, Medium)
+
+- A plugin may ship filter lists (`contributes.filter_lists`: `id`, `title`, a `.txt`
+  file) in Adblock syntax, which the shield's engine compiles. Every list is off until
+  the user turns it on in the plugin's settings category, and applies on every site
+  (the user chose to turn it on; the list reads nothing and sends nothing).
+- A plugin's list may only block requests and hide elements: network rules with the
+  request-type, party and `domain=` options, element hiding with plain CSS selectors,
+  hosts-file lines, and their exceptions. Scriptlets (`trusted-*` or not), procedural
+  and action operators, CSS injection, HTML filtering and the options that rewrite or
+  lift protections (`$csp`, `$redirect`, `$removeparam`, `$header`, `$replace`,
+  `$permissions`, `$urltransform`, and every option not on the list) are refused, and
+  the list with them, naming the line (`plugins::blocking`). It is also compiled
+  without any scriptlet permission.
+- Each plugin's lists are compiled into an engine of their own on a worker thread
+  (`shield::plugin_lists`), so one plugin's exception never lifts another plugin's or
+  the shield's block. They apply whether the shield's own blocking is on or off (they
+  have their own switches) and follow the shield's per-site exceptions.
+- Lists and rules need the plugin to have logic in this version: their switches and
+  grants are kept with the plugins the hosts run. Pop-up windows get neither: their
+  session is their opener's, which the request handler does not know.
 
 ### Tier 3: content scripts (`page.scripts`, Critical)
 

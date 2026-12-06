@@ -340,6 +340,8 @@ pub fn open(
         s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
+        // Validated by `Settings::sanitized`.
+        s.plugin_lists = prefs.plugin_lists.clone();
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
         // Validated by `Settings::sanitized`; the startup code applied the same features,

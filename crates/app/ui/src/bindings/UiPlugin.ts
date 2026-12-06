@@ -2,6 +2,7 @@
 import type { UiPluginEvent } from "./UiPluginEvent";
 import type { UiPluginGrant } from "./UiPluginGrant";
 import type { UiPluginHost } from "./UiPluginHost";
+import type { UiPluginList } from "./UiPluginList";
 import type { UiPluginSetting } from "./UiPluginSetting";
 
 /**
@@ -44,4 +45,8 @@ events: Array<UiPluginEvent>,
 /**
  * Hosts its settings name, and the user's answer (`null`: none yet).
  */
-hosts: Array<UiPluginHost>, };
+hosts: Array<UiPluginHost>, 
+/**
+ * Its filter lists and request rule files, with the user's switches.
+ */
+lists: Array<UiPluginList>, };

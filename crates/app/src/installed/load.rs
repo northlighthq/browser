@@ -7,6 +7,7 @@ use super::{Store, read_chosen};
 use crate::ui::manifests::BrowserVocabulary;
 use package::key::PublicKey;
 use package::manifest::Manifest;
+use plugins::blocking::Blocking;
 use plugins::consent::card::{InstallCard, KeyFacts, card};
 use plugins::install::records::{Installed, Record};
 use plugins::install::update::{Decision, Kind, decide};
@@ -32,6 +33,8 @@ pub struct Entry {
     pub widgets: Vec<WidgetFile>,
     /// The themes it contributes, checked.
     pub themes: Vec<theme::Theme>,
+    /// Its filter lists and request rule files, checked.
+    pub blocking: Blocking,
 }
 
 /// Whether an installed plugin runs.
@@ -94,6 +97,7 @@ pub fn load(store: &Store) -> Loaded {
                 settings: opened.settings,
                 widgets: opened.widgets,
                 themes: opened.themes,
+                blocking: opened.blocking,
                 installed,
             },
             Err(e) => Entry {
@@ -106,6 +110,7 @@ pub fn load(store: &Store) -> Loaded {
                 settings: None,
                 widgets: Vec::new(),
                 themes: Vec::new(),
+                blocking: Blocking::default(),
                 installed,
             },
         };
@@ -125,6 +130,7 @@ struct Opened {
     settings: Option<Schema>,
     widgets: Vec<WidgetFile>,
     themes: Vec<theme::Theme>,
+    blocking: Blocking,
 }
 
 /// Reads and verifies the package kept for `installed`.
@@ -135,12 +141,14 @@ fn open(store: &Store, installed: &Installed) -> Result<Opened, String> {
     let widgets = install::widgets(&checked)?;
     let spec = install::spec(&checked, settings.as_ref(), &widgets)?;
     let themes = themes_of(&checked)?;
+    let blocking = install::blocking(&checked)?;
     Ok(Opened {
         manifest: checked.manifest,
         spec,
         settings,
         widgets,
         themes,
+        blocking,
     })
 }
 
@@ -193,6 +201,7 @@ pub struct Candidate {
     pub settings: Option<Schema>,
     pub widgets: Vec<WidgetFile>,
     pub themes: Vec<theme::Theme>,
+    pub blocking: Blocking,
     /// When the plugin is installed already: what replacing it means.
     pub update: Option<Decision>,
 }
@@ -244,6 +253,7 @@ pub fn candidate_of(
     let widgets = install::widgets(&checked)?;
     let spec = install::spec(&checked, settings.as_ref(), &widgets)?;
     let themes = themes_of(&checked)?;
+    let blocking = install::blocking(&checked)?;
     let facts = KeyFacts {
         fingerprint: key.fingerprint().to_string(),
         fingerprint_full: key.fingerprint().full(),
@@ -262,6 +272,7 @@ pub fn candidate_of(
         settings,
         widgets,
         themes,
+        blocking,
         update,
     })
 }

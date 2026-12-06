@@ -46,6 +46,15 @@ pub enum Capability {
     /// What the user types in the address bar after the plugin's keyword.
     #[serde(rename = "omnibox.keyword")]
     OmniboxKeyword,
+    /// Filter lists from its package, each off until the user turns it on, that block
+    /// requests and hide page elements on every site; it reads nothing.
+    #[serde(rename = "shield.lists")]
+    ShieldLists,
+    /// Declarative request rules from its package on the sites its scope lists:
+    /// block, upgrade, a redirect within the request's site, limited request header
+    /// changes; it never sees the traffic (ADR 0035).
+    #[serde(rename = "page.rules")]
+    PageRules,
     /// The origin (scheme, host, port) of tabs and navigations.
     #[serde(rename = "tabs.origins")]
     TabsOrigins,
@@ -65,6 +74,10 @@ pub enum Capability {
     /// Drawing the ordinary interface pieces it replaces with HTML (ADR 0032).
     #[serde(rename = "ui.html")]
     UiHtml,
+    /// Request rules that redirect from the sites its scope lists to a fixed address
+    /// on a host it holds `net:` for, which tells that host the user visited (ADR 0035).
+    #[serde(rename = "page.redirect")]
+    PageRedirect,
     /// A structured snapshot of the tab the user invoked the plugin on, once per gesture.
     #[serde(rename = "page.read")]
     PageRead,
@@ -94,7 +107,7 @@ pub enum Grade {
 
 impl Capability {
     /// The whole catalog, so that rules over capabilities can be checked for each.
-    pub const ALL: [Capability; 20] = [
+    pub const ALL: [Capability; 23] = [
         Capability::BrowserEvents,
         Capability::Notify,
         Capability::ClipboardWrite,
@@ -105,12 +118,15 @@ impl Capability {
         Capability::WorkspacesWrite,
         Capability::NetUser,
         Capability::OmniboxKeyword,
+        Capability::ShieldLists,
+        Capability::PageRules,
         Capability::TabsOrigins,
         Capability::TabsUrls,
         Capability::HistoryRead,
         Capability::DownloadsRead,
         Capability::ShieldRead,
         Capability::UiHtml,
+        Capability::PageRedirect,
         Capability::PageRead,
         Capability::ClipboardRead,
         Capability::Automation,
@@ -128,13 +144,16 @@ impl Capability {
             | Capability::WorkspacesRead
             | Capability::WorkspacesWrite
             | Capability::NetUser
-            | Capability::OmniboxKeyword => Grade::Medium,
+            | Capability::OmniboxKeyword
+            | Capability::ShieldLists
+            | Capability::PageRules => Grade::Medium,
             Capability::TabsOrigins
             | Capability::TabsUrls
             | Capability::HistoryRead
             | Capability::DownloadsRead
             | Capability::ShieldRead
-            | Capability::UiHtml => Grade::High,
+            | Capability::UiHtml
+            | Capability::PageRedirect => Grade::High,
             Capability::PageRead | Capability::ClipboardRead => Grade::Critical,
             Capability::Automation | Capability::CredentialsFill => Grade::Sensitive,
         }
@@ -153,12 +172,15 @@ impl Capability {
             Capability::WorkspacesWrite => "workspaces.write",
             Capability::NetUser => "net:user",
             Capability::OmniboxKeyword => "omnibox.keyword",
+            Capability::ShieldLists => "shield.lists",
+            Capability::PageRules => "page.rules",
             Capability::TabsOrigins => "tabs.origins",
             Capability::TabsUrls => "tabs.urls",
             Capability::HistoryRead => "history.read",
             Capability::DownloadsRead => "downloads.read",
             Capability::ShieldRead => "shield.read",
             Capability::UiHtml => "ui.html",
+            Capability::PageRedirect => "page.redirect",
             Capability::PageRead => "page.read",
             Capability::ClipboardRead => "clipboard.read",
             Capability::Automation => "automation",
@@ -227,5 +249,8 @@ mod tests {
         assert_eq!(Capability::TabsUrls.grade(), Grade::High);
         assert_eq!(Capability::NetUser.grade(), Grade::Medium);
         assert_eq!(Capability::Notify.grade(), Grade::Low);
+        assert_eq!(Capability::ShieldLists.grade(), Grade::Medium);
+        assert_eq!(Capability::PageRules.grade(), Grade::Medium);
+        assert_eq!(Capability::PageRedirect.grade(), Grade::High);
     }
 }

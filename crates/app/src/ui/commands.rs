@@ -566,6 +566,13 @@ pub enum Command {
         kind: String,
         on: bool,
     },
+    /// Turns one of a plugin's filter lists (`lists/<id>`) or request rule files
+    /// (`rules/<id>`) on or off; the switch is kept in the settings.
+    PluginList {
+        plugin: String,
+        key: String,
+        on: bool,
+    },
     /// Dismisses a plugin's notice, or chooses its button for `command`.
     PluginNotice {
         id: u32,
@@ -1334,6 +1341,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::PluginNotice { .. } => {
             Silent("a plugin's notice; a button runs the plugin's command, delivered to the plugin")
         }
+        Command::PluginList { .. } => Silent(
+            "what a plugin's lists and rules block; plugins are not told, and read nothing of it",
+        ),
         Command::SetSettingsOpen { .. } => Emits(&[K::SettingsOpened, K::SettingsClosed]),
         Command::UpdateFilterLists => {
             Silent("starts a download of the filter lists; no list or setting changes yet")

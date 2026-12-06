@@ -32,6 +32,23 @@ pub(super) struct UiPlugin {
     pub(super) events: Vec<UiPluginEvent>,
     /// Hosts its settings name, and the user's answer (`null`: none yet).
     pub(super) hosts: Vec<UiPluginHost>,
+    /// Its filter lists and request rule files, with the user's switches.
+    pub(super) lists: Vec<UiPluginList>,
+}
+
+/// One of a plugin's filter lists or request rule files (ADR 0035).
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginList {
+    /// `lists/<id>` or `rules/<id>`, as `Command::PluginList` names it.
+    pub(super) key: String,
+    pub(super) title: String,
+    /// The capability it needs: `shield.lists` or `page.rules`.
+    pub(super) capability: &'static str,
+    /// The user's switch, or the manifest's default.
+    pub(super) on: bool,
+    /// Whether the plugin holds the capability; without it nothing applies.
+    pub(super) granted: bool,
 }
 
 /// One of a plugin's settings, checked again in the browser when it changes.

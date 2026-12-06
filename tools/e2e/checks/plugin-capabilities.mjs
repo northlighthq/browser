@@ -127,3 +127,89 @@ export const noMenuEntryInPrivateTabs = check("a private tab's menus show no plu
     await closePage(opened);
   }
 });
+
+/** What /plugin-lists.html sees: whether each ping loads, the header the server got,
+ * and whether the element the list hides is shown. */
+const listState = (page) => page.eval(`(async () => {
+  const ping = (path) => fetch(path + "?" + Math.random(), { cache: "no-store" })
+    .then(() => "loaded", () => "blocked");
+  const header = await fetch("/e2e-echo-header?" + Math.random(), { cache: "no-store" })
+    .then((r) => r.text(), () => "failed");
+  return JSON.stringify({ list: await ping("/e2e-plugin-ping"), rule: await ping("/e2e-rule-ping"), header,
+    hidden: getComputedStyle(document.getElementById("plugin-hidden")).display === "none",
+    shown: getComputedStyle(document.getElementById("plugin-shown")).display !== "none" });
+})()`).then(JSON.parse);
+
+const listStateIs = (page, what, test) => waitFor(what, async () => {
+  const state = await listState(page);
+  return test(state) && state;
+}, 15000);
+
+async function reload(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", () => page.eval("document.readyState === 'complete' && !!document.getElementById('plugin-hidden')"));
+}
+
+const grant = (capability, granted) =>
+  ok({ cmd: "plugin_grant", plugin: capabilitiesPluginId, capability, granted });
+const switchList = (key, on) => ok({ cmd: "plugin_list", plugin: capabilitiesPluginId, key, on });
+
+export const pluginListBlocksOnlyWhenOn = check("a plugin's filter list blocks and hides only when granted and turned on", async () => {
+  const opened = await openPage(`${origin}/plugin-lists.html`);
+  const { page } = opened;
+  try {
+    let state = await listState(page);
+    if (state.list !== "loaded" || state.hidden) throw new Error(`before any grant: ${JSON.stringify(state)}`);
+    // Granted but off: lists start off.
+    await grant("shield.lists", true);
+    await new Promise((r) => setTimeout(r, 500));
+    state = await listState(page);
+    if (state.list !== "loaded") throw new Error(`a list that is off blocked: ${JSON.stringify(state)}`);
+    const listed = (await uiState()).plugins.find((p) => p.id === capabilitiesPluginId)?.lists ?? [];
+    const entry = listed.find((l) => l.key === "lists/e2e");
+    if (!entry || entry.on || !entry.granted) throw new Error(`the category shows ${JSON.stringify(listed)}`);
+    // On: its request is blocked, and after a reload its element hidden.
+    await switchList("lists/e2e", true);
+    await listStateIs(page, "the list's ping blocked", (s) => s.list === "blocked");
+    await reload(page);
+    state = await listStateIs(page, "the list's element hidden", (s) => s.hidden);
+    if (!state.shown) throw new Error(`the list hid more than its element: ${JSON.stringify(state)}`);
+    // Revoked: nothing of it applies, though it is still on.
+    await grant("shield.lists", false);
+    await listStateIs(page, "the ping loads once revoked", (s) => s.list === "loaded");
+    await reload(page);
+    await listStateIs(page, "the element shown once revoked", (s) => !s.hidden);
+  } finally {
+    await switchList("lists/e2e", false).catch(() => {});
+    await grant("shield.lists", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+export const pluginRulesApplyWhileGranted = check("a plugin's request rules block and set headers while granted and on", async () => {
+  const opened = await openPage(`${origin}/plugin-lists.html`);
+  const { page } = opened;
+  try {
+    let state = await listState(page);
+    if (state.rule !== "loaded" || state.header !== "none") throw new Error(`before any grant: ${JSON.stringify(state)}`);
+    // Granted: the rule file is on as its manifest says.
+    await grant("page.rules", true);
+    state = await listStateIs(page, "the rule's ping blocked", (s) => s.rule === "blocked");
+    if (state.header !== "yes") throw new Error(`the header rule did not apply: ${JSON.stringify(state)}`);
+    if (state.list !== "loaded") throw new Error(`the rules blocked the list's ping: ${JSON.stringify(state)}`);
+    // Off: nothing of it applies.
+    await switchList("rules/e2e-rules", false);
+    state = await listStateIs(page, "the rule's ping loads when off", (s) => s.rule === "loaded");
+    if (state.header !== "none") throw new Error(`the header stayed: ${JSON.stringify(state)}`);
+    // On again, then revoked: nothing applies.
+    await switchList("rules/e2e-rules", true);
+    await listStateIs(page, "the rule's ping blocked again", (s) => s.rule === "blocked");
+    await grant("page.rules", false);
+    state = await listStateIs(page, "the rule's ping loads once revoked", (s) => s.rule === "loaded");
+    if (state.header !== "none") throw new Error(`the header stayed once revoked: ${JSON.stringify(state)}`);
+  } finally {
+    await switchList("rules/e2e-rules", true).catch(() => {});
+    await grant("page.rules", false).catch(() => {});
+    await closePage(opened);
+  }
+});

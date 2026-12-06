@@ -35,6 +35,7 @@ events and shield sections.
 | `device.midi` | Medium | One MIDI device, without system-exclusive messages (ADR 0034) | Per device, in the browser's chooser |
 | `desktop.shortcuts` | Medium | Global shortcuts through the desktop's portal (ADR 0034) | Per shortcut; the portal confirms the binding |
 | `desktop.autostart` | Medium | Start the browser with the session; never a plugin alone (ADR 0034) | A card when the plugin asks, during a gesture |
+| `shield.lists` | Medium | Filter lists from its package (Adblock syntax without scriptlets, style injection or rewriting options) that block requests and hide elements on every site, each off until the user turns it on in the plugin's settings; reads nothing (ADR 0035) | Install card, each list named |
 | `page.styles` | Medium | Validated styles and element hiding on listed sites; reads nothing ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) | Install card, each site listed |
 | `page.rules` | Medium | Declarative request rules on listed sites: block, upgrade, same-site redirect, limited request header changes; never sees traffic (ADR 0035) | Install card, each site listed |
 | `tabs.origins` | High | Origin of each tab and navigation | Install card, emphasised |

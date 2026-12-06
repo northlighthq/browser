@@ -12,6 +12,9 @@
 //! and the code they need was downloaded from uBlock Origin and matched the reviewed
 //! hashes; the worker keeps that code up to date with the lists.
 //!
+//! Plugins may add filter lists and request rules of their own (`plugin_lists`), which
+//! apply beside the shield's lists, each plugin's in an engine of its own.
+//!
 //! Per-site exceptions ("allow ads on this site") are kept in memory for the session
 //! only: a list of sites is browsing data, which is not written to the profile (see
 //! `docs/adr/0003-*`).
@@ -19,6 +22,7 @@
 pub mod cosmetic;
 pub mod inject;
 pub mod lists;
+pub mod plugin_lists;
 pub mod scriptlets;
 
 use adblock::Engine;
@@ -526,37 +530,57 @@ fn kind_index(kind: &str) -> usize {
         .unwrap_or(REQUEST_KINDS.len() - 1)
 }
 
-/// Whether a subresource request should be blocked, and what to record if so.
-/// `request_type` is one of the adblock request types (see [`request_type`]);
-/// `source_url` is the document that makes the request and `top_url` the tab's
-/// top-level document.
+/// Whether a subresource request should be blocked, by the shield's lists or a
+/// plugin's (`plugin_lists`), and what to record if so. `request_type` is one of the
+/// adblock request types (see [`request_type`]); `source_url` is the document that
+/// makes the request and `top_url` the tab's top-level document; `plugins` says
+/// whether plugins' lists apply there (not in private tabs).
 pub fn should_block(
     url: &str,
     source_url: &str,
     top_url: &str,
     request_type: &str,
     method: &str,
+    plugins: bool,
 ) -> Option<Blocked> {
-    let engine = engine_for(top_url)?;
+    let engine = engine_for(top_url);
+    let plugins = plugins
+        .then(|| plugin_lists::engines_for(top_url))
+        .flatten();
+    if engine.is_none() && plugins.is_none() {
+        return None;
+    }
     // URLs without a host (data:, blob:) are never blocked.
     let request = Request::new(url, source_url, request_type, method).ok()?;
-    engine
-        .check_network_request(&request)
-        .should_block()
-        .then(|| Blocked {
-            host: request.hostname.to_ascii_lowercase(),
-            third_party: request.is_third_party,
-            kind: REQUEST_KINDS[kind_index(request_type)],
-        })
+    let blocked = engine.is_some_and(|e| e.check_network_request(&request).should_block())
+        || plugins.is_some_and(|engines| {
+            engines
+                .iter()
+                .any(|e| e.check_network_request(&request).should_block())
+        });
+    blocked.then(|| Blocked {
+        host: request.hostname.to_ascii_lowercase(),
+        third_party: request.is_third_party,
+        kind: REQUEST_KINDS[kind_index(request_type)],
+    })
 }
 
 /// CSS rule texts that hide the elements cosmetic rules select in a frame at `url` (see
-/// [`cosmetic::url_rules`]); empty where nothing applies.
-pub fn cosmetic_rules(url: &str, top_url: &str) -> Vec<String> {
-    match cosmetic_engine_for(top_url) {
-        Some(engine) if cosmetic::applies_to(url) => cosmetic::url_rules(&engine, url),
-        _ => Vec::new(),
+/// [`cosmetic::url_rules`]), with plugins' rules when `plugins`; empty where nothing
+/// applies.
+pub fn cosmetic_rules(url: &str, top_url: &str, plugins: bool) -> Vec<String> {
+    if !cosmetic::applies_to(url) {
+        return Vec::new();
     }
+    let mut rules = match cosmetic_engine_for(top_url) {
+        Some(engine) => cosmetic::url_rules(&engine, url),
+        None => Vec::new(),
+    };
+    let engines = plugins.then(|| plugin_lists::cosmetic_engines_for(top_url));
+    for plugin in engines.iter().flatten().flat_map(|e| e.iter()) {
+        rules.extend(cosmetic::url_rules(plugin, url));
+    }
+    rules
 }
 
 /// The scriptlets to run in a frame at `url` of a page at `top_url`, as one script to
@@ -572,20 +596,36 @@ pub fn scriptlet_script(url: &str, top_url: &str) -> String {
     }
 }
 
-/// CSS rule texts for generic class and id rules (see [`cosmetic::class_id_rules`]).
-pub fn class_id_rules(url: &str, top_url: &str, classes: &[String], ids: &[String]) -> Vec<String> {
-    match cosmetic_engine_for(top_url) {
-        Some(engine) if cosmetic::applies_to(url) => {
-            cosmetic::class_id_rules(&engine, url, classes, ids)
-        }
-        _ => Vec::new(),
+/// CSS rule texts for generic class and id rules (see [`cosmetic::class_id_rules`]),
+/// with plugins' rules when `plugins`.
+pub fn class_id_rules(
+    url: &str,
+    top_url: &str,
+    classes: &[String],
+    ids: &[String],
+    plugins: bool,
+) -> Vec<String> {
+    if !cosmetic::applies_to(url) {
+        return Vec::new();
     }
+    let mut rules = match cosmetic_engine_for(top_url) {
+        Some(engine) => cosmetic::class_id_rules(&engine, url, classes, ids),
+        None => Vec::new(),
+    };
+    let engines = plugins.then(|| plugin_lists::cosmetic_engines_for(top_url));
+    for plugin in engines.iter().flatten().flat_map(|e| e.iter()) {
+        rules.extend(cosmetic::class_id_rules(plugin, url, classes, ids));
+    }
+    rules
 }
 
-/// Whether cosmetic filtering applies to a frame at `url` in a page at `top_url`: blocking
-/// is on, the site is not allowed, an engine is loaded and the frame is a web page.
-pub fn filtering_active(url: &str, top_url: &str) -> bool {
-    cosmetic::applies_to(url) && cosmetic_engine_for(top_url).is_some()
+/// Whether cosmetic filtering applies to a frame at `url` in a page at `top_url`: the
+/// frame is a web page, the site is not allowed, and blocking is on with an engine
+/// loaded or (when `plugins`) a plugin's list is on.
+pub fn filtering_active(url: &str, top_url: &str, plugins: bool) -> bool {
+    cosmetic::applies_to(url)
+        && (cosmetic_engine_for(top_url).is_some()
+            || (plugins && plugin_lists::cosmetic_engines_for(top_url).is_some()))
 }
 
 /// The engine for hiding elements in a page at `top_url`: as [`engine_for`], and none

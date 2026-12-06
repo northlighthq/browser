@@ -14,6 +14,12 @@ All notable changes to this project are documented in this file. The format is b
   data the entry declared it receives, such as the link's address or the selected
   text, which the install card lists per entry. Private tabs' menus never show plugin
   entries.
+- Plugins can offer filter lists and request rules. A filter list blocks requests and
+  hides page elements on every site; each is off until you turn it on in the plugin's
+  settings, and lists may not run scripts in pages or rewrite them. Request rules
+  block, upgrade or redirect requests and change some request headers on the sites the
+  install card lists; you can switch each rule file off. Neither applies in private
+  tabs, on sites where you allowed ads, or once you revoke the plugin's permission.
 - Linux packages can be built from a release: a `.deb` (Debian 13, Ubuntu 24.04 and
   later), an `.rpm` (Fedora), an AUR `-bin` package and a tarball, all installing the
   browser with the project's patched libcef into `/opt/northlight-browser`, owned by

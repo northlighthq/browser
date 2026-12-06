@@ -165,6 +165,10 @@ pub(super) struct Shell {
     /// start applied (none in safe mode), which tell what waits for a restart.
     pub(super) chromium: crate::system::flags::Choices,
     pub(super) chromium_started: crate::system::flags::Choices,
+    /// The user's switches for plugins' filter lists and rule files
+    /// (`Settings::plugin_lists`), kept for plugins that are not loaded too.
+    pub(super) plugin_lists:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, bool>>,
     pub(super) filter_lists: Vec<FilterList>,
     /// Scriptlets are on (`Settings::scriptlets`).
     pub(super) scriptlets: bool,

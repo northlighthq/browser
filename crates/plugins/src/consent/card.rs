@@ -221,12 +221,24 @@ pub fn text(capability: Capability) -> &'static str {
         Capability::WorkspacesWrite => "Create, rename and restyle workspaces and groups",
         Capability::NetUser => "Connect to hosts you enter in its settings",
         Capability::OmniboxKeyword => "Read what you type in the address bar after its keyword",
+        Capability::ShieldLists => {
+            "Offer filter lists that block requests and hide parts of pages on every site, \
+             each off until you turn it on; reads nothing"
+        }
+        Capability::PageRules => {
+            "Block, upgrade or redirect requests and change some request headers by fixed \
+             rules on the sites listed; never sees your traffic"
+        }
         Capability::TabsOrigins => "See which sites your tabs show",
         Capability::TabsUrls => "See the full addresses and titles of your tabs",
         Capability::HistoryRead => "See the pages you visited in this session",
         Capability::DownloadsRead => "See your downloads: names, sizes and where they came from",
         Capability::ShieldRead => "See what was blocked on your pages",
         Capability::UiHtml => "Draw parts of the browser it replaces with its own web page",
+        Capability::PageRedirect => {
+            "Redirect requests from the sites listed to its own server, which then learns \
+             that you visited them"
+        }
         Capability::PageRead => "Read the page you use it on, once each time you use it",
         Capability::ClipboardRead => "Read the clipboard when you click its controls",
         Capability::Automation => "Control your browser as an agent on the sites it lists",
@@ -256,6 +268,9 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
         | Capability::WorkspacesWrite
         | Capability::NetUser
         | Capability::OmniboxKeyword
+        | Capability::ShieldLists
+        | Capability::PageRules
+        | Capability::PageRedirect
         | Capability::UiHtml
         | Capability::CredentialsFill => None,
     }
@@ -400,11 +415,21 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                         capability: name.clone(),
                     });
                 }
-                let details = match (capability, &manifest.automation_sites) {
-                    (Capability::Automation, Some(Sites::All)) => vec!["all sites".to_string()],
-                    (Capability::Automation, Some(Sites::Listed(sites))) => {
-                        sites.iter().map(site_text).collect()
-                    }
+                let scope = match capability {
+                    Capability::Automation => manifest.automation_sites.as_ref(),
+                    Capability::PageRules => manifest.rules_sites.as_ref(),
+                    Capability::PageRedirect => manifest.redirect_sites.as_ref(),
+                    _ => None,
+                };
+                let details = match (capability, scope) {
+                    (_, Some(Sites::All)) => vec!["all sites".to_string()],
+                    (_, Some(Sites::Listed(sites))) => sites.iter().map(site_text).collect(),
+                    (Capability::ShieldLists, None) => manifest
+                        .contributes
+                        .filter_lists
+                        .iter()
+                        .map(|list| list.title.clone())
+                        .collect(),
                     _ => Vec::new(),
                 };
                 (

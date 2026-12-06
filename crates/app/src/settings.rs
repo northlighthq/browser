@@ -131,6 +131,11 @@ pub struct Settings {
     /// written and checked against a plugin's widget files when it loads, so entries
     /// of plugins that are not loaded survive, and one bad entry is dropped alone.
     pub plugin_widgets: Vec<serde_json::Value>,
+    /// The user's switches for plugins' filter lists and request rule files, per plugin
+    /// id, by `lists/<id>` and `rules/<id>` (ADR 0035). A list or rule file without a
+    /// switch is as its manifest says: lists off, rule files as `enabled`. Entries of
+    /// plugins that are not loaded are kept; malformed ones are dropped alone.
+    pub plugin_lists: BTreeMap<String, BTreeMap<String, bool>>,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -209,6 +214,7 @@ impl Default for Settings {
             replacements: true,
             replaced_pieces: BTreeMap::new(),
             plugin_widgets: Vec::new(),
+            plugin_lists: BTreeMap::new(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -343,6 +349,26 @@ impl Settings {
                 *share = held;
             }
         }
+        self.plugin_lists.retain(|plugin, switches| {
+            if let Err(e) = package::manifest::check_id(plugin) {
+                warnings.push(format!(
+                    "ignoring the list switches of plugin {:?}: its id {e}",
+                    plugin.chars().take(64).collect::<String>()
+                ));
+                return false;
+            }
+            switches.retain(|key, _| {
+                let known = is_list_key(key);
+                if !known {
+                    warnings.push(format!(
+                        "ignoring a list switch of plugin {plugin}: {:?} is not lists/<id> or rules/<id>",
+                        key.chars().take(80).collect::<String>()
+                    ));
+                }
+                known
+            });
+            !switches.is_empty()
+        });
         let mut seen = Vec::with_capacity(self.filter_lists.len());
         self.filter_lists.retain(|list| {
             let first = !seen.contains(list);
@@ -351,6 +377,20 @@ impl Settings {
         });
         (self, warnings)
     }
+}
+
+/// Whether `key` names a plugin's filter list or rule file: `lists/` or `rules/` and a
+/// contribution id (`[a-z0-9_-]`, 1 to `package::manifest::MAX_CONTRIBUTION_ID` bytes).
+fn is_list_key(key: &str) -> bool {
+    let id = key
+        .strip_prefix("lists/")
+        .or_else(|| key.strip_prefix("rules/"));
+    id.is_some_and(|id| {
+        (1..=package::manifest::MAX_CONTRIBUTION_ID).contains(&id.len())
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    })
 }
 
 /// Where the preferences live for a profile rooted at `root`.
@@ -747,6 +787,34 @@ mod tests {
     }
 
     #[test]
+    fn plugin_list_switches_keep_only_well_formed_entries() {
+        let settings = parse(
+            r#"{"plugin_lists":{
+                "org.example.blocker":{"lists/ads":true,"rules/fix":false,"lists/":true,
+                    "lists/Ads":true,"other/ads":true,"rules/a/b":false},
+                "Org.Example":{"lists/ads":true},
+                "org.example.empty":{"scripts/x":true}
+            }}"#,
+        )
+        .unwrap();
+        let (clean, warnings) = settings.sanitized();
+        assert_eq!(
+            clean.plugin_lists,
+            [(
+                "org.example.blocker".to_string(),
+                [
+                    ("lists/ads".to_string(), true),
+                    ("rules/fix".to_string(), false)
+                ]
+                .into()
+            )]
+            .into()
+        );
+        assert_eq!(warnings.len(), 6, "{warnings:?}");
+        assert!(parse(r#"{"plugin_lists":{"org.example.a":{"lists/ads":"yes"}}}"#).is_err());
+    }
+
+    #[test]
     fn unusable_shortcuts_and_gestures_are_dropped_without_losing_the_rest() {
         let text = r#"{"light":true,
             "shortcuts":{"reload":["Ctrl+R","Q"],"launch_missiles":["Ctrl+M"]},
@@ -986,6 +1054,11 @@ mod tests {
                 serde_json::json!({"plugin": "org.example.a", "widget": "counter",
                 "instance_key": "k1", "placement": "sidebar.top", "size": "small"}),
             ],
+            plugin_lists: [(
+                "org.example.blocker".to_string(),
+                [("lists/ads".to_string(), true)].into(),
+            )]
+            .into(),
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),

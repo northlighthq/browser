@@ -21,6 +21,7 @@ use crate::ui::commands::{HoldStep, PluginAction};
 use ipc::messages::UnloadReason;
 use package::key::PublicKey;
 use package::manifest::{Capability as Listed, Manifest, Sites};
+use plugins::blocking::Blocking;
 use plugins::capabilities::Grade;
 use plugins::consent::audit::Audit;
 use plugins::consent::card::{self, HoldItem};
@@ -61,6 +62,8 @@ struct Plugin {
     /// Its widget files, checked.
     widgets: Vec<WidgetFile>,
     themes: Vec<theme::Theme>,
+    /// Its filter lists and request rule files, checked.
+    blocking: Blocking,
     /// Sensitive grants, known once the Passwords keyring was unlocked.
     sensitive: BTreeSet<Capability>,
 }
@@ -275,6 +278,7 @@ fn loaded_now(loaded: installed::Loaded) {
             settings: entry.settings,
             widgets: entry.widgets,
             themes: entry.themes,
+            blocking: entry.blocking,
             sensitive: BTreeSet::new(),
         };
         with_plugins(|p| p.list.insert(id, plugin));
@@ -312,18 +316,21 @@ fn grants_of(record: &Record) -> (BTreeSet<Capability>, BTreeSet<String>) {
 
 /// Runs plugin `id`: its logic in the hosts with its grants, its themes in the gallery.
 fn activate(id: &str) {
-    let Some((spec, settings, widgets, manifest, record, sensitive, themes)) = with_plugins(|p| {
-        let plugin = p.list.get(id)?;
-        Some((
-            plugin.spec.clone(),
-            plugin.settings.clone(),
-            plugin.widgets.clone(),
-            plugin.manifest.clone()?,
-            plugin.record.clone(),
-            plugin.sensitive.clone(),
-            plugin.themes.clone(),
-        ))
-    }) else {
+    let Some((spec, settings, widgets, manifest, record, sensitive, themes, blocking)) =
+        with_plugins(|p| {
+            let plugin = p.list.get(id)?;
+            Some((
+                plugin.spec.clone(),
+                plugin.settings.clone(),
+                plugin.widgets.clone(),
+                plugin.manifest.clone()?,
+                plugin.record.clone(),
+                plugin.sensitive.clone(),
+                plugin.themes.clone(),
+                plugin.blocking.clone(),
+            ))
+        })
+    else {
         return;
     };
     if let Some(spec) = spec {
@@ -344,6 +351,7 @@ fn activate(id: &str) {
             &manifest,
             settings,
             widgets,
+            blocking,
             capabilities,
             hosts,
             switches,
@@ -781,6 +789,7 @@ fn install(candidate: Candidate, kind: Kind) {
         settings,
         widgets,
         themes,
+        blocking,
         ..
     } = candidate;
     with_plugins(|p| {
@@ -795,6 +804,7 @@ fn install(candidate: Candidate, kind: Kind) {
                 settings,
                 widgets,
                 themes,
+                blocking,
                 sensitive: sensitive.clone(),
             },
         )

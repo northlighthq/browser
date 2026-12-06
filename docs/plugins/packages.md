@@ -57,10 +57,12 @@ file. Signature domain strings are product-independent and never change with a r
 | `icon` | path to a PNG in the package, at most 256 KiB | Decoded and re-encoded by the browser at 64 and 128 px |
 | `logic` | optional: `module` (path to the one `.wasm` file, or one `.js` module built by the JavaScript SDK, ADR 0030), `memory_mib` (1 to 64, default 16) | Without `logic` the plugin is declarative only and never loads in a plugin host |
 | `capabilities.required`, `.optional` | lists of capability names, at most 64 in total, no duplicates across both | `net:<host>`: a lowercase ASCII DNS name (IDN in punycode), no wildcard, no IP address, no port other than 443 |
-| `scopes` | object keyed by capability: `automation: { "sites": [...] }` | Sites: exact hosts or `*.` suffixes, at most 64; "all sites" is `["*"]` |
+| `scopes` | object keyed by capability: `automation`, `page.rules`, `page.redirect`, each `{ "sites": [...] }` | Sites: exact hosts or `*.` suffixes, at most 64; "all sites" is `["*"]`, refused for `page.redirect` |
 | `events` | list of `{kind, wake}`, kinds from the catalog | Unknown kinds refused |
 | `replaces` | list of piece names from the catalog of ADR 0032, each once | Pieces of the interface the plugin draws instead of the browser; each is replaced only once the user accepted it |
 | `contributes` | see the linked documents | Every referenced file must exist in the package |
+| `contributes.filter_lists` | list of `{id, title, file}`, at most 8, each a `.txt` filter list | Needs `shield.lists` and logic; each list is off until the user turns it on; checked line by line (`plugins::blocking`, ADR 0035) |
+| `contributes.rule_resources` | list of `{id, title, file, enabled}`, at most 8, each a `.json` rule file in a subset of Chrome's `declarativeNetRequest` shape, at most 5,000 rules | Needs `page.rules` (and its scope) and logic; on as `enabled` says until the user switches it (ADR 0035, tier 2) |
 | `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes only themes needs no capability and never loads in a plugin host (a theme package); plugins may contribute themes too, and apply them at run time with `theme.apply` (ADR 0031) |
 | `kind` | optional: `"plugin"` (default) or `"library"` | A library carries data only (section 1.2) |
 | `programs` | list of program declarations, at most 16 | Programs the plugin may run, each needing `program:<id>` (section 1.2, ADR 0034) |
@@ -133,9 +135,10 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
   extension decides the plugin host (`supervisor::Program::for_module`): `plugin-host`
   for WebAssembly, `plugin-host-js` for JavaScript. The container does not accept `.js`
   files yet (section 2), so a `.js` module loads only unpacked (`--load-plugin`).
-- **`scopes`**: only `automation`, present exactly when `automation` is listed (required
-  or optional); 1 to 64 sites; `"*"` only alone; `*.example.org` means hosts under
-  `example.org`.
+- **`scopes`**: `automation`, `page.rules` and `page.redirect`, each present exactly
+  when its capability is listed (required or optional); 1 to 64 sites; `"*"` only
+  alone, and never for `page.redirect`; `*.example.org` means hosts under
+  `example.org`. `page.redirect` also needs `page.rules`.
 - **`storage`** ([storage-and-network](storage-and-network.md), section 1.2, not in the
   table above): `{ "mode": "session" | "local" | "sealed", "quota_mib": 1..=16 }`, default
   `session` and 1 MiB. `local` is refused with any capability the vocabulary says
@@ -227,7 +230,7 @@ them as unknown fields until their work packages add them.
 | `libraries[]` | A library id and a version range; the library must be installed or installed with the plugin |
 | `contributes.page.*[].sites` | As `scopes.automation.sites`; `"*"` is allowed in `styles` and `rules`, refused for redirects (`page.redirect`), and in `scripts` only as a wish the user still chooses on the grant |
 | `contributes.page.styles[].file` | A `.css` file parsed and validated in Rust (ADR 0035, tier 1) |
-| `contributes.page.rules[].file` | A `.json` rule list (ADR 0035, tier 2), at most 5,000 rules per plugin |
+| `contributes.page.rules[].file` | Superseded by `contributes.rule_resources` (section 1.1), whose sites are `scopes["page.rules"]` |
 | `contributes.page.scripts[].file`, `.frames` | A `.js` file; `frames` is `top` (default) or `all` |
 | `kind: "library"` | Allowed fields: identity, `description`, `icon`, `publisher`, `contributes.themes`, `contributes.components`, `contributes.icons`; refused: `logic`, `capabilities`, `events`, `replaces`, `exports`, `uses`, `programs`, `dbus`, `storage` |
 

@@ -8,6 +8,7 @@
 //! without following a symbolic link (a link could make the browser read any file the
 //! user can), and within the sizes a package allows.
 
+use crate::blocking::{Blocking, blocking_of};
 use crate::capabilities::{Capability, Grade};
 use crate::placement::host_for;
 use crate::settings::{MAX_SCHEMA_BYTES, Schema};
@@ -44,6 +45,8 @@ pub struct Unpacked {
     pub widgets: Vec<WidgetFile>,
     /// The settings schema, when the manifest declares one.
     pub settings: Option<Schema>,
+    /// Its filter lists and request rule files, checked.
+    pub blocking: Blocking,
 }
 
 /// Reads the plugin in `directory`. Fails with a message naming the directory or the
@@ -65,6 +68,8 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         .map_err(|(path, e)| at(&path, e))?;
     let settings = settings_of(&manifest, |path, limit| read_inside(directory, path, limit))
         .map_err(|(path, e)| at(&path, e))?;
+    let blocking = blocking_of(&manifest, |path, limit| read_inside(directory, path, limit))
+        .map_err(|(path, e)| at(&path, e))?;
     let spec = match &manifest.logic {
         None => None,
         Some(logic) => {
@@ -82,6 +87,7 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         spec,
         widgets: widget_files,
         settings,
+        blocking,
     })
 }
 

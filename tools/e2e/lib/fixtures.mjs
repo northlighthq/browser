@@ -145,6 +145,10 @@ const pages = {
     fetch("/e2e-ad-ping?probe=1", { method: "POST" }).then(() => { ad = "loaded"; }, () => { ad = "blocked"; });
     const shown = () => ["generic", "attribute", "site"].filter((id) => getComputedStyle(document.getElementById(id)).display !== "none");
     setInterval(() => { document.title = "probe ad=" + ad + " shown=" + (shown().join(",") || "none"); }, 100);</script>`,
+  // What the capabilities fixture plugin's list and rules act on (checks/plugin-capabilities.mjs):
+  // an element its list hides; the pings and the header echo are fetched by the check.
+  "/plugin-lists.html": `<!doctype html><title>Fixture Plugin Lists</title>
+    <div id=plugin-hidden class=e2e-plugin-hide>hide me</div><div id=plugin-shown>keep me</div>`,
   "/menu.html": `<!doctype html><title>Fixture Menu</title><style>body{margin:0;font:16px sans-serif}
     a,textarea,p{display:block;margin:12px}</style><a id=l href="/two.html">a link</a>
     <textarea id=t rows=2></textarea><p id=p>plain words</p>`,
@@ -390,6 +394,17 @@ export const server = createServer((req, res) => {
     // The strictest policy: no script, no style, nothing loads.
     res.writeHead(200, { "content-type": "text/html", "content-security-policy": "default-src 'none'" });
     res.end(pages[req.url]);
+    return;
+  }
+  if (path === "/e2e-plugin-ping" || path === "/e2e-rule-ping") {
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    res.end("ping");
+    return;
+  }
+  if (path === "/e2e-echo-header") {
+    // The header the fixture plugin's rule sets, or "none".
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    res.end(String(req.headers["x-e2e-plugin"] ?? "none"));
     return;
   }
   if (req.url.startsWith("/e2e-ad-ping")) {

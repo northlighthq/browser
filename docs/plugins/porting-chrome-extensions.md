@@ -48,7 +48,7 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `history` | partial | `history_query` | Session history only (the browser keeps no history on disk) |
 | `bookmarks` | none | | No bookmark API yet |
 | `cookies` | none | | Never available |
-| `webRequest`, `declarativeNetRequest`, `proxy` | partial (proposed) | `page.rules`, `page.redirect` (ADR 0035) | Declarative rules only, no substitution into redirect targets, no response headers; no `webRequest` or `proxy` |
+| `webRequest`, `declarativeNetRequest`, `proxy` | partial | `contributes.rule_resources` with `page.rules` and `page.redirect` (ADR 0035); filter lists in Adblock syntax with `shield.lists` | `rule_resources` keeps Chrome's `id`, `enabled` and rule shape (`path` is `file`, plus a `title` for the switch); `urlFilter`, domains, resource types, methods and `domainType` match as in Chrome; no `regexFilter`, `transform`, substitution into redirect targets, response headers, `allowAllRequests` or dynamic and session rules; host permissions become `scopes["page.rules"]`; no `webRequest` or `proxy` |
 | `scripting`, `tabs.executeScript`, `userScripts` | partial (proposed) | `page.scripts` declared in the manifest (ADR 0035) | No code injected at run time; scripts come from the package |
 | `identity` (OAuth) | none | `net_fetch` with a device-code flow the user completes | Open question |
 | `i18n` | none | | Open question |
