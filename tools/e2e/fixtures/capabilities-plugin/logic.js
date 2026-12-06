@@ -7,7 +7,7 @@
 // "pong:<path>" in the frame it came from. It answers each address-bar input after its
 // keyword with two rows: one that runs its "suggestion" command, and one that opens an
 // https address; the input "list-downloads" also asks for the download list, whose
-// reply it logs like every delivery.
+// reply it logs in pages when it is long (`logDelivery`).
 
 let nextCall = 1;
 const log = (text) => nl.log(1, text);
@@ -24,9 +24,30 @@ export function start(json) {
   log(`started, granted ${JSON.stringify(s.granted)}`);
 }
 
+// The host keeps at most 2,000 characters of a log line (`MAX_LOG_TEXT` in ipc's
+// limits), and a download list can be longer: it is logged as a reply line per page,
+// each with some of the downloads and `"page": [n, pages]`. Every page stays under
+// this many characters.
+const LOG_LINE = 1900;
+
+/** Logs delivery `d` (`json` as received) as one line, or a download list in pages. */
+function logDelivery(json, d) {
+  const listed = d.d === "reply" && d.result?.ok?.res === "downloads" ? d.result.ok.downloads : null;
+  if (!listed) return log(`delivery ${json}`);
+  const line = (downloads, page) =>
+    `delivery ${JSON.stringify({ ...d, result: { ok: { ...d.result.ok, downloads } }, page })}`;
+  const pages = [[]];
+  for (const item of listed) {
+    const last = pages[pages.length - 1];
+    if (last.length && line([...last, item], [pages.length, pages.length]).length > LOG_LINE) pages.push([item]);
+    else last.push(item);
+  }
+  pages.forEach((downloads, i) => log(line(downloads, [i + 1, pages.length])));
+}
+
 export function handle(json) {
   const d = JSON.parse(json);
-  log(`delivery ${json}`);
+  logDelivery(json, d);
   if (d.d === "events") send({ req: "ack", batch: d.batch });
   if (d.d === "command" && d.command === "apply-theme") {
     send({ req: "theme_apply", theme: (d.context["selection.text"] ?? "").trim() });

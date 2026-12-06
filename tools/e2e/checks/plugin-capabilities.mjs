@@ -23,6 +23,19 @@ const deliveriesSince = (from) => stderr.slice(from).split("\n")
   .filter((l) => l.startsWith(LOG))
   .map((l) => JSON.parse(l.slice(LOG.length)));
 
+/**
+ * The downloads of the first download list the plugin received since `from`, once all
+ * its pages were logged (the fixture logs a long list in pages, `"page": [n, pages]`,
+ * since a log line is cut at 2,000 characters); `null` until then.
+ */
+const downloadListSince = (from) => {
+  const replies = deliveriesSince(from).filter((d) => d.d === "reply" && d.result?.ok?.res === "downloads");
+  if (!replies.length) return null;
+  const pages = replies.filter((d) => d.call === replies[0].call);
+  if (pages.length < pages[0].page[1]) return null;
+  return pages.sort((a, b) => a.page[0] - b.page[0]).flatMap((d) => d.result.ok.downloads);
+};
+
 /** The command deliveries since `from`, once there is one for `command`. */
 const commandSince = (from, name) => waitFor(`a ${name} command delivery`, () =>
   deliveriesSince(from).find((d) => d.d === "command" && d.command === name), 15000);
@@ -713,9 +726,7 @@ export const pluginListsDownloadsButNoPrivateOnes = check("a plugin lists this s
     // The fixture asks for the list when "list-downloads" follows its keyword.
     const mark = stderr.length;
     await ok({ cmd: "suggest", input: "fx list-downloads" });
-    const reply = await waitFor("the download list", () => deliveriesSince(mark)
-      .find((d) => d.d === "reply" && d.result?.ok?.res === "downloads"), 15000);
-    const listed = reply.result.ok.downloads;
+    const listed = await waitFor("the download list", () => downloadListSince(mark), 15000);
     const mine = listed.find((d) => d.name.endsWith(visible));
     if (!mine) throw new Error(`${visible} not listed: ${JSON.stringify(listed)}`);
     if (mine.state !== "completed" || mine.origin !== origin.toLowerCase()) throw new Error(`listed as ${JSON.stringify(mine)}`);
@@ -779,9 +790,8 @@ export const protectedContainerDownloadsReachNoPlugin = check("a protected conta
       await waitFor("the ordinary download's completion delivered", () => deliveriesSince(mark)
         .some((d) => d.d === "events" && d.events.some((e) => e.kind === "download.completed" && e.download === openId)), 15000);
       await ok({ cmd: "suggest", input: "fx list-downloads" });
-      const reply = await waitFor("the download list", () => deliveriesSince(mark)
-        .find((d) => d.d === "reply" && d.result?.ok?.res === "downloads"), 15000);
-      if (!reply.result.ok.downloads.some((d) => d.download === openId)) throw new Error(`the ordinary download is not listed: ${JSON.stringify(reply.result.ok.downloads)}`);
+      const listed = await waitFor("the download list", () => downloadListSince(mark), 15000);
+      if (!listed.some((d) => d.download === openId)) throw new Error(`the ordinary download is not listed: ${JSON.stringify(listed)}`);
     } finally {
       await ok({ cmd: "suggest", input: "" });
       await closePage(opened);
