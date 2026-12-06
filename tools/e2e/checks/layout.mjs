@@ -549,7 +549,7 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
 // one it saw); the patched libcef shows none.
 export const keyboardLockSaid = check("a stock libcef says in the window that pages in fullscreen can keep the browser's shortcuts", async () => {
   if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
-    if (!keyboardLockNotice?.includes("a page in fullscreen can keep the browser's shortcuts and Ctrl+Shift+L")) {
+    if (!keyboardLockNotice?.includes("Pages in fullscreen can lock the keyboard and keep the browser's shortcuts and Ctrl+Shift+L")) {
       throw new Error(`the notice at start: ${keyboardLockNotice}`);
     }
   } else if ((await uiState()).notices.some((n) => n.text.includes("lock the keyboard"))) {
