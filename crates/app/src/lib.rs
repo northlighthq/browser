@@ -202,7 +202,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     let owns_profile = run.as_ref().is_some_and(|r| r.marker.is_some());
     if let Some(p) = paths.as_ref().filter(|_| !owns_profile) {
         eprintln!(
-            "warning: this run does not hold the run lock of {}: no staged import is applied and no damaged state file restored",
+            "warning: this run does not hold the run lock of {}: no staged import is applied, no damaged state file restored and Chromium's site records are left in its Preferences files",
             p.root.display()
         );
     }
@@ -305,7 +305,11 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     };
     if let Some(p) = &paths {
         remove_chromium_history(&p.root, &settings.containers);
-        remove_chromium_site_records(&p.root, &settings.containers);
+        // Rewritten only by the run holding the profile's lock: another browser's Chromium
+        // may be writing the file.
+        if owns_profile {
+            remove_chromium_site_records(&p.root, &settings.containers);
+        }
     }
     // A new default profile (`<root>/Default`, where CEF keeps the global context's
     // profile) starts with the privacy preferences, before CEF creates it (see
@@ -420,7 +424,9 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     remove_chromium_history(&paths.root, &containers);
     // Chromium writes some of its site records again while the profile shuts down,
     // after the browser emptied them (`security::privacy::remove_site_records`).
-    remove_chromium_site_records(&paths.root, &containers);
+    if owns_profile {
+        remove_chromium_site_records(&paths.root, &containers);
+    }
     // Last: the run counts as closed properly only once everything else is done.
     shell::finish_session(&paths.root, run_marker.is_some());
     drop(run_marker);
