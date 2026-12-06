@@ -4,22 +4,17 @@
 // Home, End) move between the items, a letter moves to the next item starting with it,
 // Enter or Space picks one, Escape closes the menu and gives the page the keyboard back.
 // "From a link…" opens a field in place: Enter fetches what was typed, and the field
-// keeps its own keys.
+// keeps its own keys. "From <storage>…" shows the storage's files in place of the items
+// (remote.tsx), with keys of its own for folders.
 
 import { createEffect, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
 import type { UiLink } from "../../bindings/UiLink";
 import { send } from "../../app/bridge";
-import { FolderOpenIcon, LinkIcon } from "../../components/icons";
+import { FolderIcon, FolderOpenIcon, GlobeIcon, LinkIcon } from "../../components/icons";
 import { current, placePanel, sizeReporter, visible } from "../../layout/surface";
 import { fileIcon } from "../../sheets/downloads";
-import { act, closing, menu, type Menu } from "./state";
-
-/** Bytes as the menu shows them. */
-function size(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { RemoteFiles } from "./remote";
+import { act, byteSize as size, closing, menu, type Menu } from "./state";
 
 /** The menu's items in order: the rows the arrow keys move between. */
 const items = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')];
@@ -142,98 +137,108 @@ export function UploadLayer(props: { doc: Document }) {
       <div
         ref={el}
         class="menu upload-menu"
-        classList={{ placed: current()?.token === p.m.token, closing: closing() }}
+        classList={{ placed: current()?.token === p.m.token, closing: closing(), browsing: p.m.body.browse !== null }}
         role="menu"
         aria-label={p.m.body.multiple ? "Choose files for the page" : "Choose a file for the page"}
       >
-        <button class="menu-item" role="menuitem" tabindex="-1" data-upload="computer" onClick={() => act(p.m.token, { do: "computer" })}>
-          <span class="menu-icon">
-            <FolderOpenIcon />
-          </span>
-          <span class="menu-text">From your computer…</span>
-        </button>
-        <button
-          class="menu-item"
-          classList={{ open: linkOpen() }}
-          role="menuitem"
-          tabindex="-1"
-          data-upload="link"
-          aria-expanded={linkOpen()}
-          onClick={() => (linkOpen() ? field?.focus() : openLink())}
-        >
-          <span class="menu-icon">
-            <LinkIcon />
-          </span>
-          <span class="menu-text">From a link…</span>
-        </button>
-        <Show when={linkOpen()}>
-          <form class="upload-link" onSubmit={submit}>
-            <div class="upload-link-row">
-              <input
-                ref={field}
-                class="upload-link-field"
-                type="url"
-                inputmode="url"
-                placeholder="https://"
-                aria-label="Link to a file"
-                autocomplete="off"
-                spellcheck={false}
-                disabled={fetching()}
-              />
-              <Show
-                when={fetching()}
-                fallback={
-                  <button class="button primary" type="submit">
-                    Get
+        <Show when={p.m.body.remote && p.m.body.browse}>
+          {(browse) => <RemoteFiles token={p.m.token} storage={p.m.body.remote!} browse={browse()} accepts={p.m.body.accept.length > 0} />}
+        </Show>
+        <Show when={p.m.body.browse === null}>
+          <button class="menu-item" role="menuitem" tabindex="-1" data-upload="computer" onClick={() => act(p.m.token, { do: "computer" })}>
+            <span class="menu-icon">
+              <FolderOpenIcon />
+            </span>
+            <span class="menu-text">From your computer…</span>
+          </button>
+          <button
+            class="menu-item"
+            classList={{ open: linkOpen() }}
+            role="menuitem"
+            tabindex="-1"
+            data-upload="link"
+            aria-expanded={linkOpen()}
+            onClick={() => (linkOpen() ? field?.focus() : openLink())}
+          >
+            <span class="menu-icon">
+              <LinkIcon />
+            </span>
+            <span class="menu-text">From a link…</span>
+          </button>
+          <Show when={linkOpen()}>
+            <form class="upload-link" onSubmit={submit}>
+              <div class="upload-link-row">
+                <input
+                  ref={field}
+                  class="upload-link-field"
+                  type="url"
+                  inputmode="url"
+                  placeholder="https://"
+                  aria-label="Link to a file"
+                  autocomplete="off"
+                  spellcheck={false}
+                  disabled={fetching()}
+                />
+                <Show
+                  when={fetching()}
+                  fallback={
+                    <button class="button primary" type="submit">
+                      Get
+                    </button>
+                  }
+                >
+                  <button class="button" type="button" onClick={() => act(p.m.token, { do: "stop_link" })}>
+                    Stop
                   </button>
-                }
-              >
-                <button class="button" type="button" onClick={() => act(p.m.token, { do: "stop_link" })}>
-                  Stop
-                </button>
-              </Show>
+                </Show>
+              </div>
+              <Switch>
+                <Match when={link().state === "fetching" && (link() as Extract<UiLink, { state: "fetching" }>)}>
+                  {(f) => (
+                    <div class="upload-progress" role="status">
+                      <div ref={bar} class="upload-bar" classList={{ unknown: f().total === null }} />
+                      <span class="upload-note">
+                        {f().origin.replace(/^https:\/\//, "")} · {size(f().received)}
+                        {f().total !== null ? ` of ${size(f().total ?? 0)}` : ""}
+                      </span>
+                    </div>
+                  )}
+                </Match>
+                <Match when={link().state === "failed" && (link() as Extract<UiLink, { state: "failed" }>)}>
+                  {(f) => (
+                    <p class="upload-error" role="alert">
+                      {f().error}
+                    </p>
+                  )}
+                </Match>
+              </Switch>
+            </form>
+          </Show>
+          <Show when={p.m.body.remote}>
+            {(remote) => (
+              <button class="menu-item" role="menuitem" tabindex="-1" data-upload="remote" onClick={() => act(p.m.token, { do: "remote" })}>
+                <span class="menu-icon">{remote().web ? <GlobeIcon /> : <FolderIcon />}</span>
+                <span class="menu-text">From {remote().name}…</span>
+              </button>
+            )}
+          </Show>
+          <Show when={recent().length > 0}>
+            <div class="menu-separator" role="separator" />
+            <div class="upload-heading" id="upload-recent">
+              {p.m.body.private ? "Downloaded in this private tab" : "Your last downloads"}
             </div>
-            <Switch>
-              <Match when={link().state === "fetching" && (link() as Extract<UiLink, { state: "fetching" }>)}>
-                {(f) => (
-                  <div class="upload-progress" role="status">
-                    <div ref={bar} class="upload-bar" classList={{ unknown: f().total === null }} />
-                    <span class="upload-note">
-                      {f().origin.replace(/^https:\/\//, "")} · {size(f().received)}
-                      {f().total !== null ? ` of ${size(f().total ?? 0)}` : ""}
-                    </span>
-                  </div>
+            <div role="group" aria-labelledby="upload-recent">
+              <For each={recent()}>
+                {(name, row) => (
+                  <button class="menu-item" role="menuitem" tabindex="-1" data-upload="recent" title={name} onClick={() => act(p.m.token, { do: "recent", row: row() })}>
+                    <span class="menu-icon">{fileIcon(name)}</span>
+                    <span class="menu-text">{name}</span>
+                  </button>
                 )}
-              </Match>
-              <Match when={link().state === "failed" && (link() as Extract<UiLink, { state: "failed" }>)}>
-                {(f) => (
-                  <p class="upload-error" role="alert">
-                    {f().error}
-                  </p>
-                )}
-              </Match>
-            </Switch>
-          </form>
+              </For>
+            </div>
+          </Show>
         </Show>
-        <Show when={recent().length > 0}>
-          <div class="menu-separator" role="separator" />
-          <div class="upload-heading" id="upload-recent">
-            {p.m.body.private ? "Downloaded in this private tab" : "Your last downloads"}
-          </div>
-          <div role="group" aria-labelledby="upload-recent">
-            <For each={recent()}>
-              {(name, row) => (
-                <button class="menu-item" role="menuitem" tabindex="-1" data-upload="recent" title={name} onClick={() => act(p.m.token, { do: "recent", row: row() })}>
-                  <span class="menu-icon">{fileIcon(name)}</span>
-                  <span class="menu-text">{name}</span>
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
-        {/* Remote storage (`body.remote`) is drawn here once ADR 0057's storage
-            connections exist; until then the browser lists none and the item is left
-            out rather than shown dead. */}
         <Show when={p.m.body.accept.length > 0}>
           <p class="upload-accept">Accepts {p.m.body.accept.join(", ")}</p>
         </Show>

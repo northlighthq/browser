@@ -1,12 +1,14 @@
 // The history sheet: the pages visited in this session, newest first, grouped by day,
 // with a search. The browser keeps history in memory only, so the list ends where the
-// session began; it answers each question with a `history` message.
+// session began; it answers each question with a `history` message. Above it, while
+// sync carries open tabs, the tabs of the user's other devices (remotetabs.tsx).
 
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import type { UiHistory } from "../bindings/UiHistory";
 import type { UiVisit } from "../bindings/UiVisit";
 import { send } from "../app/bridge";
 import { CloseIcon, GlobeIcon, SearchIcon, TrashIcon } from "../components/icons";
+import { askRemoteTabs, RemoteTabs } from "./remotetabs";
 import { Sheet, type SheetState } from "./sheet";
 
 const [answer, setAnswer] = createSignal<UiHistory | null>(null);
@@ -77,6 +79,7 @@ export function HistorySheet(props: { sheet: SheetState; ref: (el: HTMLElement) 
       setQuery("");
       setConfirming(false);
       ask();
+      askRemoteTabs();
       setTimeout(() => field?.focus());
     }),
   );
@@ -144,6 +147,7 @@ export function HistorySheet(props: { sheet: SheetState; ref: (el: HTMLElement) 
         />
       </label>
       <div class="sheet-list">
+        <RemoteTabs query={query()} open={open} />
         <For
           each={days()}
           fallback={

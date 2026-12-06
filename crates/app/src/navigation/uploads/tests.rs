@@ -532,3 +532,74 @@ fn the_anchor_is_the_focused_elements_rectangle_or_nothing() {
     assert_eq!(world["worldName"], ANCHOR_WORLD);
     assert_eq!(world["grantUniveralAccess"], false);
 }
+
+fn entry(name: &str, directory: bool, size: Option<u64>) -> Entry {
+    Entry {
+        name: name.into(),
+        directory,
+        size,
+    }
+}
+
+#[test]
+fn remote_folders_list_folders_then_accepted_files_by_name_without_hidden_ones() {
+    let (rows, more) = remote_rows(
+        vec![
+            entry("zeta.txt", false, Some(1)),
+            entry("Photos", true, None),
+            entry("archive.zip", false, Some(1)),
+            entry(".hidden.txt", false, Some(1)),
+            entry(".config", true, None),
+            entry("Alpha.TXT", false, Some(1)),
+            entry("docs", true, None),
+            entry("scan.pdf", false, None),
+        ],
+        &txt_images_pdf(),
+    );
+    let names: Vec<&str> = rows.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["docs", "Photos", "Alpha.TXT", "scan.pdf", "zeta.txt"]
+    );
+    assert_eq!(more, 0);
+    // Without an accept list, every file is listed.
+    let (rows, _) = remote_rows(
+        vec![entry("archive.zip", false, Some(1))],
+        &Accept::default(),
+    );
+    assert_eq!(rows.len(), 1);
+}
+
+#[test]
+fn a_long_remote_folder_is_cut_and_counted() {
+    let entries = (0..MAX_REMOTE_ROWS + 7)
+        .map(|n| entry(&format!("f{n:05}.txt"), false, Some(1)))
+        .collect();
+    let (rows, more) = remote_rows(entries, &Accept::default());
+    assert_eq!(rows.len(), MAX_REMOTE_ROWS);
+    assert_eq!(more, 7);
+    assert_eq!(rows[0].name, "f00000.txt");
+}
+
+#[test]
+fn a_remote_file_is_handed_over_only_if_accepted_small_enough_and_a_file() {
+    let accept = txt_images_pdf();
+    assert_eq!(
+        remote_choice(&entry("notes.txt", false, Some(10)), &accept).unwrap(),
+        "notes.txt"
+    );
+    // An unknown size is fine: the copy stops at the limit.
+    assert!(remote_choice(&entry("notes.txt", false, None), &accept).is_ok());
+    assert_eq!(
+        remote_choice(&entry("big.pdf", false, Some(MAX_LINK_BYTES + 1)), &accept),
+        Err(LinkProblem::TooLarge)
+    );
+    assert!(matches!(
+        remote_choice(&entry("setup.exe", false, Some(1)), &accept),
+        Err(LinkProblem::NotAccepted(_))
+    ));
+    assert!(remote_choice(&entry("docs", true, None), &accept).is_err());
+    // A name that is not one safe file name is made one before it is checked.
+    let named = remote_choice(&entry("a\u{1}b.txt", false, Some(1)), &accept).unwrap();
+    assert!(!named.contains('\u{1}'));
+}

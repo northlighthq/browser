@@ -1,8 +1,8 @@
 //! The upload menu: what a tab's request to open files (`<input type=file>`,
 //! `showOpenFilePicker()`) shows when the user chose it (`settings::FileChooser`): a
 //! menu drawn on the surface next to the element that asked, offering the system's
-//! chooser, a file fetched from a link, the last downloads, and files on remote storage
-//! once a connection exists (ADR 0057).
+//! chooser, a file fetched from a link, the last downloads, and the user's files on the
+//! sync connection's storage while sync is unlocked (ADR 0057, `upload_remote`).
 //!
 //! CEF's callback for the request stays in the shell state (`file_dialogs`) and is
 //! answered exactly once on every way out: a file, the system's chooser (which then
@@ -90,12 +90,12 @@ pub(super) struct UploadMenu {
     pub(super) open: bool,
     tab: TabId,
     browser: Browser,
-    session: Session,
+    pub(super) session: Session,
     /// The request's callback in `file_dialogs`; `None` once it is answered or handed
     /// to the system's chooser.
     chooser: Option<u32>,
     request: Chooser,
-    accept: uploads::Accept,
+    pub(super) accept: uploads::Accept,
     /// Where it hangs from, in window coordinates (DIP), once known.
     anchor: Option<surface::Area>,
     /// The anchor question: the DevTools message it waits for, and its observer.
@@ -104,6 +104,10 @@ pub(super) struct UploadMenu {
     /// `None` while the downloads are checked on disk.
     recent: Option<Vec<Recent>>,
     link: Link,
+    /// The remote storage offered (`syncing::remote_storage`), by its short name.
+    pub(super) remote: Option<crate::syncing::storage::Label>,
+    /// Its files, while the user browses them.
+    pub(super) browse: Option<RemoteBrowse>,
     /// Sent to the UI page, and when it went on the window.
     sent: bool,
     shown_at: Option<Instant>,
@@ -132,9 +136,11 @@ struct UiUploadBody<'a> {
     /// The recent downloads' names, by row; `null` while they are checked.
     recent: Option<Vec<&'a str>>,
     link: UiLink<'a>,
-    /// Connected remote storage, by name (ADR 0057); the item is drawn only when there
-    /// is one.
-    remote: Vec<String>,
+    /// The sync connection's storage, by a short name without secrets (ADR 0057); the
+    /// item is drawn only when there is one.
+    remote: Option<UiRemoteStorage<'a>>,
+    /// Its files, while the user browses them in the menu.
+    browse: Option<UiRemoteBrowse<'a>>,
     /// The page is private: its downloads are its own session's.
     private: bool,
 }
@@ -158,13 +164,6 @@ enum UiLink<'a> {
     },
 }
 
-/// Remote storage the menu can take a file from. None until sync's storage connections
-/// exist (ADR 0057); a connection then lists here, and the file it hands over goes
-/// through [`hand_over`] like a link's.
-fn remote_storage() -> Vec<String> {
-    Vec::new()
-}
-
 /// Offers the upload menu for a request to open files from `browser`, if the user chose
 /// the menu and `browser` is the shown tab of a window that can draw it. `true`: the
 /// menu took the request and answers `callback`; `false`: the caller asks the system.
@@ -186,9 +185,9 @@ pub(in crate::shell) fn offer_upload_menu(
         }
         let entry = s.entries.get(&tab)?;
         entry.view.as_ref()?;
-        Some((w, entry.session))
+        Some((w, entry.session, super::syncing::remote_storage(s)))
     });
-    let Some((w, session)) = found else {
+    let Some((w, session, remote)) = found else {
         return false;
     };
     // One menu per window: an older one is answered first.
@@ -225,6 +224,8 @@ pub(in crate::shell) fn offer_upload_menu(
             observer,
             recent: None,
             link: Link::Idle,
+            remote,
+            browse: None,
             sent: false,
             shown_at: None,
         })
@@ -257,14 +258,14 @@ pub(in crate::shell) fn offer_upload_menu(
     true
 }
 
-fn menu_mut(s: &mut Shell, w: WindowId, token: u32) -> Option<&mut UploadMenu> {
+pub(super) fn menu_mut(s: &mut Shell, w: WindowId, token: u32) -> Option<&mut UploadMenu> {
     s.win_mut(w)
         .upload
         .as_mut()
         .filter(|m| m.token == token && m.open)
 }
 
-fn menu(s: &Shell, w: WindowId, token: u32) -> Option<&UploadMenu> {
+pub(super) fn menu(s: &Shell, w: WindowId, token: u32) -> Option<&UploadMenu> {
     s.win(w)
         .upload
         .as_ref()
@@ -482,7 +483,7 @@ fn dismiss_menu_for_upload(w: WindowId) {
 }
 
 /// Sends menu `token` to the UI page as it is now.
-fn send_upload_menu(w: WindowId, token: u32) {
+pub(super) fn send_upload_menu(w: WindowId, token: u32) {
     let message = with_shell(|s| {
         let menu = menu(s, w, token).filter(|m| m.sent)?;
         let link = match &menu.link {
@@ -510,7 +511,11 @@ fn send_upload_menu(w: WindowId, token: u32) {
                     .as_ref()
                     .map(|r| r.iter().map(|r| r.name.as_str()).collect()),
                 link,
-                remote: remote_storage(),
+                remote: menu.remote.as_ref().map(|l| UiRemoteStorage {
+                    name: &l.name,
+                    web: l.web,
+                }),
+                browse: menu.browse.as_ref().map(ui_remote_browse),
                 private: menu.session.private_id().is_some(),
             }),
         }))
@@ -613,6 +618,18 @@ pub(super) fn upload_menu_action(
             send_upload_menu(w, token);
             Ok(())
         }
+        // Browsing hands nothing over; a file row checks the arming itself.
+        UploadAction::Remote => open_remote(w, token),
+        UploadAction::RemoteRow { row } => remote_row(w, token, row, armed),
+        UploadAction::RemoteUp { depth } => remote_up(w, token, depth),
+        UploadAction::RemoteClose => {
+            close_remote(w, token);
+            Ok(())
+        }
+        UploadAction::StopRemote => {
+            stop_remote(w, token);
+            Ok(())
+        }
         // A file reaches the page only after the menu was on screen for a moment.
         _ if !armed => Err("the upload menu was used too soon after it appeared".to_string()),
         UploadAction::Computer => {
@@ -676,7 +693,7 @@ fn computer(w: WindowId, token: u32) {
 
 /// Gives the page the file at `path` and closes the menu. A file fetched for it
 /// (`fetched`: its directory) is removed when the tab's browser closes.
-fn hand_over(w: WindowId, token: u32, path: PathBuf, fetched: Option<PathBuf>) {
+pub(super) fn hand_over(w: WindowId, token: u32, path: PathBuf, fetched: Option<PathBuf>) {
     let handed = with_shell(|s| {
         let menu = menu_mut(s, w, token)?;
         let id = menu.chooser.take()?;
@@ -726,6 +743,9 @@ pub(super) fn close_upload_menu(w: WindowId, token: u32, refocus: bool) {
         let chooser = menu.chooser.take();
         let link = std::mem::replace(&mut menu.link, Link::Idle);
         menu.recent = None;
+        if let Some(mut browse) = menu.browse.take() {
+            browse.stop();
+        }
         Some((observer, sent, chooser, link))
     });
     let Some((observer, sent, chooser, link)) = closed else {
@@ -801,14 +821,14 @@ pub(super) fn sweep_uploads() {
     }
 }
 
-fn remove_dir(dir: PathBuf) {
+pub(super) fn remove_dir(dir: PathBuf) {
     if let Err(e) = queue_job(Job::Remove(dir)) {
         eprintln!("warning: a file fetched for a page is left on disk: {e}");
     }
 }
 
 /// The directory for the next file fetched for a page of `session`.
-fn next_slot(session: Session) -> Result<PathBuf, String> {
+pub(super) fn next_slot(session: Session) -> Result<PathBuf, String> {
     let base = if session.private_id().is_some() {
         private_root().ok_or(
             "private tabs keep fetched files in memory under XDG_RUNTIME_DIR, which is not set",
@@ -1391,7 +1411,7 @@ fn sweep_dead_processes(root: &Path) {
 }
 
 /// Creates `dir` and its parents, readable by the user alone.
-fn create_private_dir(dir: &Path) -> Result<(), String> {
+pub(super) fn create_private_dir(dir: &Path) -> Result<(), String> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

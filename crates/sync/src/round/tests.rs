@@ -35,6 +35,23 @@ fn bookmark(url: &str, title: &str) -> (Key, BTreeMap<String, Value>) {
     )
 }
 
+/// `device`'s open tabs record, as one value.
+fn tabs(device: DeviceId, value: Value) -> (Key, BTreeMap<String, Value>) {
+    (
+        Key::new(Kind::Tabs, device.to_string()),
+        BTreeMap::from([("v".to_string(), value)]),
+    )
+}
+
+/// The value of each device's tabs record that `state` holds.
+fn tabs_seen(state: &State) -> BTreeMap<String, Value> {
+    state
+        .projection(&kinds(&[Kind::Tabs]))
+        .into_iter()
+        .map(|(key, fields)| (key.id, fields["v"].value.clone()))
+        .collect()
+}
+
 fn setting(name: &str, value: Value) -> (Key, BTreeMap<String, Value>) {
     (
         Key::new(Kind::Setting, name),
@@ -114,11 +131,12 @@ impl Device {
     }
 }
 
-/// The records as the browser would hold them after applying a projection.
+/// The records as the browser would hold them after applying a projection: records
+/// that belong to one device are shown apart, never applied.
 fn local_of(projection: &BTreeMap<Key, BTreeMap<String, Register>>) -> Local {
     projection
         .iter()
-        .filter(|(k, _)| k.kind != Kind::Device)
+        .filter(|(k, _)| !k.kind.per_device())
         .map(|(k, f)| {
             (
                 k.clone(),
@@ -532,6 +550,114 @@ fn a_device_record_about_another_device_is_skipped() {
     assert_eq!(report.skipped, 1);
     let devices = b.state.projection(&kinds(&[Kind::Device]));
     assert_eq!(devices.len(), 1);
+}
+
+#[test]
+fn a_tabs_record_about_another_device_is_skipped() {
+    let ring = keyring();
+    let mut storage = Storage::new();
+    let mut a = Device::new(copy_of(&ring), 1);
+    let mut b = Device::new(copy_of(&ring), 2);
+    let b_id = b.state.device;
+    let local = vec![
+        tabs(a.state.device, json!(["https://a.example/"])),
+        tabs(b_id, json!(["https://planted.example/"])),
+    ];
+    a.round(&mut storage, &local, &all(), T0);
+    let report = b.read(&storage, &|_| true, T0 + 1);
+    assert_eq!(report.skipped, 1);
+    assert_eq!(
+        tabs_seen(&b.state),
+        BTreeMap::from([(a.state.device.to_string(), json!(["https://a.example/"]))])
+    );
+}
+
+#[test]
+fn each_device_sends_its_own_tabs_and_takes_no_other_devices_tabs_as_its_own() {
+    let ring = keyring();
+    let mut storage = Storage::new();
+    let mut a = Device::new(copy_of(&ring), 1);
+    let mut b = Device::new(copy_of(&ring), 2);
+    let (a_id, b_id) = (a.state.device, b.state.device);
+    a.round(
+        &mut storage,
+        &vec![tabs(a_id, json!(["https://a.example/"]))],
+        &all(),
+        T0,
+    );
+    // B turns tabs on with A's already synced: its own still go out, and A's record is
+    // neither applied to B's browser nor written again in B's name.
+    let (_, applied) = b.round(
+        &mut storage,
+        &vec![tabs(b_id, json!(["https://b.example/"]))],
+        &all(),
+        T0 + 1,
+    );
+    assert!(applied.is_empty(), "applied {applied:?}");
+    a.round(
+        &mut storage,
+        &vec![tabs(a_id, json!(["https://a.example/"]))],
+        &all(),
+        T0 + 2,
+    );
+    let expected = BTreeMap::from([
+        (a_id.to_string(), json!(["https://a.example/"])),
+        (b_id.to_string(), json!(["https://b.example/"])),
+    ]);
+    assert_eq!(tabs_seen(&a.state), expected);
+    assert_eq!(tabs_seen(&b.state), expected);
+}
+
+#[test]
+fn turning_tabs_off_deletes_this_devices_record_and_turning_them_on_sends_it_again() {
+    let ring = keyring();
+    let mut storage = Storage::new();
+    let mut a = Device::new(copy_of(&ring), 1);
+    let mut b = Device::new(copy_of(&ring), 2);
+    let a_id = a.state.device;
+    let open = vec![tabs(a_id, json!(["https://a.example/"]))];
+    a.round(&mut storage, &open, &all(), T0);
+    b.round(&mut storage, &Vec::new(), &all(), T0 + 1);
+    assert_eq!(tabs_seen(&b.state).len(), 1);
+
+    let without_tabs: BTreeSet<Kind> = all().into_iter().filter(|k| *k != Kind::Tabs).collect();
+    a.round(&mut storage, &Vec::new(), &without_tabs, T0 + 2);
+    b.round(&mut storage, &Vec::new(), &all(), T0 + 3);
+    assert!(tabs_seen(&b.state).is_empty(), "A's tabs are still shown");
+
+    a.round(&mut storage, &open, &all(), T0 + 4);
+    b.round(&mut storage, &Vec::new(), &all(), T0 + 5);
+    assert_eq!(
+        tabs_seen(&b.state),
+        BTreeMap::from([(a_id.to_string(), json!(["https://a.example/"]))])
+    );
+}
+
+#[test]
+fn unchanged_tabs_are_not_written_again_and_a_later_change_is() {
+    let ring = keyring();
+    let mut storage = Storage::new();
+    let mut a = Device::new(copy_of(&ring), 1);
+    let a_id = a.state.device;
+    let first = vec![tabs(a_id, json!(["https://a.example/"]))];
+    a.round(&mut storage, &first, &all(), T0);
+    let files = storage.len();
+    a.round(&mut storage, &first, &all(), T0 + 1);
+    assert_eq!(
+        storage.len(),
+        files,
+        "a round with the same tabs wrote a file"
+    );
+    // What the browser holds after applying a round says nothing about this device's
+    // own tabs: a change made meanwhile is still written by the next round.
+    let second = vec![tabs(
+        a_id,
+        json!(["https://a.example/", "https://c.example/"]),
+    )];
+    a.state.confirm(&second, &all());
+    let ops = a.state.record_local(&second, &all(), T0 + 2);
+    assert_eq!(ops.len(), 1);
+    assert_eq!(ops[0].key, Key::new(Kind::Tabs, a_id.to_string()));
 }
 
 #[test]

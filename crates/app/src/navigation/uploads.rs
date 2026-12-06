@@ -1,6 +1,7 @@
 //! The upload menu's decisions (`shell::upload_menu`): which files a page's chooser
 //! accepts, which recent downloads the menu offers, and which links the browser fetches
-//! for a page and under which name it hands the file over.
+//! for a page and under which name it hands the file over, and which of the user's
+//! files on the sync connection's storage it shows and hands over (ADR 0057).
 //!
 //! A page's `accept` list is a hint in HTML, which the system's chooser shows as a
 //! filter with "All files" beside it. The menu is stricter: it offers only downloads the
@@ -8,6 +9,7 @@
 //! ask for reaches it without the user choosing it in the system's chooser. Everything
 //! here is pure; the menu does the I/O.
 
+use crate::syncing::storage::Entry;
 use crate::ui::surface::Area;
 use crate::workspace::session::Session;
 use std::fmt;
@@ -233,6 +235,48 @@ impl fmt::Display for LinkProblem {
             Self::Failed(why) => write!(f, "The file could not be fetched: {why}"),
         }
     }
+}
+
+/// Most entries of a folder on remote storage the menu lists; the others are counted.
+pub const MAX_REMOTE_ROWS: usize = 500;
+
+/// A folder of the user's files on remote storage as the menu lists it: its folders,
+/// then the files the page accepts, each sorted by name in any case, without hidden
+/// entries (a name starting with a dot), at most [`MAX_REMOTE_ROWS`]; and how many
+/// shown entries were left out past that.
+pub fn remote_rows(entries: Vec<Entry>, accept: &Accept) -> (Vec<Entry>, usize) {
+    let mut rows: Vec<Entry> = entries
+        .into_iter()
+        .filter(|e| !e.name.starts_with('.'))
+        .filter(|e| e.directory || accept.accepts(&e.name, None))
+        .collect();
+    rows.sort_by(|a, b| {
+        b.directory
+            .cmp(&a.directory)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let more = rows.len().saturating_sub(MAX_REMOTE_ROWS);
+    rows.truncate(MAX_REMOTE_ROWS);
+    (rows, more)
+}
+
+/// The name a file of the user's remote storage is handed to the page under, or why
+/// it is not: the remote name made one safe file name (`downloads::sanitize`), which
+/// the page must accept, of at most [`MAX_LINK_BYTES`] when its size is known (the
+/// copy stops there too).
+pub fn remote_choice(entry: &Entry, accept: &Accept) -> Result<String, LinkProblem> {
+    if entry.directory {
+        return Err(LinkProblem::Invalid);
+    }
+    if entry.size.is_some_and(|size| size > MAX_LINK_BYTES) {
+        return Err(LinkProblem::TooLarge);
+    }
+    let name = super::downloads::sanitize(&entry.name);
+    if !accept.accepts(&name, None) {
+        return Err(LinkProblem::NotAccepted(accept.labels()));
+    }
+    Ok(name)
 }
 
 /// The address to fetch for what the user typed: `https` only, with a host, no user

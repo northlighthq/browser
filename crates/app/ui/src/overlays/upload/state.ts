@@ -46,5 +46,12 @@ export function onUploadMenu(message: UiUploadMenu) {
   setMenu({ token: message.token, body: message.body });
 }
 
+/** Bytes as the menu shows them. */
+export function byteSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** Reports what the user did on menu `token`. */
 export const act = (token: number, action: UploadAction) => send({ cmd: "upload_menu", token, action });

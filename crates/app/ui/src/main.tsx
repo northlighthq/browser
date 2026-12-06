@@ -50,6 +50,7 @@ import { TopBar } from "./layout/titlebar";
 import { mountTopBar, topBarDoc, topBarShown } from "./layout/topbar";
 import { watchPeek } from "./sidebar/peek";
 import { onHistory } from "./sheets/history";
+import { onRemoteTabs } from "./sheets/remotetabs";
 
 declare global {
   // The latest state, read by the end-to-end tests through DevTools. The UI page is
@@ -128,6 +129,8 @@ subscribe((message) => {
     copyText(message.text);
   } else if (message.type === "history") {
     onHistory(message);
+  } else if (message.type === "remote_tabs") {
+    onRemoteTabs(message);
   } else if (message.type === "foreign_drag") {
     onForeignDrag(message.ids);
   } else if (message.type === "settingsCategory") {

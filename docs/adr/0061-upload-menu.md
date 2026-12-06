@@ -43,8 +43,21 @@ The menu offers:
   `$XDG_RUNTIME_DIR`, and removed when the tab's browser closes.
 - **Your last downloads**: the four newest finished downloads of the tab's own session
   that still exist and that the page accepts; private sessions see only their own.
-- **From remote storage…**: once ADR 0057's connections exist; until then it is not
-  shown.
+- **From <storage>…** (the WebDAV host or the folder's name): the user's files on the
+  storage sync is connected to (ADR 0057), shown only while the sync keyring is
+  unlocked. The browsable root is the folder or WebDAV collection the user connected,
+  the parent of `northlight-sync/`, which is never listed or read. A folder lists its
+  subfolders first, then the files the page accepts, without names starting with a
+  dot, up to 500 rows. Choosing a file fetches it with the rules of "From a link" (at
+  most 100 MB, a type the page accepts, written into the same private directories) and
+  uploads nothing to the storage. Opening the menu asks the storage nothing; listing a
+  folder sends one `PROPFIND` (WebDAV) and choosing a file one `GET`, with the sync
+  connection's credentials, from a thread of the browser's that asks the vault's
+  thread for the connection each time, so the app password never reaches the UI
+  thread or the page. Below a connected folder no symbolic link is followed. Private
+  tabs may use it: the storage is the user's own and already connected, a choice there
+  sends nothing of the private session (no cookie, no page address), and the copy is
+  kept in memory like a private tab's file from a link.
 
 The menu is the default because it changes nothing for a user who wants the system's
 chooser (one more click, or one setting) and saves the usual round trip through the

@@ -625,6 +625,7 @@ pub(super) fn forget_pushes(w: WindowId) {
 /// once the current work is done, so many changes in a row cause one push.
 pub(super) fn push_state() {
     session_restore::changed();
+    syncing::tabs_changed();
     let windows = with_shell(|s| s.window_ids());
     let first = PUSHES.with(|p| {
         let mut pushes = p.borrow_mut();
@@ -1190,7 +1191,7 @@ mod tests {
         assert_eq!(d["blockedPermissions"], serde_json::json!([]));
         assert_eq!(
             d["syncChoices"],
-            serde_json::json!({"bookmarks": true, "settings": true, "themes": true, "shortcuts": true})
+            serde_json::json!({"bookmarks": true, "settings": true, "themes": true, "shortcuts": true, "tabs": false})
         );
         let budget = if cfg!(target_os = "linux") {
             serde_json::json!(1024)

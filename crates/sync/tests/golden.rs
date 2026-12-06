@@ -123,3 +123,39 @@ fn the_crate_writes_the_same_plaintexts() {
     let written = file::encode(&opened.header, &opened.payload, &key()).unwrap();
     assert_eq!(written.as_slice(), SNAPSHOT_PLAIN);
 }
+
+/// A hand-written change and snapshot of a device's open tabs: the kind is `tabs`, the
+/// id the device's own, and the value whatever the browser put in field `v`.
+#[test]
+fn hand_written_tabs_records_are_read_as_tabs() {
+    // device() is the bytes 0x30, 0x31, …, 0x3f.
+    let id = "303132333435363738393a3b3c3d3e3f";
+    assert_eq!(device().to_string(), id);
+    let value = r#"{"w":["Home"],"t":[{"u":"https://example.org/","t":"Example","w":0}]}"#;
+    let change = format!(
+        r#"{{"ops":[{{"k":"tabs","i":"{id}","t":[1800000000000,3],"set":["v",{value}]}}]}}"#
+    );
+    let ops = payload::decode_changes(device(), change.as_bytes()).unwrap();
+    assert_eq!(ops.skipped, 0);
+    assert_eq!(ops.items.len(), 1);
+    assert_eq!(ops.items[0].key, Key::new(Kind::Tabs, id));
+    assert_eq!(
+        ops.items[0].change,
+        Change::Set {
+            field: "v".into(),
+            value: json!({"w": ["Home"], "t": [{"u": "https://example.org/", "t": "Example", "w": 0}]}),
+        }
+    );
+
+    let snapshot = format!(
+        r#"{{"records":[{{"k":"tabs","i":"{id}","f":{{"v":[[1800000000000,3],{value}]}}}}]}}"#
+    );
+    let records = payload::decode_snapshot(device(), snapshot.as_bytes())
+        .unwrap()
+        .items;
+    let live = records.live();
+    assert_eq!(
+        live[&Key::new(Kind::Tabs, id)]["v"].value,
+        json!({"w": ["Home"], "t": [{"u": "https://example.org/", "t": "Example", "w": 0}]})
+    );
+}

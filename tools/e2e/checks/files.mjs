@@ -258,7 +258,7 @@ export const pickedBeforeExit = check("a file picked just before exit reaches th
 // The upload menu (shell/upload_menu.rs): what a page's request for files shows by
 // default. The checks above set the system's chooser and put the menu back.
 
-const UPLOAD_MENU = ".upload-layer .upload-menu.placed:not(.closing)";
+export const UPLOAD_MENU = ".upload-layer .upload-menu.placed:not(.closing)";
 
 /** Sets what a page's request for files shows: "menu" or "system". */
 async function useChooser(chooser) {
@@ -267,7 +267,7 @@ async function useChooser(chooser) {
 }
 
 /** Opens the upload fixture in a new tab (private with `privateTab`). */
-async function openUpload(privateTab = false) {
+export async function openUpload(privateTab = false) {
   const page = `${origin}/${privateTab ? "upload-private" : "upload"}.html`;
   if (privateTab) {
     await command({ cmd: "new_private_tab" });
@@ -295,7 +295,7 @@ async function openUpload(privateTab = false) {
  * the menu as drawn, in window coordinates, once it took choices (`uploads::ARMING_MS`),
  * and the number of events before.
  */
-async function askFiles(s, id) {
+export async function askFiles(s, id) {
   const before = await s.eval("window.events.length");
   await s.eval(`(() => { const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.click(); return true; })()`, true);
   const drawn = await waitFor(`upload menu for ${id}`, () => drawnMenu(UPLOAD_MENU));
@@ -304,17 +304,17 @@ async function askFiles(s, id) {
 }
 
 /** The page's next event after `before`. */
-const pageEvent = (s, before) =>
+export const pageEvent = (s, before) =>
   waitFor("the page's answer", async () => {
     const events = await s.eval("window.events");
     return events.length > before && events[events.length - 1];
   });
 
 /** The open menu's contents as the browser sent them (read on the UI page). */
-const uploadMenuSent = () => ui.eval("globalThis.uploadMenu ?? null");
+export const uploadMenuSent = () => ui.eval("globalThis.uploadMenu ?? null");
 
 /** Clicks the item of the drawn menu matching `selector`, with mouse input. */
-async function clickUpload(selector) {
+export async function clickUpload(selector) {
   const at = await surf.call((selector) => {
     const e = document.querySelector(selector);
     if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -334,7 +334,7 @@ async function fetchLink(text) {
 }
 
 /** The menu closed and the surface is put away. */
-const uploadMenuGone = () => waitFor("upload menu closed", async () => (await uploadMenuSent()) === null && !(await drawnMenu(UPLOAD_MENU)));
+export const uploadMenuGone = () => waitFor("upload menu closed", async () => (await uploadMenuSent()) === null && !(await drawnMenu(UPLOAD_MENU)));
 
 export const uploadMenuAnchored = check("a page's request for files shows the upload menu below the element that asked; Escape, a tab switch and a click elsewhere cancel it", async () => {
   if ((await uiState()).settings.fileChooser !== "menu") throw new Error("the upload menu is not the default");
@@ -345,7 +345,7 @@ export const uploadMenuAnchored = check("a page's request for files shows the up
     if (items[0] !== "From your computer…" || items[1] !== "From a link…") throw new Error(`the menu offers ${JSON.stringify(items)}`);
     const sent = await uploadMenuSent();
     if (JSON.stringify([...sent.body.accept].sort()) !== '[".txt","image/png"]' || sent.body.multiple) throw new Error(`the menu was sent ${JSON.stringify(sent.body)}`);
-    if (sent.body.remote.length !== 0) throw new Error("remote storage is offered without a connection");
+    if (sent.body.remote !== null) throw new Error("remote storage is offered without a connection");
     // The keyboard is in the menu, on its first item; Down moves on.
     const focused = () => surf.eval(`document.activeElement?.dataset?.upload ?? null`);
     await waitFor("first item focused", async () => (await focused()) === "computer");

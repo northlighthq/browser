@@ -72,6 +72,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       backups.rs (Settings › Backups and its worker thread),
                       upload_menu.rs (the menu a page's file chooser shows: link
                       fetches, recent downloads, its worker thread, ADR 0061),
+                      upload_remote.rs (its "From <storage>…" file browser),
                       update_check.rs (when the update check runs, its setting and
                       notice), installation.rs (the AppImage's install card, the
                       installation in Settings, the restart sheet, ADR 0058);
@@ -138,9 +139,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       (zoom steps); pure, tested; saved_session/ (open tabs kept across
                       restarts, sealed to the Passwords keyring, ADR 0048)
   src/syncing/        the browser's side of sync (ADR 0057, docs/sync.md): records.rs
-                      what syncs out of the settings, storage.rs, folder.rs and
-                      webdav.rs the storage connections, worker.rs the `sync` thread
-                      (storage I/O and rounds; it never holds a key)
+                      what syncs out of the settings, tabs.rs open tabs as a record,
+                      storage.rs, folder.rs and webdav.rs the storage connections,
+                      remote.rs the user's files there for the upload menu, worker.rs
+                      the `sync` thread (storage I/O and rounds; it never holds a key)
   src/media/          SponsorBlock (ADR 0055): sponsorblock.rs segments and decisions,
                       lookup.rs the lookup from the browser process, skipper.rs and
                       player.js the page script, playback.rs skip, mute and offer
@@ -193,7 +195,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       the new tab row, glides; keys.ts the list's keyboard)
   ui/src/omnibox/     address bar, its controls and suggestions (dropdown.tsx draws them
                       on the surface)
-  ui/src/sheets/      sheets rising in the sidebar: downloads, workspaces, prompts
+  ui/src/sheets/      sheets rising in the sidebar: downloads, workspaces, prompts,
+                      history (remotetabs.tsx: other devices' open tabs)
   ui/src/layout/      topbar.tsx and dock.tsx (popups of the UI page that it draws into;
                       what the top bar shows is titlebar.tsx and nav.tsx), surface.tsx
                       (the surface over the window that menus, cards and suggestions use)
