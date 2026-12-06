@@ -737,8 +737,8 @@ All notable changes to this project are documented in this file. The format is b
   done in the page (a refused address, a file chooser) hangs under the address bar; a
   page's question comes first there, and such a message waits behind it. The browser's
   own messages (security warnings, updates, a crash loop, tabs to restore, locked
-  containers, failures, backups, plugin notices) wait in a tray above the sidebar's
-  footer, the most important in front with the next ones' edges and "N more" behind.
+  containers, failures, backups, plugin notices) rise from the bottom of the sidebar
+  like the downloads sheet, over the footer, the most important in front with the next ones' edges and "N more" behind.
   Messages never take the keyboard; questions do. Notices queue instead of replacing
   each other, the same message is shown once, and with reduced motion they only fade.
 - The settings are grouped by what people look for: General (startup, downloads, the
@@ -1235,6 +1235,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- On Windows an exported backup is readable only by the user and the system, also in a
+  download folder other users of the computer can read; before, it took that folder's
+  permissions. On Linux it already had mode 0600.
 - Dragging a private or container tab no longer hands its address to what it is
   dropped on (another window's page, a text field, another application); tabs of the
   default session still give theirs.

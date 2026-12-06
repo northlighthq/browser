@@ -784,6 +784,7 @@ fn waiting<'a>(state: &UiState<'a>) -> notices::Waiting<'a> {
             .map(update_check::UiUpdateNotice::required),
         update_stale: state.update_stale.is_some(),
         plugin_notices: state.plugin_notices.iter().map(|n| n.id).collect(),
+        clear_notice: state.clear_notice.is_some(),
     }
 }
 

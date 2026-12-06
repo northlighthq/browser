@@ -9,9 +9,11 @@
 //! - [`Placement::Page`]: under the address bar, at the top of the sidebar. Questions and
 //!   warnings about the active tab's page, and messages about what the user just did there
 //!   (an address the address bar refused, a file the page could not get).
-//! - [`Placement::Tray`]: above the sidebar's footer. The browser's own messages:
-//!   failures, offers made at start, update notices, plugins' notices. They stay until
-//!   dismissed and never take the keyboard.
+//! - [`Placement::Tray`]: a sheet at the sidebar's bottom, over the footer. The
+//!   browser's own messages: failures, offers made at start, update notices, plugins'
+//!   notices. They stay until dismissed and never take the keyboard.
+//! - [`Placement::Toast`]: a short line at the bottom of the sidebar for something that
+//!   just happened and can be undone; the browser takes it away.
 //!
 //! Each place shows its first notice in front; the others wait behind it. The order is
 //! decided here, as a pure function of what is waiting, so that the rule is tested and
@@ -50,8 +52,6 @@ pub(crate) enum Topic {
     Address,
     /// A file chooser the page opened.
     Files,
-    /// Something the user asked to copy from the page (an image).
-    Clipboard,
     /// Saving a page or a file.
     Downloads,
     /// Containers' and private tabs' cookies, site data and tabs.
@@ -74,7 +74,7 @@ impl Topic {
     /// what just happened there, in the tray otherwise.
     pub(crate) fn placement(self) -> Placement {
         match self {
-            Topic::Address | Topic::Files | Topic::Clipboard => Placement::Page,
+            Topic::Address | Topic::Files => Placement::Page,
             Topic::Downloads
             | Topic::Containers
             | Topic::Passwords
@@ -190,6 +190,8 @@ pub(crate) enum Kind {
     UpdateStale,
     /// A plugin's notice (`UiState::plugin_notices`, by id).
     PluginNotice,
+    /// "Clear" closed the window's unpinned tabs a moment ago; its Undo reopens them.
+    ClearNotice,
 }
 
 /// Where in the window a notice is drawn (see the module's documentation).
@@ -203,6 +205,7 @@ pub(crate) enum Kind {
 pub(crate) enum Placement {
     Page,
     Tray,
+    Toast,
 }
 
 /// One notice in its place; `id` names which browser message or plugin notice it is.
@@ -234,6 +237,7 @@ pub(crate) struct Waiting<'a> {
     pub(crate) update_stale: bool,
     /// Plugins' notices, oldest first.
     pub(crate) plugin_notices: Vec<u32>,
+    pub(crate) clear_notice: bool,
 }
 
 /// The notices in the order each place shows them: the first slot of a placement is in
@@ -244,6 +248,7 @@ pub(crate) struct Waiting<'a> {
 /// - Tray: security first (a message about the browser's protection, a security
 ///   update), then what the start offers (safe mode, tabs to restore), then failures,
 ///   then information, and plugins' notices last, after the browser's own.
+/// - Toast: the notice that "Clear" closed tabs.
 pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
     let slot = |kind, placement, id| Slot {
         kind,
@@ -297,6 +302,10 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
             .iter()
             .map(|id| slot(Kind::PluginNotice, Placement::Tray, Some(*id))),
     );
+    // Toast.
+    if w.clear_notice {
+        out.push(slot(Kind::ClearNotice, Placement::Toast, None));
+    }
     out
 }
 
@@ -304,10 +313,9 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
 mod tests {
     use super::*;
 
-    const EVERY_TOPIC: [Topic; 10] = [
+    const EVERY_TOPIC: [Topic; 9] = [
         Topic::Address,
         Topic::Files,
-        Topic::Clipboard,
         Topic::Downloads,
         Topic::Containers,
         Topic::Passwords,
@@ -328,7 +336,7 @@ mod tests {
     #[test]
     fn only_messages_about_what_happened_in_the_page_are_shown_next_to_it() {
         for topic in EVERY_TOPIC {
-            let expected = if matches!(topic, Topic::Address | Topic::Files | Topic::Clipboard) {
+            let expected = if matches!(topic, Topic::Address | Topic::Files) {
                 Placement::Page
             } else {
                 Placement::Tray
@@ -538,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn every_waiting_notice_has_exactly_one_slot() {
+    fn only_the_clear_notice_is_a_toast() {
         let mut q = Queue::default();
         for topic in EVERY_TOPIC {
             q.push(Level::Info, topic, format!("{topic:?}"));
@@ -554,10 +562,13 @@ mod tests {
             update: Some(false),
             update_stale: true,
             plugin_notices: vec![1],
+            clear_notice: true,
         };
         let queued = w.notices.len();
         let slots = arrange(&w);
-        assert_eq!(slots.len(), 2 + queued + 6 + 1);
+        assert_eq!(kinds(&slots, Placement::Toast), [(Kind::ClearNotice, None)]);
+        // Every waiting notice has exactly one slot.
+        assert_eq!(slots.len(), 2 + queued + 6 + 1 + 1);
     }
 
     #[test]

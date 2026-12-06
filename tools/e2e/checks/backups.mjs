@@ -11,11 +11,12 @@
 // next stop and start there; `backToProfile` needs the browser stopped, removes the
 // second profile and points the next start at the suite's profile again.
 
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin, loginPassword, loginUser, privateToken, vaultPassword } from "../lib/fixtures.mjs";
-import { child, profile, stderr, waitFor, check, step, relaunch, ui, uiState, command, useProfile, noticeMatching, dismissNotices } from "../lib/harness.mjs";
+import { child, profile, stderr, windows, waitFor, check, step, relaunch, ui, uiState, command, useProfile, noticeMatching, dismissNotices } from "../lib/harness.mjs";
 import { clipboardText, passwordsKeyring, unlockPasswords } from "./passwords.mjs";
 
 // The page bookmarked for the export: its address is unique, so finding it in the backup
@@ -98,6 +99,21 @@ export const settingsRestored = check("damaged settings are reported at start an
   }
 });
 
+// Whether only the user can read `path`. Windows has no file modes (Node reports 0o666
+// for every file): there the file must have an access control list of its own, which
+// inherits nothing from the folder and grants only the user and SYSTEM.
+const privateToUser = (path) => {
+  if (!windows) return (statSync(path).mode & 0o077) === 0;
+  const script = "$a = Get-Acl -LiteralPath $env:BACKUP_FILE; $s = [System.Security.Principal.SecurityIdentifier];"
+    + " $a.AreAccessRulesProtected; $a.Access | ForEach-Object { $_.IdentityReference.Translate($s).Value }";
+  const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script],
+    { env: { ...process.env, BACKUP_FILE: path }, encoding: "utf8" }).trim().split(String.fromCharCode(10)).map((l) => l.trim());
+  const user = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command",
+    "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value"], { encoding: "utf8" }).trim();
+  const [protectedList, ...sids] = out;
+  return protectedList === "True" && sids.length > 0 && sids.every((sid) => sid === user || sid === "S-1-5-18");
+};
+
 export const exported = check("a backup is exported with a passphrase into the download folder, and holds no password, user name or address in plain form", async () => {
   const s = await uiState();
   const tab = s.tabs.find((t) => t.id === s.active);
@@ -119,7 +135,7 @@ export const exported = check("a backup is exported with a passphrase into the d
     if (shown.recoveryCode) throw new Error("a recovery code was made for a passphrase export");
     const bytes = readFileSync(exportedPath);
     if (!bytes.subarray(0, 8).equals(Buffer.from("NLBACKUP"))) throw new Error("the file does not start as a backup");
-    if ((statSync(exportedPath).mode & 0o077) !== 0) throw new Error("the backup file can be read by others");
+    if (!privateToUser(exportedPath)) throw new Error("the backup file can be read by others");
     const plain = [loginPassword, loginUser, vaultPassword, bookmarked(), "one.html?backup="]
       .filter((t) => bytes.includes(Buffer.from(t)) || bytes.includes(Buffer.from(t, "utf16le")));
     if (plain.length) throw new Error(`the backup holds in plain form: ${plain.join(", ")}`);

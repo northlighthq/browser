@@ -219,47 +219,6 @@ body.compact .chip {
   display: none;
 }
 
-/* "Clear" closed this window's unpinned tabs: a pill above the link status, with an
-   Undo, until the browser takes it away a few seconds later. */
-.clear-notice {
-  position: fixed;
-  bottom: 72px;
-  left: 8px;
-  z-index: 12;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 16px);
-  padding: 3px 3px 3px 10px;
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 1px var(--hairline),
-    0 4px 12px var(--shadow-status);
-  color: var(--text-2);
-  font-size: calc(11.5px * var(--ui-scale));
-  animation: badge-in 210ms var(--spring);
-}
-
-.clear-notice-text {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.clear-notice .button {
-  flex: none;
-}
-
-/* The compact sidebar has room for the Undo only; its title says how many closed. */
-body.compact .clear-notice {
-  padding: 3px;
-}
-
-body.compact .clear-notice-text {
-  display: none;
-}
-
 /* The line between the pinned tabs and the others, and its "Clear" (tablist/divider.tsx). */
 .tabs-divider {
   display: flex;

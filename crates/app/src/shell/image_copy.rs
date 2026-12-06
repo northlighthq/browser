@@ -154,7 +154,7 @@ fn fail(why: &str) {
     with_shell(|s| {
         s.notices.push(
             Level::Error,
-            Topic::Clipboard,
+            Topic::Downloads,
             format!("The image was not copied: {why}."),
         )
     });

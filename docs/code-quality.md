@@ -24,13 +24,16 @@ the tss-esapi build script needs tpm2-tss through `pkg-config`. `target/` is not
 with the CEF runtime files copied into it, it would take a large share of the
 repository's 10 GB cache space.
 
-**End-to-end tests are not run in CI.** They need a display and Chromium's sandbox, which
-needs unprivileged user namespaces. Ubuntu 24.04 runners restrict those through AppArmor
-(`kernel.apparmor_restrict_unprivileged_userns`), so the browser would only start after
-the runner's sandbox policy is relaxed, which these workflows do not do.
-`node tools/e2e/smoke.mjs` and `node tools/e2e/governor.mjs` therefore stay a local step
-before committing (see `CLAUDE.md`). UNVERIFIED: this is the reported behaviour of the
-runner image, not something a CI run of this repository has shown.
+**Unprivileged user namespaces are allowed on the test runner.** Ubuntu 24.04 runners
+restrict them through AppArmor (`kernel.apparmor_restrict_unprivileged_userns`), and the
+plugin host's tests (`crates/host/tests`) require the host's sandbox, which starts in
+them: with the restriction, the host reported reduced isolation and
+`answers_init_with_ready_and_every_sandbox_layer` failed. The test job sets the sysctl
+to 0 before `cargo test`; the runner is discarded after the job.
+
+**End-to-end tests are not run in CI.** They need a display, and Chromium's sandbox
+needs the same user namespaces. `node tools/e2e/smoke.mjs` and
+`node tools/e2e/governor.mjs` stay a local step before committing (see `CLAUDE.md`).
 
 ## Clippy lints
 

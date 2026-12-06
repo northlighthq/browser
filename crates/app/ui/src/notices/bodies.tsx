@@ -15,6 +15,7 @@ import type { UiPluginNotice } from "../bindings/UiPluginNotice";
 import type { UiPrompt } from "../bindings/UiPrompt";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
 import type { UiSessionOffer } from "../bindings/UiSessionOffer";
+import type { UiClearNotice } from "../bindings/UiClearNotice";
 import type { UiUpdateNotice } from "../bindings/UiUpdateNotice";
 import type { UiUpdateStale } from "../bindings/UiUpdateStale";
 import type { UiWarning } from "../bindings/UiWarning";
@@ -80,7 +81,7 @@ const DIALOGS: Record<Exclude<PromptKind, "permission">, { sub: string; icon: ()
   popup: { sub: "Pop-up blocked", icon: () => <AppWindowIcon size={16} /> },
   print: { sub: "Print", icon: () => <PrinterIcon /> },
   external: { sub: "Link to another program", icon: () => <OpenIcon /> },
-  external_refused: { sub: "Link not opened", icon: () => <WarningIcon size={16} /> },
+  external_refused: { sub: "Link to another program refused", icon: () => <WarningIcon size={16} /> },
 };
 
 /** What each kind of warning is about, as its title. */
@@ -97,7 +98,6 @@ const WARNING_TITLES: Record<WarningKind, string> = {
 const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = {
   address: { title: "Address not opened", icon: () => <SearchIcon /> },
   files: { title: "File chooser", icon: () => <FileIcon /> },
-  clipboard: { title: "Clipboard", icon: () => <ClipboardIcon size={16} /> },
   downloads: { title: "Downloads", icon: () => <DownloadIcon /> },
   containers: { title: "Containers", icon: () => <BoxIcon /> },
   passwords: { title: "Saved passwords", icon: () => <KeyIcon size={16} /> },
@@ -474,5 +474,23 @@ export function UpdateStaleNotice(props: { stale: UiUpdateStale; more?: number |
         <NoticeActions more={props.more} />
       </Show>
     </NoticeCard>
+  );
+}
+
+/** "Clear" closed this window's unpinned tabs, with an Undo that reopens them while it shows. */
+export function ClearToast(props: { notice: UiClearNotice }) {
+  const text = () => (props.notice.count === 1 ? "Closed 1 tab" : `Closed ${props.notice.count} tabs`);
+  return (
+    <div class="notice-toast clear-notice" role="status" title={text()}>
+      <span class="notice-toast-text">{text()}</span>
+      <Show when={props.notice.undoable}>
+        <button class="button small" title={`Undo: ${text()}`} aria-label={`Undo: ${text()}`} onClick={() => send({ cmd: "undo_clear", notice: props.notice.id })}>
+          <span class="notice-toast-label">Undo</span>
+          <span class="notice-toast-icon">
+            <RestoreIcon size={14} />
+          </span>
+        </button>
+      </Show>
+    </div>
   );
 }
