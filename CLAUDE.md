@@ -73,6 +73,14 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       update_check.rs (when the update check runs, its setting and
                       notice), installation.rs (the AppImage's install card, the
                       installation in Settings, the restart sheet, ADR 0058);
+                      link_hints.rs, vim_mode.rs, focus_regions.rs (F6), caret.rs (F7)
+                      (keyboard navigation, docs/keyboard-navigation.md); sites.rs
+                      (Settings › Sites), sponsorblock.rs (lookups, segments, reports;
+                      ADR 0055), syncing.rs (Settings › Sync, rounds' triggers, applying
+                      synced records; ADR 0057), page_scripts.rs (plugins' content
+                      scripts' DevTools sessions, ADR 0035), plugin_omnibox.rs (plugins'
+                      address-bar keywords), devtools_ids.rs (each feature's range of
+                      DevTools message ids; a test keeps them apart);
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
                       grants, event batches to and from `plugins::hosts`, kept settings
                       and stores, notices), dispatch/plugin.rs (Linux: the plugin
@@ -102,11 +110,16 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       certificate.rs (DER facts, fingerprint; hostile input), cookies.rs
                       (names and attributes, never values), prompts.rs (words for
                       permission requests; unknown ones are denied), web_store.rs (keeps
-                      the Chrome Web Store from Chromium's installer, ADR 0059); all pure
+                      the Chrome Web Store from Chromium's installer, ADR 0059),
+                      site_data.rs and site_data/ (the sites a context keeps data for, as
+                      Settings › Sites shows them), scam.rs and its checks (lookalike.rs,
+                      confusables.rs, disguise.rs, clickfix/, flood.rs, reuse.rs; ADR
+                      0033); all pure
                       and tested except the shield's I/O and the renderer scripts
   src/passwords/      keys/ (the vault's worker thread: keyrings, unlock methods,
                       saved-login jobs; policy.rs method rules, throttle.rs, hints.rs,
-                      tpm.rs client of the TPM helper), logins/ (origin.rs exact-origin
+                      tpm.rs client of the TPM helper, sync_keyring.rs the sync key's
+                      keyring), logins/ (origin.rs exact-origin
                       rules, record.rs sealed format, store.rs files, capture.rs renderer
                       reports judged in the browser, generate.rs strong passwords,
                       queue.rs and review.rs logins saved while locked, hints.rs user-name
@@ -118,7 +131,15 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       container definitions, leftover container data), container_state.rs
                       and container_site_data/ (protected containers' sealed cookies, tabs
                       and site data; codec.js exports and imports site data), zoom.rs
-                      (zoom steps); pure, tested
+                      (zoom steps); pure, tested; saved_session/ (open tabs kept across
+                      restarts, sealed to the Passwords keyring, ADR 0048)
+  src/syncing/        the browser's side of sync (ADR 0057, docs/sync.md): records.rs
+                      what syncs out of the settings, storage.rs, folder.rs and
+                      webdav.rs the storage connections, worker.rs the `sync` thread
+                      (storage I/O and rounds; it never holds a key)
+  src/media/          SponsorBlock (ADR 0055): sponsorblock.rs segments and decisions,
+                      lookup.rs the lookup from the browser process, skipper.rs and
+                      player.js the page script, playback.rs skip, mute and offer
   src/memory/         governor.rs (which background tabs to freeze or discard),
                       locks.rs (the question about a page's locks, its answers),
                       memstat.rs (Linux), workers.rs (service workers of discarded tabs)
@@ -127,11 +148,13 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       history, memory only), bookmarks.rs, error_page.rs (error and new
                       tab pages), downloads.rs, printing.rs (paper and file name of
                       print jobs, which are saved as PDFs), uploads.rs (the upload
-                      menu's rules: accept lists, recent downloads, links; pure, tested)
+                      menu's rules: accept lists, recent downloads, links; pure, tested),
+                      keyword.rs (plugins' address-bar keywords)
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
                       layers, gestures, the escape chord), menus.rs (context menus of
                       every surface, `when` predicates), menu_actions.rs (menu actions
-                      by stable id)
+                      by stable id), hints.rs and hints_page.js (link hints), vim.rs (Vim
+                      mode's keys), regions.rs (the regions F6 moves between)
   src/ui/             commands.rs (browser commands from the UI and the events each
                       emits), surface.rs (menu and card placement), corners.rs (rounded
                       page corners), icon.rs (window icon), manifests.rs (the catalogs
@@ -158,11 +181,12 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       `applyLook` sets), interact.ts (drag and drop, drop targets with
                       dwell), gestures.ts (sidebar gestures), address.ts, childdoc.ts
                       (opens the top bar, surface and dock popups), clipboard.ts,
-                      editinline.ts, focus.ts, highlight.ts
+                      editinline.ts, focus.ts, highlight.ts, hints.ts (link hints in the
+                      UI page), regions.ts (its F6 regions)
   ui/src/components/  icons.tsx, enginelogos.tsx (the engines' favicons in assets/)
   ui/src/sidebar/     sidebar.tsx and footer.tsx, findbar.tsx, spaces.tsx (workspaces),
                       tablist/ (state: shown tabs, selection, drops; rows, pinned tiles,
-                      the new tab row, glides)
+                      the new tab row, glides; keys.ts the list's keyboard)
   ui/src/omnibox/     address bar, its controls and suggestions (dropdown.tsx draws them
                       on the surface)
   ui/src/sheets/      sheets rising in the sidebar: downloads, workspaces, prompts
@@ -188,7 +212,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       plugins.tsx (one category per plugin and the browser's area),
                       onboarding.tsx (the first-run flow, drawn in the settings' place
                       from their own items on a new profile)
-                      import.tsx (the "Import" category: profiles, review, results)
+                      import.tsx (the "Import" category: profiles, review, results),
+                      sites.tsx, sponsorblock.tsx, sync.tsx (their categories)
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;
@@ -243,11 +268,16 @@ crates/devkit/        plugin authors' CLI (`new`, `build`, `check`, `key new|sho
                       templates/ for `new`; MIT OR Apache-2.0
 crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, contrast and
                       hue rules, layering into a resolved look, the built-in themes
-                      (`themes/*.json`) and accent swatches; layouts (ADR 0031,
+                      (`themes/*.json`, contrast.json High contrast) and accent swatches;
+                      layouts (ADR 0031,
                       `src/layout.rs`): the tree, its checks in every combination of the
                       settings it reads, the arrangement the window's views draw, and the
                       browser's own layout (`layouts/default.json`); pure: no I/O, no CEF;
                       MIT OR Apache-2.0
+crates/sync/          end-to-end encrypted sync (ADR 0057): the files' format, how
+                      devices' changes merge, what a device remembers between rounds;
+                      pure, tested
+crates/winmain/       the Windows entry point of the browser
 crates/import/        reading other browsers' profiles for the importer (ADR 0046):
                       detection, lock checks, Chromium (os_crypt v10/v11 with the keyring
                       through libsecret, logins, cookies, SNSS sessions, bookmarks,
@@ -300,6 +330,9 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/hosts/          Linux: the `plugin-io` thread carrying the supervisor's actions out
                       (sockets, stderr, process descriptors); launch.rs starts a host
                       with `clone3` inside its cgroup
+  src/scripts.rs, netrules.rs
+                      content scripts' checks and source, declarative request rules
+                      (ADR 0035; pure, tested)
   src/unpacked.rs     Linux: reads a plugin directory (`--load-plugin`) with the
                       package's rules
   src/consent/        the install card's content, hold-to-confirm decisions, optional
@@ -336,6 +369,9 @@ tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: th
                       GObject bindings) on the private bus
   fixtures/widget-plugin/  a second plugin every launch loads: one logic widget in
                       hand-written JavaScript (checks/widgets.mjs places it)
+tools/e2e/wayland-drag.mjs  drags a tab out of the window on a headless mutter (or
+                      Hyprland nested in it) with real pointer input; lib/wayland-pointer.py
+                      sends that input through mutter's RemoteDesktop interface
 patches/cef/          patches to CEF for the browser's libcef (ADR 0037) and the CEF
                       commit they apply to (`cef-commit`)
 ci/libcef/            scheduled patched-libcef builds on the build node: Jenkins
@@ -383,6 +419,7 @@ BROWSER_E2E_LIST=1 node tools/e2e/smoke.mjs   # the names of the checks, in run 
 BROWSER_E2E_REQUIRE_PATCHED=1 node tools/e2e/smoke.mjs   # release runs: a check that needs a libcef patch fails instead of skipping
 BROWSER_E2E_PORTAL=1 node tools/e2e/smoke.mjs # fail, not skip, without dbus-daemon or python-gobject
 node tools/e2e/governor.mjs                   # freeze/discard end-to-end test (~1 minute)
+node tools/e2e/wayland-drag.mjs [--hyprland]  # tab drag-out on Wayland (needs mutter, python-gobject)
 node tools/privacy/idle-check.mjs             # no request the user did not cause (~3 min; strace)
 node tools/bench/memory.mjs --tabset tools/bench/tabsets/mixed-20.txt --label <name> [-- <switches>]
 node tools/bench/run.mjs --suite speedometer --browser release,chromium --runs 5 --name <name>
@@ -1015,6 +1052,18 @@ let a human decide (for example a separate `style:` commit).
   and the surface down by the title bar's height.
 - **Wayland:** embedding a CEF browser as a child of a foreign native window is unsupported
   on Wayland; keep CEF-created top-level windows.
+- **Wayland drag coordinates (CEF 158):** `screenX` and `screenY` are 0 and a window's
+  origin reads as 0,0; `dragend` comes in the coordinates of whichever of our windows
+  last had the pointer. mutter clamps that point inside the window, so dragging a tab
+  out does nothing there; Hyprland does not, and tear-off works. `work_area_near`
+  (`windows.rs`) therefore gets a window-local point on Wayland
+  (`tools/e2e/wayland-drag.mjs` reproduces both).
+- **`Observers can only be added once!` with private tabs:** a stock libcef logs it
+  when a window holds a private tab beside ordinary ones: `CefWidgetImpl` observes the
+  `ThemeService` of each profile, and an off-the-record profile shares its original's.
+  It is CEF's, not ours; `patches/cef/theme-observer-once.patch` fixes it (ADR 0037),
+  and a non-official build such as the patched libcef aborts on it instead. The check
+  that the line never appears (`windows.mjs`) therefore runs before any private tab.
 - **Overlay views are hit-tested on every pointer motion:** for each motion event,
   Chromium walks the window's view tree once per overlay (`add_overlay_view`) to find
   the target, and on Wayland every motion event is dispatched (X11 coalesces them).
