@@ -13,6 +13,7 @@ chord: string,
  */
 on: boolean, 
 /**
- * Why it cannot be turned on: its chord is reserved, unreadable, or taken.
+ * Why it cannot be turned on (its chord is reserved, unreadable or taken), or why
+ * it does nothing while on (a binding made later has its chord).
  */
 problem: string | null, };

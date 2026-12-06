@@ -106,16 +106,28 @@ fn shown(s: &Shell, plugin: &str, hotkeys: &[plugin_hosts::Hotkey]) -> Vec<UiPlu
                 .iter()
                 .any(|k| k.owner == plugin && k.command == h.command && k.confirmed);
             let problem = match &h.chord {
-                Err(e) => Some(e.clone()),
+                Err(e) => Some(format!("cannot be turned on: {e}")),
+                Ok(chord) if bound => {
+                    // A binding the user made later wins over a confirmed plugin's.
+                    let runs_it = matches!(
+                        s.keymap.lookup(*chord),
+                        Some(crate::input::keymap::Target::Plugin { owner, command })
+                            if owner == plugin && command == h.command
+                    );
+                    (!runs_it).then(|| {
+                        format!("does nothing: {chord} runs another shortcut of the browser's")
+                    })
+                }
                 Ok(chord) => crate::input::keymap::plugin_may_bind(*chord)
                     .err()
                     .or_else(|| {
                         let mut probe = s.keymap.clone();
-                        (!bound)
-                            .then(|| probe.confirm(plugin, &h.command).err())
-                            .flatten()
+                        probe
+                            .confirm(plugin, &h.command)
+                            .err()
                             .map(|e| e.to_string())
-                    }),
+                    })
+                    .map(|why| format!("cannot be turned on: {why}")),
             };
             UiPluginHotkey {
                 command: h.command.clone(),

@@ -640,7 +640,7 @@ async function pressFixtureShortcut(page) {
 export const pluginShortcutRunsOnlyOnceTurnedOn = check("a plugin's suggested shortcut binds nothing until turned on, then runs its command, never from private tabs", async () => {
   const hotkey = async () => (await uiState()).plugins.find((p) => p.id === capabilitiesPluginId)?.hotkeys?.[0];
   const shown = await hotkey();
-  if (!shown || shown.command !== "suggestion" || shown.title !== "Fixture suggestion" || shown.on || shown.problem !== null) {
+  if (!shown || shown.command !== "suggestion" || shown.title !== "Fixture suggestion" || shown.chord !== "Ctrl+Alt+Shift+J" || shown.on || shown.problem !== null) {
     throw new Error(`the settings show ${JSON.stringify(shown)}`);
   }
   const quiet = async (page, why) => {
@@ -665,6 +665,14 @@ export const pluginShortcutRunsOnlyOnceTurnedOn = check("a plugin's suggested sh
       } finally {
         await closePage(priv);
       }
+      // A binding the user makes later wins, and the plugin's settings say so.
+      await ok({ cmd: "bind_shortcut", action: "reload", chord: "Ctrl+Alt+Shift+J", replace: false });
+      try {
+        await waitFor("shown as doing nothing", async () => (await hotkey())?.problem?.startsWith("does nothing:"));
+      } finally {
+        await ok({ cmd: "reset_shortcuts", action: "reload" });
+      }
+      await waitFor("running again", async () => (await hotkey())?.problem === null);
     } finally {
       await ok({ cmd: "plugin_hotkey", plugin: capabilitiesPluginId, command: "suggestion", on: false });
     }

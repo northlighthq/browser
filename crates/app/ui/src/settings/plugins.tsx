@@ -227,7 +227,7 @@ function BrowserArea(props: { id: string }) {
                     <span class="setting-label">{hotkey.title}</span>
                     <span class="setting-note">
                       <kbd>{hotkey.chord}</kbd>
-                      {hotkey.problem && !hotkey.on ? ` · cannot be turned on: ${hotkey.problem}` : ""}
+                      {hotkey.problem ? ` · ${hotkey.problem}` : ""}
                     </span>
                   </span>
                   <input

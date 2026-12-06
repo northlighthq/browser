@@ -48,7 +48,8 @@ pub(super) struct UiPluginHotkey {
     pub(super) chord: String,
     /// The user turned it on and it is bound.
     pub(super) on: bool,
-    /// Why it cannot be turned on: its chord is reserved, unreadable, or taken.
+    /// Why it cannot be turned on (its chord is reserved, unreadable or taken), or why
+    /// it does nothing while on (a binding made later has its chord).
     pub(super) problem: Option<String>,
 }
 
