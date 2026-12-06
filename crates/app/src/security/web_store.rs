@@ -48,17 +48,6 @@ pub const INSTALL_BINDINGS: [&str; 2] = [
 /// What the notice says on the store's pages.
 pub const NOTICE: &str = "Chrome extensions cannot be installed in this browser, so the Chrome Web Store's install buttons are turned off. The browser runs plugins instead (Settings, Plugins); extension authors can port theirs with the porting guide, docs/plugins/porting-chrome-extensions.md.";
 
-/// The notice to show on a page of the store, given the one shown now: [`NOTICE`] after
-/// a notice that is still there (a warning at start must not be lost), and nothing new
-/// when it already says it (the store loaded again).
-pub fn notice_after(shown: Option<&str>) -> String {
-    match shown {
-        Some(shown) if shown.contains(NOTICE) => shown.to_string(),
-        Some(shown) if !shown.is_empty() => format!("{shown} {NOTICE}"),
-        _ => NOTICE.to_string(),
-    }
-}
-
 /// Whether `url` is a page of the store: its origin is exactly [`STORE_ORIGIN`]. Scheme
 /// and host compare without case; another port, user information or a longer host
 /// (`chromewebstore.google.com.example`) is another origin.
@@ -171,18 +160,6 @@ mod tests {
         ] {
             assert!(!is_store(url), "{url}");
         }
-    }
-
-    #[test]
-    fn the_notice_follows_one_still_shown_and_is_not_repeated() {
-        assert_eq!(notice_after(None), NOTICE);
-        assert_eq!(notice_after(Some("")), NOTICE);
-        let after_start = notice_after(Some("This libcef lets pages lock the keyboard."));
-        assert_eq!(
-            after_start,
-            format!("This libcef lets pages lock the keyboard. {NOTICE}")
-        );
-        assert_eq!(notice_after(Some(&after_start)), after_start);
     }
 
     #[test]

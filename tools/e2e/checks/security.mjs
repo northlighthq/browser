@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { copy, marker } from "../lib/clipboard.mjs";
 import { origin, clickfixInstall, clickfixHidden, secure, certProblem } from "../lib/fixtures.mjs";
-import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle, stderr } from "../lib/harness.mjs";
+import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle, stderr, noticeMatching } from "../lib/harness.mjs";
 import { fixturePage, click, centerOf } from "../lib/input.mjs";
 import { clickWarning, clipboardText } from "./passwords.mjs";
 
@@ -79,9 +79,14 @@ export const webStoreCannotInstall = check("the Chrome Web Store gets no install
       throw new Error(`the store's ${where} can reach the installer: ${JSON.stringify(kinds)}`);
     }
   }
-  const notice = await waitFor("the notice", async () => (await uiState()).notice);
-  if (!notice.includes("Chrome extensions cannot be installed")) throw new Error(`notice: ${notice}`);
-  await command({ cmd: "dismiss_notice" });
+  // A message next to the page it explains, not in the tray.
+  const notice = await waitFor("the notice", () => noticeMatching("Chrome extensions cannot be installed"));
+  try {
+    const placed = (await uiState()).noticeOrder.find((s) => s.kind === "notice" && s.id === notice.id)?.placement;
+    if (notice.topic !== "extensions" || placed !== "page") throw new Error(`the notice is ${notice.topic} in ${placed}`);
+  } finally {
+    await command({ cmd: "dismiss_notice", id: notice.id });
+  }
   await command({ cmd: "navigate", input: `${origin}/one.html` });
   await waitFor("title One", async () => (await activeTitle()) === "Fixture One");
 });
@@ -140,7 +145,7 @@ export const pageCommandsLeaveClipboard = check("a disguised command a page copi
       if (warning.kind !== "clipboard_command" || warning.site !== "127.0.0.1" || warning.text !== expected) {
         throw new Error(`warning: ${JSON.stringify(warning)}`);
       }
-      const shown = await waitFor("the command in the sheet", () => ui.eval(`document.querySelector(".sheet.warning code")?.textContent ?? null`));
+      const shown = await waitFor("the command in the warning", () => ui.eval(`document.querySelector(".notice.warning code")?.textContent ?? null`));
       if (button === "#bad" && shown !== clickfixHidden) throw new Error(`shown: ${JSON.stringify(shown)}`);
       // After the second removal.
       await sleep(800);

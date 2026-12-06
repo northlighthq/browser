@@ -181,7 +181,30 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             with_shell(|s| s.filters = self.status.clone());
+            // The worker may have taken the scriptlet index away (the code was refused).
+            send_scriptlet_gate();
             push_state();
         }
     }
+}
+
+/// The scriptlet gate last sent to the renderers.
+static SENT_SCRIPTLET_GATE: AtomicU32 = AtomicU32::new(0);
+
+/// Sends the scriptlet gate to the renderers of every tab and pop-up if it changed since
+/// it was last sent, so none of them keeps using an index the change made stale (see
+/// `shield::inject`). Call after anything that may raise it.
+pub(super) fn send_scriptlet_gate() {
+    let gate = shield::scriptlet_gate();
+    if SENT_SCRIPTLET_GATE.swap(gate, Ordering::AcqRel) == gate {
+        return;
+    }
+    let mut browsers: Vec<Browser> = with_shell(|s| {
+        s.entries
+            .values()
+            .filter_map(|e| e.browser.clone())
+            .collect()
+    });
+    browsers.extend(popup_browsers());
+    inject::send_gate(&browsers, gate);
 }

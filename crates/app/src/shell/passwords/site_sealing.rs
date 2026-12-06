@@ -490,7 +490,7 @@ fn export_parsed(id: ContainerId, generation: u32, outcome: Parsed) {
             } else if dropped > 0 {
                 with_shell(|s| {
                     let name = container_name(s, id);
-                    s.notice = Some(format!(
+                    s.notices.push(Level::Error, Topic::Containers, format!(
                         "The site data of {dropped} sites of {name} was not saved: a container keeps the site data of at most {} sites.",
                         site::MAX_ORIGINS
                     ));
@@ -521,7 +521,7 @@ pub(in crate::shell) fn site_not_saved(id: ContainerId, why: &str) {
     eprintln!("error: the site data of container {id} was not saved: {why}");
     with_shell(|s| {
         let name = container_name(s, id);
-        s.notice = Some(format!(
+        s.notices.push(Level::Error, Topic::Containers, format!(
             "The cookies and tabs of {name} were saved, but not its site data: {why}. The site data saved before, if any, comes back when it is unlocked."
         ));
     });
@@ -647,7 +647,7 @@ pub(super) fn restore_failed(id: ContainerId, why: &str) {
     }
     let waiting = with_shell(|s| {
         let name = container_name(s, id);
-        s.notice = Some(format!(
+        s.notices.push(Level::Error, Topic::Containers, format!(
             "The site data of {name} could not be restored ({why}). Its tabs open without it; the saved site data is kept as it is and tried again at the next unlock."
         ));
         let sealed = s.passwords.sealed.get_mut(&id)?;

@@ -528,7 +528,10 @@ pub(super) fn choose_row(w: WindowId, token: u32, row: usize) -> Result<(), Stri
 /// the window says why, since the dropdown no longer can. Returns `reason` for the log.
 pub(super) fn dropdown_failed(reason: impl Into<String>) -> String {
     let reason = reason.into();
-    with_shell(|s| s.notice = Some(capitalized(&reason)));
+    with_shell(|s| {
+        s.notices
+            .push(Level::Error, Topic::Passwords, capitalized(&reason))
+    });
     push_state();
     reason
 }

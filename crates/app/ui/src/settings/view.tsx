@@ -10,7 +10,7 @@ import { BackIcon, SearchIcon } from "../components/icons";
 import { PluginSheets } from "../plugins/card";
 import { PasswordSheetSlot } from "../sheets/passwords";
 import { Item, noteOf } from "./items";
-import { registry, type SettingsCategory, type SettingsSection } from "./registry";
+import { registry, type SettingItem, type SettingsCategory, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
 import { onPerform } from "../overlays/menu/actions";
 
@@ -24,18 +24,32 @@ onPerform("containers.manage", () => {
   setSelected("containers");
 });
 
-/** Categories with something to show, filtered by the search field. */
+/**
+ * The words the search finds `item` by: its label, note and keywords, a choice's options
+ * and their notes, and its section's title and small print.
+ */
+function searchText(category: SettingsCategory, section: SettingsSection, item: SettingItem): string {
+  const options = item.kind === "choice" ? item.options.map((o) => `${o.label} ${o.note ?? ""}`).join(" ") : "";
+  return [category.title, section.title, section.footer, item.label, noteOf(item), item.keywords, options]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+/**
+ * Categories with something to show, filtered by the search field: an item is shown
+ * when every word typed is found in its words (in any order), and a section's small
+ * print when one of its items is.
+ */
 const visible = createRoot(() =>
   createMemo(() => {
-    const q = query().trim().toLowerCase();
+    const words = query().trim().toLowerCase().split(/\s+/).filter(Boolean);
     return registry()
       .map((c) => {
         const sections = c.sections()
           .map((s) => ({
             ...s,
-            items: q
-              ? s.items.filter((i) => `${c.title} ${s.title ?? ""} ${i.label} ${noteOf(i) ?? ""}`.toLowerCase().includes(q))
-              : s.items,
+            items: words.length ? s.items.filter((i) => words.every((w) => searchText(c, s, i).includes(w))) : s.items,
           }))
           .filter((s) => s.items.length > 0);
         return { category: c, sections };
@@ -83,6 +97,9 @@ function Page(props: { category: SettingsCategory; sections: SettingsSection[] }
                 )}
               </For>
             </div>
+            <Show when={section.footer}>
+              <p class="settings-footer">{section.footer}</p>
+            </Show>
           </section>
         )}
       </For>
@@ -154,7 +171,7 @@ export function SettingsView() {
         </label>
         <div class="list settings-categories" ref={list} role="tablist" aria-label="Setting categories">
           <span ref={highlight} class="highlight" aria-hidden="true" />
-          <For each={visible()} fallback={<div class="empty">No setting matches</div>}>
+          <For each={visible()} fallback={<div class="empty">No setting matches “{query().trim()}”</div>}>
             {(entry) => (
               <button
                 class="row settings-category"

@@ -24,6 +24,9 @@ ring.workspace = true
 # Resource texts handed to the ad blocking engine (`shield::scriptlets`), which takes them
 # in base64; already built into the browser through `adblock` and `ureq`.
 base64.workspace = true
+# Compresses the scriptlet index that every tab's browser carries in `extra_info`
+# (`shield::scriptlets::index`): one copy per tab in the browser process.
+miniz_oxide.workspace = true
 # Encrypted keyrings for saved passwords and protected containers. It links no C
 # library; TPM commands run in the separate `sealer` process.
 vault = { path = "../vault" }

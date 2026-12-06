@@ -126,8 +126,11 @@ request-observing blockers would not work at all.
    address covers `about:blank` frames the store adds (checked end to end) and windows
    it opens, which inherit its origin; other pages are left unchanged. A script that fails is reported on stderr.
 4. **The store's pages say so.** Each load of a page of `https://chromewebstore.google.com`
-   shows the browser's notice: Chrome extensions cannot be installed, the install buttons
-   are turned off, and the browser runs plugins instead (Settings, Plugins).
+   queues a browser message next to the page (topic "Chrome extensions", placed under
+   the address bar like other messages about the page): Chrome extensions cannot be
+   installed, the install buttons are turned off, the browser runs plugins instead
+   (Settings, Plugins), and authors can port with the porting guide. The queue keeps
+   one such message while it waits.
 
 ## Consequences
 

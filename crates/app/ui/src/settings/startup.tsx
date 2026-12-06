@@ -1,12 +1,12 @@
-// Startup: whether the open tabs are kept between runs (sealed to the saved passwords'
-// keyring), the tabs earlier runs left, and how the last run ended.
+// Startup, a section of General (general.tsx): whether the open tabs are kept between
+// runs (sealed to the saved passwords' keyring), the tabs earlier runs left, and how the
+// last run ended.
 
 import { Show } from "solid-js";
 import { send } from "../app/bridge";
-import { ReloadIcon } from "../components/icons";
 import { ui } from "../app/store";
 import type { RestoreMode } from "../bindings/RestoreMode";
-import { registerCategory } from "./registry";
+import type { SettingsSection } from "./registry";
 
 /** Whether the tabs are kept now, or why they are not. */
 function SessionStatus() {
@@ -63,31 +63,42 @@ function WaitingTabs() {
   );
 }
 
-registerCategory({
-  id: "startup",
+/** Which tabs come back when the browser starts. */
+export const startupSection = (): SettingsSection => ({
   title: "Startup",
-  description: "Which tabs come back when the browser starts.",
-  icon: ReloadIcon,
-  order: 15,
-  sections: () => [
+  items: [
     {
-      items: [
+      kind: "choice",
+      id: "restore-session",
+      label: "Restore tabs",
+      note: "Which tabs come back when the browser starts",
+      layout: "list",
+      options: [
+        { value: "every_start", label: "At every start", note: "The tabs open when the browser closed are offered again" },
+        { value: "after_crash", label: "After a crash only", note: "Kept only until the browser closes properly" },
         {
-          kind: "choice",
-          id: "restore-session",
-          label: "Restore tabs",
-          layout: "list",
-          options: [
-            { value: "every_start", label: "At every start", note: "The tabs open when the browser closed are offered again" },
-            { value: "after_crash", label: "After a crash only", note: "Kept only until the browser closes properly" },
-            { value: "never", label: "Never", note: "Nothing is kept, and what was kept is removed" },
-          ],
-          value: () => ui.sessionRestore.mode,
-          set: (mode) => send({ cmd: "set_restore_mode", mode: mode as RestoreMode }),
+          value: "never",
+          label: "Never",
+          note: "Nothing is kept, and what was kept is removed",
+          confirm: "Stop keeping tabs? The tabs kept from earlier runs are removed now.",
         },
-        { kind: "custom", id: "session-status", label: "Open tabs", render: () => <SessionStatus /> },
-        { kind: "custom", id: "waiting-tabs", label: "Tabs from last time", render: () => <WaitingTabs /> },
       ],
+      value: () => ui.sessionRestore.mode,
+      set: (mode) => send({ cmd: "set_restore_mode", mode: mode as RestoreMode }),
+    },
+    {
+      kind: "custom",
+      id: "session-status",
+      label: "Open tabs",
+      keywords: "kept encrypted keyring session",
+      render: () => <SessionStatus />,
+    },
+    {
+      kind: "custom",
+      id: "waiting-tabs",
+      label: "Tabs from last time",
+      keywords: "restore discard session",
+      render: () => <WaitingTabs />,
     },
   ],
 });
