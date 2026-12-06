@@ -188,7 +188,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     const opened = await s.eval(`showOpenFilePicker().then(async ([handle]) => {
       const file = await handle.getFile();
       return file.name + "=" + await file.text();
-    }, (e) => "error " + e.name)`, true);
+    }, (e) => "error " + e.name + " (" + e.message + ")")`, true);
     if (opened !== "picked file ü.txt=picked content") throw new Error(`showOpenFilePicker ended with ${opened}`);
 
     // Saving: the suggested name reaches the portal, the page writes where it answered.
@@ -198,7 +198,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
       await writable.write("saved content");
       await writable.close();
       return handle.name;
-    }, (e) => "error " + e.name)`, true);
+    }, (e) => "error " + e.name + " (" + e.message + ")")`, true);
     if (name !== "saved.txt") throw new Error(`showSaveFilePicker ended with ${name}`);
     if (readFileSync(saved, "utf8") !== "saved content") throw new Error("the page's file was not written where the portal said");
     const save = lastRequest();
@@ -384,7 +384,7 @@ export const pickedBeforeExit = check("a file picked just before exit reaches th
     writeFileSync(picked, "picked content");
     answerWith(answers, { response: 0, uris: [`file://${picked.split("/").map(encodeURIComponent).join("/")}`] });
     const opened = await s.eval(`showOpenFilePicker().then(async ([handle]) => (await handle.getFile()).text(),
-      (e) => "error " + e.name)`, true);
+      (e) => "error " + e.name + " (" + e.message + ")")`, true);
     if (opened !== "picked content") throw new Error(`showOpenFilePicker ended with ${opened}`);
   } finally {
     fake.stop();
