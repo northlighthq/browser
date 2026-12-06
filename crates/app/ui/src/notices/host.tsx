@@ -50,7 +50,7 @@ const slotsIn = (placement: NoticeSlot["placement"]) => ui.noticeOrder.filter((s
 
 /** A page or tray notice is waiting (the compact sidebar peeks while one is). */
 export const noticeWaiting = () =>
-  ui.noticeOrder.length > 0 || (sheetCard() !== null && !ui.settingsOpen);
+  ui.noticeOrder.some((slot) => slot.placement !== "toast") || (sheetCard() !== null && !ui.settingsOpen);
 
 /** The card for `slot`, or nothing when what it names is gone. */
 function Body(props: { slot: NoticeSlot; more?: number | undefined }) {

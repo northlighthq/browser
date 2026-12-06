@@ -357,8 +357,22 @@ body.compact .notice-toast {
   padding: 4px;
 }
 
-body.compact .notice-toast-text {
+body.compact .notice-toast-text,
+body.compact .notice-toast-label {
   display: none;
+}
+
+/* Undo's symbol, in place of its word where only the button has room. */
+.notice-toast-icon {
+  display: none;
+}
+
+body.compact .notice-toast-icon {
+  display: flex;
+}
+
+body.compact .notice-toast .button {
+  padding: 0 6px;
 }
 
 /* A password card in the page's place: the card's own body, at the sidebar's width. */

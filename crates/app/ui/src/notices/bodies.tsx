@@ -484,8 +484,11 @@ export function ClearToast(props: { notice: UiClearNotice }) {
     <div class="notice-toast clear-notice" role="status" title={text()}>
       <span class="notice-toast-text">{text()}</span>
       <Show when={props.notice.undoable}>
-        <button class="button small" aria-label={`Undo: ${text()}`} onClick={() => send({ cmd: "undo_clear", notice: props.notice.id })}>
-          Undo
+        <button class="button small" title={`Undo: ${text()}`} aria-label={`Undo: ${text()}`} onClick={() => send({ cmd: "undo_clear", notice: props.notice.id })}>
+          <span class="notice-toast-label">Undo</span>
+          <span class="notice-toast-icon">
+            <RestoreIcon size={14} />
+          </span>
         </button>
       </Show>
     </div>
