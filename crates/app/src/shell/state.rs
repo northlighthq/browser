@@ -873,6 +873,9 @@ pub(super) fn browser_closed() {
         for callback in choosers.into_values() {
             callback.cancel();
         }
+        // Their helpers end too, which closes the choosers on the desktop.
+        #[cfg(target_os = "linux")]
+        crate::system::portal::withdraw_all();
         quit_message_loop();
     }
 }

@@ -11,9 +11,16 @@ file the request is answered as cancelled (response 1).
 The Response signal is sent before the method's reply, as a real portal may do when
 the user answers quickly: the browser must already be waiting for it. Prints "ready"
 once it owns the name.
+
+Like xdg-desktop-portal (1.22 identifies the caller's app from the sender's process and
+opens /proc/<pid>/root to do so), a request is refused with AccessDenied when the
+calling process's /proc/<pid>/root cannot be opened: a non-dumpable caller, whose /proc
+files belong to root, never gets a chooser. Such a request is printed as JSON with
+"refused" in place of the title and options.
 """
 
 import json
+import os
 import sys
 
 from gi.repository import Gio, GLib
@@ -68,8 +75,34 @@ def main():
     )
     info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
 
+    def caller_refused(conn, sender):
+        """Why the real portal would refuse the request of `sender`, or None."""
+        reply = conn.call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetConnectionUnixProcessID",
+            GLib.Variant("(s)", (sender,)),
+            GLib.VariantType.new("(u)"),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+        )
+        (pid,) = reply.unpack()
+        try:
+            fd = os.open(f"/proc/{pid}/root", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        except OSError:
+            return f"Portal operation not allowed: Unable to open /proc/{pid}/root"
+        os.close(fd)
+        return None
+
     def on_call(conn, sender, path, interface, method, params, invocation):
         _parent, title, options = params.unpack()
+        refused = caller_refused(conn, sender)
+        if refused:
+            print(json.dumps({"method": method, "refused": refused}), flush=True)
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", refused)
+            return
         print(json.dumps({"method": method, "title": title, "options": plain(options)}), flush=True)
         token = options.get("handle_token", "t")
         handle = f"{PATH}/request/{sender[1:].replace('.', '_')}/{token}"

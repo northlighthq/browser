@@ -183,6 +183,19 @@ as the user can make one, as often as it likes.
 | A program that can start the browser (resident infostealer, or any program of the user) | With "Ask before opening" (the default): up to the user's number of questions a minute (10 by default, at most 10 waiting), each naming a site; a page opened only if the user chooses Open. With "Open": up to that many tabs a minute, in the default session, activated, marked "Opened by another program" and kept in the collapsed group "From other apps". The window brought forward. Its question shown in front of the tray, ahead of the browser's messages about its own protection, which wait behind it ("1 more") until the questions are answered: by asking up to 10 times a minute it can keep those messages out of sight for as long as the user leaves the questions unanswered (accepted: a question the user is waiting for would otherwise always be hidden by this build's standing protection message). | Any change to the running browser's switches, profile, sessions or windows; a non-web page (`javascript:`, `data:`, `file:`, internal pages, view-source); an address with a user name or password; a container's or private session's cookies; a tab that looks like one the user opened; more tabs or questions than the rate allows (`docs/security/claims.md`, "Links from other programs"). |
 | A program that can write the profile | The setting itself, like any profile setting: it can switch it to "Open" or raise the rate to 60 a minute. | Past the rate's ceiling, or unmarked tabs. |
 
+## File choosers
+
+Source: `docs/adr/0064-file-chooser-helper-process.md`. The browser process is
+non-dumpable, which the desktop portal refuses as a caller, so each file chooser request
+is asked by a helper process of the browser's executable that is dumpable on purpose,
+for as long as its chooser is open. It holds the chooser's request (the dialog title
+and accepted types a page asked for) and the portal's answer, never a secret or a path
+of the profile, and inherits no descriptor but its standard streams.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| Resident as the user, while a chooser is open | Through `ptrace` or `/proc/<pid>/mem` on the helper: the request, and the power to make the helper report files the user did not choose, so that the page receives them. It could read those files itself and can drive the browser's interface anyway (above). | The browser process's memory. A path the browser's checks refuse (not `file://`, `.` or `..` segments, an encoded `/`, NUL, not UTF-8, several files where one was asked for), an unchecked message or a message over 4 MiB (`docs/security/claims.md`, "File choosers"). |
+
 ## Not covered
 
 - Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,

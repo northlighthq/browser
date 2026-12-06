@@ -1253,6 +1253,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- File choosers work on desktops whose portal checks which program asks
+  (such as xdg-desktop-portal 1.22); before, every chooser failed with "Portal
+  operation not allowed: Unable to open /proc/<pid>/root" and nothing was chosen. The
+  browser's memory stays closed to other programs: each chooser is asked by a small
+  helper process of the browser, which ends when the chooser closes or the browser
+  quits.
 - "Choose a file…" in the settings (importing a backup, installing a plugin) opens the
   system's file chooser; before, nothing happened.
 - "Choose a folder…" in Settings, Sync opens the system's folder chooser; before, it

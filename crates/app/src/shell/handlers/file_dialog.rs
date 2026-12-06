@@ -48,7 +48,11 @@ fn ask_portal(id: u32, request: portal::Request) -> Result<(), String> {
     std::thread::Builder::new()
         .name("file-chooser".into())
         .spawn(move || {
-            let mut task = FileChosenTask::new(id, portal::choose(&request));
+            // Withdrawn at shutdown: the page is gone and its callback was cancelled.
+            let Some(outcome) = portal::choose(&request) else {
+                return;
+            };
+            let mut task = FileChosenTask::new(id, outcome);
             if post_task(ThreadId::UI, Some(&mut task)) != 1 {
                 eprintln!("error: cannot post the file chooser's answer to the UI thread");
             }

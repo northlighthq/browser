@@ -40,6 +40,20 @@ pub fn configure_heap() {
     system::heap::configure();
 }
 
+/// Whether the command line `raw_args` starts the file chooser's helper process
+/// instead of the browser (`system::portal`, ADR 0064).
+#[cfg(target_os = "linux")]
+pub fn is_portal_helper(raw_args: &[String]) -> bool {
+    system::portal::is_helper(raw_args)
+}
+
+/// Runs the file chooser's helper process: one portal request from stdin, its answer
+/// on stdout. Returns the process exit status.
+#[cfg(target_os = "linux")]
+pub fn run_portal_helper() -> u8 {
+    system::portal::helper::run()
+}
+
 /// Runs a CEF subprocess to completion, or the browser process until its last window
 /// closes.
 ///

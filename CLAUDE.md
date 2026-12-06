@@ -101,8 +101,12 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       contents.rs (what a patched libcef adds: discarding a page in
                       place, whether it sounds; looked up at run time; ADR 0037),
                       heap.rs (glibc malloc tuning), tuning.rs (Chromium switches),
-                      portal.rs (file choosers through the XDG desktop portal over
-                      D-Bus, `zbus`; the portal's answer checked; Linux, ADR 0041)
+                      portal/ (file choosers through the XDG desktop portal, Linux,
+                      ADR 0041: mod.rs the browser's side, which starts a helper
+                      process per request and checks its answer; helper.rs the
+                      helper, the browser's executable run with
+                      `--portal-file-chooser`, which asks over D-Bus with `zbus`;
+                      wire.rs their messages; ADR 0064)
   src/security/       guard.rs (startup hardening: switch and environment checks),
                       privacy.rs (privacy defaults: switches, features and per-context
                       Chromium preferences; tracking-parameter removal; applied by
@@ -825,7 +829,9 @@ let a human decide (for example a separate `style:` commit).
   with `--type=`. The preflight and checks for the browser process must not run in
   subprocesses, and anything placed before `execute_process` runs in every process.
   `execute_process` returns `>= 0` in subprocesses (exit with that code) and `-1` in the
-  browser process.
+  browser process. One more process runs the same executable without CEF: the file
+  chooser's helper, started by the browser with exactly `--portal-file-chooser` and
+  dispatched in `main` before anything else (`system/portal`).
 - **API version:** `main` calls `api_hash(sys::CEF_API_VERSION_LAST, 0)` before
   `execute_process` to declare the API version the bindings were built for. Keep that order.
 - **Shutdown:** the message loop quits when the open-browser count reaches zero
@@ -1040,6 +1046,13 @@ let a human decide (for example a separate `style:` commit).
   `uid_map`; set at startup it made Chromium abort with the SUID-sandbox error. It is
   set in `on_context_initialized`, after the zygotes exist. Debuggers, `perf` and the
   memory benchmark need `--allow-ptrace` (throwaway profiles only).
+  A non-dumpable process's `/proc/<pid>` files belong to root, and services that
+  identify a D-Bus caller through them refuse it: xdg-desktop-portal 1.22 opens
+  `/proc/<pid>/root` of the sender and answers `AccessDenied` ("Unable to open
+  /proc/<pid>/root"). Never call a portal from the browser process, and never toggle
+  dumpable around a call: a freshly exec'd helper is dumpable and asks instead
+  (`system/portal/helper.rs`, ADR 0064). The end-to-end test's fake portal refuses such
+  callers too.
 - **Benchmark shutdown noise:** stopping the benchmark's systemd scope kills the zygote
   before the browser, which then logs `GPU process launch failed` and aborts with
   `GPU process isn't usable`. That is an artifact of the harness, not a runtime bug.

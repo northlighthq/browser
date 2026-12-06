@@ -23,6 +23,12 @@ fn main() -> ExitCode {
     // Before anything allocates much, in every process type (see `heap`).
     app::configure_heap();
     let raw_args: Vec<String> = std::env::args().collect();
+    // The file chooser's helper, which the browser starts with exactly this command
+    // line: never CEF, nor any of the browser's startup.
+    #[cfg(target_os = "linux")]
+    if app::is_portal_helper(&raw_args) {
+        return ExitCode::from(app::run_portal_helper());
+    }
     // CEF gets the original argument memory so that Chromium can set process titles
     // (see `argv`).
     ExitCode::from(app::run(raw_args, argv::original(), std::ptr::null_mut()))
