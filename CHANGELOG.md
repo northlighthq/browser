@@ -7,6 +7,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Sync, end-to-end encrypted, through storage you connect: a folder on this computer
+  (carried to your other computers by Syncthing, a cloud client or a share) or a WebDAV
+  server such as Nextcloud or ownCloud, with an app password. Settings, Sync turns it on
+  and shows a recovery code once, which another computer joins with; bookmarks,
+  settings, themes and shortcuts each have a switch. The storage only ever gets files
+  encrypted with a key of your own, padded to fixed sizes under random names; a file
+  that was changed, replayed or rolled back is reported in Settings, Sync and in the
+  window and not applied. Nothing is sent until sync is turned on, and nothing syncs
+  while its keyring is locked. Sync can be stopped on one computer, or stopped with the
+  synced data deleted. Removing a single computer from sync is not available yet
+  (`docs/sync.md`).
 - F6 and Shift+F6 move the keyboard focus between the parts of the window: the address
   bar, the tab list, an open sheet, the find bar, docked developer tools and the page.
   From a page, F6 still reaches the address bar first. Alt+D focuses the address bar,

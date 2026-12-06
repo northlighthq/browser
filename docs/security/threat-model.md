@@ -14,7 +14,8 @@ hints), `docs/adr/0033-scam-prevention.md` section 7 (saved-password tags for th
 password check while locked), `docs/adr/0046-importing-from-other-browsers.md` (importing
 from other browsers: what it reads, what it leaves in the source profile),
 `docs/adr/0048-sealed-session-restore.md` (the open tabs kept between runs, sealed to the
-Passwords keyring's inbox key).
+Passwords keyring's inbox key), `docs/adr/0057-sync-on-the-users-own-storage.md` and
+`docs/sync.md` (sync through storage the user connects).
 
 ## Assets
 
@@ -88,6 +89,21 @@ Not covered here: the first install, which runs the downloaded file's own update
 root once the administrator authorizes it, so it is only as trustworthy as the
 download (ADR 0056); and the gap ADR 0056 records, a modified browser started by
 malware running as the user.
+
+## Sync
+
+Sources: `docs/adr/0057-sync-on-the-users-own-storage.md`, `docs/sync.md`. The assets
+are the synced records (bookmarks, settings, themes, shortcuts), the sync key (the
+master secret of the sync keyring), each device's signing key, and the WebDAV user name
+and app password. The storage (a folder another program carries, or a WebDAV server) is
+untrusted.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| The storage provider, or anyone who can read and write the storage | The number of files, their padded sizes (1 KiB doubling to 16 MiB) and when they are written, so when and roughly how much synced data changes; the storage copy of the sync keyring, which opens with the recovery code only (offline guessing at Argon2id's cost against 140 random bits). It can withhold files (a device waits for a missing one and says so), and delete everything (devices report the group gone). A WebDAV server also sees the user name and the app password it issued. | Any record, device name or which device wrote which file; a change to, reordering, replay or rollback of a device's files without it being reported and not applied (`docs/security/claims.md`, "Sync"). |
+| Copies the profile and leaves | The sync keyring file (as for every keyring) and the sealed `sync/` files: their sizes and times. | The signing key, the connection and its app password, the merged records: all sealed under the sync keyring. |
+| Resident, sync keyring locked | As for other keyrings; it can also change the connection's files in the profile, which then fail to open, so sync stops and says so. | Any synced record or credential; nothing is read or written while locked. |
+| Resident, sync keyring unlocked | Everything synced, and the power to write changes in this device's name that every device applies, as it can drive the browser's settings directly. A device that keeps its keyring unlocked and is then lost keeps reading new changes: the sync key cannot be rotated yet, so the remedy is to delete the synced data and start a new group with a new code. | The sync key in its memory (non-dumpable process). |
 
 ## Not covered
 

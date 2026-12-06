@@ -141,6 +141,10 @@ Chrome's or Google's user interface.
   Settings › Import & backups exports the whole profile state (keyrings and saved logins
   included, still sealed) into one file protected by a recovery code or a passphrase,
   and imports one at the next start. See `docs/adr/0049-profile-backups.md`.
+- Sync (Settings › Sync), off by default: bookmarks, settings, themes and shortcuts,
+  end-to-end encrypted, through a folder or a WebDAV server the user connects; other
+  computers join with a recovery code. See `docs/sync.md` and
+  `docs/adr/0057-sync-on-the-users-own-storage.md`.
 
 Known gaps: location requests are denied (there is no location service); web
 push and periodic background sync do not work (background sync does); there is no
