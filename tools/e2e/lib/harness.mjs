@@ -443,9 +443,16 @@ export async function runSuite(plan) {
   } finally {
     ui?.close();
     if (child.exitCode === null) child.kill("SIGTERM");
+    // Windows keeps the profile's files locked until the browser has exited.
+    await Promise.race([exited, sleep(15000)]);
     stopFixtures();
-    // A browser killed just now may still be writing into it.
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    // A browser killed just now may still be writing into it. A profile that cannot be
+    // removed is reported with the results, which are printed whatever happens here.
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch (e) {
+      results.push(["harness", `FAIL: cannot remove the throwaway profile ${profile}: ${e.message}`]);
+    }
     if (importHome) rmSync(importHome, { recursive: true, force: true });
     display?.server.kill("SIGTERM");
     stopPortalBus();
