@@ -443,6 +443,14 @@ test proves it harmless.
 | Scriptlets run before the page's first script. | Verified only when the page's renderer already showed the site (links within a site, reloads); not claimed for the first page of a site reached from another site or opened in a new tab, where they run late (ADR 0054) | "scriptlets run in the page's world, before its first script while its renderer stays and late in a new one, only on the site their rules name" |
 | Scriptlets remove YouTube's video ads. | Not claimed | No repeatable test: the end-to-end test uses fixture scriptlets; the late case above applies to the first YouTube page opened from another site |
 
+## Chrome Web Store (`docs/adr/0058-chrome-extensions-and-the-web-store.md`)
+
+| Claim | Status | Tests |
+|---|---|---|
+| Documents of the Chrome Web Store's origin get neither `chrome.webstorePrivate` nor `chrome.management`, from their first script on, and neither does an `about:blank` frame they add; Chromium's install dialog therefore cannot be opened from the store. | Verified | "the Chrome Web Store gets no install bindings and the browser says Chrome extensions cannot be installed" (a fixture served at the store's address, which Chromium gives its bindings); checked by hand against the real store on 2026-12-06 ("Add to Chrome" disabled, no package downloaded) |
+| The notice about Chrome extensions is shown on the store's origin only, never on hosts that merely contain its name. | Verified | `web_store::tests::pages_of_the_store_origin_are_the_store`, `web_store::tests::other_origins_are_not_the_store`, `web_store::tests::a_multibyte_character_where_the_origin_ends_is_not_the_store` |
+| No Chrome extension can be installed. | Verified by hand only | Before this change, accepting Chromium's install dialog on the real store downloaded the package and Chromium refused it ("Installation is not enabled", `--disable-extensions`); no automated test installs from the real store |
+
 ## Update check (`docs/adr/0056-distribution-and-updates.md`)
 
 The browser tells the user that a newer release exists; it never downloads or installs

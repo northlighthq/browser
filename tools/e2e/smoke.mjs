@@ -135,6 +135,7 @@ await runSuite([
   settings.settingsTakeFocus,
   security.noFedCm,
   security.newTabPhotoHidden,
+  security.webStoreCannotInstall,
   navigation.pdfViewer,
   navigation.pdfViewerTheme,
   navigation.pdfAnnotations,

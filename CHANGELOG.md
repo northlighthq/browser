@@ -967,6 +967,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The Chrome Web Store no longer seems to install extensions: its "Add to Chrome"
+  buttons are turned off and a notice says that Chrome extensions cannot be installed,
+  that the browser runs plugins instead, and where extension authors find the porting
+  guide. Before, the button opened Chromium's own
+  install dialog and, when accepted, downloaded the extension, which Chromium then
+  refused without telling the user while the store waited forever.
 - A window cannot be made smaller than 468 by 348, and a restored window comes back at
   least that large and on a display (the primary one when its own is gone), whatever
   size and position its saved session holds. Before, a saved session could bring a

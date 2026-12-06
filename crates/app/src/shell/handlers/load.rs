@@ -38,6 +38,12 @@ wrap_load_handler! {
                     && let Some(tab) = tab_of(browser)
                 {
                     sponsorblock::page_changed(tab);
+                    // Where the user would try to install a Chrome extension, say that
+                    // it cannot be done; once per load, not per in-page navigation.
+                    if web_store::is_store(&CefString::from(&frame.url()).to_string()) {
+                        with_shell(|s| s.notice = Some(web_store::notice_after(s.notice.as_deref())));
+                        push_state();
+                    }
                 }
             }
         }
