@@ -27,6 +27,7 @@ import {
   tabSource,
 } from "./state";
 import { containerOf, TabIcon } from "./tabicon";
+import "./keys";
 
 /** How long dragged tabs rest on a collapsed group before it opens, in ms. */
 const EXPAND_DWELL_MS = 550;
@@ -80,6 +81,7 @@ function Tab(props: { tab: UiTab }) {
       data-container={containerOf(props.tab)?.color}
       role="tab"
       aria-selected={active()}
+      tabIndex={active() ? 0 : -1}
       title={`${props.tab.title ? `${props.tab.title}\n${host()}` : host()}${isPrivate() ? "\nPrivate: nothing is kept once its session's last tab closes" : ""}${containerOf(props.tab) ? `\nIn container ${containerOf(props.tab)?.name}` : ""}\nCtrl+click to select, Shift+click to select a range, right-click for more`}
       onPointerDown={pointer.onPointerDown}
       onClick={pointer.onClick}
@@ -209,7 +211,9 @@ function GroupHeader(props: { group: Group }) {
       data-color={props.group.color}
       data-group={props.group.id}
       role="button"
-      tabindex="0"
+      // The list is one stop in the Tab order, the active tab, which a collapsed folder
+      // still shows; the arrow keys reach folder rows (keys.ts).
+      tabIndex={-1}
       aria-expanded={!props.group.collapsed}
       aria-label={`${props.group.name}, group of ${count()} tab${count() === 1 ? "" : "s"}${isPrivate() ? ", private" : ""}`}
       title={`${props.group.name}: ${count()} tab${count() === 1 ? "" : "s"}${isPrivate() ? ", one private session" : ""}\nClick to ${props.group.collapsed ? "expand" : "collapse"}, double-click or F2 to rename, drag to move`}
@@ -280,6 +284,7 @@ export function TabRows() {
       class="tabs"
       role="tablist"
       aria-label="Tabs"
+      aria-orientation="vertical"
     >
       <For each={items()}>{(item) => (isGroup(item) ? <GroupHeader group={item} /> : <Tab tab={item} />)}</For>
     </div>

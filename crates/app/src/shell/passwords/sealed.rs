@@ -121,6 +121,20 @@ pub(in crate::shell) struct UiRestoreOffer {
 /// How long the window waits for the snapshots it takes before closing, in ms.
 const EXIT_DEADLINE_MS: i64 = 5_000;
 
+/// The origins the pages of protected container `id` were on while it was open, and
+/// those whose site data was put back (the origins whose site data is exported); none
+/// for a container that is not open.
+pub(in crate::shell) fn visited_origins(s: &Shell, id: ContainerId) -> Vec<String> {
+    s.passwords.sealed.get(&id).map_or_else(Vec::new, |sealed| {
+        sealed
+            .origins
+            .origins()
+            .iter()
+            .map(|o| o.to_string())
+            .collect()
+    })
+}
+
 /// Whether container `id` is protected: its tabs are sealed, and its context waits for
 /// the sealed state before its tabs open.
 pub(in crate::shell) fn is_sealed(s: &Shell, id: ContainerId) -> bool {
@@ -1107,6 +1121,8 @@ fn release_container(id: ContainerId) {
     }
     drop(context);
     forget_sealed(id);
+    // Its sites leave the settings with its sealed state.
+    sites_session_ended(session);
 }
 
 /// A keyring was unlocked: its protected containers open their context at once, so

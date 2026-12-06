@@ -149,3 +149,22 @@
 .shortcut-fold.open .shortcut-fold-chevron {
   transform: rotate(90deg);
 }
+
+/* Vim keys (settings/shortcuts.tsx): characters, drawn as typed, and the field that
+   takes new ones. */
+.vim-keys {
+  font-family: ui-monospace, "SF Mono", "DejaVu Sans Mono", monospace;
+}
+
+.vim-keys-input {
+  width: 4.5em;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+  color: var(--text);
+  font: calc(11.5px * var(--ui-scale)) / 22px ui-monospace, "SF Mono", "DejaVu Sans Mono", monospace;
+  outline: none;
+}

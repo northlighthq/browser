@@ -230,6 +230,8 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::ResetThemeOverrides => reset_theme_overrides(),
         Command::ExportTheme { name } => export_theme(&name),
         Command::SetReducedMotion { reduced } => set_reduced_motion(reduced),
+        Command::SetSystemContrast { more } => set_system_contrast(more),
+        Command::SetFollowSystemContrast { follow } => set_follow_system_contrast(follow),
         Command::SetFollowSystemTheme { follow } => set_follow_system_theme(follow),
         Command::SetSettingsOpen { open } => {
             show_settings(w, open);
@@ -358,6 +360,19 @@ pub(super) fn run(w: WindowId, command: Command) {
             focus_address_bar(w);
             Ok(())
         }
+        Command::CycleRegions {
+            forward,
+            current,
+            open,
+        } => cycle_regions(w, forward, current, open),
+        Command::HintTargets { count } => {
+            hint_targets(w, usize::try_from(count).unwrap_or(usize::MAX));
+            Ok(())
+        }
+        Command::CancelHints => {
+            end_hints(w);
+            Ok(())
+        }
         Command::RunAction { action } => run_action(w, action),
         Command::Gesture { gesture, clipboard } => run_gesture(w, gesture, clipboard),
         Command::RecordShortcut { action } => record_shortcut(action),
@@ -367,6 +382,16 @@ pub(super) fn run(w: WindowId, command: Command) {
             replace,
         } => bind_chord(action, chord, replace),
         Command::UnbindShortcut { action, chord } => unbind_chord(action, chord),
+        Command::SetCaretBrowsing { on } => set_caret_browsing(on),
+        Command::SetCaretBrowsingAsk { ask } => set_caret_browsing_ask(ask),
+        Command::SetVimMode { on } => set_vim_mode(on),
+        Command::BindVimKeys {
+            action,
+            keys,
+            replace,
+        } => bind_vim_keys(action, keys, replace),
+        Command::UnbindVimKeys { action, keys } => unbind_vim_keys(action, keys),
+        Command::ResetVimKeys { action } => reset_vim_keys(action),
         Command::ResetShortcuts { action } => reset_shortcuts(action),
         Command::SetGesture { gesture, action } => set_gesture(gesture, action),
         Command::OpenMenu {
@@ -433,6 +458,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             "importing from other browsers is not supported on {}",
             std::env::consts::OS
         )),
+        Command::Sites { action } => run_sites(w, action),
         Command::Backups { action } => backups::run(w, action),
         Command::Installation { action } => installation::run(w, action),
     };

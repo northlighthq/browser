@@ -28,6 +28,7 @@
 @import "./engines.css";
 @import "./containers.css";
 @import "./sitecard.css";
+@import "./sites.css";
 @import "./plugins.css";
 @import "./dock.css";
 @import "./passwords.css";
@@ -36,4 +37,5 @@
 @import "./plugin-install.css";
 @import "./import.css";
 @import "./onboarding.css";
+@import "./hints.css";
 @import "./appearance.css";

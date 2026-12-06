@@ -1,0 +1,344 @@
+/* Sites in the settings (settings/sites.tsx): the contexts, the list of sites and one
+   site in detail. Cookies, meters and tags are the lock card's (sitecard.css). Things
+   move and appear with transform and opacity only; colours on hover and selection fade
+   like the settings' other controls (settings.css). base.css shortens all of it when the
+   system asks for less motion. */
+
+.sites-manager {
+  gap: 12px;
+}
+
+.sites-contexts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sites-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border-radius: 14px;
+  background: var(--fill-active);
+  color: var(--text-2);
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    box-shadow 200ms ease,
+    transform 180ms var(--spring);
+}
+
+.sites-context svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sites-context:hover {
+  color: var(--text);
+}
+
+.sites-context:active {
+  transform: scale(0.96);
+}
+
+.sites-context.selected {
+  background: var(--surface);
+  box-shadow: 0 1px 3px var(--shadow-segment);
+  color: var(--text);
+}
+
+.sites-context.sealed {
+  color: var(--text-3);
+}
+
+.sites-context:focus-visible,
+.site-row:focus-visible,
+.site-more:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+
+.sites-context-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--dot-edge);
+}
+
+.sites-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sites-search {
+  flex: 1 1 220px;
+  height: 32px;
+}
+
+.sites-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.sites-busy {
+  color: var(--text-3);
+}
+
+.sites-caveat {
+  margin: 0;
+}
+
+.sites-empty {
+  margin: 0;
+  padding: 14px 2px;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+}
+
+.sites-notice {
+  margin: 0;
+  color: var(--good);
+  font-size: calc(11.5px * var(--ui-scale));
+  animation: sites-rise 220ms var(--ease-out);
+}
+
+.sites-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -6px;
+}
+
+.site-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  color: inherit;
+  text-align: left;
+  transition: background-color var(--fast) ease;
+  animation: sites-rise 260ms var(--spring) calc(var(--i, 0) * 16ms) backwards;
+}
+
+.site-row:hover {
+  background: var(--fill-hover);
+}
+
+.site-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.site-used {
+  flex: none;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.site-open {
+  flex: none;
+}
+
+.site-chevron {
+  display: flex;
+  flex: none;
+  color: var(--text-4);
+  opacity: 0.6;
+  transform: translateX(-3px);
+  transition:
+    opacity var(--fast) ease,
+    transform 220ms var(--spring);
+}
+
+.site-row:hover .site-chevron,
+.site-row:focus-visible .site-chevron {
+  opacity: 1;
+  transform: none;
+}
+
+.site-badge {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--fill-active);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.site-badge.large {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+
+.site-badge.large .favicon {
+  width: 20px;
+  height: 20px;
+}
+
+.site-monogram {
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 650;
+}
+
+.site-badge.large .site-monogram {
+  font-size: calc(15px * var(--ui-scale));
+}
+
+.sites-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* One site, sliding in from the side the list leaves it to. */
+.site-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  animation: sites-enter 300ms var(--spring);
+}
+
+@keyframes sites-enter {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes sites-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.site-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.site-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: calc(16px * var(--ui-scale));
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.site-open-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--neutral-wash);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  animation: sites-rise 240ms var(--ease-out);
+}
+
+.site-open-banner .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.site-part {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.site-part h2 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.site-origin {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0 6px;
+  border-top: 1px solid var(--hairline);
+}
+
+.site-origin-name {
+  margin: 0;
+  color: var(--text-2);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.site-permissions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.site-permission {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 40px;
+}
+
+.site-permission-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-3);
+}
+
+.site-permission .setting-text {
+  flex: 1 1 160px;
+}
+
+.site-permission .segment {
+  height: 26px;
+  padding: 0 10px;
+}
+
+.site-permission .segment.selected[data-value="allow"] {
+  color: var(--good);
+}
+
+.site-permission .segment.selected[data-value="block"] {
+  color: var(--bad);
+}
+
+.site-more {
+  align-self: flex-start;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+  transition: color var(--fast) ease;
+}
+
+.site-more:hover {
+  color: var(--text);
+}

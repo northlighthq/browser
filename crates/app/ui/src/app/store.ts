@@ -42,7 +42,12 @@ export const [ui, setUi] = createStore<UiState>({
     customEngines: [],
     remoteSuggestions: false,
     addressColours: true,
+    caretBrowsing: false,
+    caretBrowsingAsk: true,
+    vimMode: false,
     followSystem: false,
+    followSystemContrast: true,
+    systemContrast: false,
     adBlocking: true,
     // Replaced by the browser's first state; these are the defaults of `privacy::Choices`.
     privacy: {
@@ -55,6 +60,7 @@ export const [ui, setUi] = createStore<UiState>({
       strip_tracking: true,
       strip_campaign: true,
     },
+    blockedPermissions: [],
     // The defaults of `scam::Choices`.
     scam: { password_reuse: true, clipboard_commands: true, lookalikes: true, dialog_floods: true, disguised_downloads: true },
     // The defaults of `sponsorblock::Choices`: off.
@@ -140,6 +146,8 @@ export const [ui, setUi] = createStore<UiState>({
   gestures: [],
   recording: null,
   shortcutNotice: null,
+  vimKeys: [],
+  vimNotice: null,
   shield: { blocked: 0, applies: false, allowed: false },
   menu: null,
   card: null,

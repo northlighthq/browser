@@ -94,6 +94,10 @@ struct UiState<'a> {
     /// The action waiting for a new shortcut (`Command::RecordShortcut`).
     recording: Option<actions::Action>,
     shortcut_notice: Option<UiShortcutNotice>,
+    /// The actions Vim mode can run, with their keys (in `chords`; see `vim_mode`):
+    /// those with default keys and any the user gave keys.
+    vim_keys: Vec<UiShortcut>,
+    vim_notice: Option<UiShortcutNotice>,
     /// Blocking in the active tab.
     shield: UiShield,
     /// The context menu on screen.
@@ -154,8 +158,14 @@ struct UiSettings<'a> {
     custom_engines: &'a [CustomEngine],
     remote_suggestions: bool,
     follow_system: bool,
+    /// The high contrast theme replaces the chosen one while the system asks for more
+    /// contrast, and whether the system asks now.
+    follow_system_contrast: bool,
+    system_contrast: bool,
     ad_blocking: bool,
     privacy: crate::security::privacy::Choices,
+    /// The permissions denied to every site without asking (Settings, Sites).
+    blocked_permissions: &'a [Permission],
     /// Which scam protections are on.
     scam: crate::security::scam::Choices,
     /// Whether SponsorBlock is on and what it does with each category.
@@ -184,6 +194,11 @@ struct UiSettings<'a> {
     file_chooser: settings::FileChooser,
     /// The address's pieces take their tints while the pointer is over the bar.
     address_colours: bool,
+    /// Caret browsing is on, and whether F7 asks before turning it on (`caret`).
+    caret_browsing: bool,
+    caret_browsing_ask: bool,
+    /// Vim mode is on (`vim_mode`).
+    vim_mode: bool,
     dock_side: DockSide,
     /// The appearance controls' choices; `None` where the theme editor set values no
     /// choice of the control gives.
@@ -621,8 +636,11 @@ fn send_state(w: WindowId) {
                 custom_engines: &s.custom_engines,
                 remote_suggestions: s.remote_suggestions,
                 follow_system: s.follow_system,
+                follow_system_contrast: s.follow_system_contrast,
+                system_contrast: SYSTEM_CONTRAST.load(Ordering::Relaxed),
                 ad_blocking: s.ad_blocking,
                 privacy: s.privacy,
+                blocked_permissions: &s.sites.blocked,
                 scam: s.scam,
                 sponsorblock: s.sponsorblock.choices,
                 sponsorblock_stats: s.sponsorblock.stats,
@@ -643,6 +661,9 @@ fn send_state(w: WindowId) {
                 link_tabs: s.link_tabs,
                 file_chooser: s.file_chooser,
                 address_colours: s.address_colours,
+                caret_browsing: s.caret_browsing,
+                caret_browsing_ask: s.caret_browsing_ask,
+                vim_mode: s.vim_mode,
                 dock_side: s.win(w).dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,
@@ -686,6 +707,20 @@ fn send_state(w: WindowId) {
                 .collect(),
             recording: s.recording,
             shortcut_notice: s.shortcut_notice.clone(),
+            vim_keys: actions::Action::ALL
+                .into_iter()
+                .filter(|&a| {
+                    a.bindable_to_keys()
+                        && (crate::input::vim::default_actions().contains(&a)
+                            || !s.vim.keys(a).is_empty())
+                })
+                .map(|action| UiShortcut {
+                    action,
+                    chords: s.vim.keys(action),
+                    customized: s.vim.is_customized(action),
+                })
+                .collect(),
+            vim_notice: s.vim_notice.clone(),
             shield: {
                 let site = current.and_then(|e| shield::site(&e.url));
                 UiShield {

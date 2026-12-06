@@ -11,6 +11,7 @@ import type { FileChooser } from "./FileChooser";
 import type { FilterStatus } from "./FilterStatus";
 import type { LinkTabs } from "./LinkTabs";
 import type { NewTabPosition } from "./NewTabPosition";
+import type { Permission } from "./Permission";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
@@ -21,7 +22,16 @@ import type { UiUpdates } from "./UiUpdates";
 /**
  * The settings as the UI shows them.
  */
-export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, adBlocking: boolean, privacy: Choices, 
+export type UiSettings = { search: EngineId, customEngines: Array<CustomEngine>, remoteSuggestions: boolean, followSystem: boolean, 
+/**
+ * The high contrast theme replaces the chosen one while the system asks for more
+ * contrast, and whether the system asks now.
+ */
+followSystemContrast: boolean, systemContrast: boolean, adBlocking: boolean, privacy: Choices, 
+/**
+ * The permissions denied to every site without asking (Settings, Sites).
+ */
+blockedPermissions: Array<Permission>, 
 /**
  * Which scam protections are on.
  */
@@ -66,7 +76,15 @@ fileChooser: FileChooser,
 /**
  * The address's pieces take their tints while the pointer is over the bar.
  */
-addressColours: boolean, dockSide: DockSide, 
+addressColours: boolean, 
+/**
+ * Caret browsing is on, and whether F7 asks before turning it on (`caret`).
+ */
+caretBrowsing: boolean, caretBrowsingAsk: boolean, 
+/**
+ * Vim mode is on (`vim_mode`).
+ */
+vimMode: boolean, dockSide: DockSide, 
 /**
  * The appearance controls' choices; `None` where the theme editor set values no
  * choice of the control gives.

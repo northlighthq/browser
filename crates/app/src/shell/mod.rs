@@ -24,6 +24,7 @@ use crate::input::menus::{
     self, Built, ContainerChoice, Context, Facts, MenuData, MenuItem, MenuTarget, Param,
     WorkspaceChoice,
 };
+use crate::input::regions::{self, Region};
 use crate::memory::governor::{self, Action, Policy, TabFacts};
 #[cfg(target_os = "linux")]
 use crate::memory::memstat::{self, Monitor};
@@ -148,6 +149,7 @@ mod passwords;
 mod prompt_queue;
 mod site_cards;
 mod site_permissions;
+mod sites;
 mod warnings;
 use external_links::*;
 use menu::*;
@@ -156,14 +158,18 @@ use prompt_queue::*;
 use site_cards::*;
 use site_permissions::*;
 pub use site_permissions::{finish_site_permissions, load_site_permissions};
+use sites::*;
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
+mod caret;
 mod chromium;
+mod focus_regions;
 #[cfg(target_os = "linux")]
 mod importer;
 mod inspector;
 mod installation;
+mod link_hints;
 #[cfg(target_os = "linux")]
 mod page_scripts;
 mod page_zoom;
@@ -182,11 +188,16 @@ mod privacy;
 mod session_restore;
 mod shortcuts;
 mod sponsorblock;
+mod vim_mode;
 pub(crate) use sponsorblock::renderer_switch as sponsorblock_renderer_switch;
 mod suggestions;
 mod update_check;
+use caret::*;
 use chromium::*;
+use focus_regions::*;
 pub use installation::InstallLaunch;
+use link_hints::*;
+use vim_mode::*;
 // Snapshots, export and import of the profile's state.
 mod backups;
 pub use backups::finish_backups;
@@ -279,6 +290,7 @@ pub fn open(
     LIGHT_THEME.store(prefs.light, Ordering::Relaxed);
     // Until the UI page reports it again, for the startup cover (see `startup_cover`).
     REDUCED_MOTION.store(prefs.reduced_motion, Ordering::Relaxed);
+    SYSTEM_CONTRAST.store(prefs.system_contrast, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
     passwords::start(
@@ -335,6 +347,7 @@ pub fn open(
         s.bookmarks = prefs.bookmarks.clone();
         s.remote_suggestions = prefs.remote_suggestions;
         s.follow_system = prefs.follow_system;
+        s.follow_system_contrast = prefs.follow_system_contrast;
         s.ad_blocking = prefs.ad_blocking;
         s.privacy = prefs.privacy;
         s.scam = prefs.scam;
@@ -345,6 +358,8 @@ pub fn open(
         );
         // Before anything could save the settings; `update_check::start` sets up the rest.
         s.updates.enabled = prefs.update_check;
+        s.sites.blocked =
+            crate::security::site_data::blocked_from_names(&prefs.blocked_permissions).0;
         s.filters = shield::FilterStatus::starting(&prefs.filter_lists, prefs.scriptlets);
         s.filter_lists = prefs.filter_lists.clone();
         s.scriptlets = prefs.scriptlets;
@@ -363,6 +378,9 @@ pub fn open(
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
         s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
+        s.caret_browsing = prefs.caret_browsing;
+        s.caret_browsing_ask = prefs.caret_browsing_ask;
+        restore_vim(s, &prefs);
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         // Validated by `Settings::sanitized`.
         s.plugin_lists = prefs.plugin_lists.clone();
@@ -407,6 +425,19 @@ pub fn open(
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
     apply_chromium_everywhere();
+    if prefs.caret_browsing
+        && let Err(e) = apply_caret_browsing_everywhere()
+    {
+        eprintln!("warning: caret browsing is off: {e}");
+        with_shell(|s| {
+            s.caret_browsing = false;
+            s.notices.push(
+                Level::Error,
+                Topic::Accessibility,
+                format!("Caret browsing is off: {e}."),
+            );
+        });
+    }
     match request_context_get_global_context() {
         Some(global) => {
             apply_site_permissions(&global, Session::Default);

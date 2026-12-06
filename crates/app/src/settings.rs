@@ -7,6 +7,7 @@
 
 use crate::developer::dock::{self, DockSide};
 use crate::input::keymap::{Gestures, Keymap};
+use crate::input::vim::VimMap;
 use crate::navigation::bookmarks::{self, Bookmark};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::security::shield::lists::FilterList;
@@ -47,6 +48,13 @@ pub struct Settings {
     /// The system asked for reduced motion when the UI page last reported it: the
     /// startup cover shows before the page can report it again.
     pub reduced_motion: bool,
+    /// The system asked for more contrast (`prefers-contrast: more` or forced colours)
+    /// when the UI page last reported it, so that the next start draws with the high
+    /// contrast theme from the first frame.
+    pub system_contrast: bool,
+    /// Use the high contrast theme in place of the chosen one while the system asks for
+    /// more contrast.
+    pub follow_system_contrast: bool,
     /// Sidebar shows icons only.
     pub compact: bool,
     /// Where address-bar searches go: a built-in engine or one of `custom_engines`.
@@ -81,6 +89,16 @@ pub struct Settings {
     /// The user's sidebar gesture bindings by gesture name (`null`: off), validated by
     /// `keymap::Gestures::restore`.
     pub gestures: BTreeMap<String, Option<String>>,
+    /// Caret browsing: a caret in pages' text that the arrow keys move (F7; Chromium's
+    /// `settings.a11y.caretbrowsing.enabled`, set on every session's context).
+    pub caret_browsing: bool,
+    /// F7 asks before it turns caret browsing on, until the user says not to.
+    pub caret_browsing_ask: bool,
+    /// Vim mode: single keys (`j`, `gg`) run actions in pages (see `input::vim`).
+    pub vim_mode: bool,
+    /// The user's Vim keys by action name, replacing that action's defaults
+    /// (`"reload": ["r"]`), validated by `vim::VimMap::restore`.
+    pub vim_keys: BTreeMap<String, Vec<String>>,
     /// Names, colours and keyring ids of the containers, but nothing of what they hold
     /// (see `session::Container`).
     pub containers: Vec<Container>,
@@ -135,6 +153,11 @@ pub struct Settings {
     /// On by default; it makes no request while the release key and the manifest's
     /// address are not configured, or in a developer build.
     pub update_check: bool,
+    /// Permissions denied to every site without asking, by name (`"camera"`); a site's
+    /// remembered "allow" still applies. Kept as text and validated by
+    /// `site_data::blocked_from_names`, so an unknown name is dropped alone; a name
+    /// dropped only makes the browser ask again, never allow.
+    pub blocked_permissions: Vec<String>,
     /// Chromium options the user changed, by catalog id (`system::flags`): on or off.
     /// Checked against the catalog by `flags::restore`, so an id that is not in it is
     /// dropped alone instead of making the whole file unreadable.
@@ -207,6 +230,8 @@ impl Default for Settings {
             light: false,
             follow_system: false,
             reduced_motion: false,
+            system_contrast: false,
+            follow_system_contrast: true,
             compact: false,
             search: EngineId::default(),
             custom_engines: Vec::new(),
@@ -239,6 +264,7 @@ impl Default for Settings {
             sponsorblock: crate::media::sponsorblock::Choices::default(),
             sponsorblock_stats: crate::media::sponsorblock::Stats::default(),
             update_check: true,
+            blocked_permissions: Vec::new(),
             chromium: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
@@ -248,6 +274,10 @@ impl Default for Settings {
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
+            caret_browsing: false,
+            caret_browsing_ask: true,
+            vim_mode: false,
+            vim_keys: BTreeMap::new(),
         }
     }
 }
@@ -362,6 +392,9 @@ impl Settings {
         let (gestures, gesture_warnings) = Gestures::restore(&self.gestures);
         warnings.extend(gesture_warnings);
         self.gestures = gestures.saved();
+        let (vim, vim_warnings) = VimMap::restore(&self.vim_keys);
+        warnings.extend(vim_warnings);
+        self.vim_keys = vim.saved();
         let (chromium, chromium_warnings) = crate::system::flags::restore(&self.chromium);
         warnings.extend(chromium_warnings);
         self.chromium = chromium;
@@ -369,6 +402,10 @@ impl Settings {
             Consent::restore(self.replacements, &self.replaced_pieces);
         warnings.extend(consent_warnings);
         self.replaced_pieces = consent.saved();
+        let (blocked, blocked_warnings) =
+            crate::security::site_data::blocked_from_names(&self.blocked_permissions);
+        warnings.extend(blocked_warnings);
+        self.blocked_permissions = crate::security::site_data::blocked_names(&blocked);
         for (share, what) in [
             (&mut self.dock_width, "width"),
             (&mut self.dock_height, "height"),
@@ -643,6 +680,15 @@ mod tests {
     use crate::navigation::omnibox::SearchEngine;
 
     #[test]
+    fn high_contrast_follows_the_system_by_default() {
+        let settings = Settings::default();
+        assert!(settings.follow_system_contrast);
+        assert!(!settings.system_contrast);
+        assert!(parse("{}").unwrap().follow_system_contrast);
+        assert!(parse(r#"{"system_contrast":"yes"}"#).is_err());
+    }
+
+    #[test]
     fn reduced_motion_is_off_until_saved_on() {
         assert!(!Settings::default().reduced_motion);
         assert!(parse(r#"{"reduced_motion":true}"#).unwrap().reduced_motion);
@@ -683,6 +729,29 @@ mod tests {
         // Scriptlets download uBlock Origin's code: only after the user turns them on.
         assert!(!Settings::default().scriptlets);
         assert!(!parse("{}").unwrap().scriptlets);
+    }
+
+    #[test]
+    fn vim_mode_is_off_by_default_and_bad_vim_keys_are_dropped() {
+        assert!(!Settings::default().vim_mode);
+        assert!(!parse("{}").unwrap().vim_mode);
+        let clean = parse(r#"{"vim_mode":true,"vim_keys":{"reload":["r","\t"],"no_such":["q"]}}"#)
+            .unwrap()
+            .sanitized();
+        assert!(clean.0.vim_mode);
+        assert_eq!(
+            clean.0.vim_keys,
+            [("reload".to_string(), vec!["r".to_string()])].into()
+        );
+        assert_eq!(clean.1.len(), 2, "{:?}", clean.1);
+    }
+
+    #[test]
+    fn caret_browsing_is_off_and_asked_for_by_default() {
+        for settings in [Settings::default(), parse("{}").unwrap()] {
+            assert!(!settings.caret_browsing);
+            assert!(settings.caret_browsing_ask);
+        }
     }
 
     #[test]
@@ -1058,6 +1127,8 @@ mod tests {
         let saved = Settings {
             light: true,
             reduced_motion: true,
+            system_contrast: true,
+            follow_system_contrast: false,
             compact: true,
             theme: "builtin.fjord".to_string(),
             theme_overrides: Overrides::default()
@@ -1145,6 +1216,7 @@ mod tests {
                 saved: 345.5,
             },
             update_check: false,
+            blocked_permissions: vec!["camera".to_string()],
             chromium: [("back-forward-cache".to_string(), true)].into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
@@ -1166,10 +1238,25 @@ mod tests {
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
+            caret_browsing: true,
+            caret_browsing_ask: false,
+            vim_mode: true,
+            vim_keys: [("reload".to_string(), vec!["r".to_string()])].into(),
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn permissions_blocked_for_every_site_keep_only_known_names() {
+        assert!(parse("{}").unwrap().blocked_permissions.is_empty());
+        let (settings, warnings) =
+            parse(r#"{"blocked_permissions":["microphone","teleport","popups","microphone"]}"#)
+                .unwrap()
+                .sanitized();
+        assert_eq!(settings.blocked_permissions, ["microphone"]);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
     }
 
     #[test]
