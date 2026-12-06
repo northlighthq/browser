@@ -84,12 +84,25 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
   dumpable process's descriptors are open to the user's other programs. It never gets a
   secret or a profile path.
 - **Lifetime.** The browser keeps a process descriptor of each helper (`pidfd_open`,
-  taken before the helper can be reaped) and kills the helpers still waiting when its
-  last window closes; their requests are dropped without an answer, as their pages are
-  gone. The helper watches its stdin and exits when it closes, so a browser that
-  crashed leaves no chooser behind: the portal closes the dialog of a caller that left
-  the bus.
-- **Parent window.** Unchanged: the request names no parent window (ADR 0041).
+  taken before the helper can be reaped), by request. When the page that asked goes
+  (its browser closes, or its main frame starts loading another document; a
+  same-document navigation keeps the page), its requests are withdrawn: their CEF
+  callbacks are cancelled and their helpers killed, and a request whose helper has not
+  started yet never starts it (the request is announced on the UI thread before its
+  worker thread starts, so a withdrawal cannot slip in between). When the last window
+  closes, every helper still waiting is killed and none starts after. Withdrawn
+  requests are dropped without an answer or a notice. The portal closes the dialog of
+  a caller that left the bus. The helper also watches its stdin and exits when it
+  closes, so a browser that crashed leaves no chooser behind.
+- **Parent window.** The request names the window that shows the page, so that the
+  desktop keeps the chooser above it: `x11:<window id in hex>` when Chromium draws
+  through X11, empty otherwise. Chromium writes the platform it settled on into its
+  command line (`--ozone-platform`, also when it chose one itself; checked with CEF 158
+  on Xvfb and on a headless Weston), and the browser reads it there. On Wayland the
+  portal wants a handle exported through `xdg-foreign`, which CEF does not offer; the
+  window handle CEF returns there is a number of Chromium's own (1 for the first
+  window), so the request names no parent. The value is formatted and checked in pure
+  code, and the helper refuses any other form.
 
 ## Consequences
 
@@ -109,9 +122,30 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
   takes the name from `/proc/self/exe`); its command line shows the switch.
 - A tool that groups or moves processes by executable sees the helper as the browser
   (`/proc/<pid>/exe` is the browser's file).
-- Closing a tab with an open chooser still leaves the chooser open until the user
-  answers it; only the browser's shutdown ends the helpers.
-- Chromium's own uses of portals from the browser process (screen capture through the
-  ScreenCast portal on Wayland) would meet the same refusal; not checked (UNVERIFIED).
+- Closing a tab, or leaving the page, closes its chooser on the desktop; the end-to-end
+  test checks that the helper leaves the bus (against the fake portal; the real
+  portal's dialog closing is UNVERIFIED).
+- On Wayland the chooser is still not tied to the browser window: the desktop may
+  place it anywhere and does not keep it above the window.
+- Screen sharing does not work in a Wayland session. Checked with CEF 158 on a headless
+  Weston and a private session bus, against a stand-in portal that recorded each
+  caller and refused every call (no real portal was asked): when the session is
+  Wayland (`XDG_SESSION_TYPE=wayland` with `WAYLAND_DISPLAY`), with either Ozone
+  platform, Chromium's capturer calls `org.freedesktop.portal.ScreenCast.CreateSession`
+  from the browser process itself, whose `/proc/<pid>/root` cannot be opened, so
+  xdg-desktop-portal is expected to refuse it as it refuses the file chooser's
+  requests from that process (UNVERIFIED: the stand-in refused every caller, and no
+  real portal was asked). With the stand-in's refusal, `getDisplayMedia` still
+  resolves after the browser's prompt, with a track that ends about 33 ms later and no
+  picture. A helper probably cannot stand in here (an estimate from reading the
+  capturer, not tried): the capture runs inside Chromium, which has no way to take a
+  PipeWire stream opened by another process, so a fix likely needs a libcef change or
+  a dumpable browser process, which this decision rules out. The browser therefore
+  refuses a page's request for the screen in a Wayland session without asking
+  (`permissions::Permission::unavailable_in`, as Chromium tells the session:
+  `permissions::wayland_session`), and a notice by the page says why, instead of
+  handing out a picture that ends at once. In an X11 session the capturer reads the X
+  server directly (no portal) and the page gets the whole screen, with no choice of
+  screen or window.
 - Revisit if CEF gains a working Linux file dialog for Alloy views, or if the portal
   stops identifying callers through `/proc/<pid>/root`.

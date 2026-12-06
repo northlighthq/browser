@@ -189,6 +189,9 @@ profile=$(runuser -u tester -- mktemp -d /tmp/profile-XXXX)
 runuser -u tester -- env -u LD_LIBRARY_PATH DISPLAY=:5 "/usr/bin/$NAME" \
   --user-data-dir="$profile" --ozone-platform=x11 --remote-debugging-port=9222 \
   file:///tmp/www/first.html >/tmp/browser.log 2>&1 &
+# A local page from the command line is asked about first; answered Open, as the user
+# would (answer-link.py).
+python3 /packaging/test/answer-link.py 9222 /tmp/www/first.html >/tmp/answer.log 2>&1 &
 browser=""
 if wait_title appimage-first; then
   browser=$(browser_pid "$dir/$NAME")
@@ -197,6 +200,7 @@ if wait_title appimage-first; then
 else
   fail "the page did not load within 60 s"
   tail -n 30 /tmp/browser.log
+  cat /tmp/answer.log
 fi
 
 # A snapshot of what an update may change: the tree (names, owners, modes, contents),
@@ -286,11 +290,13 @@ profile=$(runuser -u tester -- mktemp -d /tmp/profile-XXXX)
 runuser -u tester -- env -u LD_LIBRARY_PATH DISPLAY=:5 "/usr/bin/$NAME" \
   --user-data-dir="$profile" --ozone-platform=x11 --remote-debugging-port=9222 \
   file:///tmp/www/first.html >/tmp/browser2.log 2>&1 &
+python3 /packaging/test/answer-link.py 9222 /tmp/www/first.html >/tmp/answer2.log 2>&1 &
 if wait_title appimage-first; then
   pass "the updated copy loads a page with chrome-sandbox $(stat -c '%U:%G %a' "$old_sandbox")"
 else
   fail "the updated copy did not load the page"
   tail -n 30 /tmp/browser2.log
+  cat /tmp/answer2.log
 fi
 browser=$(browser_pid "$dir/$NAME")
 [ -n "$browser" ] && kill "$browser" 2>/dev/null

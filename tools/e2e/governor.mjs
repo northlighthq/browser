@@ -179,7 +179,7 @@ async function launch(extraArgs, startUrl) {
   // Settings of their own, so the first-run flow does not cover the window (it hides
   // the pages); `{}` keeps every default and is read by older builds too.
   writeFileSync(join(profile, "settings.json"), "{}");
-  const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, ...(display?.args ?? []), ...extraArgs, startUrl],
+  const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, ...(display?.args ?? []), ...extraArgs, ...(startUrl ? [startUrl] : [])],
     { env: { ...process.env, ...display?.env, LD_LIBRARY_PATH: dirname(binary) }, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
   const exited = new Promise((r) => child.on("exit", r));
@@ -612,7 +612,7 @@ navigator.locks.query = async () => ({ held: [], pending: [] });`);
 // must keep working there. The shared cgroup holds a process of the test as well, so
 // memory cannot be compressed in it and the budget is kept by discarding.
 {
-  const br = await launch(DISCARD_EAGERLY, "about:blank");
+  const br = await launch(DISCARD_EAGERLY);
   const unit = `browser-e2e-moved-${br.pid}.scope`;
   const neighbour = spawn("sleep", ["600"], { stdio: "ignore" });
   try {

@@ -133,6 +133,10 @@ pub(super) struct Shell {
     // Only Linux asks the portal (see `system::portal`).
     #[cfg(target_os = "linux")]
     pub(super) last_file_dialog: u32,
+    /// The requests of `file_dialogs` handed to the portal, with the identifier of the
+    /// browser whose page asked: withdrawn when that page goes.
+    #[cfg(target_os = "linux")]
+    pub(super) portal_choosers: HashMap<u32, i32>,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
@@ -283,6 +287,9 @@ pub(super) struct Shell {
     pub(super) visit_answers: Vec<(Session, String, ContentSettingTypes)>,
     /// The profile is a throwaway one (`guard::is_throwaway`): developer entries show.
     pub(super) throwaway: bool,
+    /// The desktop session is Wayland (`permissions::wayland_session`): a page's request
+    /// for the screen is refused with a notice (`handlers::permission`).
+    pub(super) wayland_session: bool,
     /// Hotkeys and sidebar gestures (see `keymap`).
     pub(super) keymap: Keymap,
     /// Whether plugins may replace pieces of the interface, and the pieces the user

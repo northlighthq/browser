@@ -41,15 +41,21 @@ fn lent_strings(list: Option<&mut CefStringList>) -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// Starts the portal request for chooser `id` on a thread of its own, which posts the
-/// outcome to the UI thread.
+/// Starts the portal request for chooser `id`, asked by the page of `browser`, on a
+/// thread of its own, which posts the outcome to the UI thread. The request is placed
+/// above the window that shows the page.
 #[cfg(target_os = "linux")]
-fn ask_portal(id: u32, request: portal::Request) -> Result<(), String> {
+fn ask_portal(id: u32, browser: &Browser, mut request: portal::Request) -> Result<(), String> {
+    request.parent_window = parent_window_of(browser);
+    // Announced before the thread starts, so that a withdrawal is never missed.
+    portal::expect(id);
+    with_shell(|s| s.portal_choosers.insert(id, browser.identifier()));
     std::thread::Builder::new()
         .name("file-chooser".into())
         .spawn(move || {
-            // Withdrawn at shutdown: the page is gone and its callback was cancelled.
-            let Some(outcome) = portal::choose(&request) else {
+            // Withdrawn: the page is gone or left the document that asked, and its
+            // callback was cancelled.
+            let Some(outcome) = portal::choose(id, &request) else {
                 return;
             };
             let mut task = FileChosenTask::new(id, outcome);
@@ -58,7 +64,55 @@ fn ask_portal(id: u32, request: portal::Request) -> Result<(), String> {
             }
         })
         .map(drop)
-        .map_err(|e| format!("cannot start the file chooser's thread: {e}"))
+        .map_err(|e| {
+            with_shell(|s| s.portal_choosers.remove(&id));
+            portal::withdraw(id);
+            format!("cannot start the file chooser's thread: {e}")
+        })
+}
+
+/// The portal's name for the window that shows `browser` (a tab, a pop-up or the UI
+/// page), from the platform Chromium draws through (`portal::parent_window`).
+#[cfg(target_os = "linux")]
+fn parent_window_of(browser: &Browser) -> String {
+    let tab = tab_of(browser);
+    let window = with_shell(|s| {
+        tab.and_then(|t| s.window_of_tab(t))
+            .or_else(|| s.window_of_ui(browser))
+            .and_then(|w| s.win(w).window.clone())
+    })
+    .or_else(|| popup_window_of(browser));
+    let platform = command_line_get_global().map(|line| {
+        CefString::from(&line.switch_value(Some(&CefString::from("ozone-platform")))).to_string()
+    });
+    portal::parent_window(platform.as_deref(), window.map_or(0, |w| w.window_handle()))
+}
+
+/// Withdraws the file choosers the page of `browser` asked the portal for: its browser
+/// closed, or it left the document that asked. Their callbacks are cancelled and their
+/// helpers ended, which closes the choosers on the desktop.
+#[cfg(target_os = "linux")]
+pub(in crate::shell) fn withdraw_file_choosers(browser: i32) {
+    let withdrawn = with_shell(|s| {
+        let ids: Vec<u32> = s
+            .portal_choosers
+            .iter()
+            .filter(|(_, b)| **b == browser)
+            .map(|(id, _)| *id)
+            .collect();
+        ids.into_iter()
+            .map(|id| {
+                s.portal_choosers.remove(&id);
+                (id, s.file_dialogs.remove(&id))
+            })
+            .collect::<Vec<_>>()
+    });
+    for (id, callback) in withdrawn {
+        portal::withdraw(id);
+        if let Some(callback) = callback {
+            callback.cancel();
+        }
+    }
 }
 
 /// A page's request to open files, kept while the upload menu offers other ways to
@@ -75,9 +129,13 @@ pub(in crate::shell) struct Chooser {
 }
 
 /// Opens the system's file chooser for chooser `id` (its callback in the shell state),
-/// as `on_file_dialog` does without the menu.
+/// asked by the page of `browser`, as `on_file_dialog` does without the menu.
 #[cfg(target_os = "linux")]
-pub(in crate::shell) fn ask_system_chooser(id: u32, chooser: &Chooser) -> Result<(), String> {
+pub(in crate::shell) fn ask_system_chooser(
+    id: u32,
+    browser: &Browser,
+    chooser: &Chooser,
+) -> Result<(), String> {
     let request = portal::Request {
         kind: if chooser.multiple {
             portal::Kind::OpenMultiple
@@ -87,14 +145,19 @@ pub(in crate::shell) fn ask_system_chooser(id: u32, chooser: &Chooser) -> Result
         title: chooser.title.clone(),
         filters: portal::filters(&chooser.accept, &chooser.extensions, &chooser.descriptions),
         default_path: chooser.default_path.clone(),
+        parent_window: String::new(),
     };
-    ask_portal(id, request)
+    ask_portal(id, browser, request)
 }
 
 /// Without the portal there is no chooser to open; the upload menu is only offered
 /// where `on_file_dialog` handles choosers (Linux).
 #[cfg(not(target_os = "linux"))]
-pub(in crate::shell) fn ask_system_chooser(_id: u32, _chooser: &Chooser) -> Result<(), String> {
+pub(in crate::shell) fn ask_system_chooser(
+    _id: u32,
+    _browser: &Browser,
+    _chooser: &Chooser,
+) -> Result<(), String> {
     Err(format!(
         "the system's file chooser is not supported from the upload menu on {}",
         std::env::consts::OS
@@ -111,7 +174,11 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             // Taken out before it is answered: CEF may call back into the shell.
-            let Some(callback) = with_shell(|s| s.file_dialogs.remove(&self.id)) else {
+            let callback = with_shell(|s| {
+                s.portal_choosers.remove(&self.id);
+                s.file_dialogs.remove(&self.id)
+            });
+            let Some(callback) = callback else {
                 return eprintln!("error: file chooser {} has no page to answer", self.id);
             };
             match &self.outcome {
@@ -204,18 +271,24 @@ wrap_dialog_handler! {
                     return 1;
                 }
             }
+            let Some(browser) = browser else {
+                eprintln!("error: file chooser cancelled: CEF named no page that asked");
+                callback.cancel();
+                return 1;
+            };
             let request = portal::Request {
                 kind,
                 title,
                 filters: portal::filters(&accept, &extensions, &descriptions),
                 default_path,
+                parent_window: String::new(),
             };
             let id = with_shell(|s| {
                 s.last_file_dialog = s.last_file_dialog.wrapping_add(1).max(1);
                 s.file_dialogs.insert(s.last_file_dialog, callback.clone());
                 s.last_file_dialog
             });
-            if let Err(e) = ask_portal(id, request) {
+            if let Err(e) = ask_portal(id, browser, request) {
                 with_shell(|s| s.file_dialogs.remove(&id));
                 eprintln!("error: file chooser cancelled: {e}");
                 callback.cancel();

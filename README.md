@@ -158,6 +158,12 @@ printer is not supported: printing saves a PDF in the download folder.
 
 ## Requirements
 
+- Linux 5.3 or newer: the browser watches the processes it starts through process
+  descriptors (`pidfd_open`; the file chooser's helper process, see
+  `docs/adr/0064-file-chooser-helper-process.md`) and starts plugin hosts with
+  `clone3`. Newer kernel features have fallbacks: `CLONE_INTO_CGROUP` (5.7) and
+  `CLOSE_RANGE_CLOEXEC` (5.11); plugin hosts without Landlock run and say which layer
+  of their sandbox is missing.
 - Linux with unprivileged user namespaces enabled (needed by Chromium's sandbox when
   the browser runs from a build directory; installed packages use the setuid
   `chrome-sandbox` instead).
@@ -199,6 +205,10 @@ To try it without touching that profile:
 ```sh
 cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
 ```
+
+An address on the command line is a link from another program, as when a mail client
+starts the browser: by default the browser asks before opening it
+(`docs/adr/0063-links-from-other-programs.md`).
 
 ## Packaging
 

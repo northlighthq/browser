@@ -5,13 +5,18 @@
  */
 export type UiProgramLink = { id: number, 
 /**
- * The registrable domain, in ASCII (`relaunch::site`).
+ * The registrable domain, in ASCII (`relaunch::site`); for a local page, its file
+ * name.
  */
 site: string, 
 /**
  * The whole address, shown only when asked for.
  */
 url: string, 
+/**
+ * A local page: its whole path, always shown.
+ */
+file: string | null, 
 /**
  * Questions waiting behind this one.
  */

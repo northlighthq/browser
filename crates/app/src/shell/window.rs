@@ -620,6 +620,10 @@ wrap_window_delegate! {
             if first && !with_shell(|s| s.onboarded) {
                 show_settings(self.window, true);
             }
+            // The addresses the browser's start named, once there is a window to ask in.
+            if first {
+                first_window_ready();
+            }
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {

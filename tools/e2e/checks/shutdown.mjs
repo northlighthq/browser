@@ -5,13 +5,16 @@
 // after it read the profile it left and need the private token (sessions.mjs) and the
 // saved login (passwords.mjs) to have been used. The second-start checks need the
 // browser running, with Chromium's history database open, and no other second start in
-// the minute before them (the rate of links from other programs).
+// the minute before them (the rate of links from other programs). The first-start check
+// needs the browser stopped, starts it on a profile of its own and leaves it stopped.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { origin, privateToken, loginPassword, loginUser, lockedPassword, lockedUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
-import { allTargets, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command, noticeMatching, ui } from "../lib/harness.mjs";
+import { allTargets, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command, noticeMatching, ui, useProfile } from "../lib/harness.mjs";
 
 // Links from other programs: a second start on the profile in use is handed to the running
 // browser, which checks its command line as hostile input (`security::relaunch`). The
@@ -131,6 +134,93 @@ export const secondBrowserHostile = check("a second start's switches change noth
   await nothingOpened(before, tabs);
   // No address reached the log.
   if (stderr.slice(logged).includes("password@") || stderr.slice(logged).includes("/etc/passwd")) throw new Error("an address was logged");
+});
+
+export const firstStartLinks = check("a first start's addresses are links from another program: with \"Open\" its web address opens marked in place of the blank first tab, its local page is asked about, one in the profile or a non-web one is refused, and a declined link leaves the blank tab", async () => {
+  if (child.exitCode === null) throw new Error("the browser is still running");
+  const suite = profile;
+  const profiles = [];
+  // A profile of its own, which no other check's state reaches: the suite's filter
+  // lists, so nothing is downloaded, and `settings` (a settings file also keeps the
+  // first-run flow from covering the window).
+  const fresh = (settings) => {
+    const own = mkdtempSync(join(tmpdir(), "browser-e2e-first-start-"));
+    cpSync(join(suite, "filter-lists"), join(own, "filter-lists"), { recursive: true });
+    writeFileSync(join(own, "settings.json"), JSON.stringify(settings));
+    profiles.push(own);
+    useProfile(own);
+    return own;
+  };
+  // A link to a page planted in profile `own`.
+  const plantedIn = (own, name) => {
+    const planted = join(own, "planted.html");
+    writeFileSync(planted, "<title>Planted</title>");
+    const link = join(dir, name);
+    symlinkSync(planted, link);
+    return link;
+  };
+  const stop = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await command({ cmd: "close_window" }).catch((e) => {
+      if (!e.message.includes("connection closed")) throw e;
+    });
+    await Promise.race([exited, sleep(15000)]);
+    if (child.exitCode !== 0) throw new Error(`the browser on the check's own profile exited with ${child.exitCode} (signal ${child.signalCode})`);
+  };
+  // A page outside the profile, with a space its URL encodes.
+  const dir = mkdtempSync(join(tmpdir(), "browser-e2e-pages-"));
+  const page = join(dir, "Local page.html");
+  writeFileSync(page, "<title>Local page</title><p>A page from another program</p>");
+  const real = realpathSync(page);
+  try {
+    // "Open". The local page first: only an http or https first address opens directly.
+    const inside = plantedIn(fresh({ program_links: "open" }), "inside.html");
+    const logged = stderr.length;
+    await relaunch(pathToFileURL(page).href, [], [`${origin}/two.html?first-start`, pathToFileURL(inside).href, "javascript:alert(1)"]);
+    const web = await waitFor("the web address's tab", async () => (await uiState()).tabs.find((t) => t.url === `${origin}/two.html?first-start`) ?? null);
+    // The blank tab the window opened with gave way to it.
+    await waitFor("the blank first tab closed and the link's tab shown", async () => {
+      const state = await uiState();
+      return state.tabs.length === 1 && state.active === web.id;
+    });
+    const asked = await waitFor("the question about the local page", async () => (await uiState()).programLink);
+    if (asked.file !== real || asked.site !== "Local page.html" || decodeURIComponent(new URL(asked.url).pathname) !== real) throw new Error(`the question is ${JSON.stringify(asked)}`);
+    // The card shows the whole path.
+    await waitFor("the path on the card", () => ui.eval(`[...document.querySelectorAll('.program-link-file')].some((p) => p.textContent === ${JSON.stringify(real)})`));
+    const notice = await waitFor("the refusal notice", () => noticeMatching("2 links from other programs were refused"));
+    await command({ cmd: "dismiss_notice", id: notice.id });
+    if ((await uiState()).tabs.some((t) => t.url.startsWith("file:"))) throw new Error("a local page opened before it was asked about");
+    await command({ cmd: "answer_program_link", id: asked.id, open: true });
+    const local = await waitFor("the local page's tab", async () => (await uiState()).tabs.find((t) => t.url.startsWith("file:")) ?? null);
+    await sleep(800);
+    const state = await uiState();
+    if (decodeURIComponent(new URL(local.url).pathname) !== real) throw new Error(`the tab shows ${local.url}`);
+    if (state.tabs.length !== 2) throw new Error(`the tabs are ${JSON.stringify(state.tabs.map((t) => t.url))}`);
+    await checkMarkedInGroup(state, [web.id, local.id]);
+    // No refused address or path reached the log (`--log-events` logs the tabs that opened).
+    const log = stderr.slice(logged);
+    if (log.includes("inside.html") || log.includes("planted") || log.includes("alert(1)")) throw new Error("a refused address or path was logged");
+    if (!/addresses this start named are links from another program: 3 to consider, 1 refused/.test(log)) throw new Error("the start's links were not counted in the log");
+    await stop();
+
+    // "Ask before opening": the local page declined and a page in the profile refused
+    // leave the blank tab, the window's only one.
+    const declinedInside = plantedIn(fresh({}), "inside-declined.html");
+    await relaunch(pathToFileURL(page).href, [], [pathToFileURL(declinedInside).href]);
+    const question = await waitFor("the question about the local page", async () => (await uiState()).programLink);
+    await command({ cmd: "answer_program_link", id: question.id, open: false });
+    await waitFor("the refusal notice", () => noticeMatching("A link from another program was refused"));
+    await waitFor("no question left", async () => (await uiState()).programLink === null);
+    await sleep(800);
+    const left = (await uiState()).tabs;
+    if (left.length !== 1 || left[0].url !== "about:blank") throw new Error(`the tabs are ${JSON.stringify(left.map((t) => t.url))}`);
+  } finally {
+    // Stopped again, back on the suite's profile.
+    await stop();
+    useProfile(suite);
+    for (const own of profiles) rmSync(own, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** Pages and browser interface targets only: workers come and go by themselves. */

@@ -112,6 +112,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   extensions: { title: "Chrome extensions", icon: () => <PuzzleIcon size={16} /> },
   accessibility: { title: "Keyboard navigation", icon: () => <KeyboardIcon /> },
   other_programs: { title: "Links from other programs", icon: () => <AppWindowIcon /> },
+  screen_sharing: { title: "Screen sharing", icon: () => <MonitorIcon /> },
 };
 
 /** The buttons of a page's dialog or request: the answer that refuses first, when there is one. */
@@ -518,8 +519,9 @@ const PROGRAM_LINK_ARM_MS = 600;
 /**
  * A link another program handed the browser, waiting for Open or Don't open
  * (`program_links` in the browser). It names the site, in ASCII so that a lookalike shows
- * as one, and the whole address on request. "Don't open" takes the keyboard and Open
- * stays off for a moment, so a key or click meant for something else opens nothing.
+ * as one, and the whole address on request; a local page by its file name, with its
+ * whole path always shown. "Don't open" takes the keyboard and Open stays off for a
+ * moment, so a key or click meant for something else opens nothing.
  */
 export function ProgramLinkNotice(props: { link: UiProgramLink; more?: number | undefined }) {
   const [address, setAddress] = createSignal(false);
@@ -533,27 +535,40 @@ export function ProgramLinkNotice(props: { link: UiProgramLink; more?: number | 
   });
   const sub = () => {
     const waiting = props.link.more === 1 ? " 1 more link waits." : props.link.more > 1 ? ` ${props.link.more} more links wait.` : "";
-    return `Another program wants to open this site.${waiting}`;
+    const what = props.link.file === null ? "this site" : "this file from your computer";
+    return `Another program wants to open ${what}.${waiting}`;
   };
   return (
     <NoticeCard
       class="program-link"
       tone="accent"
       role="alertdialog"
-      label={`Another program wants to open ${props.link.site}`}
+      label={props.link.file === null ? `Another program wants to open ${props.link.site}` : `Another program wants to open the file ${props.link.file}`}
       onEscape={() => answer(false)}
     >
-      <NoticeHead icon={<AppWindowIcon size={16} />} tone="accent" title={props.link.site} sub={sub()} />
+      <NoticeHead
+        icon={props.link.file === null ? <AppWindowIcon size={16} /> : <FilesIcon size={16} />}
+        tone="accent"
+        title={props.link.site}
+        sub={sub()}
+      />
       <NoticeText>It opens in a tab marked as opened by another program, in the group "From other apps".</NoticeText>
       <Show
-        when={address()}
+        when={props.link.file}
         fallback={
-          <button class="button notice-quiet program-link-show" onClick={() => setAddress(true)}>
-            Show the whole address
-          </button>
+          <Show
+            when={address()}
+            fallback={
+              <button class="button notice-quiet program-link-show" onClick={() => setAddress(true)}>
+                Show the whole address
+              </button>
+            }
+          >
+            <p class="notice-text program-link-url">{props.link.url}</p>
+          </Show>
         }
       >
-        <p class="notice-text program-link-url">{props.link.url}</p>
+        {(file) => <p class="notice-text program-link-file">{file()}</p>}
       </Show>
       <NoticeActions more={props.more}>
         <button ref={decline} class="button program-link-decline" onClick={() => answer(false)}>

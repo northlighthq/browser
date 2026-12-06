@@ -77,6 +77,9 @@ pub(crate) enum Topic {
     /// Links other programs handed to the browser that it refused
     /// (`security::relaunch`).
     OtherPrograms,
+    /// A page's request for the screen that the browser cannot give
+    /// (`permissions::Permission::unavailable_in`).
+    ScreenSharing,
 }
 
 impl Topic {
@@ -85,7 +88,9 @@ impl Topic {
     /// buttons), in the tray otherwise.
     pub(crate) fn placement(self) -> Placement {
         match self {
-            Topic::Address | Topic::Files | Topic::Extensions => Placement::Page,
+            Topic::Address | Topic::Files | Topic::Extensions | Topic::ScreenSharing => {
+                Placement::Page
+            }
             Topic::Downloads
             | Topic::Containers
             | Topic::Passwords

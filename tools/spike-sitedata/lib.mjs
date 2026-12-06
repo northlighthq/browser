@@ -95,9 +95,9 @@ export function newProfile() {
  * Launches `binary` on `profile` with a DevTools port, optionally under
  * `strace -f` (file system calls only), and connects to the UI page.
  */
-export async function launch({ binary, profile, display, url = "about:blank", strace = null, extraArgs = [] }) {
+export async function launch({ binary, profile, display, url = null, strace = null, extraArgs = [] }) {
   forgetEndpoint(profile);
-  const args = [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--ozone-platform=x11", ...extraArgs, url];
+  const args = [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--ozone-platform=x11", ...extraArgs, ...(url ? [url] : [])];
   const env = { ...process.env, LD_LIBRARY_PATH: dirname(resolve(binary)), DISPLAY: display };
   delete env.WAYLAND_DISPLAY;
   const [cmd, argv] = strace

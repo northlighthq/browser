@@ -174,7 +174,7 @@ try {
   // Past the first-run flow.
   writeFileSync(join(profile, "settings.json"), JSON.stringify({ onboarded: true }));
   const env = { ...desktopFree, LD_LIBRARY_PATH: dirname(binary), WAYLAND_DISPLAY: display };
-  const browser = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--ozone-platform=wayland", "about:blank"], { env, stdio: ["ignore", "ignore", "pipe"] });
+  const browser = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--ozone-platform=wayland"], { env, stdio: ["ignore", "ignore", "pipe"] });
   browser.stderr.on("data", (d) => { stderr += d; });
   const exited = new Promise((r) => browser.on("exit", (code, signal) => r({ code, signal })));
   stops.unshift(() => { if (browser.exitCode === null && browser.signalCode === null) browser.kill("SIGTERM"); });

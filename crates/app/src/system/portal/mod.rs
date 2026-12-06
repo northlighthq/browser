@@ -33,13 +33,13 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::navigation::file_urls;
 use wire::Said;
 
 /// The switch that starts the executable as the helper; only a command line of exactly
@@ -119,6 +119,9 @@ pub struct Request {
     pub filters: Vec<Filter>,
     /// CEF's default path: a folder, a file name, or both.
     pub default_path: String,
+    /// The window the chooser belongs to, as the portal names it ([`parent_window`]);
+    /// empty when the browser cannot name it.
+    pub parent_window: String,
 }
 
 /// How a request ended.
@@ -277,74 +280,10 @@ pub fn start_location(
     }
 }
 
-/// The local path a `file://` URI from the portal names, or why it is refused.
-///
-/// Only `file://` with an empty host or `localhost`, an absolute path, no query or
-/// fragment, and well-formed percent escapes are accepted. The decoded path must not
-/// contain NUL, an encoded `/`, or `.` and `..` segments, and must be UTF-8: CEF takes
-/// paths as text, and a lossy conversion would name another file. Messages never
-/// quote the URI, which names the user's files.
+/// The local path a `file://` URI from the portal names, or why it is refused
+/// (`file_urls::path_of`). Messages never quote the URI, which names the user's files.
 pub fn path_of_uri(uri: &str) -> Result<String, String> {
-    let rest = uri
-        .strip_prefix("file://")
-        .ok_or("the portal returned a URI that is not a file:// URI")?;
-    let slash = rest
-        .find('/')
-        .ok_or("the portal returned a file:// URI without a path")?;
-    let (host, path) = rest.split_at(slash);
-    if !(host.is_empty() || host == "localhost") {
-        return Err("the portal returned a file:// URI of another host".to_string());
-    }
-    if path.contains(['?', '#']) || path.chars().any(char::is_control) {
-        return Err(
-            "the portal returned a file:// URI with a query, fragment or control character"
-                .to_string(),
-        );
-    }
-    let bytes = percent_decoded(path)?;
-    if bytes.contains(&0) {
-        return Err("the portal returned a file:// URI with a NUL character".to_string());
-    }
-    let text = String::from_utf8(bytes).map_err(|_| {
-        "the chosen path is not valid UTF-8, which the browser cannot pass to the page".to_string()
-    })?;
-    if text
-        .split('/')
-        .any(|segment| segment == "." || segment == "..")
-    {
-        return Err("the portal returned a file:// URI with . or .. segments".to_string());
-    }
-    Ok(text)
-}
-
-/// The bytes `text` percent-encodes. A `%` must be followed by two hex digits, and an
-/// encoded `/` (which no file name holds) is refused.
-fn percent_decoded(text: &str) -> Result<Vec<u8>, String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        if b != b'%' {
-            out.push(b);
-            i += 1;
-            continue;
-        }
-        let hex = |at: usize| {
-            bytes
-                .get(at)
-                .and_then(|h| char::from(*h).to_digit(16))
-                .ok_or("the portal returned a file:// URI with a malformed percent escape")
-        };
-        // Two hex digits make at most 0xff.
-        let value = u8::try_from(hex(i + 1)? * 16 + hex(i + 2)?)
-            .map_err(|_| "the portal returned a file:// URI with a malformed percent escape")?;
-        if value == b'/' {
-            return Err("the portal returned a file:// URI with an encoded /".to_string());
-        }
-        out.push(value);
-        i += 3;
-    }
-    Ok(out)
+    file_urls::path_of(uri).map_err(|e| format!("the portal returned {e}"))
 }
 
 /// The outcome of the portal's `Response`: `response` 0 with `uris` is a choice, which
@@ -373,6 +312,35 @@ fn outcome_of(kind: Kind, response: u32, uris: Vec<String>) -> Outcome {
     }
 }
 
+/// Longest X11 window id: 32 bits in the X protocol; 64 bits for `cef_window_handle_t`.
+const MAX_XID_DIGITS: usize = 16;
+
+/// The portal's name for the window a chooser belongs to (its `parent_window`
+/// argument), so that the desktop places the chooser above that window and keeps the
+/// two together: `x11:<window id in hex>` when Chromium draws through X11 (`platform`:
+/// the `--ozone-platform` Chromium settled on, which it writes into its command line
+/// when it chose one itself) and the window has a handle; empty otherwise, which the
+/// portal accepts as "no parent". On Wayland the portal wants a handle exported
+/// through `xdg-foreign`, which CEF does not offer, and the handle CEF gives there is a
+/// number of Chromium's own, not a window any other program knows.
+pub fn parent_window(platform: Option<&str>, handle: u64) -> String {
+    match platform {
+        Some("x11") if handle != 0 => format!("x11:{handle:x}"),
+        _ => String::new(),
+    }
+}
+
+/// Whether `text` is a parent window [`parent_window`] can give: empty, or `x11:` and a
+/// window id in lower-case hex without leading zeros.
+pub(crate) fn is_parent_window(text: &str) -> bool {
+    text.is_empty()
+        || text.strip_prefix("x11:").is_some_and(|id| {
+            (1..=MAX_XID_DIGITS).contains(&id.len())
+                && !id.starts_with('0')
+                && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
 /// Whether the command line `args` (the executable first) starts the helper: exactly
 /// the executable and [`HELPER_SWITCH`]. CEF's subprocesses always carry `--type=`, and
 /// a browser started with the switch among other arguments stays the browser.
@@ -380,29 +348,132 @@ pub fn is_helper(args: &[String]) -> bool {
     matches!(args, [_, switch] if switch == HELPER_SWITCH)
 }
 
-/// The helpers running now, each with the request's key and a process descriptor
-/// (signalled without the risk of a reused pid).
-static HELPERS: Mutex<Vec<(u64, OwnedFd)>> = Mutex::new(Vec::new());
+/// Where each request the browser expects an answer for stands: waiting for its helper
+/// to start, its helper running (with a process descriptor `F`, signalled without the
+/// risk of a reused pid), or withdrawn before its helper was known. Kept apart from the
+/// processes so that the order of starts and withdrawals, which arrive from different
+/// threads, is tested without them.
+#[derive(Debug)]
+struct Requests<F> {
+    stages: Vec<(u32, Stage<F>)>,
+    /// Set by [`withdraw_all`]: no helper starts any more.
+    closed: bool,
+}
 
-/// The key of the next request in [`HELPERS`].
-static NEXT_KEY: AtomicU64 = AtomicU64::new(0);
+#[derive(Debug)]
+enum Stage<F> {
+    Waiting,
+    Running(F),
+    Withdrawn,
+}
 
-/// Set by [`withdraw_all`]: no helper is started any more.
-static WITHDRAWN: AtomicBool = AtomicBool::new(false);
+impl<F> Requests<F> {
+    const fn new() -> Self {
+        Self {
+            stages: Vec::new(),
+            closed: false,
+        }
+    }
 
-fn helpers() -> std::sync::MutexGuard<'static, Vec<(u64, OwnedFd)>> {
+    fn at(&self, id: u32) -> Option<usize> {
+        self.stages.iter().position(|(i, _)| *i == id)
+    }
+
+    /// Request `id` is about to be asked; withdrawn at once after shutdown began.
+    fn expect(&mut self, id: u32) {
+        let stage = if self.closed {
+            Stage::Withdrawn
+        } else {
+            Stage::Waiting
+        };
+        match self.at(id) {
+            Some(at) => self.stages[at].1 = stage,
+            None => self.stages.push((id, stage)),
+        }
+    }
+
+    /// Whether request `id` may start its helper: it is expected and not withdrawn.
+    fn may_start(&self, id: u32) -> bool {
+        !self.closed
+            && self
+                .at(id)
+                .is_some_and(|at| matches!(self.stages[at].1, Stage::Waiting))
+    }
+
+    /// Records the helper of request `id`. `Err` gives the descriptor back when the
+    /// request was withdrawn meanwhile: the caller ends that helper.
+    fn started(&mut self, id: u32, helper: F) -> Result<(), F> {
+        match self.at(id) {
+            Some(at) if !self.closed && matches!(self.stages[at].1, Stage::Waiting) => {
+                self.stages[at].1 = Stage::Running(helper);
+                Ok(())
+            }
+            _ => Err(helper),
+        }
+    }
+
+    /// The helper of request `id`, while it runs.
+    fn helper(&self, id: u32) -> Option<&F> {
+        match &self.stages[self.at(id)?].1 {
+            Stage::Running(helper) => Some(helper),
+            Stage::Waiting | Stage::Withdrawn => None,
+        }
+    }
+
+    /// Withdraws request `id`: gives its helper to end if it runs, keeps one that has
+    /// not started from starting, and does nothing for a request it does not know (one
+    /// already answered).
+    fn withdraw(&mut self, id: u32) -> Option<F> {
+        let at = self.at(id)?;
+        match std::mem::replace(&mut self.stages[at].1, Stage::Withdrawn) {
+            Stage::Running(helper) => Some(helper),
+            Stage::Waiting | Stage::Withdrawn => None,
+        }
+    }
+
+    /// Withdraws every request and any that is expected later; gives the helpers to end.
+    fn withdraw_all(&mut self) -> Vec<F> {
+        self.closed = true;
+        let mut running = Vec::new();
+        for (_, stage) in &mut self.stages {
+            if let Stage::Running(helper) = std::mem::replace(stage, Stage::Withdrawn) {
+                running.push(helper);
+            }
+        }
+        running
+    }
+
+    /// Request `id` ended; forgets it and says whether it had been withdrawn.
+    fn finish(&mut self, id: u32) -> bool {
+        match self.at(id) {
+            Some(at) => matches!(self.stages.swap_remove(at).1, Stage::Withdrawn),
+            None => true,
+        }
+    }
+}
+
+/// The requests of this browser and their helpers.
+static REQUESTS: Mutex<Requests<OwnedFd>> = Mutex::new(Requests::new());
+
+fn requests() -> std::sync::MutexGuard<'static, Requests<OwnedFd>> {
     // The list stays consistent whatever panicked while holding it: each change is one
-    // push or removal.
-    HELPERS
+    // assignment, push or removal.
+    REQUESTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Announces request `id` before [`choose`] is called for it on another thread, so that
+/// a [`withdraw`] arriving before its helper starts is not missed.
+pub fn expect(id: u32) {
+    requests().expect(id);
+}
+
 /// Asks the portal's file chooser through a helper process and waits for the user's
-/// answer. Blocks for as long as the chooser is open: run it on a worker thread.
-/// `None` when the browser withdrew the request ([`withdraw_all`]): nothing waits for
-/// an answer any more.
-pub fn choose(request: &Request) -> Option<Outcome> {
+/// answer to request `id` (announced with [`expect`]). Blocks for as long as the
+/// chooser is open: run it on a worker thread. `None` when the browser withdrew the
+/// request ([`withdraw`], [`withdraw_all`]): nothing waits for an answer any more.
+pub fn choose(id: u32, request: &Request) -> Option<Outcome> {
     let (folder, name) = start_location(request.kind, &request.default_path, Path::is_dir);
     let ask = wire::Ask {
         version: wire::VERSION,
@@ -412,10 +483,11 @@ pub fn choose(request: &Request) -> Option<Outcome> {
         // Made from CEF's text, so the conversion is exact.
         current_folder: folder.map(|f| f.to_string_lossy().into_owned()),
         current_name: name,
+        parent_window: request.parent_window.clone(),
     };
     let mut payload = Vec::new();
     if let Err(e) = wire::write_frame(&mut payload, &ask) {
-        return Some(Outcome::Failed(e));
+        return (!requests().finish(id)).then_some(Outcome::Failed(e));
     }
     // The running build, even after an update replaced the file: both sides speak the
     // same `wire`.
@@ -425,15 +497,26 @@ pub fn choose(request: &Request) -> Option<Outcome> {
         |name| std::env::var_os(name),
         BUS.get().map(String::as_str),
     );
-    run_helper(command, request.kind, &payload, ACCEPT_TIMEOUT)
+    run_helper(command, id, request.kind, &payload, ACCEPT_TIMEOUT)
+}
+
+/// Withdraws request `id`: its page closed or left the document that asked. Its helper
+/// is ended, which closes its chooser on the desktop (the portal closes the dialog of
+/// a caller that left the bus); one that has not started never starts. [`choose`]
+/// then gives `None`.
+pub fn withdraw(id: u32) {
+    let helper = requests().withdraw(id);
+    if let Some(pidfd) = helper {
+        kill(&pidfd);
+    }
 }
 
 /// Ends every helper still waiting for the user, which closes their choosers: the
 /// browser is shutting down and their pages are gone. A request that starts later is
 /// withdrawn at once.
 pub fn withdraw_all() {
-    WITHDRAWN.store(true, Ordering::SeqCst);
-    for (_, pidfd) in helpers().drain(..) {
+    let running = requests().withdraw_all();
+    for pidfd in running {
         kill(&pidfd);
     }
 }
@@ -540,61 +623,58 @@ fn kill(pidfd: &OwnedFd) {
     }
 }
 
-/// Kills the helper of request `key`, if it was not withdrawn already.
-fn kill_helper(key: u64) {
-    if let Some((_, pidfd)) = helpers().iter().find(|(k, _)| *k == key) {
+/// Kills the helper of request `id`, if it was not withdrawn already.
+fn kill_helper(id: u32) {
+    if let Some(pidfd) = requests().helper(id) {
         kill(pidfd);
     }
 }
 
-/// Starts `command` as the helper of a request of `kind`, sends it `payload` and waits
-/// for its answer: that the portal took the request within `accept_timeout`, then the
-/// user's answer without a limit. `None` when the request was withdrawn.
+/// Starts `command` as the helper of request `id` (announced with [`expect`]), of
+/// `kind`, sends it `payload` and waits for its answer: that the portal took the
+/// request within `accept_timeout`, then the user's answer without a limit. `None` when
+/// the request was withdrawn.
 fn run_helper(
     mut command: Command,
+    id: u32,
     kind: Kind,
     payload: &[u8],
     accept_timeout: Duration,
 ) -> Option<Outcome> {
-    if WITHDRAWN.load(Ordering::SeqCst) {
+    if !requests().may_start(id) {
+        requests().finish(id);
         return None;
     }
+    let ended = |outcome: Outcome| (!requests().finish(id)).then_some(outcome);
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(e) => {
-            return Some(Outcome::Failed(format!(
+            return ended(Outcome::Failed(format!(
                 "cannot start the file chooser's helper: {e}"
             )));
         }
     };
-    let key = NEXT_KEY.fetch_add(1, Ordering::SeqCst);
-    match pidfd_of(&child) {
-        Ok(pidfd) => helpers().push((key, pidfd)),
+    let pidfd = match pidfd_of(&child) {
+        Ok(pidfd) => pidfd,
         Err(e) => {
             // Not reaped yet, so the pid is still the helper's.
             let _ = child.kill();
             let _ = child.wait();
-            return Some(Outcome::Failed(format!(
+            return ended(Outcome::Failed(format!(
                 "cannot watch the file chooser's helper: {e}"
             )));
         }
-    }
-    // A withdrawal between the check above and the push did not see this helper.
-    if WITHDRAWN.load(Ordering::SeqCst) {
-        withdraw_all();
-    }
-    let outcome = converse(&mut child, key, kind, payload, accept_timeout);
-    let withdrawn = {
-        let mut helpers = helpers();
-        match helpers.iter().position(|(k, _)| *k == key) {
-            Some(at) => {
-                helpers.swap_remove(at);
-                false
-            }
-            None => true,
-        }
     };
-    (!withdrawn).then_some(outcome)
+    // Withdrawn between the check above and now: the helper is ended at once.
+    let refused = requests().started(id, pidfd);
+    if let Err(pidfd) = refused {
+        kill(&pidfd);
+        let _ = child.wait();
+        requests().finish(id);
+        return None;
+    }
+    let outcome = converse(&mut child, id, kind, payload, accept_timeout);
+    ended(outcome)
 }
 
 /// What a message of the helper means for a request of `kind`; `accepted`: the helper
@@ -642,13 +722,13 @@ fn shown(text: &str) -> String {
 /// helper keeps its stdin open until it is reaped: it ends itself when stdin closes.
 fn converse(
     child: &mut Child,
-    key: u64,
+    id: u32,
     kind: Kind,
     payload: &[u8],
     accept_timeout: Duration,
 ) -> Outcome {
     let failed = |child: &mut Child, why: String| {
-        kill_helper(key);
+        kill_helper(id);
         let _ = child.wait();
         Outcome::Failed(why)
     };
@@ -936,102 +1016,16 @@ mod tests {
     }
 
     #[test]
-    fn file_uris_become_decoded_paths() {
-        assert_eq!(
-            path_of_uri("file:///home/u/a.txt").as_deref(),
-            Ok("/home/u/a.txt")
-        );
+    fn the_portals_uris_are_checked_and_its_refusals_say_so() {
         assert_eq!(
             path_of_uri("file:///home/u/picked%20file%20%C3%BC.txt").as_deref(),
             Ok("/home/u/picked file ü.txt")
         );
         assert_eq!(
-            path_of_uri("file://localhost/tmp/x").as_deref(),
-            Ok("/tmp/x")
+            path_of_uri("file://example.org/etc/passwd"),
+            Err("the portal returned a file:// URI of another host".to_string())
         );
-        // Lower- and upper-case hex digits; an escaped % stays a %.
-        assert_eq!(
-            path_of_uri("file:///tmp/%2a%2A%25").as_deref(),
-            Ok("/tmp/**%")
-        );
-        assert_eq!(path_of_uri("file:///").as_deref(), Ok("/"));
-    }
-
-    #[test]
-    fn other_schemes_and_hosts_are_refused() {
-        for uri in [
-            "http://example.org/a.txt",
-            "https:///a.txt",
-            "FILE:///etc/passwd",
-            "file:/etc/passwd",
-            "file:etc/passwd",
-            "file://",
-            "file://example.org/etc/passwd",
-            "file://localhost.example.org/etc/passwd",
-            "file://user@localhost/etc/passwd",
-            "document:///etc/passwd",
-            "/etc/passwd",
-            "etc/passwd",
-            "",
-        ] {
-            assert!(path_of_uri(uri).is_err(), "{uri:?}");
-        }
-    }
-
-    #[test]
-    fn traversal_and_hidden_structure_are_refused() {
-        for uri in [
-            "file:///home/u/../../etc/passwd",
-            "file:///home/u/..",
-            "file:///home/./u",
-            "file:///home/u/%2E%2E/x",
-            "file:///home/u/%2e%2e%2fetc",
-            "file:///home/u/a%2Fb",
-            "file:///home/u/a%2fb",
-            "file:///tmp/a?b",
-            "file:///tmp/a#b",
-            "file:///tmp/a\nb",
-            "file:///tmp/a\u{7f}b",
-        ] {
-            assert!(path_of_uri(uri).is_err(), "{uri:?}");
-        }
-        // Dots inside a name are a name.
-        assert_eq!(
-            path_of_uri("file:///tmp/..a/b..").as_deref(),
-            Ok("/tmp/..a/b..")
-        );
-    }
-
-    #[test]
-    fn nul_and_malformed_escapes_are_refused() {
-        for uri in [
-            "file:///tmp/a%00b",
-            "file:///tmp/a%",
-            "file:///tmp/a%4",
-            "file:///tmp/a%zz",
-            "file:///tmp/a%+1",
-            "file:///tmp/a%-1",
-            "file:///tmp/a% 1",
-            "file:///tmp/%%41",
-        ] {
-            assert!(path_of_uri(uri).is_err(), "{uri:?}");
-        }
-    }
-
-    #[test]
-    fn paths_that_are_not_utf8_are_refused() {
-        for uri in [
-            "file:///tmp/%FF",
-            "file:///tmp/%C3",
-            "file:///tmp/%C3%28",
-            "file:///tmp/%ED%A0%80",
-        ] {
-            let refused = path_of_uri(uri);
-            assert!(
-                refused.as_ref().is_err_and(|e| e.contains("UTF-8")),
-                "{uri:?}: {refused:?}"
-            );
-        }
+        assert!(path_of_uri("file:///tmp/%FF").is_err_and(|e| e.contains("UTF-8")));
     }
 
     #[test]
@@ -1180,6 +1174,107 @@ mod tests {
         assert_eq!(shown(&"x".repeat(MAX_REASON)), "x".repeat(MAX_REASON));
     }
 
+    #[test]
+    fn a_request_withdrawn_before_its_helper_starts_never_starts() {
+        let mut requests = Requests::<&str>::new();
+        requests.expect(1);
+        assert_eq!(requests.withdraw(1), None);
+        assert!(!requests.may_start(1));
+        // Withdrawn between the check and the start: the helper is given back to end.
+        assert_eq!(requests.started(1, "helper"), Err("helper"));
+        assert!(requests.finish(1));
+        assert!(requests.stages.is_empty());
+    }
+
+    #[test]
+    fn withdrawing_one_request_ends_only_its_helper() {
+        let mut requests = Requests::new();
+        requests.expect(1);
+        requests.expect(2);
+        assert!(requests.may_start(1) && requests.may_start(2));
+        assert_eq!(requests.started(1, "one"), Ok(()));
+        assert_eq!(requests.started(2, "two"), Ok(()));
+        assert_eq!(requests.withdraw(1), Some("one"));
+        // Withdrawn twice: nothing more to end.
+        assert_eq!(requests.withdraw(1), None);
+        assert_eq!(requests.helper(1), None);
+        assert_eq!(requests.helper(2), Some(&"two"));
+        assert!(requests.finish(1));
+        assert!(!requests.finish(2));
+        assert!(requests.stages.is_empty());
+    }
+
+    #[test]
+    fn withdrawing_an_answered_or_unknown_request_changes_nothing() {
+        let mut requests = Requests::new();
+        requests.expect(1);
+        assert_eq!(requests.started(1, "one"), Ok(()));
+        assert!(!requests.finish(1));
+        assert_eq!(requests.withdraw(1), None);
+        assert_eq!(requests.withdraw(7), None);
+        assert!(requests.stages.is_empty());
+        // A request never announced may not start.
+        assert!(!requests.may_start(7));
+        assert_eq!(requests.started(7, "seven"), Err("seven"));
+    }
+
+    #[test]
+    fn after_shutdown_no_request_starts() {
+        let mut requests = Requests::new();
+        requests.expect(1);
+        requests.expect(2);
+        assert_eq!(requests.started(1, "one"), Ok(()));
+        assert_eq!(requests.withdraw_all(), vec!["one"]);
+        assert!(!requests.may_start(2));
+        assert!(requests.finish(1));
+        assert!(requests.finish(2));
+        requests.expect(3);
+        assert!(!requests.may_start(3));
+        assert_eq!(requests.started(3, "three"), Err("three"));
+    }
+
+    #[test]
+    fn the_parent_window_is_named_only_on_x11() {
+        assert_eq!(parent_window(Some("x11"), 0x2a0_003c), "x11:2a0003c");
+        assert_eq!(parent_window(Some("x11"), u64::MAX), "x11:ffffffffffffffff");
+        // No window yet, Wayland (whose handle is Chromium's own number), headless, or
+        // a platform Chromium did not name.
+        assert_eq!(parent_window(Some("x11"), 0), "");
+        assert_eq!(parent_window(Some("wayland"), 1), "");
+        assert_eq!(parent_window(Some("headless"), 1), "");
+        assert_eq!(parent_window(Some("X11"), 1), "");
+        assert_eq!(parent_window(None, 0x200_002), "");
+        for handle in [1, 0x200_002, u64::from(u32::MAX), u64::MAX] {
+            assert!(
+                is_parent_window(&parent_window(Some("x11"), handle)),
+                "{handle}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_parent_windows_the_browser_names_are_accepted() {
+        assert!(is_parent_window(""));
+        assert!(is_parent_window("x11:1"));
+        for hostile in [
+            "x11:",
+            "x11:0",
+            "x11:02a",
+            "x11:2A0003C",
+            "x11:0x2a",
+            "x11:-1",
+            "x11: 2a",
+            "x11:2a\n",
+            "x11:12345678901234567",
+            "X11:2a",
+            "wayland:abc",
+            "wayland:",
+            "2a0003c",
+        ] {
+            assert!(!is_parent_window(hostile), "{hostile:?}");
+        }
+    }
+
     /// A shell script standing in for the helper: reads the start of the request, writes
     /// `said` as frames and exits with `status`.
     fn fake_helper(said: &[Said], status: u8) -> Command {
@@ -1200,15 +1295,26 @@ mod tests {
             filters: Vec::new(),
             current_folder: None,
             current_name: None,
+            parent_window: String::new(),
         };
         let mut payload = Vec::new();
         wire::write_frame(&mut payload, &ask).unwrap();
         payload
     }
 
+    /// A request id no other test uses, announced: tests run in parallel and share the
+    /// browser's list of requests.
+    fn new_request() -> u32 {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1_000_000);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        expect(id);
+        id
+    }
+
     fn ask_fake(said: &[Said], status: u8) -> Option<Outcome> {
         run_helper(
             fake_helper(said, status),
+            new_request(),
             Kind::Open,
             &request_payload(),
             Duration::from_secs(20),
@@ -1245,6 +1351,7 @@ mod tests {
         }
         let missing = run_helper(
             helper_command(Path::new("/nonexistent/helper"), &[], |_| None, None),
+            new_request(),
             Kind::Open,
             &request_payload(),
             Duration::from_secs(20),
@@ -1268,6 +1375,7 @@ mod tests {
                 |_| None,
                 None,
             ),
+            new_request(),
             Kind::Open,
             &request_payload(),
             Duration::from_millis(300),
@@ -1315,19 +1423,41 @@ mod tests {
         println!("helper {}", waiting.id());
         let started = std::time::Instant::now();
         let sleeper = || helper_command(Path::new("/usr/bin/sleep"), &["60"], |_| None, None);
-        let request = std::thread::spawn(move || {
-            run_helper(sleeper(), Kind::Open, b"", Duration::from_secs(120))
-        });
-        while helpers().is_empty() {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let run = |id: u32| {
+            std::thread::spawn(move || {
+                run_helper(sleeper(), id, Kind::Open, b"", Duration::from_secs(120))
+            })
+        };
+        let wait_running = |id: u32| {
+            while requests().helper(id).is_none() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        // One request withdrawn on its own: the other one goes on.
+        let (one, other) = (new_request(), new_request());
+        let (first, second) = (run(one), run(other));
+        wait_running(one);
+        wait_running(other);
+        withdraw(one);
+        let alone = first.join().unwrap();
+        println!(
+            "alone {alone:?} {} {}",
+            started.elapsed() < Duration::from_secs(30),
+            requests().helper(other).is_some()
+        );
         withdraw_all();
-        let withdrawn = request.join().unwrap();
+        let withdrawn = second.join().unwrap();
         println!(
             "withdrawn {withdrawn:?} {}",
             started.elapsed() < Duration::from_secs(30)
         );
-        let later = run_helper(sleeper(), Kind::Open, b"", Duration::from_secs(1));
+        let later = run_helper(
+            sleeper(),
+            new_request(),
+            Kind::Open,
+            b"",
+            Duration::from_secs(1),
+        );
         println!("later {later:?}");
         println!("ready");
         std::io::stdout().flush().unwrap();
@@ -1394,6 +1524,7 @@ mod tests {
                 "XDG_RUNTIME_DIR=/run/user/1",
             ]
         );
+        assert_eq!(report["alone"], "None true true");
         assert_eq!(report["withdrawn"], "None true");
         assert_eq!(report["later"], "None");
     }

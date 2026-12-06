@@ -14,20 +14,20 @@ case "$DISTRO" in
   debian|ubuntu)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends xvfb curl ca-certificates >/dev/null
+    apt-get install -y -qq --no-install-recommends xvfb curl ca-certificates python3 >/dev/null
     # With recommended packages, as a user's apt would install it.
     apt-get install -y -qq "/out/${NAME}_${DEB_VERSION}_amd64.deb" >/dev/null
     owned() { dpkg -L "$NAME"; }
     remove() { apt-get purge -y -qq "$NAME" >/dev/null; }
     ;;
   fedora)
-    dnf install -y -q xorg-x11-server-Xvfb curl >/dev/null
+    dnf install -y -q xorg-x11-server-Xvfb curl python3 >/dev/null
     dnf install -y -q /out/"$NAME"-*.x86_64.rpm >/dev/null
     owned() { rpm -ql "$NAME"; }
     remove() { dnf remove -y -q "$NAME" >/dev/null; }
     ;;
   arch)
-    pacman -Syu --noconfirm -q xorg-server-xvfb curl fakeroot binutils >/dev/null
+    pacman -Syu --noconfirm -q xorg-server-xvfb curl python fakeroot binutils >/dev/null
     # The AUR package as a user builds it: makepkg as a non-root user, with the source
     # pointed at the local tarball instead of the release download.
     useradd -m builder
@@ -105,12 +105,17 @@ xvfb=$!
 sleep 2
 
 # Starts the browser on a new throwaway profile with DevTools on port 9222 and waits
-# until a page with title $2 is listed; sets $browser to the browser process's PID.
+# until a page with title $2 is listed; sets $browser to the browser process's PID. A
+# local page ($4, its path) is a link from another program, which the browser asks
+# about first: the question is answered Open, as the user would.
 launch() {
   profile=$(runuser -u tester -- mktemp -d /tmp/profile-XXXX)
   runuser -u tester -- env -u LD_LIBRARY_PATH DISPLAY=:5 "/usr/bin/$NAME" \
     --user-data-dir="$profile" --ozone-platform=x11 --remote-debugging-port=9222 \
     "$1" >"/tmp/browser-$3.log" 2>&1 &
+  if [ -n "${4:-}" ]; then
+    python3 /packaging/test/answer-link.py 9222 "$4" >"/tmp/answer-$3.log" 2>&1 &
+  fi
   browser=""
   i=0
   while [ $i -lt 60 ]; do
@@ -139,8 +144,8 @@ stop() {
   return 0
 }
 
-if launch "file:///tmp/www/page.html" "packaged-file-url" file; then
-  pass "a file:// URL given on the command line loads (pid $browser)"
+if launch "file:///tmp/www/page.html" "packaged-file-url" file /tmp/www/page.html; then
+  pass "a file:// URL given on the command line loads once its question is answered (pid $browser)"
   renderer=$(pids_of "$dir/$NAME" | while read -r p; do
     tr '\0' ' ' <"/proc/$p/cmdline" | grep -q -- '--type=renderer' && echo "$p"; done | head -n1)
   helper=$(pids_of "$dir/chrome-sandbox" | head -n1)
@@ -179,16 +184,17 @@ if launch "file:///tmp/www/page.html" "packaged-file-url" file; then
 else
   fail "the file:// page did not load within 60 s"
   tail -n 30 /tmp/browser-file.log
+  cat /tmp/answer-file.log
 fi
 stop
 
 # Desktop launchers (GLib, KIO) pass %u as a URL; a path, as typed in a terminal, is
-# not turned into a file:// URL by the browser. Reported, not counted as a failure of
-# the package.
+# refused as a link from another program (only file:// URLs of HTML files are asked
+# about). Reported, not counted as a failure of the package.
 if launch "/tmp/www/path.html" "packaged-bare-path" path; then
   echo "INFO: a bare file path given on the command line loads"
 else
-  echo "INFO: a bare file path given on the command line does not load (the browser shows its error page)"
+  echo "INFO: a bare file path given on the command line does not load (refused as a link from another program)"
 fi
 stop
 kill "$xvfb" 2>/dev/null || true

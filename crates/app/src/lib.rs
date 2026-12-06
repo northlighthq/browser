@@ -24,7 +24,7 @@ mod workspace;
 
 use cef::{args::Args, *};
 
-const DEFAULT_START_URL: &str = "about:blank";
+const DEFAULT_START_URL: &str = security::relaunch::BLANK_START;
 
 /// Process exit status for every failure the browser reports itself.
 pub const FAILURE: u8 = 1;
@@ -379,6 +379,14 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         (Some(p), Some(run)) => prepare_session(&p.root, run, settings.restore_session),
         _ => (None, shell::LastRun::default()),
     };
+    // The addresses this start names are links from whichever program started the
+    // browser, and follow the rules of links handed to a running browser. The DevTools
+    // port is refused on the real profile by `security::guard::check_switches`; the
+    // exception it makes is checked against the profile here too.
+    let first = security::relaunch::first_start(
+        &raw_args,
+        throwaway && security::relaunch::opens_devtools(&switches),
+    );
     let launch = shell::Launch {
         // Refused on the real profile by `security::guard::check_switches`.
         log_events: switches.iter().any(|s| s.name == "log-events"),
@@ -397,6 +405,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         last_run,
         profile_notices,
         injection,
+        first_links: first.handed,
+        wayland_session: security::permissions::wayland_session(|name| {
+            std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
+        }),
     };
     if launch.safe_mode {
         eprintln!(
@@ -412,7 +424,9 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         shell::load_site_permissions(&p.root, &settings.containers);
     }
     let mut app = system::app::BrowserApp::new(
-        start_url(&raw_args),
+        first
+            .first_tab
+            .unwrap_or_else(|| DEFAULT_START_URL.to_string()),
         policy,
         data_dir,
         settings,
@@ -998,54 +1012,24 @@ fn memory_policy(switches: &[security::guard::Switch]) -> Result<memory::governo
     Ok(policy)
 }
 
-/// First positional argument (a URL from a launcher or `xdg-open`), else the default.
 /// What the running browser does with the addresses of a start handed to it, as the
 /// profile's "Links from other programs" setting says (`security::relaunch`).
 fn handed_over_outcome(mode: security::relaunch::ProgramLinks) -> &'static str {
     use security::relaunch::ProgramLinks;
     match mode {
-        ProgramLinks::Ask => "asks before opening its http and https addresses",
+        ProgramLinks::Ask => {
+            "asks before opening its http and https addresses and local HTML files"
+        }
         ProgramLinks::Open => {
-            "opens its http and https addresses in tabs marked as opened by another program"
+            "opens its http and https addresses in tabs marked as opened by another program, and asks before opening local HTML files"
         }
         ProgramLinks::Refuse => "refuses links from other programs and opens nothing",
     }
 }
 
-fn start_url(raw_args: &[String]) -> String {
-    raw_args
-        .iter()
-        .skip(1)
-        .take_while(|a| a.as_str() != "--")
-        .find(|a| !a.starts_with('-'))
-        .or_else(|| raw_args.iter().skip_while(|a| a.as_str() != "--").nth(1))
-        .cloned()
-        .unwrap_or_else(|| DEFAULT_START_URL.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn start_url_takes_first_positional() {
-        assert_eq!(
-            start_url(&args(&["browser", "--x", "https://a.b", "https://c.d"])),
-            "https://a.b"
-        );
-    }
-
-    #[test]
-    fn start_url_after_double_dash() {
-        assert_eq!(
-            start_url(&args(&["browser", "--", "-weird-but-a-url"])),
-            "-weird-but-a-url"
-        );
-    }
 
     #[test]
     fn memory_budget_switch() {
@@ -1093,10 +1077,5 @@ mod tests {
         assert!(handed_over_outcome(ProgramLinks::Ask).starts_with("asks"));
         assert!(handed_over_outcome(ProgramLinks::Open).starts_with("opens"));
         assert!(handed_over_outcome(ProgramLinks::Refuse).contains("opens nothing"));
-    }
-
-    #[test]
-    fn start_url_defaults() {
-        assert_eq!(start_url(&args(&["browser", "--x=1"])), DEFAULT_START_URL);
     }
 }

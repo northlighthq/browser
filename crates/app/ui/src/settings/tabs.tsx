@@ -32,7 +32,7 @@ export const tabsSection = (): SettingsSection => ({
       kind: "choice",
       id: "program-links",
       label: "Links from other programs",
-      note: "Links a mail client, a chat or another program opens in the browser. Their tabs are marked and kept in the group \"From other apps\"",
+      note: "Links a mail client, a chat or another program opens in the browser, also when it starts the browser. Their tabs are marked and kept in the group \"From other apps\". A local HTML file is always asked about",
       keywords: "external applications default browser open with",
       layout: "list",
       options: [

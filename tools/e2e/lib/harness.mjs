@@ -113,10 +113,11 @@ async function launch() {
 
 /**
  * Starts the browser on `profile` with the suite's switches and `extra` ones, opening
- * `url`.
+ * `url`; `more` are further addresses after it, `env` environment variables over the
+ * suite's.
  */
-function spawnBrowser(url, extra = []) {
-  const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
+function spawnBrowser(url, extra = [], more = [], env = {}) {
+  const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env, ...env };
   for (const [k, v] of Object.entries(childEnv)) if (v === undefined) delete childEnv[k];
   forgetEndpoint(profile);
   devtoolsPort = null;
@@ -168,6 +169,7 @@ function spawnBrowser(url, extra = []) {
       ...(display?.args ?? []),
       ...extra,
       url,
+      ...more,
     ],
     { env: childEnv, stdio: ["ignore", "ignore", "pipe"] },
   );
@@ -234,13 +236,19 @@ export async function dismissNotices(match) {
 /**
  * Starts the browser again on the same profile after it exited, as a user does after
  * quitting, opening `url` with the suite's switches and `extra` ones, and connects to
- * it. Its standard error is appended to `stderr`.
+ * it; `more` are further addresses after `url`, `env` environment variables over the
+ * suite's. Its standard error is appended to `stderr`.
+ *
+ * The suite's start opens a DevTools port, so its first address, if it is an http or
+ * https one, opens directly in the first tab (`security::relaunch::first_start`); every
+ * other address is a link from another program and follows the "Links from other
+ * programs" setting.
  */
-export async function relaunch(url, extra = []) {
+export async function relaunch(url, extra = [], more = [], env = {}) {
   if (child.exitCode === null && child.signalCode === null) throw new Error("the browser is still running");
   ui?.close();
   surf?.close();
-  spawnBrowser(url, extra);
+  spawnBrowser(url, extra, more, env);
   await connect();
 }
 

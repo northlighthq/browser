@@ -8,15 +8,20 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - Links from other programs. When a mail client, a chat or another program opens a
-  link while the browser runs, the browser asks first by default: a card names the
-  site, shows the whole address on request, and offers Open and Don't open ("Don't
-  open" has the keyboard). The tab opens marked "Opened by another program" (its row,
-  tooltip and lock card say so) in the collapsed group "From other apps", in the
-  default session. Settings, General, Tabs & memory: "Links from other programs" (Ask
-  before opening, Open, Refuse) and at most how many a minute (10 unless changed);
-  links past that, more than 5 at once, and anything but http and https addresses
-  without a user name or password are refused, and a notice counts them. Switches of
-  such a start are ignored.
+  link, whether the browser runs or is started by it, the browser asks first by
+  default: a card names the site, shows the whole address on request, and offers Open
+  and Don't open ("Don't open" has the keyboard). The tab opens marked "Opened by
+  another program" (its row, tooltip and lock card say so) in the collapsed group "From
+  other apps", in the default session. Settings, General, Tabs & memory: "Links from
+  other programs" (Ask before opening, Open, Refuse) and at most how many a minute (10
+  unless changed); links past that, more than 5 at once, and anything but http and
+  https addresses without a user name or password are refused, and a notice counts
+  them. Switches of such a start are ignored. On Linux, an .html or .htm file opened
+  from a file manager opens too, always after a question that shows its whole path
+  (also with Open); a file inside the browser's profile, or a link leading into it, is
+  refused. A link that starts the browser opens after the question in place of the
+  blank first tab, which stays only if the link is declined or refused, or if the
+  user already used that tab.
 - A plugin with many settings can spread them over pages grouped under categories
   (`categories` in its settings schema, with each setting naming its `page`). Its entry
   in the settings opens like the browser's own sections: an Overview page with its
@@ -1262,12 +1267,22 @@ All notable changes to this project are documented in this file. The format is b
   counted its downloads from one, so their first downloads shared a number, and the
   later one replaced the earlier one's row, which could then no longer be opened,
   paused or canceled from the sheet.
+- In a Wayland session, a page asking to share the screen is refused at once, and a
+  notice explains that screen sharing isn't available in Wayland sessions yet and
+  why. Before, the browser asked, and after "Allow" the page got a picture that ended
+  at once. X11 sessions are unchanged.
 - File choosers work on desktops whose portal checks which program asks
   (such as xdg-desktop-portal 1.22); before, every chooser failed with "Portal
   operation not allowed: Unable to open /proc/<pid>/root" and nothing was chosen. The
   browser's memory stays closed to other programs: each chooser is asked by a small
   helper process of the browser, which ends when the chooser closes or the browser
   quits.
+- A file chooser closes when the page that opened it goes: its tab is closed or it
+  loads another page. Before, it stayed open until answered, and the answer went
+  nowhere.
+- On X11 the system's file chooser belongs to the browser window that asked: the
+  desktop places it above that window and keeps it there. On Wayland it is still not
+  tied to the window (CEF gives no handle the desktop could use).
 - "Choose a file…" in the settings (importing a backup, installing a plugin) opens the
   system's file chooser; before, nothing happened.
 - "Choose a folder…" in Settings, Sync opens the system's folder chooser; before, it
