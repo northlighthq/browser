@@ -8,12 +8,13 @@
 // pinned (the drag checks between them restore both). "closing the active tab selects a
 // neighbour" expects the first tab to show Fixture Two (left by the navigation checks)
 // and leaves one tab. "a closed tab can be reopened" expects no other tab at
-// /one.html. The selection checks open the tabs they select and close them, and put
-// back the active tab, so the two tabs are as they found them.
+// /one.html. The selection checks and "a closed tab's row collapses once" open the
+// tabs they use and close them, and put back the active tab, so the two tabs are as
+// they found them.
 
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, targets, waitFor, Session, check, ui, uiState, command, activeTitle } from "../lib/harness.mjs";
-import { modifiedClick, rightClick } from "../lib/input.mjs";
+import { sleep, targets, waitFor, Session, check, ui, uiState, command, activeTitle, atRest } from "../lib/harness.mjs";
+import { click, modifiedClick, rightClick } from "../lib/input.mjs";
 import { openTabsToSelect, rowOf, selection, settleUiFocus } from "../lib/sidebar.mjs";
 import { openMenu, chooseItem, labelsOf } from "../lib/surface.mjs";
 
@@ -165,6 +166,114 @@ export const closeSelection = check("Ctrl+W and the tab menu close every selecte
     }
     await chooseItem(menu, "Close 2 tabs");
     await waitFor(`${c} and ${d} closed`, async () => !(await uiState()).tabs.some((t) => t.id === c || t.id === d));
+  } finally {
+    await done();
+  }
+});
+
+/**
+ * Watches tab `id` close, frame by frame, from the moment `act` starts closing it until
+ * the state no longer lists it and its last copy is gone: every element drawn for it
+ * (its row, or the copy that collapses where it was), and the top of the row that was
+ * below it (the new tab row after the last tab). Returns the frames.
+ */
+async function watchClose(id, act) {
+  await ui.call((id) => {
+    const row = document.querySelector(`.tabs > .tab[data-id="${id}"]`);
+    const next = row?.nextElementSibling ?? document.querySelector(".tabs + .new-tab-row");
+    const rec = { frames: [], on: true };
+    globalThis.closeWatch = rec;
+    const step = () => {
+      if (!rec.on) return;
+      const drawn = [...document.querySelectorAll(`.list [data-id="${id}"]`)].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { copy: e.classList.contains("row-ghost"), bottom: r.bottom, h: r.height, opacity: Number(getComputedStyle(e).opacity) };
+      }).filter((e) => e.h > 0.5 && e.opacity > 0.02);
+      rec.frames.push({ drawn, nextTop: next?.isConnected ? next.getBoundingClientRect().top : null });
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, id);
+  await act();
+  await waitFor(`tab ${id} closed`, async () => !(await uiState()).tabs.some((t) => t.id === id));
+  await atRest(ui);
+  return ui.eval("globalThis.closeWatch.on = false, globalThis.closeWatch.frames");
+}
+
+/**
+ * What is wrong in `frames` (see `watchClose`): the tab drawn twice in one frame, seen
+ * again after it had shrunk (its row coming back, or a copy appearing at full size), a
+ * copy of it drawn where the row below it already is, or the row below moving down
+ * while the gap closes.
+ */
+function closeFlaws(frames) {
+  const flaws = [];
+  let least = Infinity;
+  /** The highest the row below has come up. */
+  let nextTop = null;
+  frames.forEach((f, at) => {
+    if (f.drawn.length > 1) flaws.push(`frame ${at}: drawn ${f.drawn.length} times`);
+    // How much of the tab is seen: its height times its opacity.
+    const seen = f.drawn.reduce((n, e) => n + e.h * e.opacity, 0);
+    if (seen > least + 4) flaws.push(`frame ${at}: ${seen.toFixed(1)} px seen again after ${least.toFixed(1)}`);
+    least = Math.min(least, seen);
+    for (const e of f.drawn) {
+      if (f.nextTop !== null && e.opacity > 0.1 && e.bottom > f.nextTop + 1) {
+        flaws.push(`frame ${at}: ${e.copy ? "a copy" : "the row"} at opacity ${e.opacity.toFixed(2)} reaches ${(e.bottom - f.nextTop).toFixed(1)} px into the row below`);
+      }
+    }
+    // The glide's curve overshoots by about a pixel and comes back; a row snapping back
+    // or settling lower moves more.
+    if (f.nextTop !== null && nextTop !== null && f.nextTop > nextTop + 2) {
+      flaws.push(`frame ${at}: the row below moved down ${(f.nextTop - nextTop).toFixed(1)} px from where it had come up to`);
+    }
+    if (f.nextTop !== null) nextTop = Math.min(nextTop ?? Infinity, f.nextTop);
+  });
+  if (frames.length < 10) flaws.push(`only ${frames.length} frames recorded`);
+  return flaws;
+}
+
+/** Clicks the close button of tab `id`'s row, shown while the pointer is over the row. */
+async function clickCloseButton(id) {
+  const row = await rowOf(id);
+  await ui.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y });
+  const button = await waitFor("the close button shown", () => ui.call((id) => {
+    const e = document.querySelector(`.tab[data-id="${id}"] .close`);
+    const r = e?.getBoundingClientRect();
+    return r && getComputedStyle(e).opacity === "1" && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, id));
+  await click(ui, button, "left");
+}
+
+export const closedRowCollapsesOnce = check("a closed tab's row collapses once, never drawn again or twice, by its button, a middle click and Ctrl+W", async () => {
+  const { opened, done } = await openTabsToSelect(5);
+  try {
+    const [a, b, c, d, e] = opened;
+    const report = [];
+    const watch = async (how, id, act) => report.push(...closeFlaws(await watchClose(id, act)).slice(0, 2).map((f) => `${how}: ${f}`));
+    // A tab in the background, by its close button.
+    await watch("close button", c, () => clickCloseButton(c));
+    // The last tab of a group: the tab above it ends the group then.
+    await command({ cmd: "new_group", tab: d });
+    const g = await waitFor("group", async () => (await uiState()).tabs.find((t) => t.id === d)?.group);
+    await command({ cmd: "move_tab", id: e, before: null, workspace: null, group: g });
+    await waitFor("two tabs in the group", async () => (await uiState()).tabs.filter((t) => t.group === g).length === 2);
+    await atRest(ui);
+    await watch("close button, last tab of a group", e, () => clickCloseButton(e));
+    await command({ cmd: "ungroup", id: g });
+    await waitFor("ungrouped", async () => (await uiState()).tabs.find((t) => t.id === d)?.group === null);
+    // The active tab, by a middle click.
+    await watch("middle click", a, async () => click(ui, await rowOf(a), "middle"));
+    // The active tab again, by Ctrl+W, which the browser carries out itself.
+    await command({ cmd: "activate", id: b, focus: false });
+    await waitFor(`tab ${b} shown`, async () => (await uiState()).active === b);
+    await settleUiFocus();
+    await watch("Ctrl+W", b, async () => {
+      for (const type of ["rawKeyDown", "keyUp"]) {
+        await ui.send("Input.dispatchKeyEvent", { type, key: "w", code: "KeyW", windowsVirtualKeyCode: 0x57, nativeVirtualKeyCode: 0x57, modifiers: CTRL });
+      }
+    });
+    if (report.length) throw new Error(report.join("; "));
   } finally {
     await done();
   }

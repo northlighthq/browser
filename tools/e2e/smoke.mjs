@@ -88,6 +88,7 @@ await runSuite([
   dragdrop.rowsHoldStillForTab,
   tabs.selectWithCtrlAndShift,
   tabs.closeSelection,
+  tabs.closedRowCollapsesOnce,
   dragdrop.dragSelection,
   dragdrop.pickUpWithCtrl,
   dragdrop.pickUpWithCtrlNatively,

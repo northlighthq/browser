@@ -1258,6 +1258,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Closing a tab no longer shows its row twice. A row closed with its button, a middle
+  click or the tab menu came back at full size for a moment after it had collapsed,
+  then faded again while the rows below jumped back and slid up a second time; a tab
+  closed with Ctrl+W left a fading copy that the row below slid over. The row now
+  collapses once and the rows below close the gap with it, and the highlight of the
+  active tab stays in place for the tab shown next.
 - Downloads started in a pop-up window (a sign-in or "export" window) are saved;
   before, every one was cancelled. They go where a download of the tab that opened
   the pop-up would: its container's own folder, the browser's folder otherwise, with

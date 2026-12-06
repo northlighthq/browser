@@ -1,5 +1,5 @@
 // Smooth layout changes of the tab list: rows glide from where they were seen to their
-// new places, rows that left fade where they were, a group that opens unfolds its tabs
+// new places, rows that left fade or collapse where they were, a group that opens unfolds its tabs
 // from under its row and one that closes folds them back, and a drop that lands lets the
 // drag's layout go in one glide.
 
@@ -38,6 +38,8 @@ interface Place {
   collapsed: boolean;
   /** For a tab's row, its group (`data-group` of the row above it), if any. */
   group: string | null;
+  /** The key of the row below it, if any. */
+  next: string | null;
 }
 
 /** Where row `el` is now: in the layout, on screen, its opacity and group. */
@@ -51,7 +53,14 @@ function placeOf(el: HTMLElement): Place {
     opacity: gliding ? Number(getComputedStyle(el).opacity) : 1,
     collapsed: el.classList.contains("collapsed"),
     group: groupOfRow(el),
+    next: nextRowOf(el),
   };
+}
+
+/** The key of the row below row `el`: the next one in its list, or the new tab row after the last tab. */
+function nextRowOf(el: HTMLElement): string | null {
+  const next = el.nextElementSibling ?? (el.parentElement?.classList.contains("tabs") ? el.parentElement.nextElementSibling : null);
+  return next instanceof HTMLElement && next.matches(ROWS) ? rowKey(next) : null;
 }
 
 /** The group of a tab's row, read from the header above it (`null`: in no group). */
@@ -82,7 +91,9 @@ function foldsOf(before: Map<string, Place>) {
  * Remembers where the rows of the tab list are, and returns a function that, once the
  * list has changed, glides every row whose place in the layout changed from where it
  * was seen to its new place, with the highlight's duration and curve. Rows that left
- * the list fade where they were.
+ * the list fade where they were, or, when the row below moves up into their place,
+ * collapse with its glide's duration and curve, so that it closes the gap as the row
+ * shrinks and is never drawn over it.
  *
  * A row is only animated when its layout place changed: the browser pushes state often
  * (titles, loading), and restarting a glide on each push would keep rows from settling.
@@ -151,8 +162,10 @@ export function captureRows(push = true): () => void {
     }
     if (!list) return;
     if (l) settleHighlight(list, activeDy);
-    // Rows that left fade in place (a tab moved to another workspace) or fold up into
-    // their group's row (the group closed); dropped rows already left with the drag.
+    // Rows that left fade in place (the workspace shown changed), collapse as the row
+    // below them comes up (a tab the browser closed, one moved to another workspace) or
+    // fold up into their group's row (the group closed); dropped rows already left with
+    // the drag.
     const box = list.getBoundingClientRect();
     for (const [key, old] of before) {
       if (after.has(key) || dropped.has(key) || old.el.isConnected || !old.el.classList.contains("row")) continue;
@@ -164,6 +177,8 @@ export function captureRows(push = true): () => void {
       ghost.style.setProperty("--w", `${old.seen.width}px`);
       list.append(ghost);
       const header = closed.get(old.group ?? "");
+      const below = old.next === null ? undefined : before.get(old.next);
+      const closesGap = below !== undefined && below.el.isConnected && below.el.offsetTop < below.layoutY;
       const fade = header
         ? ghost.animate(
             [
@@ -172,11 +187,19 @@ export function captureRows(push = true): () => void {
             ],
             { duration: MOVE_MS, easing: SPRING, fill: "forwards" },
           )
-        : ghost.animate([{ opacity: old.opacity }, { opacity: 0, transform: "translate(var(--x), var(--y)) scale(0.97)" }], {
-            duration: FADE_MS,
-            easing: "ease-in",
-            fill: "forwards",
-          });
+        : closesGap
+          ? ghost.animate(
+              [
+                { opacity: old.opacity, height: `${old.seen.height}px` },
+                { opacity: 0, height: "0px", transform: "translate(calc(var(--x) - 8px), var(--y))" },
+              ],
+              { duration: MOVE_MS, easing: SPRING, fill: "forwards" },
+            )
+          : ghost.animate([{ opacity: old.opacity }, { opacity: 0, transform: "translate(var(--x), var(--y)) scale(0.97)" }], {
+              duration: FADE_MS,
+              easing: "ease-in",
+              fill: "forwards",
+            });
       fade.onfinish = () => ghost.remove();
     }
   };
