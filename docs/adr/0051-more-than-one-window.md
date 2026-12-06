@@ -115,10 +115,21 @@ they were, kept on a display that exists. The current window is not moved.
   falls back to the focused window, which shows a menu or card in the wrong window, not
   a crash. `Shell::win` returns an empty window for one that is gone.
 - Dragging tabs onto another application now also moves them to a new window.
-- On Wayland the page cannot know where the pointer is on the screen
-  (`screenX` is 0), so whether a drag ended outside the window, and where a torn-off
-  window goes, is UNVERIFIED there; moving a browser view between windows is also
-  untested on Wayland.
+- On Wayland the page cannot know where the pointer is on the screen: `screenX` and
+  `screenY` are 0 in every window, and the `dragend` point is in the coordinates of
+  the window that last had the pointer. Measured with real pointer drags
+  (`tools/e2e/wayland-drag.mjs`, CEF 158, debug build, stock and patched libcef):
+  - mutter 51 (headless) reports the last point inside the window, so a drag let go
+    outside ends like one let go at the window's edge and nothing moves. Let go on the
+    tab's page or on the top bar, the UI page sees the same events, so the browser
+    cannot tell these apart or say anything about it; "Move to new window" in the tab
+    menu works there.
+  - Hyprland 0.57 (nested in a headless mutter, one and two outputs) reports the
+    point past the window's edge, and the tab opens in a new window, which the
+    compositor places (Wayland lets no client choose where its window goes).
+  - A drop on another browser window's page area reports that window's coordinates,
+    so whether the tab tears off depends on the windows' sizes; on X11 it always does.
+  Moving a browser view between windows kept the page on both compositors.
 - Drags between windows depend on the system delivering a drag from one Chromium
   window to another of the same process; on X11 without a window manager Chromium
   picks the window under the pointer in its own order of its windows, not the stacking
