@@ -214,6 +214,7 @@ installing or updating from the AppImage stays off until the project has a relea
 cargo test                    # unit tests
 node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs a display)
 node tools/e2e/governor.mjs   # end-to-end test of freezing, discarding and service workers (about a minute)
+node tools/e2e/wayland-drag.mjs [--hyprland]   # a tab dragged out of the window on Wayland, on a headless mutter
 ```
 
 CI runs formatting, the UI build, clippy and the unit tests, and CodeQL analyses the code;
