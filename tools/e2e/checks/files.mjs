@@ -52,6 +52,24 @@ async function openFiles(privateTab = false) {
   return { s, close };
 }
 
+let activations = 0;
+
+/**
+ * Gives the page of `s` a user activation that the browser process already holds, for
+ * the file system picker asked next. Chromium checks the activation in the browser
+ * (`FileSystemAccessManagerImpl::ChooseEntries`), which learns of it from the frame's
+ * own channel (`LocalFrameHost.UpdateUserActivationState`), while the picker's request
+ * comes on a pipe of its own: on a loaded machine the request was handled first and
+ * refused ("User activation required."). A title set in the same gesture follows the
+ * activation on the frame's channel (`LocalFrameHost.UpdateTitle`), so once the browser
+ * shows it, it holds the activation (for 5 s, Chromium's activation lifespan).
+ */
+async function activate(s) {
+  const title = `Fixture Files ${++activations}`;
+  await s.eval(`document.title = ${JSON.stringify(title)}; true`, true);
+  await waitFor("the activation known to the browser", async () => (await uiState()).tabs.some((t) => t.title === title));
+}
+
 /** Clicks input `id` with a user gesture and returns the event it reports. */
 async function choose(s, id) {
   const before = await s.eval("window.events.length");
@@ -70,6 +88,7 @@ export const noPortalNotice = check("a file chooser without a portal is cancelle
     if (event !== "one:cancel") throw new Error(`the page got ${event}`);
     await waitFor("notice", () => noticeMatching("xdg-desktop-portal"));
     // The file system pickers end as a cancel does, not in a hang.
+    await activate(s);
     const picker = await s.eval(`showOpenFilePicker().then(() => "picked", (e) => e.name)`, true);
     if (picker !== "AbortError") throw new Error(`showOpenFilePicker ended with ${picker}`);
   } finally {
@@ -185,6 +204,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
 
     // The file system picker for opening.
     answerWith(answers, { response: 0, uris: [uri(picked)] });
+    await activate(s);
     const opened = await s.eval(`showOpenFilePicker().then(async ([handle]) => {
       const file = await handle.getFile();
       return file.name + "=" + await file.text();
@@ -193,6 +213,7 @@ export const portalChooses = check("files chosen in the portal reach the page; r
 
     // Saving: the suggested name reaches the portal, the page writes where it answered.
     answerWith(answers, { response: 0, uris: [uri(saved)] });
+    await activate(s);
     const name = await s.eval(`showSaveFilePicker({ suggestedName: "report.txt" }).then(async (handle) => {
       const writable = await handle.createWritable();
       await writable.write("saved content");
@@ -383,6 +404,7 @@ export const pickedBeforeExit = check("a file picked just before exit reaches th
   try {
     writeFileSync(picked, "picked content");
     answerWith(answers, { response: 0, uris: [`file://${picked.split("/").map(encodeURIComponent).join("/")}`] });
+    await activate(s);
     const opened = await s.eval(`showOpenFilePicker().then(async ([handle]) => (await handle.getFile()).text(),
       (e) => "error " + e.name + " (" + e.message + ")")`, true);
     if (opened !== "picked content") throw new Error(`showOpenFilePicker ended with ${opened}`);
