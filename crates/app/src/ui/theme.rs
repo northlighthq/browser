@@ -860,13 +860,15 @@ fn colour_property(colour: Colour) -> String {
 }
 
 /// `look` as custom properties for the UI page's documents, `[name, value]`: every
-/// colour, the radii the look sets, the glass, the shadows' strength, the spring and
-/// the font. Every value is written here from a typed value.
+/// colour, the text colour on the accent, the radii the look sets, the glass, the
+/// shadows' strength, the spring and the font. Every value is written here from a
+/// typed value.
 pub fn properties(look: &Look) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = Colour::ALL
         .into_iter()
         .map(|c| (colour_property(c), look.colour(c).to_string()))
         .collect();
+    out.push(("--on-accent".to_string(), look.on_accent().to_string()));
     for (other, radius) in RADII.into_iter().zip(look.radius()) {
         if let Some(radius) = radius {
             out.push((format!("--{}", other.name()), format!("{radius}px")));
@@ -1381,6 +1383,8 @@ mod tests {
         assert_eq!(get("--ground"), Some("#1c1c1e"));
         assert_eq!(get("--text-2"), Some("#ffffffb8"));
         assert_eq!(get("--ui-accent"), Some("#4f7fd9"));
+        // White has only 3.9:1 on `#4f7fd9`, black 5.4:1.
+        assert_eq!(get("--on-accent"), Some("#000000"));
         assert_eq!(get("--accent"), None);
         assert_eq!(get("--tint-purple"), Some("#8a63c9"));
         assert_eq!(get("--radius-m"), None);
@@ -1392,10 +1396,10 @@ mod tests {
             get("--font"),
             Some("\"Inter Variable\", system-ui, sans-serif")
         );
-        // Every colour token has a property.
+        // Every colour token has a property, and so has the text on the accent.
         assert_eq!(
             props.iter().filter(|(_, v)| v.starts_with('#')).count(),
-            Colour::ALL.len()
+            Colour::ALL.len() + 1
         );
     }
 

@@ -81,6 +81,8 @@ pub(super) struct UiPluginSetting {
     pub(super) kind: &'static str,
     /// The value as JSON text.
     pub(super) value: String,
+    /// The schema's default as JSON text.
+    pub(super) default: String,
     pub(super) options: Vec<UiSettingOption>,
     pub(super) min: Option<f64>,
     pub(super) max: Option<f64>,

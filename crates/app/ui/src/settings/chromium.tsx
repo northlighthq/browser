@@ -45,6 +45,7 @@ function item(o: UiChromiumOption): SettingItem {
       label: o.label,
       note: () => note(o),
       value: () => (o.choice ?? o.baseline === "on"),
+      default: () => o.baseline === "on",
       set: (on) => set(o.id, on === (o.baseline === "on") ? null : on),
     };
   }
@@ -60,6 +61,7 @@ function item(o: UiChromiumOption): SettingItem {
       { value: "off", label: "Off" },
     ],
     value: () => (o.choice === null ? "default" : o.choice ? "on" : "off"),
+    default: () => "default",
     set: (v) => set(o.id, v === "default" ? null : v === "on"),
   };
 }

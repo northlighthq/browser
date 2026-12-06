@@ -1,8 +1,8 @@
 // How each kind of settings item is drawn: toggles, choices, ranges, folders, text,
 // lists of text, and custom elements.
 
-import { createSignal, For, Match, Show, Switch } from "solid-js";
-import type { Base, SettingItem } from "./registry";
+import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
+import { atDefault, resetItem, type Base, type SettingItem } from "./registry";
 
 /** An item's note, read now. */
 export const noteOf = (item: Base) => (typeof item.note === "function" ? item.note() : item.note);
@@ -10,7 +10,7 @@ export const noteOf = (item: Base) => (typeof item.note === "function" ? item.no
 function ToggleItem(props: { item: Extract<SettingItem, { kind: "toggle" }> }) {
   return (
     <label class="setting">
-      <ItemText item={props.item} />
+      <ItemText item={props.item} hint={props.item.default() ? "On" : "Off"} />
       <input
         type="checkbox"
         class="switch-input"
@@ -21,11 +21,19 @@ function ToggleItem(props: { item: Extract<SettingItem, { kind: "toggle" }> }) {
   );
 }
 
-function ItemText(props: { item: Base }) {
+/**
+ * An item's label and note; `hint` names the default, said only while the item holds
+ * another value.
+ */
+function ItemText(props: { item: Base; hint?: string | undefined }) {
+  const differs = () => atDefault(props.item as SettingItem) === false;
   return (
     <span class="setting-text">
       <span class="setting-label">{props.item.label}</span>
       <Show when={noteOf(props.item)}>{(note) => <span class="setting-note">{note()}</span>}</Show>
+      <Show when={differs() && props.hint}>
+        {(hint) => <span class="setting-note setting-default-hint">Default: {hint()}</span>}
+      </Show>
     </span>
   );
 }
@@ -39,6 +47,8 @@ export function ChoiceList(props: {
   label: string;
   options: { value: string; label: string; note?: string | undefined; confirm?: string | undefined }[];
   value: string;
+  /** The option marked as the default, if any. */
+  default?: string | undefined;
   set: (value: string) => void;
 }) {
   const [asking, setAsking] = createSignal<string | null>(null);
@@ -63,7 +73,12 @@ export function ChoiceList(props: {
             >
               <span class="choice-dot" />
               <span class="setting-text">
-                <span class="setting-label">{o.label}</span>
+                <span class="setting-label">
+                  {o.label}
+                  <Show when={props.default === o.value}>
+                    <span class="setting-default">Default</span>
+                  </Show>
+                </span>
                 <Show when={o.note}>
                   <span class="setting-note">{o.note}</span>
                 </Show>
@@ -152,7 +167,7 @@ function ChoiceItem(props: { item: Extract<SettingItem, { kind: "choice" }> }) {
       when={props.item.layout === "list"}
       fallback={
         <div class="setting">
-          <ItemText item={props.item} />
+          <ItemText item={props.item} hint={props.item.options.find((o) => o.value === props.item.default())?.label} />
           <div class="segmented" role="radiogroup" aria-label={props.item.label}>
             <For each={props.item.options}>
               {(o) => (
@@ -175,7 +190,13 @@ function ChoiceItem(props: { item: Extract<SettingItem, { kind: "choice" }> }) {
           read as several settings. */}
       <div class="setting column choice-setting">
         <ItemText item={props.item} />
-        <ChoiceList label={props.item.label} options={props.item.options} value={props.item.value()} set={(v) => props.item.set(v)} />
+        <ChoiceList
+          label={props.item.label}
+          options={props.item.options}
+          value={props.item.value()}
+          default={props.item.default()}
+          set={(v) => props.item.set(v)}
+        />
       </div>
     </Show>
   );
@@ -183,9 +204,12 @@ function ChoiceItem(props: { item: Extract<SettingItem, { kind: "choice" }> }) {
 
 function RangeItem(props: { item: Extract<SettingItem, { kind: "range" }> }) {
   const [draft, setDraft] = createSignal(props.item.value());
+  // The browser's value replaces the draft when it changes (a reset from the menu).
+  createEffect(on(() => props.item.value(), (value) => setDraft(value), { defer: true }));
+  const fallback = () => props.item.default();
   return (
     <div class="setting column">
-      <ItemText item={props.item} />
+      <ItemText item={props.item} hint={fallback() === undefined ? undefined : props.item.format(fallback()!)} />
       <div class="setting-row">
         <input
           type="range"
@@ -199,18 +223,10 @@ function RangeItem(props: { item: Extract<SettingItem, { kind: "range" }> }) {
           onChange={() => props.item.set(draft())}
         />
         <span class="range-value">{props.item.format(draft())}</span>
-        <Show when={props.item.reset}>
-          {(reset) => (
-            <button
-              class="button"
-              onClick={() => {
-                reset()();
-                queueMicrotask(() => setDraft(props.item.value()));
-              }}
-            >
-              Default
-            </button>
-          )}
+        <Show when={fallback() !== undefined && draft() !== fallback()}>
+          <button class="button" onClick={() => resetItem(props.item)}>
+            Default
+          </button>
         </Show>
       </div>
     </div>
@@ -305,9 +321,10 @@ function StringItem(props: { item: Extract<SettingItem, { kind: "string" }> }) {
     setError(problem);
     if (!problem) props.item.set(text);
   };
+  const fallback = () => props.item.default();
   return (
     <div class="setting column">
-      <ItemText item={props.item} />
+      <ItemText item={props.item} hint={fallback() === "" ? "empty" : fallback()} />
       <div class="setting-row">
         <input
           class="text-input"
@@ -322,6 +339,11 @@ function StringItem(props: { item: Extract<SettingItem, { kind: "string" }> }) {
           }}
           onChange={(e) => save(e.currentTarget)}
         />
+        <Show when={atDefault(props.item) === false}>
+          <button class="button" onClick={() => resetItem(props.item)}>
+            Default
+          </button>
+        </Show>
       </div>
       <Show when={error()}>
         <span class="setting-error">{error()}</span>
@@ -343,9 +365,10 @@ function ListItem(props: { item: Extract<SettingItem, { kind: "list" }> }) {
     input.value = "";
     props.item.set([...props.item.value(), text]);
   };
+  const fallback = () => props.item.default();
   return (
     <div class="setting column">
-      <ItemText item={props.item} />
+      <ItemText item={props.item} hint={fallback()?.length === 0 ? "empty" : fallback()?.join(", ")} />
       <ul class="setting-list" aria-label={props.item.label}>
         <For each={props.item.value()}>
           {(entry, i) => (
@@ -378,6 +401,11 @@ function ListItem(props: { item: Extract<SettingItem, { kind: "list" }> }) {
         <button class="button" onClick={add}>
           Add
         </button>
+        <Show when={atDefault(props.item) === false}>
+          <button class="button" onClick={() => resetItem(props.item)}>
+            Default
+          </button>
+        </Show>
       </div>
       <Show when={error()}>
         <span class="setting-error">{error()}</span>

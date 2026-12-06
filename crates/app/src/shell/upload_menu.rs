@@ -30,9 +30,9 @@ use commands::UploadAction;
 use std::path::{Path, PathBuf};
 
 /// First id of the menu's DevTools messages to a tab; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 24;
+const FIRST_MESSAGE_ID: i32 = *devtools_ids::UPLOAD_MENU.start();
 /// Last id; the next range (1 << 25) is `vim_mode`'s.
-const LAST_MESSAGE_ID: i32 = (1 << 25) - 1;
+const LAST_MESSAGE_ID: i32 = *devtools_ids::UPLOAD_MENU.end();
 
 /// Longest wait for the anchor and the recent downloads before the menu opens anyway.
 const OPEN_DEADLINE_MS: i64 = 250;

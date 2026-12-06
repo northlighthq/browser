@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Settings say which value is the default: a list of choices marks its default option,
+  and an item changed from its default names it ("Default: Off"). "Reset to default" in
+  an item's menu puts any setting back, including plugins' settings.
 - Sync, end-to-end encrypted, through storage you connect: a folder on this computer
   (carried to your other computers by Syncthing, a cloud client or a share) or a WebDAV
   server such as Nextcloud or ownCloud, with an app password. Settings, Sync turns it on
@@ -1180,6 +1183,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Text on the accent colour (link hints, drag badges) is readable with every accent:
+  it is black where white text would fall below 4.5:1, which is the case for every
+  accent swatch, and stays white on High contrast's accent.
 - Starting the browser again while it runs on the same profile no longer opens a
   window with Chrome's new tab page in the running browser; that start opens nothing.
   Before, the stray window kept the browser running after its last tab was closed.

@@ -40,6 +40,7 @@ export const listToggle = (entry: { list: FilterList; name: string }): SettingIt
   label: entry.name,
   note: () => listNote(entry.list),
   value: () => listState(entry.list)?.enabled ?? false,
+  default: () => ui.defaults?.filterLists.includes(entry.list),
   set: (enabled) => send({ cmd: "set_filter_list", list: entry.list, enabled }),
 });
 
@@ -100,6 +101,7 @@ registerCategory({
           note: "By the filter lists below; the shield in the address bar allows a site until the browser closes",
           keywords: "adblock content blocker",
           value: () => ui.settings.adBlocking,
+          default: () => ui.defaults?.adBlocking,
           set: (enabled) => send({ cmd: "set_ad_blocking", enabled }),
         },
         {
@@ -109,6 +111,7 @@ registerCategory({
           note: "Downloads uBlock Origin's scriptlets (GPL version 3) from GitHub and runs them where its lists ask",
           keywords: "youtube ublock",
           value: () => ui.settings.filters.scriptlets.enabled,
+          default: () => ui.defaults?.scriptlets,
           set: (enabled) => send({ cmd: "set_scriptlets", enabled }),
         },
         {

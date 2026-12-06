@@ -469,6 +469,7 @@ function whileLocked(k: UiKeyring) {
         label: "Save new logins while locked",
         note: "A login you save while these passwords are locked is encrypted to them and added at the next unlock. It can be filled only after that.",
         value: () => live().saveWhileLocked,
+        default: () => ui.defaults?.saveWhileLocked,
         set: (on: boolean) => run({ do: "set_options", save_while_locked: on, hints: live().hints }),
       },
       {
@@ -477,6 +478,7 @@ function whileLocked(k: UiKeyring) {
         label: "Show user-name hints while locked",
         note: "The login list shows the start of each user name (joh•••••@gmail.com) before you unlock. Each site's hints are stored under a slow hash of the site, so a copy of your profile does not list your sites, but whoever has one can still test popular sites one by one.",
         value: () => live().hints,
+        default: () => ui.defaults?.hintsWhileLocked,
         set: (on: boolean) => run({ do: "set_options", save_while_locked: live().saveWhileLocked, hints: on }),
       },
     ],
@@ -510,6 +512,7 @@ registerCategory({
           layout: "segmented",
           options: AUTO_LOCK_CHOICES.map((m) => ({ value: String(m), label: m >= 60 ? `${m / 60} h` : `${m} min` })),
           value: () => String(p.autoLockMinutes),
+          default: () => ui.defaults ? String(ui.defaults.autoLockMinutes) : undefined,
           set: (value) => run({ do: "set_auto_lock", minutes: Number(value) }),
         },
       ],
@@ -543,6 +546,7 @@ registerCategory({
                   label: "Warn when a saved password is typed on another site",
                   note: "Compared in this browser, never sent; while locked, by short tags that can match wrongly",
                   value: () => ui.settings.scam.password_reuse,
+                  default: () => ui.defaults?.scam.password_reuse,
                   set: (password_reuse: boolean) =>
                     send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, password_reuse } }),
                 },

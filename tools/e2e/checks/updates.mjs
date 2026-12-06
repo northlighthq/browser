@@ -140,9 +140,13 @@ export const refusedManifestsShowNothing = check("update check: lower serial, ba
     await serveAndWait(served);
     await waitFor(`the warning about ${served.name}`, () =>
       stderr.slice(before).split("\n").some((l) => l.startsWith("warning: update check:") && l.includes(why)), 5000);
-    const s = await uiState();
+    // The warning is printed before the new error reaches the UI page.
+    const s = await waitFor(`settings to say ${why}`, async () => {
+      const s = await uiState();
+      if (!s.settings.updates.error?.includes(why)) throw new Error(`settings say ${s.settings.updates.error}`);
+      return s;
+    }, 5000);
     if (s.update) throw new Error(`a notice after the ${served.name} manifest: ${JSON.stringify(s.update)}`);
-    if (!s.settings.updates.error?.includes(why)) throw new Error(`settings say ${s.settings.updates.error}, not ${why}`);
     if (s.settings.updates.newest !== running) throw new Error(`the newest release is now ${s.settings.updates.newest}`);
   }
 });

@@ -1,9 +1,9 @@
 //! Asks a background page whether it holds locks other tabs of its site may wait for
 //! (`memory::locks`), for the governor's `Action::Probe`.
 //!
-//! The three DevTools messages carry ids from `FIRST_MESSAGE_ID` up, far above the ids
-//! CEF assigns to `execute_dev_tools_method` calls on the same browser (which count up
-//! from 1), and go out through `send_dev_tools_message`, so that a message's id is
+//! The three DevTools messages carry ids of the lock questions' range (`devtools_ids`),
+//! above the ids CEF assigns to `execute_dev_tools_method` calls on the same browser
+//! (which count up from 1) and apart from every other feature's, and go out through `send_dev_tools_message`, so that a message's id is
 //! recorded before it is sent: CEF can answer inside the call. Answers are taken in a
 //! posted task, never inside CEF's callback, and never logged. A question not answered
 //! within `TIMEOUT` counts as "busy", so the tab is not frozen.
@@ -11,8 +11,8 @@
 use super::*;
 use crate::memory::locks;
 
-/// First id of the probes' DevTools messages; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 30;
+/// The ids of the probes' DevTools messages; see the module docs.
+const MESSAGE_IDS: std::ops::RangeInclusive<i32> = devtools_ids::LOCK_PROBE;
 
 /// How long a page may take to answer before its question is given up.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -91,11 +91,11 @@ pub(super) fn expire_lock_probes(now: Instant) {
 /// Sends the message of `step` for tab `id`, recording its id first.
 fn send(id: TabId, browser: &Browser, step: Step, method: &str, params: &str) {
     let recorded = with_shell(|s| {
-        let n = s.next_probe_message.max(FIRST_MESSAGE_ID);
+        let mut next = s.next_probe_message;
+        let n = devtools_ids::take(&MESSAGE_IDS, &mut next);
         let probe = s.entries.get_mut(&id)?.lock_probe.as_mut()?;
         probe.awaiting = Some((step, n));
-        // Wraps back to the first id long before CEF's own ids could get there.
-        s.next_probe_message = n.checked_add(1).unwrap_or(FIRST_MESSAGE_ID);
+        s.next_probe_message = next;
         Some(n)
     });
     let Some(n) = recorded else {
@@ -185,7 +185,7 @@ wrap_dev_tools_message_observer! {
             success: i32,
             result: Option<&[u8]>,
         ) {
-            if message_id < FIRST_MESSAGE_ID {
+            if !MESSAGE_IDS.contains(&message_id) {
                 return;
             }
             let result = result.unwrap_or_default().to_vec();

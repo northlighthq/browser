@@ -57,6 +57,7 @@ registerCategory({
           note: "Only commands that hide what they do; the sidebar says what was removed",
           keywords: "clipboard clickfix powershell paste",
           value: () => ui.settings.scam.clipboard_commands,
+          default: () => ui.defaults?.scam.clipboard_commands,
           set: (clipboard_commands) => setScam({ clipboard_commands }),
         },
         {
@@ -66,6 +67,7 @@ registerCategory({
           note: "Compared with your bookmarks, saved passwords and this session's history; nothing is sent",
           keywords: "phishing lookalike homograph",
           value: () => ui.settings.scam.lookalikes,
+          default: () => ui.defaults?.scam.lookalikes,
           set: (lookalikes) => setScam({ lookalikes }),
         },
         {
@@ -75,6 +77,7 @@ registerCategory({
           note: "After 3 dialogs in 10 seconds, or a request you refused asked again in the tab",
           keywords: "alert popup",
           value: () => ui.settings.scam.dialog_floods,
+          default: () => ui.defaults?.scam.dialog_floods,
           set: (dialog_floods) => setScam({ dialog_floods }),
         },
       ],

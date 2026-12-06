@@ -64,6 +64,7 @@ registerCategory({
             { value: "system", label: "System" },
           ],
           value: () => (ui.settings.followSystem ? "system" : ui.light ? "light" : "dark"),
+          default: () => ui.defaults ? (ui.defaults.followSystem ? "system" : ui.defaults.light ? "light" : "dark") : undefined,
           set: (theme) => {
             const system = theme === "system";
             send({ cmd: "set_follow_system_theme", follow: system });
@@ -82,6 +83,7 @@ registerCategory({
                 : "The system asks for more contrast"
               : "Uses the High contrast theme while the system asks for more contrast or forces its colours",
           value: () => ui.settings.followSystemContrast,
+          default: () => ui.defaults?.followSystemContrast,
           set: (follow) => send({ cmd: "set_follow_system_contrast", follow }),
         },
         { kind: "custom", id: "customize", label: "Customize", render: () => <ThemeEditor /> },
@@ -103,6 +105,7 @@ registerCategory({
             { value: "spacious", label: "Spacious" },
           ],
           value: () => ui.settings.density,
+          default: () => ui.defaults?.density,
           set: (density) => setLook({ density: density as Density }),
         },
         {
@@ -117,6 +120,7 @@ registerCategory({
             { value: "round", label: "Round" },
           ],
           value: () => ui.settings.corners ?? "",
+          default: () => ui.defaults?.corners ?? undefined,
           set: (corners) => setLook({ corners: corners as Corners }),
         },
         {
@@ -125,6 +129,7 @@ registerCategory({
           label: "Glass",
           note: "Frosted glass behind the address bar's suggestions and the site cards",
           value: () => ui.settings.glass,
+          default: () => ui.defaults?.glass,
           set: (glass) => setLook({ glass }),
         },
         {
@@ -133,6 +138,7 @@ registerCategory({
           label: "Address colours",
           note: "The site, path and query take a tint of their own while the pointer is over the address bar",
           value: () => ui.settings.addressColours,
+          default: () => ui.defaults?.addressColours,
           set: (on) => send({ cmd: "set_address_colours", on }),
         },
       ],
@@ -151,6 +157,7 @@ registerCategory({
             { value: "right", label: "Right" },
           ],
           value: () => ui.settings.sidebarSide,
+          default: () => ui.defaults?.sidebarSide,
           set: (side) => send({ cmd: "set_sidebar_side", side: side as SidebarSide }),
         },
         {
@@ -162,6 +169,7 @@ registerCategory({
               ? "Icons only; it widens when a sheet needs room"
               : "Icons only; it widens when the address bar or a sheet needs room",
           value: () => ui.compact,
+          default: () => ui.defaults?.compact,
           set: (compact) => send({ cmd: "set_compact", compact }),
         },
         {
@@ -175,6 +183,7 @@ registerCategory({
             { value: "top", label: "Top" },
           ],
           value: () => ui.settings.addressBar,
+          default: () => ui.defaults?.addressBar,
           set: (position) => send({ cmd: "set_address_bar", position: position as AddressBar }),
         },
         {
@@ -188,6 +197,7 @@ registerCategory({
             { value: "bottom", label: "Bottom" },
           ],
           value: () => ui.settings.newTabPosition,
+          default: () => ui.defaults?.newTabPosition,
           set: (position) => send({ cmd: "set_new_tab_position", position: position as NewTabPosition }),
         },
       ],

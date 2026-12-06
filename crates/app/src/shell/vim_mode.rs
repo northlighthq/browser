@@ -20,8 +20,8 @@ use serde_json::json;
 use std::sync::OnceLock;
 
 /// First and last id of the scrolls' DevTools messages; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 25;
-const LAST_MESSAGE_ID: i32 = (1 << 26) - 1;
+const FIRST_MESSAGE_ID: i32 = *devtools_ids::VIM_MODE.start();
+const LAST_MESSAGE_ID: i32 = *devtools_ids::VIM_MODE.end();
 
 /// Ctrl, Alt and Command in a key event's modifiers: a key held with them is a chord.
 const CHORD_MODIFIERS: u32 = (1 << 2) | (1 << 3) | (1 << 7);

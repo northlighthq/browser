@@ -2,7 +2,7 @@
 //!
 //! One DevTools message, `Page.captureSnapshot`, goes to the page's browser; its id
 //! runs from `FIRST_MESSAGE_ID` to `LAST_MESSAGE_ID`, apart from CEF's own (which count
-//! up from 1), the copied images', the PDF viewer's and the lock questions', and is
+//! up from 1) and every other feature's (`devtools_ids`), and is
 //! recorded before it is sent through `send_dev_tools_message`: CEF can answer inside
 //! the call. The answer is taken in a posted task and the file is written on the
 //! downloads thread. One save runs at a time; a new one replaces it.
@@ -11,8 +11,8 @@ use super::*;
 use crate::navigation::saved_page;
 
 /// First and last id of the snapshot messages; see the module docs.
-const FIRST_MESSAGE_ID: i32 = 1 << 27;
-const LAST_MESSAGE_ID: i32 = (1 << 28) - 1;
+const FIRST_MESSAGE_ID: i32 = *devtools_ids::PAGE_SAVE.start();
+const LAST_MESSAGE_ID: i32 = *devtools_ids::PAGE_SAVE.end();
 
 /// The save under way.
 pub(super) struct PageSave {

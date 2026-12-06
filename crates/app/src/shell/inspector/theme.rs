@@ -198,7 +198,7 @@ pub(in crate::shell) fn theme_devtools(browser: &Browser) {
         "dark"
     };
     let message = serde_json::json!({
-        "id": 1,
+        "id": *devtools_ids::DEVTOOLS_THEME.start(),
         "method": "Emulation.setEmulatedMedia",
         "params": { "features": [{ "name": "prefers-color-scheme", "value": scheme }] },
     })

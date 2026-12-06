@@ -26,6 +26,7 @@ export const downloadsSection = (): SettingsSection => ({
       label: "Mark downloads that are programs in disguise",
       note: "Judged from the file's name and the site; the file is saved all the same and never opened",
       value: () => ui.settings.scam.disguised_downloads,
+      default: () => ui.defaults?.scam.disguised_downloads,
       set: (disguised_downloads) =>
         send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, disguised_downloads } }),
     },
@@ -43,6 +44,7 @@ export const downloadsSection = (): SettingsSection => ({
         { value: "system", label: "Open the system's file chooser", note: "At once, as other browsers do" },
       ],
       value: () => ui.settings.fileChooser,
+      default: () => ui.defaults?.fileChooser,
       set: (chooser) => send({ cmd: "set_file_chooser", chooser: chooser as FileChooser }),
     },
   ],

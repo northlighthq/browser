@@ -19,9 +19,10 @@
 
 use super::*;
 
-/// First id of the DevTools messages that lend files to the UI page. Far above the ids
-/// CEF gives `execute_dev_tools_method` calls on the same browser, which count up from 1.
-const FIRST_MESSAGE_ID: i32 = 1 << 27;
+/// The ids of the DevTools messages that lend files to the UI page: apart from the ids
+/// CEF gives `execute_dev_tools_method` calls on the same browser, which count up from
+/// 1, and from every other feature's (`devtools_ids`).
+const MESSAGE_IDS: std::ops::RangeInclusive<i32> = devtools_ids::DOWNLOAD_DRAG;
 
 /// Most downloads lent in one go; the list of a session is never near it.
 const MAX_LENT: usize = 1_000;
@@ -83,8 +84,7 @@ pub(super) fn lend_downloads(w: WindowId, held: &[u32]) -> Result<(), String> {
 /// `send_dev_tools_message`.
 fn send_lend(w: WindowId, ui: &Browser, setting: bool, method: &str, params: &serde_json::Value) {
     let n = with_shell(|s| {
-        let n = s.next_lend_message.max(FIRST_MESSAGE_ID);
-        s.next_lend_message = n.checked_add(1).unwrap_or(FIRST_MESSAGE_ID);
+        let n = devtools_ids::take(&MESSAGE_IDS, &mut s.next_lend_message);
         let lend = s.win_mut(w).lend.as_mut()?;
         lend.awaiting = n;
         lend.setting = setting;
@@ -108,7 +108,7 @@ fn send_lend(w: WindowId, ui: &Browser, setting: bool, method: &str, params: &se
 /// Whether DevTools message `id` on window `w`'s UI page belongs to a lend, whose answer
 /// then goes to [`lend_answered`] in a posted task.
 pub(super) fn is_lend_message(id: i32) -> bool {
-    id >= FIRST_MESSAGE_ID && id < FIRST_MESSAGE_ID.saturating_mul(2)
+    MESSAGE_IDS.contains(&id)
 }
 
 /// Takes in the UI page's DevTools answer to lend message `id`.
