@@ -15,8 +15,14 @@ use appearance::*;
 pub(super) use appearance::{
     PeekMotion, SidebarMotion, overridden, quit, sidebar_width, theme_refusal,
 };
+// What applying synced settings changes (`syncing`).
+pub(super) use appearance::{
+    set_address_bar, set_address_colours, set_compact, set_follow_system_contrast, set_link_tabs,
+    set_new_tab_position, set_sidebar_side, set_theme,
+};
 pub(super) use navigation::reload_page;
 use navigation::*;
+pub(super) use options::set_follow_system_theme;
 use options::*;
 #[cfg(target_os = "linux")]
 pub(super) use options::{save_search_engine, set_download_dir, set_search_engine};
@@ -458,6 +464,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         )),
         Command::Sites { action } => run_sites(w, action),
         Command::Backups { action } => backups::run(w, action),
+        Command::Sync { action } => syncing::run(w, action),
         Command::Installation { action } => installation::run(w, action),
     };
     if let Err(e) = result {

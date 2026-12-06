@@ -175,7 +175,7 @@ function ContainerKeyring(props: { keyring: UiKeyring }) {
             {k().unlocked && !k().protected ? " · its key could not be kept out of swap and core dumps" : ""}
           </span>
         </span>
-        <Show when={k().unlocked}>
+        <Show when={k().unlocked && !k().sync}>
           <button
             class="button small"
             title="New keys for everything in this keyring; ways to unlock are set up again and old copies of the keyring stop working with them"
@@ -496,7 +496,8 @@ registerCategory({
       return [{ items: [{ kind: "custom", id: "unavailable", label: "Unavailable", render: () => <div class="setting"><span class="setting-error">{p.message ?? "The key vault is not running."}</span></div> }] }];
     }
     const passwords = p.keyrings.find((k) => k.passwords);
-    const containers = p.keyrings.filter((k) => !k.passwords);
+    const containers = p.keyrings.filter((k) => !k.passwords && !k.sync);
+    const sync = p.keyrings.find((k) => k.sync);
     const message = failure() ?? p.message;
     const locking: SettingsSection = {
       title: "Locking",
@@ -559,7 +560,16 @@ registerCategory({
         : []),
       ...(passwords ? [whileLocked(passwords)] : []),
       // Nothing to lock before a keyring exists.
-      ...(passwords || containers.length ? [locking] : []),
+      ...(passwords || containers.length || sync ? [locking] : []),
+      ...(sync
+        ? [
+            {
+              title: "Sync",
+              footer: "Unlocking it lets sync run in this session. Its keys cannot be rotated: every device holds them.",
+              items: [{ kind: "custom" as const, id: "keyring-sync", label: "Sync", render: () => <ContainerKeyring keyring={sync} /> }],
+            },
+          ]
+        : []),
       ...(containers.length
         ? [
             {

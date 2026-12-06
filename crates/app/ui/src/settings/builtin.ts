@@ -12,3 +12,4 @@ import "./security";
 import "./containers";
 import "./chromium";
 import "./backups";
+import "./sync";

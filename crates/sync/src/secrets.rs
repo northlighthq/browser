@@ -16,6 +16,7 @@ const MAGIC: [u8; 8] = *b"NLSYNCS1";
 pub const MAX_FIELD_BYTES: usize = 4096;
 
 /// Where the synced files are kept.
+#[derive(Clone, PartialEq, Eq)]
 pub enum Connection {
     /// A directory on this computer, which another program may synchronise.
     Folder { path: String },

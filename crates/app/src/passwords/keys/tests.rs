@@ -2515,3 +2515,231 @@ fn keys_are_not_rotated_while_sessions_wait_and_a_rotation_replaces_the_session_
     let (opened, failed) = sessions_of(&h.take()).unwrap();
     assert_eq!((opened.len(), failed.len()), (1, 0));
 }
+
+// ---------------------------------------------------------------------------
+// The sync keyring
+// ---------------------------------------------------------------------------
+
+fn sync_connection(h: &Harness) -> ::sync::Connection {
+    ::sync::Connection::Folder {
+        path: h.paths.root.join("storage").display().to_string(),
+    }
+}
+
+/// Asks a sync job with a reply and returns the answer.
+fn ask<T>(h: &mut Harness, job: impl FnOnce(Sender<T>) -> SyncJob) -> T {
+    let (reply, answer) = mpsc::channel();
+    h.run(Job::Sync(job(reply))).unwrap();
+    answer.try_recv().expect("the job answered")
+}
+
+/// Turns sync on with a new group; returns the storage copy and the recovery code.
+fn start_group(h: &mut Harness) -> (Vec<u8>, String) {
+    let connection = sync_connection(h);
+    h.run(Job::Sync(SyncJob::Begin {
+        connection,
+        name: "laptop".into(),
+    }))
+    .unwrap();
+    h.run(Job::Create {
+        op: 1,
+        purpose: Purpose::Sync,
+        method: Method::Password,
+        secret: secret("device password"),
+    })
+    .unwrap();
+    let code = h.recovery_code();
+    let upload = h
+        .take()
+        .into_iter()
+        .find_map(|e| match e {
+            Event::SyncCreated { upload, .. } => upload,
+            _ => None,
+        })
+        .expect("a new group's keyring copy to upload");
+    (upload, code)
+}
+
+#[test]
+fn a_new_sync_group_shows_a_code_that_alone_opens_its_storage_copy() {
+    let mut h = Harness::new("sync-new");
+    let (upload, code) = start_group(&mut h);
+    let copy = ::sync::group::read_storage_copy(&upload).unwrap();
+    // Only the recovery code's slot: the device password never leaves the device.
+    assert_eq!(copy.slots().len(), 1);
+    let code = RecoveryCode::parse(&code).unwrap();
+    let opened = copy.unlock(&mut code.to_password()).unwrap();
+    let id = h.keys.sync.unwrap();
+    assert_eq!(opened.id(), id);
+    // The device's own copy opens with its password and with the code.
+    let methods: Vec<_> = h.methods(id).into_iter().map(|(_, m)| m).collect();
+    assert!(methods.contains(&Some(Method::Password)));
+    assert!(methods.contains(&Some(Method::RecoveryCode)));
+    // Nothing of sync is stored in plaintext: the secrets hold the app password of a
+    // WebDAV connection and the device's signing key.
+    let sealed = std::fs::read(h.paths.root.join(sync_keyring::SYNC_DIR).join("secrets")).unwrap();
+    assert!(!sealed.windows(6).any(|w| w == b"laptop"));
+}
+
+#[test]
+fn sync_files_are_sealed_signed_and_opened_only_while_unlocked() {
+    let mut h = Harness::new("sync-seal");
+    start_group(&mut h);
+    let session = ask(&mut h, |reply| SyncJob::Session { reply }).unwrap();
+    assert_eq!(session.name, "laptop");
+    assert_eq!(session.connection, sync_connection(&h));
+    let state = ::sync::State::new(session.device, session.public, session.group);
+    let header = state.next_header(::sync::FileKind::Change);
+    let payload = br#"{"ops":[]}"#.to_vec();
+    let (sealed, hash) = ask(&mut h, |reply| SyncJob::Seal {
+        header: header.clone(),
+        payload: payload.clone(),
+        reply,
+    })
+    .unwrap();
+    let opened = ask(&mut h, |reply| SyncJob::Open {
+        files: vec![("a.nls".into(), sealed.clone())],
+        reply,
+    })
+    .unwrap();
+    let file = opened[0].1.as_ref().unwrap();
+    assert_eq!(file.header, header);
+    assert_eq!(file.payload, payload);
+    assert_eq!(file.hash, hash);
+    let state_bytes = vault::Zeroizing::new(b"state".to_vec());
+    ask(&mut h, |reply| SyncJob::SaveState {
+        plain: Plain(state_bytes),
+        reply,
+    })
+    .unwrap();
+
+    h.run(Job::Lock { keyring: None }).unwrap();
+    assert_eq!(
+        ask(&mut h, |reply| SyncJob::Session { reply }).unwrap_err(),
+        SyncError::Locked
+    );
+    assert_eq!(
+        ask(&mut h, |reply| SyncJob::Open {
+            files: vec![("a.nls".into(), sealed)],
+            reply,
+        })
+        .unwrap_err(),
+        SyncError::Locked
+    );
+    assert_eq!(
+        ask(&mut h, |reply| SyncJob::LoadState { reply }).unwrap_err(),
+        SyncError::Locked
+    );
+    // Unlocked again (a new session of the browser), the state opens.
+    let id = h.keys.sync.unwrap();
+    h.run(Job::Unlock {
+        op: 2,
+        keyring: id,
+        method: Method::Password,
+        secret: secret("device password"),
+    })
+    .unwrap();
+    let loaded = ask(&mut h, |reply| SyncJob::LoadState { reply }).unwrap();
+    assert_eq!(loaded.unwrap().0.as_slice(), b"state");
+}
+
+#[test]
+fn the_sync_keyring_is_never_rotated() {
+    let mut h = Harness::new("sync-rotate");
+    start_group(&mut h);
+    let id = h.keys.sync.unwrap();
+    let rotated = h.run(Job::Rotate {
+        op: 3,
+        keyring: id,
+        password: secret("new"),
+    });
+    assert!(matches!(rotated, Err(Failure::Other(e)) if e.contains("cannot be rotated")));
+}
+
+#[test]
+fn joining_takes_the_right_code_only_and_keeps_the_group() {
+    let mut first = Harness::new("sync-join-a");
+    let (upload, code) = start_group(&mut first);
+    let group = first.keys.sync.unwrap();
+    let mut h = Harness::new("sync-join-b");
+    let connection = sync_connection(&h);
+    let begin = |h: &mut Harness, connection: ::sync::Connection| {
+        h.run(Job::Sync(SyncJob::Begin {
+            connection,
+            name: "desktop".into(),
+        }))
+        .unwrap()
+    };
+    begin(&mut h, connection.clone());
+    let join = |h: &mut Harness, code: &str| {
+        h.run(Job::Sync(SyncJob::Join {
+            op: 5,
+            copy: upload.clone(),
+            code: Secret::new(code.into()),
+        }))
+    };
+    let other = RecoveryCode::generate(&mut OsRandom).unwrap().to_display();
+    assert_eq!(join(&mut h, &other), Err(Failure::Wrong { wait: None }));
+    // A storage copy someone replaced with a keyring of other slots is refused.
+    let refused = h.run(Job::Sync(SyncJob::Join {
+        op: 6,
+        copy: b"not a keyring".to_vec(),
+        code: Secret::new(code.clone()),
+    }));
+    assert!(matches!(refused, Err(Failure::Other(_))));
+    // Without a successful join, a create would start a new group.
+    assert_eq!(join(&mut h, &code), Ok(()));
+    h.run(Job::Create {
+        op: 7,
+        purpose: Purpose::Sync,
+        method: Method::Password,
+        secret: secret("other password"),
+    })
+    .unwrap();
+    let events = h.take();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::RecoveryCode { .. })),
+        "joining shows no new code"
+    );
+    assert!(
+        events.iter().any(
+            |e| matches!(e, Event::SyncCreated { keyring, upload: None } if *keyring == group)
+        )
+    );
+    let mine = ask(&mut h, |reply| SyncJob::Session { reply }).unwrap();
+    let theirs = ask(&mut first, |reply| SyncJob::Session { reply }).unwrap();
+    assert_eq!(mine.group, theirs.group);
+    assert_ne!(mine.device, theirs.device);
+    assert_ne!(mine.public, theirs.public);
+    // A second setup is refused while one exists.
+    begin(&mut h, connection);
+    let again = h.run(Job::Create {
+        op: 8,
+        purpose: Purpose::Sync,
+        method: Method::Password,
+        secret: secret("x"),
+    });
+    assert!(matches!(again, Err(Failure::Other(e)) if e.contains("set up already")));
+}
+
+#[test]
+fn forgetting_sync_deletes_its_keyring_and_files() {
+    let mut h = Harness::new("sync-forget");
+    start_group(&mut h);
+    let id = h.keys.sync.unwrap();
+    ask(&mut h, |reply| SyncJob::Forget { reply }).unwrap();
+    assert_eq!(h.keys.sync, None);
+    assert!(h.keys.vault.load(id).is_err());
+    assert!(!h.paths.root.join(sync_keyring::SYNC_DIR).exists());
+    assert!(
+        h.take()
+            .iter()
+            .any(|e| matches!(e, Event::SyncKeyring(None)))
+    );
+    assert_eq!(
+        ask(&mut h, |reply| SyncJob::Session { reply }).unwrap_err(),
+        SyncError::NotSetUp
+    );
+}

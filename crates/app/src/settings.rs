@@ -85,6 +85,10 @@ pub struct Settings {
     /// The user's Vim keys by action name, replacing that action's defaults
     /// (`"reload": ["r"]`), validated by `vim::VimMap::restore`.
     pub vim_keys: BTreeMap<String, Vec<String>>,
+    /// What sync carries to the user's other devices (`syncing::records`). Only the
+    /// choices: whether sync is on, and where to, is in the profile's `sync` directory,
+    /// sealed.
+    pub sync: crate::syncing::records::Choices,
     /// Names, colours and keyring ids of the containers, but nothing of what they hold
     /// (see `session::Container`).
     pub containers: Vec<Container>,
@@ -260,6 +264,7 @@ impl Default for Settings {
             caret_browsing_ask: true,
             vim_mode: false,
             vim_keys: BTreeMap::new(),
+            sync: crate::syncing::records::Choices::default(),
         }
     }
 }
@@ -1222,6 +1227,12 @@ mod tests {
             caret_browsing_ask: false,
             vim_mode: true,
             vim_keys: [("reload".to_string(), vec!["r".to_string()])].into(),
+            sync: crate::syncing::records::Choices {
+                bookmarks: true,
+                settings: false,
+                themes: true,
+                shortcuts: false,
+            },
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));

@@ -914,6 +914,11 @@ pub enum Command {
     Backups {
         action: BackupAction,
     },
+    /// Settings, Sync: connecting storage, turning sync on or joining, and what syncs
+    /// (ADR 0057).
+    Sync {
+        action: SyncAction,
+    },
     /// Installing the browser from its AppImage, and the installation's updates
     /// (`updates::install`, ADR 0058): every change runs the root-owned updater
     /// through `pkexec`, which asks for the administrator's password.
@@ -1086,6 +1091,46 @@ pub enum BackupAction {
     Confirm,
     /// Drops the chosen or opened file and the import waiting for the next start.
     Cancel,
+}
+
+/// What the user did in Settings, Sync.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SyncAction {
+    /// Connects a folder on this computer: the system's folder chooser, or `path` on
+    /// throwaway profiles (automated tests).
+    ChooseFolder {
+        #[serde(default)]
+        #[cfg_attr(test, ts(optional))]
+        path: Option<String>,
+    },
+    /// Connects a WebDAV folder (Nextcloud, ownCloud) with an app password.
+    ConnectWebDav {
+        url: String,
+        user: String,
+        password: SecretText,
+    },
+    /// Leaves the connection being set up.
+    Cancel,
+    /// Starts a sync group in the connected storage, which has none yet: the vault card
+    /// asks how to unlock it on this device and shows its recovery code once.
+    TurnOn { name: String },
+    /// Joins the group in the connected storage with its recovery code.
+    Join { name: String, code: SecretText },
+    /// What syncs.
+    SetChoices {
+        choices: crate::syncing::records::Choices,
+    },
+    /// Runs a round now.
+    SyncNow,
+    /// Asks for the sync keyring to be unlocked, then runs a round.
+    Unlock,
+    /// Hides what the last rounds reported.
+    DismissAlerts,
+    /// Stops sync on this device; with `delete_data`, deletes the synced files from the
+    /// storage first, which stops it on every device.
+    Stop { delete_data: bool },
 }
 
 /// A password, PIN or recovery code typed in the browser's own UI. Zeroed when dropped,
@@ -1556,6 +1601,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::Backups { .. } => Silent(
             "backups hold the keyrings and saved logins; typed passphrases never produce events, and an import changes nothing until the next start",
         ),
+        Command::Sync { .. } => Silent(
+            "sync is not in the event catalog: where the user keeps synced data and which devices they own is not passed on; synced settings that change report as their own commands would",
+        ),
         Command::Installation { .. } => Silent(
             "installing and updating the browser change the system, not the window; nothing of it is in the event catalog",
         ),
@@ -1865,6 +1913,55 @@ mod tests {
             r#"{"cmd":"installation","action":{"do":"run"}}"#,
         ] {
             assert!(parse(malformed).is_err(), "{malformed}");
+        }
+    }
+
+    #[test]
+    fn sync_actions_parse_strictly() {
+        assert_eq!(
+            parse(r#"{"cmd":"sync","action":{"do":"choose_folder"}}"#),
+            Ok(Command::Sync {
+                action: SyncAction::ChooseFolder { path: None }
+            })
+        );
+        assert!(matches!(
+            parse(
+                r#"{"cmd":"sync","action":{"do":"connect_web_dav","url":"https://h.example/dav/","user":"me","password":"app"}}"#
+            ),
+            Ok(Command::Sync {
+                action: SyncAction::ConnectWebDav { .. }
+            })
+        ));
+        assert_eq!(
+            parse(
+                r#"{"cmd":"sync","action":{"do":"set_choices","choices":{"bookmarks":true,"settings":false,"themes":true,"shortcuts":false}}}"#
+            ),
+            Ok(Command::Sync {
+                action: SyncAction::SetChoices {
+                    choices: crate::syncing::records::Choices {
+                        bookmarks: true,
+                        settings: false,
+                        themes: true,
+                        shortcuts: false,
+                    }
+                }
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"sync","action":{"do":"stop","delete_data":true}}"#),
+            Ok(Command::Sync {
+                action: SyncAction::Stop { delete_data: true }
+            })
+        );
+        for bad in [
+            r#"{"cmd":"sync","action":{"do":"stop"}}"#,
+            r#"{"cmd":"sync","action":{"do":"turn_on"}}"#,
+            r#"{"cmd":"sync","action":{"do":"turn_on","name":"x","extra":1}}"#,
+            r#"{"cmd":"sync","action":{"do":"set_choices","choices":{"passwords":true}}}"#,
+            r#"{"cmd":"sync","action":{"do":"connect_web_dav","url":"https://h.example/","user":"me"}}"#,
+            r#"{"cmd":"sync","action":{"do":"join","name":"laptop","code":7}}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
         }
     }
 

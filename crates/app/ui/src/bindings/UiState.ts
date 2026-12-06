@@ -28,6 +28,7 @@ import type { UiShield } from "./UiShield";
 import type { UiShortcut } from "./UiShortcut";
 import type { UiShortcutNotice } from "./UiShortcutNotice";
 import type { UiSuggestion } from "./UiSuggestion";
+import type { UiSync } from "./UiSync";
 import type { UiTab } from "./UiTab";
 import type { UiTheme } from "./UiTheme";
 import type { UiThemes } from "./UiThemes";
@@ -114,6 +115,10 @@ chromium: UiChromium | null,
  * Settings, Backups; only while the settings are open.
  */
 backups: UiBackups | null, 
+/**
+ * Settings, Sync; only while the settings are open.
+ */
+sync: UiSync | null, 
 /**
  * The dock shows the active tab's DevTools (see `dock`).
  */

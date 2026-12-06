@@ -1,0 +1,359 @@
+/* Settings, Sync: connecting storage, turning sync on or joining, its status, what
+   syncs, the devices and stopping. */
+
+.sync-category {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sync-lead {
+  margin: 4px 12px 2px;
+  color: var(--text-2);
+  font-size: calc(12.5px * var(--ui-scale));
+  line-height: 1.5;
+}
+
+/* The two ways to connect: a radio group of cards. */
+.sync-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 0 4px;
+}
+
+.sync-way {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    box-shadow 180ms ease,
+    color var(--fast) ease,
+    transform 220ms var(--spring);
+}
+
+.sync-way:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.sync-way:active {
+  transform: scale(0.985);
+}
+
+.sync-way[aria-checked="true"] {
+  background: var(--fill-active);
+  box-shadow:
+    inset 0 0 0 1.5px var(--ui-accent),
+    0 0 0 3px var(--fill);
+  color: var(--text);
+}
+
+.sync-way:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.sync-way-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--fill-hover);
+  color: var(--text-2);
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+
+.sync-way[aria-checked="true"] .sync-way-icon {
+  background: var(--ui-accent);
+  color: var(--on-button-primary);
+}
+
+.sync-way-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sync-way-label {
+  color: inherit;
+  font-weight: 600;
+}
+
+.sync-way-note {
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  line-height: 1.4;
+}
+
+.sync-panel {
+  margin: 0 4px;
+  animation: sync-in 260ms var(--spring) both;
+}
+
+.sync-panel:not(.engine-form) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 4px 8px;
+}
+
+.sync-panel .setting-note {
+  margin: 0;
+}
+
+.sync-step {
+  margin: 2px 4px;
+  animation: sync-in 280ms var(--spring) both;
+}
+
+.sync-step:not(.engine-form) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.sync-step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sync-step-row svg {
+  color: var(--ui-accent);
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.sync-error {
+  margin: 0 12px;
+  animation: sync-in 200ms var(--ease-out) both;
+}
+
+.sync-spinner {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--spinner-track);
+  border-top-color: var(--text-2);
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: sync-turn 800ms linear infinite;
+}
+
+.button.primary .sync-spinner {
+  border-color: var(--spinner-track-primary);
+  border-top-color: var(--spinner-primary);
+}
+
+/* Status: one row whose mark says the state at a glance. */
+.sync-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+}
+
+.sync-status-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--good-wash);
+  color: var(--good);
+  transition:
+    background-color 260ms ease,
+    color 260ms ease,
+    transform 320ms var(--spring);
+}
+
+.sync-status[data-state="busy"] .sync-status-mark {
+  background: var(--fill-hover);
+  color: var(--ui-accent);
+}
+
+.sync-status[data-state="paused"] .sync-status-mark {
+  background: var(--fill-hover);
+  color: var(--text-3);
+}
+
+.sync-status[data-state="error"] .sync-status-mark {
+  background: var(--fill-hover);
+  color: var(--error);
+}
+
+.sync-status-mark > svg,
+.sync-status-mark > span {
+  animation: sync-pop 320ms var(--spring) both;
+}
+
+.sync-status-spin {
+  display: grid;
+  place-items: center;
+}
+
+.sync-status-spin svg {
+  animation: sync-turn 1100ms linear infinite;
+}
+
+.sync-status .setting-text {
+  flex: 1 1 auto;
+}
+
+.sync-alerts {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 4px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fill-hover);
+  box-shadow: inset 0 0 0 1px var(--error);
+  animation: sync-in 280ms var(--spring) both;
+}
+
+.sync-alerts-mark {
+  flex: none;
+  color: var(--error);
+}
+
+.sync-alerts-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sync-alerts ul,
+.sync-notes {
+  margin: 0 0 6px;
+  padding-left: 18px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.sync-alerts ul {
+  color: var(--text);
+}
+
+.sync-notes {
+  margin: 0 12px;
+  color: var(--text-3);
+}
+
+.sync-alerts .setting-note {
+  margin: 0;
+}
+
+.sync-devices {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sync-device {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  animation: sync-in 260ms var(--ease-out) both;
+}
+
+.sync-device + .sync-device {
+  border-top: 1px solid var(--hairline);
+}
+
+.sync-device-name {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-device-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--text-2);
+  font-size: calc(10.5px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.sync-device-seen {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--ui-scale));
+  white-space: nowrap;
+}
+
+.sync-stop .setting + .setting {
+  border-top: 1px solid var(--hairline);
+}
+
+.sync-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 8px 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fill-hover);
+  box-shadow: inset 0 0 0 1px var(--error);
+  animation: sync-in 240ms var(--spring) both;
+  transform-origin: top center;
+}
+
+.sync-confirm .setting-note {
+  margin: 0;
+  color: var(--text);
+}
+
+@keyframes sync-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+  }
+}
+
+@keyframes sync-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes sync-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}

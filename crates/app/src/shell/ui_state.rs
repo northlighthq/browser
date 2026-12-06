@@ -75,6 +75,8 @@ struct UiState<'a> {
     chromium: Option<UiChromium>,
     /// Settings, Backups; only while the settings are open.
     backups: Option<backups::UiBackups<'a>>,
+    /// Settings, Sync; only while the settings are open.
+    sync: Option<syncing::UiSync<'a>>,
     /// The dock shows the active tab's DevTools (see `dock`).
     dock_open: bool,
     active_workspace: WorkspaceId,
@@ -672,6 +674,7 @@ fn send_state(w: WindowId) {
             themes: s.win(w).settings_open.then(|| ui_themes(s, variant)),
             chromium: s.win(w).settings_open.then(|| ui_chromium(s)),
             backups: s.win(w).settings_open.then(|| backups::ui_backups(s)),
+            sync: s.win(w).settings_open.then(|| syncing::ui_sync(s)),
             dock_open: s.win(w).dock.open,
             active_workspace: s.win(w).active_workspace,
             split: s.win(w).split,

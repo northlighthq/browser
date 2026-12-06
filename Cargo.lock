@@ -155,6 +155,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "sync",
  "theme",
  "ts-rs",
  "ureq",

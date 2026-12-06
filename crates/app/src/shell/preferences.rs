@@ -86,71 +86,73 @@ pub(super) fn show_settings(w: WindowId, open: bool) {
     }
 }
 
+/// The settings as the shell holds them now: what `save_settings` writes.
+pub(super) fn current_settings(s: &Shell) -> Settings {
+    // The dock's side and size as the window the user last activated has them.
+    let dock = &s.win(s.focused_window().unwrap_or_default()).dock;
+    Settings {
+        light: LIGHT_THEME.load(Ordering::Relaxed),
+        reduced_motion: REDUCED_MOTION.load(Ordering::Relaxed),
+        system_contrast: SYSTEM_CONTRAST.load(Ordering::Relaxed),
+        follow_system_contrast: s.follow_system_contrast,
+        follow_system: s.follow_system,
+        compact: s.compact,
+        search: s.search,
+        custom_engines: s.custom_engines.clone(),
+        bookmarks: s.bookmarks.clone(),
+        remote_suggestions: s.remote_suggestions,
+        ad_blocking: s.ad_blocking,
+        privacy: s.privacy,
+        scam: s.scam,
+        sponsorblock: s.sponsorblock.choices,
+        sponsorblock_stats: s.sponsorblock.stats,
+        update_check: s.updates.enabled,
+        blocked_permissions: crate::security::site_data::blocked_names(&s.sites.blocked),
+        chromium: s.chromium.clone(),
+        filter_lists: s.filter_lists.clone(),
+        scriptlets: s.scriptlets,
+        download_dir: s.custom_download_dir.clone(),
+        memory_budget_mb: s.memory_budget_mb,
+        workspaces: s.spaces.saved(),
+        containers: s.containers.saved(),
+        deleted_containers: s.deleted_containers.clone(),
+        address_bar: s.address_bar,
+        sidebar_side: s.sidebar_side,
+        new_tab_position: s.new_tab_position,
+        link_tabs: s.link_tabs,
+        address_colours: s.address_colours,
+        theme: s.theme.clone(),
+        theme_overrides: s.theme_overrides.clone(),
+        dock_side: dock.setting,
+        dock_width: dock.share_right,
+        dock_height: dock.share_bottom,
+        rejected: Vec::new(),
+        shortcuts: s.keymap.saved(),
+        gestures: s.gestures.saved(),
+        caret_browsing: s.caret_browsing,
+        caret_browsing_ask: s.caret_browsing_ask,
+        vim_mode: s.vim_mode,
+        vim_keys: s.vim.saved(),
+        sync: s.sync.choices,
+        replacements: s.consent.enabled(),
+        replaced_pieces: s.consent.saved(),
+        plugin_widgets: plugin_widgets::saved_placements(),
+        plugin_lists: s.plugin_lists.clone(),
+        plugin_hotkeys: s.plugin_hotkeys.clone(),
+        auto_lock_minutes: s.passwords.auto_lock_minutes(),
+        restore_session: s.session_restore.mode,
+        onboarded: s.onboarded,
+    }
+}
+
 /// The thread that writes `settings.json`, started by the first save.
 static SETTINGS_WRITER: Mutex<Option<settings::Writer>> = Mutex::new(None);
 
 /// Saves the interface preferences on the settings thread: the UI thread never touches
 /// the disk, and saves reach the file in the order they were made.
 pub(super) fn save_settings() {
-    let (file, prefs) = with_shell(|s| {
-        // The dock's side and size as the window the user last activated has them.
-        let dock = &s.win(s.focused_window().unwrap_or_default()).dock;
-        (
-            s.settings_file.clone(),
-            Settings {
-                light: LIGHT_THEME.load(Ordering::Relaxed),
-                reduced_motion: REDUCED_MOTION.load(Ordering::Relaxed),
-                system_contrast: SYSTEM_CONTRAST.load(Ordering::Relaxed),
-                follow_system_contrast: s.follow_system_contrast,
-                follow_system: s.follow_system,
-                compact: s.compact,
-                search: s.search,
-                custom_engines: s.custom_engines.clone(),
-                bookmarks: s.bookmarks.clone(),
-                remote_suggestions: s.remote_suggestions,
-                ad_blocking: s.ad_blocking,
-                privacy: s.privacy,
-                scam: s.scam,
-                sponsorblock: s.sponsorblock.choices,
-                sponsorblock_stats: s.sponsorblock.stats,
-                update_check: s.updates.enabled,
-                blocked_permissions: crate::security::site_data::blocked_names(&s.sites.blocked),
-                chromium: s.chromium.clone(),
-                filter_lists: s.filter_lists.clone(),
-                scriptlets: s.scriptlets,
-                download_dir: s.custom_download_dir.clone(),
-                memory_budget_mb: s.memory_budget_mb,
-                workspaces: s.spaces.saved(),
-                containers: s.containers.saved(),
-                deleted_containers: s.deleted_containers.clone(),
-                address_bar: s.address_bar,
-                sidebar_side: s.sidebar_side,
-                new_tab_position: s.new_tab_position,
-                link_tabs: s.link_tabs,
-                address_colours: s.address_colours,
-                theme: s.theme.clone(),
-                theme_overrides: s.theme_overrides.clone(),
-                dock_side: dock.setting,
-                dock_width: dock.share_right,
-                dock_height: dock.share_bottom,
-                rejected: Vec::new(),
-                shortcuts: s.keymap.saved(),
-                gestures: s.gestures.saved(),
-                caret_browsing: s.caret_browsing,
-                caret_browsing_ask: s.caret_browsing_ask,
-                vim_mode: s.vim_mode,
-                vim_keys: s.vim.saved(),
-                replacements: s.consent.enabled(),
-                replaced_pieces: s.consent.saved(),
-                plugin_widgets: plugin_widgets::saved_placements(),
-                plugin_lists: s.plugin_lists.clone(),
-                plugin_hotkeys: s.plugin_hotkeys.clone(),
-                auto_lock_minutes: s.passwords.auto_lock_minutes(),
-                restore_session: s.session_restore.mode,
-                onboarded: s.onboarded,
-            },
-        )
-    });
+    syncing::settings_saved();
+    let (file, prefs) = with_shell(|s| (s.settings_file.clone(), current_settings(s)));
     let Some(file) = file else { return };
     let Ok(mut writer) = SETTINGS_WRITER.lock() else {
         return eprintln!(

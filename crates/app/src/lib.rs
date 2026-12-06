@@ -16,6 +16,7 @@ mod passwords;
 mod security;
 mod settings;
 mod shell;
+mod syncing;
 mod system;
 mod ui;
 mod updates;
@@ -367,6 +368,10 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     let launch = shell::Launch {
         // Refused on the real profile by `security::guard::check_switches`.
         log_events: switches.iter().any(|s| s.name == "log-events"),
+        // Refused on the real profile by `security::guard::check_switches`.
+        sync_allow_http_loopback: switches
+            .iter()
+            .any(|s| s.name == "sync-allow-http-loopback"),
         throwaway,
         // Also after failed starts in a row (`system::exits`).
         safe_mode: safe_mode_switch || last_run.crash_loop.is_some(),
@@ -438,6 +443,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         return FAILURE;
     }
     run_message_loop();
+    // A sync round still running ends before the vault's thread is flushed.
+    shell::finish_sync();
     // Protected containers' states sealed as the window closed still reach the disk.
     if let Err(e) = passwords::keys::flush(std::time::Duration::from_secs(10)) {
         eprintln!("error: {e}");

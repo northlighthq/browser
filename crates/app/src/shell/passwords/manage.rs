@@ -24,8 +24,10 @@ struct UiSlot {
 struct UiKeyring {
     id: String,
     name: String,
-    /// The Passwords keyring (else a container's).
+    /// The Passwords keyring (else a container's or sync's).
     passwords: bool,
+    /// The sync keyring (`syncing`).
+    sync: bool,
     unlocked: bool,
     methods: Vec<UiSlot>,
     /// Its key is locked in memory and left out of core dumps (when unlocked).
@@ -207,6 +209,7 @@ pub(in crate::shell) fn ui_state(s: &Shell) -> UiPasswords {
             id: k.id.to_string(),
             name: keyring_name(s, k.id),
             passwords: p.passwords == Some(k.id),
+            sync: s.sync.keyring == Some(k.id),
             unlocked: k.unlocked,
             methods: k
                 .methods

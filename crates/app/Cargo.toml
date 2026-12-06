@@ -36,6 +36,8 @@ plugins = { path = "../plugins" }
 package = { path = "../package" }
 # Themes: the token catalog, the `theme.json` parser and the contrast and hue rules.
 theme = { path = "../theme" }
+# The sync format and merge (end-to-end encrypted sync, ADR 0057).
+sync = { path = "../sync" }
 # The plugin protocol's value types, which events are built from.
 ipc = { path = "../ipc" }
 # Reads other browsers' profiles for the importer the user starts from the settings

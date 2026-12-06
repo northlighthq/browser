@@ -3,7 +3,7 @@
 use super::*;
 
 /// Makes the theme follow the system's, or stop following it.
-pub(super) fn set_follow_system_theme(follow: bool) -> Result<(), String> {
+pub(in crate::shell) fn set_follow_system_theme(follow: bool) -> Result<(), String> {
     with_shell(|s| s.follow_system = follow);
     settings_changed(Setting::FollowSystemTheme)
 }
