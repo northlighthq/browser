@@ -87,11 +87,15 @@ mod tests {
 
     #[test]
     fn the_bridge_and_the_frontend_keep_to_their_ranges() {
-        // The bridge numbers its own requests from `ID_OFFSET`.
+        // The bridge numbers its own requests from `ID_OFFSET`, and lets the frontend
+        // use the reserved ids only.
         assert_eq!(
             i64::from(*INSPECTOR.start()),
             crate::developer::devtools::ID_OFFSET
         );
+        let frontend = crate::developer::devtools::FRONTEND_IDS;
+        assert_eq!(frontend.start, i64::from(*RESERVED.start()));
+        assert_eq!(frontend.end, i64::from(*RESERVED.end()) + 1);
     }
 
     #[test]
