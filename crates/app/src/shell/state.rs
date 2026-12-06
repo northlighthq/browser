@@ -615,6 +615,48 @@ impl Shell {
         }
     }
 
+    /// Adds tab `id` and records for the event bus whether it is private; every tab
+    /// enters the shell here, so no tab's events can reach a plugin unrecorded.
+    pub(super) fn insert_tab(&mut self, id: TabId, entry: TabEntry) {
+        event_bus::note_tab(id, entry.session.private_id().is_some());
+        self.entries.insert(id, entry);
+    }
+
+    /// Adds a group (`Spaces::add_group`) and records for the event bus whether it is
+    /// private; every group is made here.
+    pub(super) fn add_group(
+        &mut self,
+        workspace: WorkspaceId,
+        private: Option<PrivateId>,
+    ) -> Result<GroupId, String> {
+        let id = self.spaces.add_group(workspace, private)?;
+        event_bus::note_group(id, private.is_some());
+        Ok(id)
+    }
+
+    /// Where `before` puts a tab for a plugin that does not know of private tabs: the
+    /// first tab at or after `before` in window `w` that is not private, `None` for the
+    /// end of the list.
+    pub(super) fn public_before(&self, w: WindowId, before: Option<TabId>) -> Option<TabId> {
+        let before = before?;
+        let ids = self.win(w).tabs.ids();
+        let at = ids.iter().position(|t| *t == before)?;
+        ids[at..].iter().copied().find(|t| {
+            self.entries
+                .get(t)
+                .is_some_and(|e| e.session.private_id().is_none())
+        })
+    }
+
+    /// The tabs of window `w`'s split, the active one first; empty without a split.
+    pub(super) fn split_tabs(&self, w: WindowId) -> Vec<TabId> {
+        let win = self.win(w);
+        match win.split {
+            Some(split) => win.tabs.active().into_iter().chain([split]).collect(),
+            None => Vec::new(),
+        }
+    }
+
     /// The window that holds tab `id`.
     pub(super) fn window_of_tab(&self, id: TabId) -> Option<WindowId> {
         self.windows
@@ -882,6 +924,33 @@ mod tests {
         assert_eq!(s.focused_window(), Some(first));
         s.windows.remove(&first);
         assert_eq!(s.focused_window(), None);
+    }
+
+    #[test]
+    fn a_move_before_a_private_tab_is_before_the_next_public_one_for_plugins() {
+        let mut s = Shell::default();
+        let w = s.add_window_state(window_with(&[1, 2, 3, 4, 5], 1, None));
+        for id in 1..=5 {
+            let session = if matches!(id, 2 | 3 | 5) {
+                Session::Private { id: 1 }
+            } else {
+                Session::Default
+            };
+            s.insert_tab(id, TabEntry::new("https://a.example/", session));
+        }
+        assert_eq!(s.public_before(w, Some(1)), Some(1));
+        assert_eq!(s.public_before(w, Some(2)), Some(4));
+        assert_eq!(s.public_before(w, Some(3)), Some(4));
+        // Only private tabs after it: the end of the list.
+        assert_eq!(s.public_before(w, Some(5)), None);
+        assert_eq!(s.public_before(w, None), None);
+    }
+
+    #[test]
+    fn a_split_is_its_active_tab_and_the_tab_beside_it() {
+        let (s, first, second) = two_windows();
+        assert_eq!(s.split_tabs(first), Vec::<TabId>::new());
+        assert_eq!(s.split_tabs(second), vec![6, 4]);
     }
 
     #[test]

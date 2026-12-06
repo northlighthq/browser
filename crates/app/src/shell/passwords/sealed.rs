@@ -1185,7 +1185,7 @@ pub(in crate::shell) fn answer_offer(
         .iter()
         .map(|g| {
             with_shell(|s| {
-                let id = s.spaces.add_group(workspace, None).ok()?;
+                let id = s.add_group(workspace, None).ok()?;
                 // A name the format kept but `rename_group` refuses keeps "Group".
                 let _ = s.spaces.rename_group(id, &g.name);
                 let _ = s.spaces.color_group(id, g.color);

@@ -1193,6 +1193,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Plugins no longer learn that private tabs exist: no event about a private tab or a
+  private group reaches them, not even its id, so they cannot tell when private
+  browsing happens or how much. Before, they were told of private tabs' opening,
+  loading, moving and closing, without their addresses.
 - An installed plugin's settings category marks every permission that asks with a
   hold to confirm, including scripts in the pages' own code and scripts on every site;
   before, only the sensitive ones were marked.

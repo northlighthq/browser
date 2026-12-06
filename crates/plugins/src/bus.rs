@@ -179,12 +179,31 @@ impl Bus {
 
     /// Queues the event built by `payload` for every receiver that gets `kind`.
     /// `payload` runs only if some receiver does. Returns whether anything was queued
-    /// or dropped, so the caller schedules a flush.
+    /// or dropped, so the caller schedules a flush. For an event that can be about a
+    /// private tab or group, use [`Bus::emit_views`].
     pub fn emit(&mut self, kind: EventKind, payload: impl FnOnce() -> Event) -> bool {
+        self.emit_views(kind, || {
+            let event = payload();
+            (event.clone(), Some(event))
+        })
+    }
+
+    /// As [`Bus::emit`], with `payload` building the event and what a receiver that
+    /// may not know of private tabs and groups learns of it
+    /// ([`events::public_view`]; `None`: nothing). No receiver may know of them, so
+    /// every receiver gets that view.
+    pub fn emit_views(
+        &mut self,
+        kind: EventKind,
+        payload: impl FnOnce() -> (Event, Option<Event>),
+    ) -> bool {
         if !self.is_listening(kind) {
             return false;
         }
-        let event = payload();
+        let (_event, public) = payload();
+        let Some(event) = public else {
+            return false;
+        };
         if event.kind() != kind || kind.requirement() == Requirement::Internal {
             debug_assert!(false, "emitted {event:?} as {kind:?}");
             return false;
@@ -319,6 +338,21 @@ mod tests {
         ));
         assert!(!bus.emit(EventKind::TabCreated, || panic!("payload built")));
         assert!(bus.emit(EventKind::TabClosed, || Event::TabClosed { tab: 1 }));
+    }
+
+    #[test]
+    fn an_event_withheld_from_plugins_reaches_no_receiver_whatever_its_grants() {
+        let mut bus = Bus::new();
+        bus.subscribe(subscription("a", &Capability::ALL, EventKind::ALL));
+        let start = Instant::now();
+        for event in sample_events() {
+            let kind = event.kind();
+            if kind.requirement() == Requirement::Internal {
+                continue;
+            }
+            assert!(!bus.emit_views(kind, || (event.clone(), None)), "{event:?}");
+        }
+        assert!(deliver(&mut bus, start).is_empty());
     }
 
     #[test]

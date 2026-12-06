@@ -331,6 +331,7 @@ await runSuite([
     plugins.eventsFollowTheGrant,
     plugins.idleUnloadAndWake,
     plugins.hostCgroup,
+    plugins.privateTabsAreNotReported,
     plugins.revokedStopsEvents,
     widgets.widgetRendersFramed,
     widgets.textIsTextAndFollowsTheTheme,

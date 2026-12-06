@@ -151,9 +151,14 @@ needs events so far.
   tests create until plugins exist.
 - `find.started` is emitted once per search, not per typed letter, so the event does
   not reveal typing.
-- Tabs of private sessions report their events like other tabs, so receivers can keep
-  their tab lists consistent, but their events never carry a location, whatever the
-  receiver's grants (`Location::of_tab`). Containers are not in the catalog: creating,
+- Private tabs and private groups do not exist for plugins: no event about one is
+  delivered, not even its id (`events::public_view`, decided for every kind). A move
+  just before a private tab names the first tab after it that is not private (or the
+  end of the list); a split with a private half reports nothing; a private opener is
+  left out. A plugin's view of the active tab therefore stays on the last tab it knew
+  while a private tab is shown. Whether an id is private is recorded when its tab or
+  group is added, beside the bus; an id the record lacks counts as private.
+  Containers are not in the catalog: creating,
   renaming, recolouring or binding one emits nothing, and deleting one reports only
   the closing of its tabs. Layout, custom search engine and remote suggestion changes
   report `settings.changed` with their own `setting` value.

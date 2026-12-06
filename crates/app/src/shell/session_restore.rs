@@ -536,7 +536,7 @@ pub(super) fn insert(w: WindowId, plan: Plan) -> usize {
             .groups
             .iter()
             .map(|g| {
-                let id = s.spaces.add_group(g.workspace, None).ok()?;
+                let id = s.add_group(g.workspace, None).ok()?;
                 // A name `rename_group` refuses keeps the default one.
                 let _ = s.spaces.rename_group(id, &g.name);
                 let _ = s.spaces.color_group(id, g.color);
@@ -557,7 +557,7 @@ pub(super) fn insert(w: WindowId, plan: Plan) -> usize {
                 .group
                 .and_then(|g| groups.get(g).copied().flatten())
                 .filter(|_| !tab.pinned);
-            s.entries.insert(id, entry);
+            s.insert_tab(id, entry);
             s.win_mut(w).tabs.add(id);
             if tab.pinned {
                 // Pinned tabs lead the list: after the pinned ones already there.

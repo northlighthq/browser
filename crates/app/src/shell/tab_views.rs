@@ -104,7 +104,7 @@ pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Resu
             let active = s.win(w).tabs.active()?;
             s.entries.get(&active).and_then(|e| e.group)
         });
-        s.entries.insert(id, entry);
+        s.insert_tab(id, entry);
         s.win_mut(w).tabs.add(id);
         if let Some(before) = place.before {
             if before.is_some_and(|b| s.entries.get(&b).is_none_or(|e| e.workspace != workspace))
@@ -1014,7 +1014,7 @@ pub(super) fn activate(id: TabId, focus: bool) {
         leave_fullscreen(w);
     }
     let now = Instant::now();
-    let mut changes = (None, None, false);
+    let mut changes = (None, None, None);
     let mut searched = None;
     let mut status_cleared = false;
     let found = with_shell(|s| {
@@ -1043,7 +1043,10 @@ pub(super) fn activate(id: TabId, focus: bool) {
         changes = (
             (previous != Some(id)).then_some(id),
             (s.win(w).active_workspace != previous_workspace).then_some(s.win(w).active_workspace),
-            previous_split.is_some() && s.win(w).split.is_none(),
+            // The tabs of the split that ended, for the event about it.
+            previous_split
+                .filter(|_| s.win(w).split.is_none())
+                .map(|split| previous.into_iter().chain([split]).collect::<Vec<_>>()),
         );
         if let Some(prev) = previous.filter(|&p| p != id)
             && let Some(entry) = s.entries.get_mut(&prev)
@@ -1076,8 +1079,15 @@ pub(super) fn activate(id: TabId, focus: bool) {
             workspace,
         });
     }
-    if split_closed {
-        emit(EventKind::SplitClosed, || Event::SplitClosed {});
+    if let Some(split) = split_closed {
+        emit_about(
+            EventKind::SplitClosed,
+            plugins::events::About {
+                split: Some(split),
+                public_before: None,
+            },
+            || Event::SplitClosed {},
+        );
     }
 
     let (views, focused, content, window, title) = with_shell(|s| {
