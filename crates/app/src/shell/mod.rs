@@ -44,6 +44,7 @@ use crate::security::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
     SiteAddress, SslFacts, StorageUse,
 };
+use crate::security::web_store;
 use crate::settings::{self, AddressBar, NewTabPosition, Settings, SidebarSide};
 use crate::system::contents;
 #[cfg(target_os = "linux")]

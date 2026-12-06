@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { origin, scriptletSource, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures } from "./fixtures.mjs";
+import { origin, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures } from "./fixtures.mjs";
 import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 import { DEVTOOLS_PORT_SWITCH, forgetEndpoint, ownEndpoint } from "./devtools-endpoint.mjs";
 
@@ -142,6 +142,9 @@ function spawnBrowser(url, extra = []) {
       `--sponsorblock-api=${sponsorApi}`,
       `--sponsorblock-video-host=${sponsorVideoHost}`,
       ...(spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : []),
+      // The Chrome Web Store's host is the HTTPS fixture, so its pages get Chromium's
+      // store bindings without the network (checks/security.mjs).
+      ...(secure ? [`--host-resolver-rules=MAP chromewebstore.google.com ${new URL(secure).host}`] : []),
       // Scriptlets come from the fixture server, never uBlock Origin's repository
       // (checks/shield.mjs); downloaded only once they are turned on.
       `--test-scriptlet-resources=${scriptletSource}`,

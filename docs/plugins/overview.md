@@ -141,10 +141,11 @@ Decision records added by this design:
 | `docs/adr/0021-automation-api-for-agent-plugins.md` | Mapped automation operations over a browser-held DevTools session, element references, safeguards |
 | `docs/adr/0022-widget-runtime-and-placements.md` | Hybrid widgets, placements with size contracts, declarative data sources |
 | `docs/adr/0023-password-handles-for-plugins.md` | Opaque login handles, fill path, credential providers |
-| `docs/adr/0024-no-chrome-extension-runtime.md` | No extension runtime; porting guide and tool instead |
+| `docs/adr/0024-no-chrome-extension-runtime.md` | No extension runtime; porting guide and tool instead (superseded by 0059) |
 | `docs/adr/0034-system-capabilities-brokered-by-the-browser.md` | Files, programs, the local network, devices, the desktop and credential providers, each per resource through the browser or a narrow helper |
 | `docs/adr/0035-plugins-that-modify-pages.md` | Page styles, declarative request rules and content scripts in isolated worlds |
 | `docs/adr/0036-services-between-plugins-and-data-only-libraries.md` | Versioned interfaces between plugins with labels and link consent; signed data-only libraries |
+| `docs/adr/0059-chrome-extensions-and-the-web-store.md` | No extension runtime and no compatibility layer yet (with the evidence); the Chrome Web Store kept from Chromium's installer |
 
 ## 5. Architecture at a glance
 
