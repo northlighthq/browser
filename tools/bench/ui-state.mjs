@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { createServer } from "node:http";
 import { loadavg, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { DEVTOOLS_PORT_SWITCH, ownEndpoint } from "../e2e/lib/devtools-endpoint.mjs";
 import { crc32, deflateSync } from "node:zlib";
 
 // ------------------------------------------------------------------ arguments
@@ -35,7 +36,6 @@ const binary = resolve(opts.binary ?? "target/debug/browser");
 const tabCount = Number(opts.tabs ?? 20);
 const phaseSec = Number(opts.phase ?? 10);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const port = 9300 + Math.floor(Math.random() * 500);
 const CLK_TCK = Number(execFileSync("getconf", ["CLK_TCK"]).toString().trim());
 /** Pointer moves per second in the hover phase: one per frame at 60 Hz. */
 const MOVES_PER_SEC = 60;
@@ -175,7 +175,7 @@ writeFileSync(join(profile, "settings.json"), "{}");
 const downloads = mkdtempSync(join(tmpdir(), "browser-bench-downloads-"));
 const env = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
 if (display) delete env.WAYLAND_DISPLAY;
-const child = spawn(binary, [`--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "--allow-ptrace",
+const child = spawn(binary, [`--user-data-dir=${profile}`, DEVTOOLS_PORT_SWITCH, "--allow-ptrace",
   ...(display?.args ?? []), ...extra, `${origin}/page/0`], { env, stdio: ["ignore", "ignore", "pipe"] });
 let stderr = ""; child.stderr.on("data", (d) => { stderr += d; });
 
@@ -184,6 +184,7 @@ const result = { label, date: new Date().toISOString(), binary: relative(process
                  loadAvgBefore: loadavg(), phases: {} };
 let ui;
 try {
+  const { port } = await ownEndpoint(profile, { running: () => child.exitCode === null && child.signalCode === null });
   const list = async () => (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   ui = new Session((await waitFor("UI target", async () => (await list()).find((t) => t.title === "Browser UI"))).webSocketDebuggerUrl);
   await waitFor("UI state", () => ui.eval("typeof state === 'object' && state.tabs.length === 1"));

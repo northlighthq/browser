@@ -12,9 +12,14 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { origin, scriptletSource, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures } from "./fixtures.mjs";
 import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
+import { DEVTOOLS_PORT_SWITCH, forgetEndpoint, ownEndpoint } from "./devtools-endpoint.mjs";
 
 export const binary = resolve(process.argv[2] ?? "target/debug/browser");
-export const devtoolsPort = 9300 + Math.floor(Math.random() * 500);
+/**
+ * The DevTools port of the browser this suite started, set at every start once the
+ * browser proved it is that one (lib/devtools-endpoint.mjs).
+ */
+export let devtoolsPort = null;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Longest a DevTools call or event wait may take, in ms. */
 export const CALL_TIMEOUT_MS = 15000;
@@ -106,11 +111,13 @@ async function launch() {
 function spawnBrowser(url, extra = []) {
   const childEnv = { ...process.env, LD_LIBRARY_PATH: dirname(binary), XDG_DOWNLOAD_DIR: downloads, ...display?.env };
   for (const [k, v] of Object.entries(childEnv)) if (v === undefined) delete childEnv[k];
+  forgetEndpoint(profile);
+  devtoolsPort = null;
   child = spawn(
     binary,
     [
       `--user-data-dir=${profile}`,
-      `--remote-debugging-port=${devtoolsPort}`,
+      DEVTOOLS_PORT_SWITCH,
       "--log-events",
       // The TPM access card is checked against a simulated system: a user outside group
       // tss and a fake in place of pkexec, so no administrator command ever runs.
@@ -151,6 +158,8 @@ function spawnBrowser(url, extra = []) {
 
 /** Connects to the UI page and to the surface of the running browser. */
 async function connect() {
+  const started = child;
+  devtoolsPort = (await ownEndpoint(profile, { running: () => started.exitCode === null && started.signalCode === null })).port;
   const uiTarget = await waitFor("UI target", async () => (await targets()).find((t) => t.title === "Browser UI"), 20000);
   ui = new Session(uiTarget.webSocketDebuggerUrl);
   // The surface menus are drawn on: opened once, when the UI page is ready.
