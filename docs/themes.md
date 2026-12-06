@@ -10,12 +10,20 @@ built.
 ## Choosing and changing a theme
 
 Settings › Appearance shows the installed themes: Default (the browser's look before
-themes), Fjord, Ember and Moss. Each card is drawn in its theme's colours for the
+themes), Fjord, Ember, Moss and High contrast. Each card is drawn in its theme's colours for the
 variant shown, with your changes applied, so a card shows what choosing it gives. A
 theme your changes do not fit (a changed colour that breaks a rule over it) is dimmed,
 and choosing it says which rule.
 
 "Light or dark" chooses the variant; it is not part of a theme.
+
+While the system asks for more contrast (`prefers-contrast: more`) or forces its
+colours (`forced-colors: active`), the browser draws with High contrast in place of the
+chosen theme, without your overrides, which could take contrast away again. The chosen
+theme stays chosen and comes back when the system stops asking. "High contrast when the
+system asks" turns this off. High contrast goes beyond the rules: body text reaches 7:1
+against both grounds, and white text on its accent 4.5:1 (a test in
+`crates/theme/src/builtin.rs` checks both).
 
 The accent colour, density, corners and glass controls are overrides of the theme:
 

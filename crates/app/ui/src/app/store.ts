@@ -42,7 +42,12 @@ export const [ui, setUi] = createStore<UiState>({
     customEngines: [],
     remoteSuggestions: false,
     addressColours: true,
+    caretBrowsing: false,
+    caretBrowsingAsk: true,
+    vimMode: false,
     followSystem: false,
+    followSystemContrast: true,
+    systemContrast: false,
     adBlocking: true,
     // Replaced by the browser's first state; these are the defaults of `privacy::Choices`.
     privacy: {
@@ -140,6 +145,8 @@ export const [ui, setUi] = createStore<UiState>({
   gestures: [],
   recording: null,
   shortcutNotice: null,
+  vimKeys: [],
+  vimNotice: null,
   shield: { blocked: 0, applies: false, allowed: false },
   menu: null,
   card: null,

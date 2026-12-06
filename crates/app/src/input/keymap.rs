@@ -77,6 +77,7 @@ const VK_F4: i32 = 0x73;
 const VK_F3: i32 = 0x72;
 const VK_F5: i32 = 0x74;
 const VK_F6: i32 = 0x75;
+const VK_F7: i32 = 0x76;
 const VK_F11: i32 = 0x7A;
 const VK_F12: i32 = 0x7B;
 const VK_F24: i32 = 0x87;
@@ -323,7 +324,6 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::NextTab, VK_NEXT, CONTROL),
     (Action::PreviousTab, VK_PRIOR, CONTROL),
     (Action::Home, VK_HOME, ALT),
-    (Action::FocusAddressBar, VK_F6, 0),
     (Action::SelectTab1, VK_1, CONTROL),
     (Action::SelectTab2, VK_1 + 1, CONTROL),
     (Action::SelectTab3, VK_1 + 2, CONTROL),
@@ -341,6 +341,11 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::ToggleBookmark, VK_D, CONTROL),
     (Action::ToggleFullscreen, VK_F11, 0),
     (Action::SearchTabs, VK_A, CONTROL | SHIFT),
+    (Action::FocusNextRegion, VK_F6, 0),
+    (Action::FocusPreviousRegion, VK_F6, SHIFT),
+    (Action::FocusAddressBar, VK_D, ALT),
+    (Action::ToggleCaretBrowsing, VK_F7, 0),
+    (Action::ShowHints, VK_SPACE, CONTROL | SHIFT),
 ];
 
 /// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
@@ -401,7 +406,6 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::NextTab, VK_NEXT, CONTROL),
     (Action::PreviousTab, VK_PRIOR, CONTROL),
     (Action::Home, VK_HOME, ALT),
-    (Action::FocusAddressBar, VK_F6, 0),
     (Action::SelectTab1, VK_1, CONTROL),
     (Action::SelectTab2, VK_1 + 1, CONTROL),
     (Action::SelectTab3, VK_1 + 2, CONTROL),
@@ -421,6 +425,18 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::ToggleBookmark, VK_D, CONTROL),
     (Action::ToggleFullscreen, VK_F11, 0),
     (Action::SearchTabs, VK_A, CONTROL | SHIFT),
+    // As in other browsers: F6 from a page reaches the address bar first (`regions`),
+    // where F6 alone used to focus it, and Alt+D focuses it as Ctrl+L does.
+    (Action::FocusNextRegion, VK_F6, 0),
+    (Action::FocusPreviousRegion, VK_F6, SHIFT),
+    (Action::FocusAddressBar, VK_D, ALT),
+    // As in Chromium and Firefox.
+    (Action::ToggleCaretBrowsing, VK_F7, 0),
+    // Link hints. No browser, desktop or input method on Linux uses Ctrl+Shift+Space
+    // (Ctrl+Space and Alt+Space are theirs, see `RESERVED`), and it is held next to
+    // the home row the labels are typed on. It reaches the browser first, so that a
+    // page that takes every key cannot keep keyboard users from its links.
+    (Action::ShowHints, VK_SPACE, CONTROL | SHIFT),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -818,7 +834,7 @@ impl Keymap {
 }
 
 /// A value from the profile, quoted and cut short for a warning.
-fn shown(text: &str) -> String {
+pub(crate) fn shown(text: &str) -> String {
     let cut: String = text.chars().take(MAX_CHORD_TEXT).collect();
     if cut.len() < text.len() {
         format!("{cut:?}...")
@@ -827,7 +843,7 @@ fn shown(text: &str) -> String {
     }
 }
 
-fn action_name(action: Action) -> String {
+pub(crate) fn action_name(action: Action) -> String {
     match serde_json::to_value(action) {
         Ok(serde_json::Value::String(name)) => name,
         // Unit variants always serialize to their name (see the `actions` tests).
@@ -835,7 +851,7 @@ fn action_name(action: Action) -> String {
     }
 }
 
-fn action_from_name(name: &str) -> Option<Action> {
+pub(crate) fn action_from_name(name: &str) -> Option<Action> {
     serde_json::from_value(serde_json::Value::String(name.to_string())).ok()
 }
 
@@ -982,7 +998,12 @@ mod tests {
             (CONTROL, VK_NEXT) => Some(Command::NextTab),
             (CONTROL, VK_PRIOR) => Some(Command::PreviousTab),
             (ALT, VK_HOME) => Some(Command::Home),
-            (0, VK_F6) => Some(Command::FocusAddressBar),
+            // F6 focused the address bar until it moved the focus between the
+            // window's regions (`regions`), which it does without a single command:
+            // from a page, it still reaches the address bar first.
+            (0, VK_F6) => None,
+            // Added with keyboard navigation: Alt+D as in other browsers.
+            (ALT, VK_D) => Some(Command::FocusAddressBar),
             _ => None,
         }
     }
@@ -1123,6 +1144,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn f6_moves_between_regions_and_alt_d_focuses_the_address_bar() {
+        let keymap = Keymap::default();
+        let action = |key, mods| match keymap.lookup(Chord::new(key, mods)) {
+            Some(Target::Action(action)) => Some(action),
+            _ => None,
+        };
+        assert_eq!(action(VK_F6, 0), Some(Action::FocusNextRegion));
+        assert_eq!(action(VK_F6, SHIFT), Some(Action::FocusPreviousRegion));
+        assert_eq!(action(VK_D, ALT), Some(Action::FocusAddressBar));
+        assert_eq!(action(VK_L, CONTROL), Some(Action::FocusAddressBar));
+        assert_eq!(action(VK_F7, 0), Some(Action::ToggleCaretBrowsing));
+        // Link hints: Ctrl+Shift+Space, never the input method's Ctrl+Space; the new
+        // tab variant has no chord of its own (Shift on the last letter does it).
+        assert_eq!(action(VK_SPACE, CONTROL | SHIFT), Some(Action::ShowHints));
+        assert_eq!(action(VK_SPACE, CONTROL), None);
+        assert!(Keymap::default().chords(Action::ShowHintsNewTab).is_empty());
+        assert!(!PAGE_FIRST.contains(&Action::ShowHints));
+    }
+
+    #[test]
+    fn a_saved_f6_for_the_address_bar_keeps_it() {
+        // Saved when F6 focused the address bar: the user's binding wins and region
+        // cycling goes without F6, with a warning.
+        let saved = BTreeMap::from([(
+            "focus_address_bar".to_string(),
+            vec!["Ctrl+L".to_string(), "F6".to_string()],
+        )]);
+        let (keymap, warnings) = Keymap::restore(&saved);
+        assert_eq!(
+            keymap.lookup(chord("F6")),
+            Some(Target::Action(Action::FocusAddressBar))
+        );
+        assert_eq!(
+            keymap.chords(Action::FocusPreviousRegion),
+            vec![chord("Shift+F6")]
+        );
+        assert!(keymap.chords(Action::FocusNextRegion).is_empty());
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("focus_next_region"), "{warnings:?}");
     }
 
     #[test]
@@ -1322,7 +1385,8 @@ mod tests {
                 "{text}"
             );
         }
-        assert!(keymap.bind(Action::Home, chord("F7"), false).is_ok());
+        // A function key no default uses (F7 turns caret browsing on or off).
+        assert!(keymap.bind(Action::Home, chord("F8"), false).is_ok());
         assert!(keymap.bind(Action::Stop, chord("Alt+S"), false).is_ok());
         assert!(matches!(
             keymap.bind(Action::OpenTabFromClipboard, chord("Ctrl+Alt+V"), false),

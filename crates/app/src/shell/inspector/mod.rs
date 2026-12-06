@@ -398,23 +398,30 @@ wrap_keyboard_handler! {
             _os_event: Option<&mut OsEvent>,
             _is_keyboard_shortcut: Option<&mut i32>,
         ) -> i32 {
-            let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN) else {
+            let (Some(event), Some(w)) = (event, browser.as_deref().and_then(browser_window)) else {
                 return 0;
             };
-            let Some(w) = browser.as_deref().and_then(browser_window) else {
-                return 0;
-            };
-            if escape_chord(w, event) {
+            if escape_chord(w, event) || hint_key_event(w, event) {
                 return 1;
             }
-            let chord = Chord::new(event.windows_key_code, event.modifiers);
-            let toggle = with_shell(|s| {
-                matches!(s.keymap.lookup(chord), Some(Target::Action(actions::Action::ToggleDevTools)))
-            });
-            if toggle {
-                post_action(w, actions::Action::ToggleDevTools);
+            if event.type_ != KeyEventType::RAWKEYDOWN {
+                return 0;
             }
-            i32::from(toggle)
+            let chord = Chord::new(event.windows_key_code, event.modifiers);
+            // DevTools keep their own keys, but for closing them and leaving them with
+            // F6 (`focus_regions`).
+            let action = with_shell(|s| match s.keymap.lookup(chord) {
+                Some(Target::Action(
+                    action @ (actions::Action::ToggleDevTools
+                    | actions::Action::FocusNextRegion
+                    | actions::Action::FocusPreviousRegion),
+                )) => Some(action),
+                _ => None,
+            });
+            if let Some(action) = action {
+                post_action(w, action);
+            }
+            i32::from(action.is_some())
         }
     }
 }

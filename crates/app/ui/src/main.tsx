@@ -12,6 +12,9 @@ import { bodyClass } from "./app/childdoc";
 import { mountDock } from "./layout/dock";
 import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
+import { focusRegion, reportRegions } from "./app/regions";
+import { activateHint, collectHints, endHints, filterHints, noHints, showHints } from "./app/hints";
+import { askCaretBrowsing } from "./sheets/caret";
 import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
 import { notePress, onContextMenu, placeMenu } from "./overlays/menu/state";
@@ -65,6 +68,9 @@ createRoot(() =>
     void Promise.all([drawn(window), drawn(top)]).then(() => send({ cmd: "ui_drawn" }));
   }),
 );
+
+/** The status line while Vim mode's insert mode lasts. */
+const INSERT_MODE = "Insert mode: keys go to the page. Escape leaves it";
 
 subscribe((message) => {
   if (message.type === "state") {
@@ -126,6 +132,28 @@ subscribe((message) => {
     requestFind();
   } else if (message.type === "escape") {
     setEscapeRequest((n) => n + 1);
+  } else if (message.type === "caret-ask") {
+    askCaretBrowsing();
+  } else if (message.type === "regions") {
+    reportRegions(message.forward, message.interface);
+  } else if (message.type === "focus-region") {
+    focusRegion(message.region);
+  } else if (message.type === "hints-collect") {
+    collectHints();
+  } else if (message.type === "hints-show") {
+    showHints(message.labels, message.total, message.newTab);
+  } else if (message.type === "hints-filter") {
+    filterHints(message.typed, message.left);
+  } else if (message.type === "hints-activate") {
+    activateHint(message.index);
+  } else if (message.type === "hints-end") {
+    endHints();
+  } else if (message.type === "hints-none") {
+    noHints();
+  } else if (message.type === "vim-insert") {
+    // Vim mode's insert mode, in the status line while it lasts.
+    if (message.on) setStatus(INSERT_MODE);
+    else setStatus((now) => (now === INSERT_MODE ? "" : now));
   } else {
     requestAddressFocus();
   }
@@ -174,6 +202,15 @@ createRoot(() =>
   const report = () => send({ cmd: "set_reduced_motion", reduced: reduced.matches });
   report();
   reduced.addEventListener("change", report);
+}
+
+// The browser draws with its high contrast theme while the system asks for more contrast
+// or forces its colours, which only this page can see.
+{
+  const more = matchMedia("(prefers-contrast: more), (forced-colors: active)");
+  const report = () => send({ cmd: "set_system_contrast", more: more.matches });
+  report();
+  more.addEventListener("change", report);
 }
 
 // Layout classes for the styles; set here, as the settings follow the sidebar's side too.

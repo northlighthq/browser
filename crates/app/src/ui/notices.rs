@@ -72,6 +72,8 @@ pub(crate) enum Topic {
     /// Chrome extensions, which the browser cannot install: said on the Chrome Web
     /// Store's pages, whose install buttons it turns off (`security::web_store`).
     Extensions,
+    /// Keyboard navigation and accessibility features that could not be turned on.
+    Accessibility,
 }
 
 impl Topic {
@@ -88,7 +90,8 @@ impl Topic {
             | Topic::Backups
             | Topic::Session
             | Topic::Protection
-            | Topic::Installation => Placement::Tray,
+            | Topic::Installation
+            | Topic::Accessibility => Placement::Tray,
         }
     }
 }

@@ -4,6 +4,7 @@ use crate::developer::dock::DockSide;
 use crate::input::actions::Action;
 use crate::input::keymap::Gesture;
 use crate::input::menus::MenuTarget;
+use crate::input::regions::Region;
 use crate::navigation::search::EngineId;
 use crate::security::permissions::Permission;
 use crate::security::shield::lists::FilterList;
@@ -315,6 +316,22 @@ pub enum Command {
     FocusAddressBar,
     /// Opens the find bar in the UI.
     FocusFind,
+    /// The UI page's part of F6 or Shift+F6 (`forward`, see `regions`): the region of
+    /// the UI page that has the keyboard focus, if one has it, and the regions of the
+    /// UI page that are open. The browser adds the page and the dock and moves the
+    /// focus.
+    CycleRegions {
+        forward: bool,
+        current: Option<Region>,
+        open: Vec<Region>,
+    },
+    /// The UI page's answer to the browser's `hints-collect` (see `link_hints`): how
+    /// many of its elements it labels.
+    HintTargets {
+        count: u32,
+    },
+    /// The user clicked while link hints were shown: they go away.
+    CancelHints,
     /// Prints the active tab's page, which saves it as a PDF in the download folder once
     /// the user agrees (`shell::handlers::print`, ADR 0043).
     Print,
@@ -443,6 +460,16 @@ pub enum Command {
     /// the browser's own fades then switch at once.
     SetReducedMotion {
         reduced: bool,
+    },
+    /// The system asks for more contrast (`prefers-contrast: more` or forced colours), or
+    /// no longer does (the UI page reports it): the high contrast theme replaces the
+    /// chosen one while `SetFollowSystemContrast` allows it.
+    SetSystemContrast {
+        more: bool,
+    },
+    /// Whether the high contrast theme replaces the chosen one while the system asks.
+    SetFollowSystemContrast {
+        follow: bool,
     },
     /// Follows the system's light or dark preference (the UI page reports it with
     /// `SetTheme`), or keeps the chosen theme.
@@ -697,6 +724,35 @@ pub enum Command {
         action: Action,
         chord: String,
         replace: bool,
+    },
+    /// Turns caret browsing on or off in every session (Settings, or the answer to
+    /// F7's question).
+    SetCaretBrowsing {
+        on: bool,
+    },
+    /// Whether F7 asks before turning caret browsing on.
+    SetCaretBrowsingAsk {
+        ask: bool,
+    },
+    /// Turns Vim mode on or off (see `vim`).
+    SetVimMode {
+        on: bool,
+    },
+    /// Binds Vim keys `keys` (one or two characters) to `action`; with `replace`, takes
+    /// them from the action that has them.
+    BindVimKeys {
+        action: Action,
+        keys: String,
+        replace: bool,
+    },
+    /// Removes Vim keys `keys` from `action`.
+    UnbindVimKeys {
+        action: Action,
+        keys: String,
+    },
+    /// Restores the default Vim keys of `action`, or of every action.
+    ResetVimKeys {
+        action: Option<Action>,
     },
     /// Removes `chord` from `action`.
     UnbindShortcut {
@@ -1405,7 +1461,11 @@ pub fn announced(command: &Command) -> Announced {
         | Command::ReloadBypassingCache
         | Command::Home => Silent("the navigation reports itself (navigation.committed)"),
         Command::Stop => Silent("the tab reports its loading state (tab.loaded)"),
-        Command::FocusAddressBar | Command::FocusFind => {
+        Command::FocusAddressBar
+        | Command::FocusFind
+        | Command::CycleRegions { .. }
+        | Command::HintTargets { .. }
+        | Command::CancelHints => {
             Silent("moves the keyboard focus; typed text never produces events")
         }
         Command::Print => Silent("the saved PDF reports itself as a download (download.completed)"),
@@ -1439,6 +1499,9 @@ pub fn announced(command: &Command) -> Announced {
             Silent("the pages the user visited are not in the event catalog")
         }
         Command::SetTheme { .. } => Emits(&[K::WindowThemeChanged]),
+        Command::SetSystemContrast { .. } => {
+            Silent("a system preference the UI page reports; no setting changes")
+        }
         Command::SetReducedMotion { .. } => {
             Silent("a system preference the UI page reports; no setting changes")
         }
@@ -1446,6 +1509,7 @@ pub fn announced(command: &Command) -> Announced {
             Silent("writes a file the user asked for; no setting changes")
         }
         Command::ChooseTheme { .. }
+        | Command::SetFollowSystemContrast { .. }
         | Command::SetThemeOverride { .. }
         | Command::ResetThemeOverrides
         | Command::SetFollowSystemTheme { .. }
@@ -1471,6 +1535,12 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetChromiumOption { .. }
         | Command::ResetChromiumOptions
         | Command::BindShortcut { .. }
+        | Command::SetCaretBrowsing { .. }
+        | Command::SetCaretBrowsingAsk { .. }
+        | Command::SetVimMode { .. }
+        | Command::BindVimKeys { .. }
+        | Command::UnbindVimKeys { .. }
+        | Command::ResetVimKeys { .. }
         | Command::UnbindShortcut { .. }
         | Command::ResetShortcuts { .. }
         | Command::SetGesture { .. } => Emits(&[K::SettingsChanged]),
@@ -2107,6 +2177,28 @@ mod tests {
     }
 
     #[test]
+    fn region_reports_name_only_known_regions() {
+        assert_eq!(
+            parse(
+                r#"{"cmd":"cycle_regions","forward":false,"current":"tab_list","open":["address_bar","tab_list"]}"#
+            ),
+            Ok(Command::CycleRegions {
+                forward: false,
+                current: Some(Region::TabList),
+                open: vec![Region::AddressBar, Region::TabList],
+            })
+        );
+        assert!(
+            parse(r#"{"cmd":"cycle_regions","forward":true,"current":"menu","open":[]}"#).is_err()
+        );
+        assert!(
+            parse(r#"{"cmd":"cycle_regions","forward":true,"current":null,"open":["Page"]}"#)
+                .is_err()
+        );
+        assert!(parse(r#"{"cmd":"cycle_regions","forward":true,"current":null}"#).is_err());
+    }
+
+    #[test]
     fn errors_never_repeat_the_request() {
         let secret = "https://bank.test/reset?token=s3cr3t";
         for request in [
@@ -2303,6 +2395,13 @@ mod tests {
             Command::Home,
             Command::FocusAddressBar,
             Command::FocusFind,
+            Command::CycleRegions {
+                forward: true,
+                current: None,
+                open: vec![Region::AddressBar],
+            },
+            Command::HintTargets { count: 3 },
+            Command::CancelHints,
             Command::Print,
             Command::Find {
                 text: "a".into(),
@@ -2340,6 +2439,8 @@ mod tests {
             Command::ResetThemeOverrides,
             Command::ExportTheme { name: "a".into() },
             Command::SetReducedMotion { reduced: true },
+            Command::SetSystemContrast { more: true },
+            Command::SetFollowSystemContrast { follow: false },
             Command::SetFollowSystemTheme { follow: true },
             Command::SetSettingsOpen { open: true },
             Command::SetSearchEngine {
@@ -2409,6 +2510,19 @@ mod tests {
                 clipboard: None,
             },
             Command::RecordShortcut { action: None },
+            Command::SetCaretBrowsing { on: true },
+            Command::SetCaretBrowsingAsk { ask: false },
+            Command::SetVimMode { on: true },
+            Command::BindVimKeys {
+                action: Action::Reload,
+                keys: "r".into(),
+                replace: false,
+            },
+            Command::UnbindVimKeys {
+                action: Action::ScrollDown,
+                keys: "j".into(),
+            },
+            Command::ResetVimKeys { action: None },
             Command::BindShortcut {
                 action: Action::Reload,
                 chord: "F7".into(),

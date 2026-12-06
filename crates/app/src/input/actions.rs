@@ -106,6 +106,31 @@ pub enum Action {
     ToggleFullscreen,
     /// Shows the tab search sheet: every tab of the window, in every workspace.
     SearchTabs,
+    /// Moves the keyboard focus to the next region of the window (see `regions`).
+    FocusNextRegion,
+    /// Moves the keyboard focus to the previous region of the window.
+    FocusPreviousRegion,
+    /// Turns caret browsing on (after asking, see `caret`) or off.
+    ToggleCaretBrowsing,
+    /// Labels everything that can be clicked in the page and the interface, to be
+    /// chosen by typing its label (see `hints`).
+    ShowHints,
+    /// The same, but a chosen link opens in a new tab.
+    ShowHintsNewTab,
+    /// Scrolls the page a line down (see `vim`).
+    ScrollDown,
+    /// Scrolls the page a line up.
+    ScrollUp,
+    /// Scrolls the page half its height down.
+    ScrollHalfPageDown,
+    /// Scrolls the page half its height up.
+    ScrollHalfPageUp,
+    /// Scrolls to the top of the page.
+    ScrollToTop,
+    /// Scrolls to the bottom of the page.
+    ScrollToBottom,
+    /// Vim mode's insert mode: keys go to the page until Escape.
+    PassKeysToPage,
     /// Puts the shown tab (or the selected tabs) in a new group, ready to be named. No
     /// chord by default.
     GroupTab,
@@ -117,7 +142,7 @@ pub enum Action {
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 57] = [
+    pub const ALL: [Action; 69] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -172,6 +197,18 @@ impl Action {
         Action::ToggleBookmark,
         Action::ToggleFullscreen,
         Action::SearchTabs,
+        Action::FocusNextRegion,
+        Action::FocusPreviousRegion,
+        Action::ToggleCaretBrowsing,
+        Action::ShowHints,
+        Action::ShowHintsNewTab,
+        Action::ScrollDown,
+        Action::ScrollUp,
+        Action::ScrollHalfPageDown,
+        Action::ScrollHalfPageUp,
+        Action::ScrollToTop,
+        Action::ScrollToBottom,
+        Action::PassKeysToPage,
         Action::GroupTab,
         Action::ToggleGroup,
         Action::NewTabInGroup,
@@ -181,9 +218,10 @@ impl Action {
     /// `None` for actions that depend on state (`ToggleCompact`), on data only a
     /// gesture can supply (`OpenTabFromClipboard`), on the UI page (`NewContainerTab`
     /// shows a picker beside the new tab row; `ShowHistory`, `ShowDownloads` and
-    /// `SearchTabs` a sheet; `FindNext` and `FindPrevious` the find bar's text), on the
-    /// shown tab (`SavePage`, `ToggleBookmark` and the group actions) or on the window
-    /// (`ToggleFullscreen`); the browser performs those itself.
+    /// `SearchTabs` a sheet; `FindNext` and `FindPrevious` the find bar's text; the
+    /// region actions where its focus is; caret browsing its question), on the shown tab (`SavePage`,
+    /// `ToggleBookmark` and the group actions) or on the window (`ToggleFullscreen`); the
+    /// browser performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
         let tab = |index| Some(Command::ActivateTabAt { index });
@@ -244,6 +282,18 @@ impl Action {
             | Action::SavePage
             | Action::ToggleBookmark
             | Action::ToggleFullscreen
+            | Action::FocusNextRegion
+            | Action::FocusPreviousRegion
+            | Action::ToggleCaretBrowsing
+            | Action::ShowHints
+            | Action::ShowHintsNewTab
+            | Action::ScrollDown
+            | Action::ScrollUp
+            | Action::ScrollHalfPageDown
+            | Action::ScrollHalfPageUp
+            | Action::ScrollToTop
+            | Action::ScrollToBottom
+            | Action::PassKeysToPage
             | Action::GroupTab
             | Action::ToggleGroup
             | Action::NewTabInGroup => None,
@@ -306,6 +356,18 @@ mod tests {
                     | Action::SavePage
                     | Action::ToggleBookmark
                     | Action::ToggleFullscreen
+                    | Action::FocusNextRegion
+                    | Action::FocusPreviousRegion
+                    | Action::ToggleCaretBrowsing
+                    | Action::ShowHints
+                    | Action::ShowHintsNewTab
+                    | Action::ScrollDown
+                    | Action::ScrollUp
+                    | Action::ScrollHalfPageDown
+                    | Action::ScrollHalfPageUp
+                    | Action::ScrollToTop
+                    | Action::ScrollToBottom
+                    | Action::PassKeysToPage
                     | Action::GroupTab
                     | Action::ToggleGroup
                     | Action::NewTabInGroup

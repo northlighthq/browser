@@ -171,6 +171,9 @@ pub(super) struct Shell {
     pub(super) bookmarks: Vec<bookmarks::Bookmark>,
     pub(super) remote_suggestions: bool,
     pub(super) follow_system: bool,
+    /// Use the high contrast theme while the system asks for more contrast
+    /// (`window::SYSTEM_CONTRAST`).
+    pub(super) follow_system_contrast: bool,
     pub(super) ad_blocking: bool,
     /// Privacy signals, cookies and tracking parameters (see `privacy`).
     pub(super) privacy: crate::security::privacy::Choices,
@@ -221,6 +224,11 @@ pub(super) struct Shell {
     pub(super) next_image_copy: u32,
     pub(super) latest_image_copy: u32,
     pub(super) next_image_message: i32,
+    /// The link hints shown in a window, and the ids of the sessions and of their
+    /// DevTools messages (see `link_hints`).
+    pub(super) link_hints: Option<LinkHints>,
+    pub(super) next_link_hints: u32,
+    pub(super) next_hints_message: i32,
     /// The page being saved, and the id of the next snapshot message (see `page_save`).
     pub(super) page_save: Option<PageSave>,
     pub(super) next_save_message: i32,
@@ -266,6 +274,20 @@ pub(super) struct Shell {
     pub(super) recording: Option<actions::Action>,
     /// Why the last shortcut the user recorded was not bound, until the next attempt.
     pub(super) shortcut_notice: Option<UiShortcutNotice>,
+    /// Caret browsing is on in every session (see `caret`).
+    pub(super) caret_browsing: bool,
+    /// F7 asks before turning caret browsing on.
+    pub(super) caret_browsing_ask: bool,
+    /// Vim mode (see `vim_mode`): whether it is on, its keys, why the last keys the
+    /// user chose were not bound, the first key of a sequence being typed, the tab in
+    /// insert mode, the world pages are scrolled from and its next message id.
+    pub(super) vim_mode: bool,
+    pub(super) vim: crate::input::vim::VimMap,
+    pub(super) vim_notice: Option<UiShortcutNotice>,
+    pub(super) vim_pending: Option<crate::input::vim::Pending>,
+    pub(super) vim_insert: Option<TabId>,
+    pub(super) vim_world: Option<VimWorld>,
+    pub(super) next_vim_message: i32,
     /// Request contexts of the sessions other than the default one, kept while any tab
     /// (discarded ones included) belongs to the session. Dropping a private session's
     /// context, once its browsers are gone, is what discards its data.
@@ -373,6 +395,9 @@ pub(super) struct WindowState {
     pub(super) status: String,
     /// The settings cover the page area.
     pub(super) settings_open: bool,
+    /// The view that had the focus when F6 asked the UI page for its regions, until
+    /// it answers (see `focus_regions`).
+    pub(super) region_from: Option<FocusedView>,
     pub(super) active_workspace: WorkspaceId,
     /// Tab shown next to the active one in split view.
     pub(super) split: Option<TabId>,

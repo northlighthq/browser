@@ -7,6 +7,37 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- F6 and Shift+F6 move the keyboard focus between the parts of the window: the address
+  bar, the tab list, an open sheet, the find bar, docked developer tools and the page.
+  From a page, F6 still reaches the address bar first. Alt+D focuses the address bar,
+  as Ctrl+L does. A shortcut a user already gave F6 keeps it.
+- The tab list works with the keyboard: Up, Down, Home and End move between pinned
+  tabs, tabs and folder rows, Enter shows the tab and gives its page the focus, Space
+  shows it and stays in the list, and Shift+F10 or the menu key opens the focused
+  tab's menu. The list is a single stop for Tab: the shown tab.
+- Caret browsing: F7 shows a caret in the text of pages that the arrow keys move, and
+  Shift with them selects. As in Chromium, F7 asks before turning it on until told not
+  to; Settings › Shortcuts has both switches. It applies to private and container tabs
+  too, and stays on between runs.
+- Escape gives the page the keyboard focus back from the tab list, the find bar (which
+  it closes) and the address bar once nothing is left to undo there.
+- Link hints: Ctrl+Shift+Space puts a short letter label on every link, button and
+  field in view, in the page and in the sidebar and top bar; typing a label clicks
+  its target or focuses its field, and typing it with Shift opens a link in a new tab.
+  Backspace takes a letter back, Escape or a click takes the labels away. Labels use
+  the theme's accent, follow reduced motion and are announced to screen readers. A
+  second action, without a default shortcut, always opens links in a new tab. Pages
+  cannot see or change the labels, which leave nothing behind in the page.
+- Vim mode, off by default (Settings › Shortcuts): j and k scroll a line, d and u half
+  a page, gg and G to the top and bottom, H and L go back and forward, J and K show
+  the previous and next tab, f and F show link hints, / finds, x closes the tab, o
+  focuses the address bar and t opens a tab. Keys never act while typing in a field,
+  while a page is fullscreen, or when the page handles the key itself; i passes every
+  key to the page until Escape. Each key can be changed or removed in the settings.
+- A High contrast theme, in dark and light: pure black or white grounds, text at 7:1,
+  strong borders and a bright focus ring, with no translucency. While the system asks
+  for more contrast or forces its colours, the browser draws with it in place of the
+  chosen theme, which stays chosen; Settings › Appearance can turn that off.
 - Sites in the settings: every site that keeps cookies, storage or remembered
   permissions, searchable and sortable by name, size or last use, for your profile and
   each container apart (a protected container only while it is unlocked; private tabs

@@ -3,6 +3,8 @@
 // that focus; a field mounted later does not take an old request as its own.
 
 import { createSignal } from "solid-js";
+import { send } from "./bridge";
+import { ui } from "./store";
 
 /** Bumped when the browser asks for the address bar (Ctrl+L). */
 export const [focusAddress, setFocusAddress] = createSignal(0);
@@ -24,4 +26,9 @@ export const [findStep, setFindStep] = createSignal<{ forward: boolean } | null>
 export function requestFind() {
   setFindOpen(true);
   setFocusFind((n) => n + 1);
+}
+
+/** Gives the shown page the keyboard focus (Escape from the sidebar's lists and bars). */
+export function focusPage() {
+  if (ui.active !== null) send({ cmd: "activate", id: ui.active, focus: true });
 }

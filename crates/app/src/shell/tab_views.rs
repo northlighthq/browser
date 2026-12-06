@@ -695,6 +695,9 @@ fn context_ready(session: Session) {
     // GPC, cookies and the rest apply from the first request.
     apply_privacy(&context, session, &choices);
     apply_chromium(&context);
+    if let Err(e) = apply_caret_browsing(&context) {
+        eprintln!("warning: caret browsing in a new session: {e}");
+    }
     apply_site_permissions(&context, session);
     watch_zoom(&context, session);
     // A sealed container's tabs wait until its cookies are set again.
