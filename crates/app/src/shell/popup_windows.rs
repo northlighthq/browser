@@ -544,6 +544,9 @@ wrap_life_span_handler! {
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 shield::reset_blocked(browser.identifier());
+                // Its choosers close with it.
+                #[cfg(target_os = "linux")]
+                withdraw_file_choosers(browser.identifier());
                 if let Some(key) = popup_of(browser) {
                     with_shell(|s| s.popups.remove(&key));
                 }

@@ -84,11 +84,16 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
   dumpable process's descriptors are open to the user's other programs. It never gets a
   secret or a profile path.
 - **Lifetime.** The browser keeps a process descriptor of each helper (`pidfd_open`,
-  taken before the helper can be reaped) and kills the helpers still waiting when its
-  last window closes; their requests are dropped without an answer, as their pages are
-  gone. The helper watches its stdin and exits when it closes, so a browser that
-  crashed leaves no chooser behind: the portal closes the dialog of a caller that left
-  the bus.
+  taken before the helper can be reaped), by request. When the page that asked goes
+  (its browser closes, or its main frame starts loading another document; a
+  same-document navigation keeps the page), its requests are withdrawn: their CEF
+  callbacks are cancelled and their helpers killed, and a request whose helper has not
+  started yet never starts it (the request is announced on the UI thread before its
+  worker thread starts, so a withdrawal cannot slip in between). When the last window
+  closes, every helper still waiting is killed and none starts after. Withdrawn
+  requests are dropped without an answer or a notice. The portal closes the dialog of
+  a caller that left the bus. The helper also watches its stdin and exits when it
+  closes, so a browser that crashed leaves no chooser behind.
 - **Parent window.** Unchanged: the request names no parent window (ADR 0041).
 
 ## Consequences
@@ -109,8 +114,9 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
   takes the name from `/proc/self/exe`); its command line shows the switch.
 - A tool that groups or moves processes by executable sees the helper as the browser
   (`/proc/<pid>/exe` is the browser's file).
-- Closing a tab with an open chooser still leaves the chooser open until the user
-  answers it; only the browser's shutdown ends the helpers.
+- Closing a tab, or leaving the page, closes its chooser on the desktop; the end-to-end
+  test checks that the helper leaves the bus (against the fake portal; the real
+  portal's dialog closing is UNVERIFIED).
 - Chromium's own uses of portals from the browser process (screen capture through the
   ScreenCast portal on Wayland) would meet the same refusal; not checked (UNVERIFIED).
 - Revisit if CEF gains a working Linux file dialog for Alloy views, or if the portal

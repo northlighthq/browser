@@ -1259,6 +1259,9 @@ All notable changes to this project are documented in this file. The format is b
   browser's memory stays closed to other programs: each chooser is asked by a small
   helper process of the browser, which ends when the chooser closes or the browser
   quits.
+- A file chooser closes when the page that opened it goes: its tab is closed or it
+  loads another page. Before, it stayed open until answered, and the answer went
+  nowhere.
 - "Choose a file…" in the settings (importing a backup, installing a plugin) opens the
   system's file chooser; before, nothing happened.
 - "Choose a folder…" in Settings, Sync opens the system's folder chooser; before, it

@@ -7,7 +7,8 @@
 // picked just before exit". "the upload menu offers this session's last downloads"
 // downloads files of its own. "files chosen in the portal reach the page" starts
 // the fake portal, which needs dbus-daemon and Python's GObject bindings; without them
-// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it; so is "the settings'
+// it is skipped, or fails when BROWSER_E2E_PORTAL=1 asks for it; so are "leaving a page
+// or closing its tab withdraws its open file chooser" and "the settings'
 // file and folder choosers", which needs sync off and leaves it off. "a file picked just
 // before exit" runs right before the browser exits (shutdown.mjs then reads the profile).
 
@@ -219,6 +220,64 @@ export const portalChooses = check("files chosen in the portal reach the page; r
   } finally {
     fake.stop();
     await close();
+    await dismissNotices({ topic: "files" });
+    rmSync(dir, { recursive: true, force: true });
+    await useChooser("menu");
+  }
+});
+
+export const portalWithdrawn = check("leaving a page or closing its tab withdraws its open file chooser; a same-page navigation keeps it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "browser-e2e-files-"));
+  const answers = join(dir, "answer.json");
+  let fake;
+  try {
+    fake = await startFakePortal(answers);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true });
+    if (process.env.BROWSER_E2E_PORTAL) throw new Error(`BROWSER_E2E_PORTAL asks for the fake portal: ${e.message}`);
+    throw new Skipped(`${e.message}; BROWSER_E2E_PORTAL=1 makes this a failure`);
+  }
+  // The fake portal holds every request, as a chooser the user leaves open, and says
+  // when its caller (the browser's helper) leaves the bus, which closes a real dialog.
+  answerWith(answers, { hold: true });
+  const heldOpen = async (s) => {
+    const asked = fake.requests.length;
+    await s.eval(`document.getElementById("one").click(); true`, true);
+    const request = await waitFor("the chooser held open", () => fake.requests.slice(asked).find((r) => r.method === "OpenFile"));
+    return request.sender;
+  };
+  const left = (sender) => fake.requests.some((r) => r.gone === sender);
+  await useChooser("system");
+  let page = null;
+  let tab = null;
+  try {
+    page = await openFiles();
+    tab = (await uiState()).active;
+    let sender = await heldOpen(page.s);
+    // A same-document navigation is the same page: its chooser stays.
+    await page.s.eval(`location.hash = "kept"; true`);
+    await sleep(1500);
+    if (left(sender)) throw new Error("a same-page navigation withdrew the chooser");
+    // Another document: the chooser it asked for is withdrawn.
+    await command({ cmd: "navigate", input: `${origin}/one.html` });
+    await waitFor("the chooser withdrawn after the page left", () => left(sender));
+    page.s.close();
+    await command({ cmd: "close_tab", id: tab });
+    tab = null;
+    // A closed tab: withdrawn too.
+    page = await openFiles();
+    sender = await heldOpen(page.s);
+    await page.close();
+    page = null;
+    await waitFor("the chooser withdrawn after its tab closed", () => left(sender));
+    // Withdrawn on purpose: no failure to report.
+    await sleep(500);
+    const notice = await noticeMatching({ topic: "files" });
+    if (notice) throw new Error(`a withdrawn chooser left the notice ${JSON.stringify(notice.text)}`);
+  } finally {
+    fake.stop();
+    if (page) await page.close();
+    if (tab !== null && (await uiState()).tabs.some((t) => t.id === tab)) await command({ cmd: "close_tab", id: tab });
     await dismissNotices({ topic: "files" });
     rmSync(dir, { recursive: true, force: true });
     await useChooser("menu");

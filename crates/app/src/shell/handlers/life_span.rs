@@ -154,6 +154,9 @@ wrap_life_span_handler! {
                 shield::reset_blocked(browser.identifier());
                 passwords::tab_browser_closed(browser.identifier());
                 upload_browser_closed(browser.identifier());
+                // Its choosers close with it.
+                #[cfg(target_os = "linux")]
+                withdraw_file_choosers(browser.identifier());
                 #[cfg(target_os = "linux")]
                 super::super::page_scripts::browser_closed(browser.identifier());
             }

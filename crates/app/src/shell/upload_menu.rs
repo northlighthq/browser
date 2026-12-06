@@ -669,6 +669,7 @@ fn computer(w: WindowId, token: u32) {
         let id = menu.chooser.take()?;
         Some((
             id,
+            menu.browser.clone(),
             Chooser {
                 multiple: menu.request.multiple,
                 title: menu.request.title.clone(),
@@ -682,10 +683,10 @@ fn computer(w: WindowId, token: u32) {
     // Closed first: the system's chooser takes the focus, which would close the menu
     // and cancel the request it now belongs to.
     close_upload_menu(w, token, false);
-    let Some((id, chooser)) = handed else {
+    let Some((id, browser, chooser)) = handed else {
         return;
     };
-    if let Err(e) = ask_system_chooser(id, &chooser) {
+    if let Err(e) = ask_system_chooser(id, &browser, &chooser) {
         eprintln!("error: file chooser cancelled: {e}");
         answer(id, None);
     }

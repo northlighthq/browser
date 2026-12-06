@@ -4,9 +4,12 @@ Usage: python3 -I fake_portal.py <bus address> <answer file>
 
 Owns org.freedesktop.portal.Desktop on the private bus at <bus address> and serves
 org.freedesktop.portal.FileChooser (version 4): OpenFile and SaveFile. Each request is
-printed on stdout as one JSON line (method, title, options), and answered with the
-answer file's JSON, {"response": <u>, "uris": [...]}, read at that moment; without the
-file the request is answered as cancelled (response 1).
+printed on stdout as one JSON line (method, title, options, sender), and
+answered with the answer file's JSON, {"response": <u>, "uris": [...]}, read at that
+moment; without the file the request is answered as cancelled (response 1). With
+{"hold": true} the request is never answered, as a chooser the user leaves open; when a
+caller with a request held leaves the bus (the portal then closes its dialog), a line
+{"gone": <sender>} is printed.
 
 The Response signal is sent before the method's reply, as a real portal may do when
 the user answers quickly: the browser must already be waiting for it. Prints "ready"
@@ -56,12 +59,15 @@ def plain(value):
 
 
 def answer(answer_file):
+    """The answer to give now: (response, uris), or None to hold the request."""
     try:
         with open(answer_file, encoding="utf-8") as f:
             data = json.load(f)
-        return int(data["response"]), [str(u) for u in data.get("uris", [])]
     except FileNotFoundError:
         return 1, []
+    if data.get("hold"):
+        return None
+    return int(data["response"]), [str(u) for u in data.get("uris", [])]
 
 
 def main():
@@ -74,6 +80,23 @@ def main():
         None,
     )
     info = Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0]
+    held = set()
+
+    def on_owner_changed(conn, sender, path, interface, signal, params):
+        name, _old, new = params.unpack()
+        if name in held and not new:
+            held.discard(name)
+            print(json.dumps({"gone": name}), flush=True)
+
+    connection.signal_subscribe(
+        "org.freedesktop.DBus",
+        "org.freedesktop.DBus",
+        "NameOwnerChanged",
+        "/org/freedesktop/DBus",
+        None,
+        Gio.DBusSignalFlags.NONE,
+        on_owner_changed,
+    )
 
     def caller_refused(conn, sender):
         """Why the real portal would refuse the request of `sender`, or None."""
@@ -103,10 +126,15 @@ def main():
             print(json.dumps({"method": method, "refused": refused}), flush=True)
             invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", refused)
             return
-        print(json.dumps({"method": method, "title": title, "options": plain(options)}), flush=True)
+        print(json.dumps({"method": method, "title": title, "options": plain(options), "sender": sender}), flush=True)
         token = options.get("handle_token", "t")
         handle = f"{PATH}/request/{sender[1:].replace('.', '_')}/{token}"
-        response, uris = answer(answer_file)
+        given = answer(answer_file)
+        if given is None:
+            held.add(sender)
+            invocation.return_value(GLib.Variant("(o)", (handle,)))
+            return
+        response, uris = given
         results = {"uris": GLib.Variant("as", uris)} if response == 0 else {}
         conn.emit_signal(
             sender,

@@ -13,6 +13,11 @@ wrap_load_handler! {
                 if browser.as_deref().and_then(tab_of).is_some_and(is_shown_tab) {
                     dismiss_menu(w.unwrap_or_default());
                 }
+                // So did its file choosers: the new document did not ask for them.
+                #[cfg(target_os = "linux")]
+                if let Some(browser) = browser.as_deref() {
+                    withdraw_file_choosers(browser.identifier());
+                }
                 // A new document: typed input, audio and locks belonged to the previous one.
                 let mut viewer = None;
                 mark_tab(browser, |e| {

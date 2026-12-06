@@ -131,6 +131,10 @@ pub(super) struct Shell {
     // Only Linux asks the portal (see `system::portal`).
     #[cfg(target_os = "linux")]
     pub(super) last_file_dialog: u32,
+    /// The requests of `file_dialogs` handed to the portal, with the identifier of the
+    /// browser whose page asked: withdrawn when that page goes.
+    #[cfg(target_os = "linux")]
+    pub(super) portal_choosers: HashMap<u32, i32>,
     /// The sidebar shows icons only.
     pub(super) compact: bool,
     /// URLs of closed tabs and their sessions, most recent last, for Ctrl+Shift+T.
