@@ -1,6 +1,7 @@
 //! Install records (`<profile>/plugins/installed.json`, `docs/plugins/packages.md`,
 //! section 6.1): which plugins the user installed, the publisher key pinned for each,
-//! the digest of the package kept for it and the user's non-sensitive grants.
+//! the digest of the package kept for it, the user's non-sensitive grants and the
+//! protected containers the user allowed for it (`containers.protected`, ADR 0065).
 //!
 //! The file is in the profile, which any program of the user can write, so it is read
 //! as hostile input: the outer shape strictly (format version, a bounded list), then
@@ -24,11 +25,16 @@
 //!     "enabled": true, "auto_update": false,
 //!     "grants": ["tabs.read", "net:api.example.org"],
 //!     "event_switches": { "tab.created": false },
-//!     "previous": { "version": "1.1.0", "package_sha256": "<64 hex>" } }] }
+//!     "previous": { "version": "1.1.0", "package_sha256": "<64 hex>" },
+//!     "containers": [3] }] }
 //! ```
+//!
+//! `containers` is written only when it lists a container, so a record without one has
+//! the bytes it had before the field existed and the plugin-set seal still matches it.
 
 use crate::capabilities::{Capability, Grade};
 use crate::events::EventKind;
+use crate::scope::ContainerId;
 use package::key::PublicKey;
 use package::manifest::check_id;
 use package::version::Version;
@@ -46,6 +52,8 @@ pub const MAX_PLUGINS: usize = 256;
 /// Most grants and event switches per record: more than a manifest can list.
 const MAX_GRANTS: usize = 128;
 const MAX_SWITCHES: usize = 128;
+/// Most allowed containers per record: more than the browser keeps containers.
+const MAX_CONTAINERS: usize = 128;
 /// Longest grant name, in bytes (`net:` and a host of at most 253 bytes).
 const MAX_GRANT: usize = 260;
 
@@ -93,6 +101,11 @@ pub struct Record {
     /// The user's event switches, by kind; kinds without one follow the bus' default.
     pub event_switches: BTreeMap<String, bool>,
     pub previous: Option<Previous>,
+    /// The protected containers the user allowed for it, by id; they open only while
+    /// it holds `containers.protected`. Left out of the file when empty (see the
+    /// module docs).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub containers: BTreeSet<ContainerId>,
 }
 
 /// Why a record was refused, with the plugin id when the record has a readable one.
@@ -122,6 +135,9 @@ pub struct Installed {
     pub grants: BTreeSet<Capability>,
     pub net_hosts: BTreeSet<String>,
     pub switches: BTreeMap<EventKind, bool>,
+    /// The protected containers allowed for it: the record's, or none when it does not
+    /// hold `containers.protected`.
+    pub containers: BTreeSet<ContainerId>,
     /// Problems that did not refuse the record but were dropped from it (a sensitive
     /// grant written in plain text, an unknown event kind), to report.
     pub dropped: Vec<String>,
@@ -207,14 +223,14 @@ pub fn parse(bytes: &[u8]) -> Result<Records, String> {
     Ok(records)
 }
 
-/// Whether `value` holds arrays only as the value of `grants` (`list`), so that no
-/// object is read from an array of its values.
+/// Whether `value` holds arrays only as the value of `grants` or `containers`
+/// (`list`), so that no object is read from an array of its values.
 fn only_listed_arrays(value: &Value, list: bool) -> bool {
     match value {
         Value::Array(items) => list && items.iter().all(|v| !v.is_array() && !v.is_object()),
         Value::Object(map) => map
             .iter()
-            .all(|(key, v)| only_listed_arrays(v, key == "grants")),
+            .all(|(key, v)| only_listed_arrays(v, key == "grants" || key == "containers")),
         _ => true,
     }
 }
@@ -237,6 +253,9 @@ pub fn validate(record: Record) -> Result<Installed, String> {
     }
     if record.event_switches.len() > MAX_SWITCHES {
         return Err(format!("has more than {MAX_SWITCHES} event switches"));
+    }
+    if record.containers.len() > MAX_CONTAINERS {
+        return Err(format!("allows more than {MAX_CONTAINERS} containers"));
     }
     if let Some(previous) = &record.previous {
         Version::parse(&previous.version).map_err(|e| format!("previous.version {e}"))?;
@@ -278,6 +297,17 @@ pub fn validate(record: Record) -> Result<Installed, String> {
             )),
         }
     }
+    // Containers allowed without the grant open nothing (`scope::Reach::of`); the
+    // browser clears them when it revokes the grant, so they were written elsewhere.
+    let containers = if grants.contains(&Capability::ContainersProtected) {
+        record.containers.clone()
+    } else {
+        if !record.containers.is_empty() {
+            dropped
+                .push("containers allowed without containers.protected were ignored".to_string());
+        }
+        BTreeSet::new()
+    };
     Ok(Installed {
         version,
         key,
@@ -285,6 +315,7 @@ pub fn validate(record: Record) -> Result<Installed, String> {
         grants,
         net_hosts,
         switches,
+        containers,
         dropped,
         record,
     })

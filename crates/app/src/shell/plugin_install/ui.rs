@@ -309,6 +309,16 @@ pub(in crate::shell) fn categories_not_loaded(
                     hosts: Vec::new(),
                     // Shown once it runs, with the switches (`plugin_hosts::ui_lists`).
                     lists: Vec::new(),
+                    // Editable while it is off, as its grants are.
+                    containers: if i
+                        .record
+                        .grants
+                        .contains(Capability::ContainersProtected.name())
+                    {
+                        i.record.containers.iter().copied().collect()
+                    } else {
+                        Vec::new()
+                    },
                     // Shown once it runs (`plugin_hotkeys::fill`).
                     hotkeys: Vec::new(),
                     pieces: Vec::new(),

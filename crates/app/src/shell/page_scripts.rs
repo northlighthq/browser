@@ -4,9 +4,10 @@
 //!
 //! A tab gets a session of its own (`Target.attachToTarget` with `flatten`) while a
 //! plugin holding `page.scripts` has scripts, and only when plugins may see it: in a
-//! private tab only the scripts of plugins granted `tabs.private` (ADR 0062), never in
-//! protected containers (turning them on there is not built), and never in pop-up
-//! windows, which are not tabs. Out-of-process frames attach paused and
+//! private tab only the scripts of plugins granted `tabs.private` (ADR 0062), in a
+//! protected container's tab only those of plugins granted `containers.protected` that
+//! the user allowed that container (ADR 0065), and never in pop-up windows, which are
+//! not tabs. Out-of-process frames attach paused and
 //! get the same setup before they run; any other target that attaches is let go at once.
 //! What the sessions send is `plugins::scripts::METHODS`, refused otherwise; the
 //! decisions about events (which contexts are whose, which messages pass) are
@@ -160,32 +161,25 @@ pub(super) fn post(
     Ok(())
 }
 
-/// Whether plugins' scripts may run in tab `tab`: it exists with a browser and is not
-/// in a protected container. With its browser, whether the tab is private (only the
-/// scripts of plugins granted `tabs.private` run there).
-fn eligible(s: &Shell, tab: TabId) -> Option<(Browser, bool)> {
+/// Whether plugins' scripts may run in tab `tab`: it exists with a browser. With its
+/// browser, where it lives for plugins (`Containers::plugin_scope`; a container that
+/// is gone counts as protected), which decides whose scripts run there.
+fn eligible(s: &Shell, tab: TabId) -> Option<(Browser, Scope)> {
     let entry = s.entries.get(&tab)?;
     if entry.discarding {
         return None;
     }
-    let allowed = match entry.session {
-        Session::Default | Session::Private { .. } => true,
-        // A protected container keeps plugins' scripts out until the user turns them
-        // on for it, which is not built yet; a container that is gone counts as one.
-        Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_none()),
-    };
-    let private = entry.session.private_id().is_some();
-    allowed
-        .then(|| entry.browser.clone().map(|b| (b, private)))
-        .flatten()
+    let scope = s.containers.plugin_scope(entry.session);
+    entry.browser.clone().map(|b| (b, scope))
 }
 
-/// The scripts of `all` that run in a tab, `private` or not.
+/// The scripts of `all` that run in a tab of `scope`: those of the plugins it exists
+/// for.
 fn scripts_for(
     all: &[plugin_hosts::PluginScripts],
-    private: bool,
+    scope: Scope,
 ) -> Vec<&plugin_hosts::PluginScripts> {
-    all.iter().filter(|p| !private || p.private).collect()
+    all.iter().filter(|p| p.reach.sees(scope)).collect()
 }
 
 /// Brings tab `tab` in line with the scripts plugins have now, or every tab.
@@ -209,7 +203,7 @@ fn refresh(only: Option<TabId>) {
 fn refresh_tab(tab: TabId, wanted: &[plugin_hosts::PluginScripts]) {
     let eligible = with_shell(|s| eligible(s, tab));
     let wanted = match &eligible {
-        Some((_, private)) => scripts_for(wanted, *private),
+        Some((_, scope)) => scripts_for(wanted, *scope),
         None => Vec::new(),
     };
     let browser = eligible.map(|(browser, _)| browser);
@@ -591,6 +585,39 @@ wrap_task! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tab_gets_the_scripts_of_the_plugins_it_exists_for() {
+        use std::collections::BTreeSet;
+        let of = |plugin: &str, grants: &[Capability], allowed: &[ContainerId]| {
+            plugin_hosts::PluginScripts {
+                plugin: plugin.to_string(),
+                sets: Vec::new(),
+                paused: Vec::new(),
+                reach: Reach::of(
+                    &grants.iter().copied().collect(),
+                    &allowed.iter().copied().collect::<BTreeSet<_>>(),
+                ),
+            }
+        };
+        let all = [
+            of("open", &[], &[]),
+            of("private", &[Capability::TabsPrivate], &[3]),
+            of("three", &[Capability::ContainersProtected], &[3]),
+            // Allowed container 3, the grant revoked.
+            of("revoked", &[Capability::TabsPrivate], &[3]),
+        ];
+        let names = |scope| -> Vec<&str> {
+            scripts_for(&all, scope)
+                .iter()
+                .map(|p| p.plugin.as_str())
+                .collect()
+        };
+        assert_eq!(names(Scope::Open), ["open", "private", "three", "revoked"]);
+        assert_eq!(names(Scope::Private), ["private", "revoked"]);
+        assert_eq!(names(Scope::Protected(3)), ["three"]);
+        assert!(names(Scope::Protected(4)).is_empty());
+    }
 
     #[test]
     fn only_answers_in_the_range_and_tracked_events_are_parsed() {

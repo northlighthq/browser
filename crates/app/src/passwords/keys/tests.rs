@@ -2232,6 +2232,7 @@ fn rotating_the_keys_keeps_plugin_files_even_with_unreadable_records() {
         grants: Default::default(),
         event_switches: Default::default(),
         previous: None,
+        containers: Default::default(),
     };
     store.write_records(&[&record]).unwrap();
     seal_plugin(&mut h, PluginFile::Set, b"set").unwrap();

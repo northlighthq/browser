@@ -37,6 +37,9 @@ pub(super) struct UiPlugin {
     pub(super) hosts: Vec<UiPluginHost>,
     /// Its filter lists and request rule files, with the user's switches.
     pub(super) lists: Vec<UiPluginList>,
+    /// The protected containers that exist for it: those the user allowed, while it
+    /// holds `containers.protected` (ADR 0065); empty without the grant.
+    pub(super) containers: Vec<ContainerId>,
     /// The shortcuts it suggests for its commands, with the user's switches.
     pub(super) hotkeys: Vec<UiPluginHotkey>,
     /// The pieces of the interface it replaces, with the user's consent to each.

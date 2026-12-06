@@ -306,6 +306,12 @@ pub(super) fn run(w: WindowId, command: Command) {
         #[cfg(target_os = "linux")]
         Command::PluginEvent { plugin, kind, on } => plugin_hosts::switch_event(&plugin, &kind, on),
         #[cfg(target_os = "linux")]
+        Command::PluginContainer {
+            plugin,
+            container,
+            allowed,
+        } => plugin_hosts::allow_container(&plugin, container, allowed),
+        #[cfg(target_os = "linux")]
         Command::PluginList { plugin, key, on } => plugin_hosts::switch_list(&plugin, &key, on),
         #[cfg(target_os = "linux")]
         Command::PluginHotkey {
@@ -333,6 +339,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         | Command::PluginSetting { .. }
         | Command::PluginHost { .. }
         | Command::PluginEvent { .. }
+        | Command::PluginContainer { .. }
         | Command::PluginList { .. }
         | Command::PluginHotkey { .. }
         | Command::PluginPiece { .. }

@@ -132,6 +132,51 @@ function ownSections(p: UiPlugin, page: string | null): SettingsSection[] {
   return sections;
 }
 
+/** Whether `p` holds `containers.protected`, so protected containers can be allowed for it. */
+const seesProtected = (p: UiPlugin) => p.grants.some((g) => g.capability === "containers.protected" && g.granted);
+
+/**
+ * The protected containers, each with a switch that lets the plugin see it (ADR 0065);
+ * the same switches as in each container's settings. None is on until the user turns it on.
+ */
+function ProtectedContainers(props: { plugin: UiPlugin }) {
+  const p = () => props.plugin;
+  const containers = () => ui.containers.filter((c) => c.keyring);
+  return (
+    <>
+      <h3 class="settings-subtitle">Protected containers it sees</h3>
+      <Show when={containers().length > 0} fallback={<p class="setting-note">You have no protected container.</p>}>
+        <For each={containers()}>
+          {(c) => {
+            const allowed = () => p().containers.includes(c.id);
+            return (
+              <label class="setting plugin-container" data-container={c.id}>
+                <span class="setting-text">
+                  <span class="setting-label">{c.name}</span>
+                  <span class="setting-note">
+                    {allowed() ? `Its tabs and downloads exist for ${p().name}` : `Hidden from ${p().name}`}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  class="switch-input"
+                  checked={allowed()}
+                  onChange={(e) => {
+                    const on = e.currentTarget.checked;
+                    // The browser's state decides; the switch follows its next message.
+                    e.currentTarget.checked = allowed();
+                    send({ cmd: "plugin_container", plugin: p().id, container: c.id, allowed: on });
+                  }}
+                />
+              </label>
+            );
+          }}
+        </For>
+      </Show>
+    </>
+  );
+}
+
 /** The browser's area below the plugin's settings. */
 function BrowserArea(props: { id: string }) {
   const p = () => pluginOf(props.id);
@@ -211,6 +256,9 @@ function BrowserArea(props: { id: string }) {
                 </label>
               )}
             </For>
+          </Show>
+          <Show when={seesProtected(p())}>
+            <ProtectedContainers plugin={p()} />
           </Show>
           <Show when={p().lists.length > 0}>
             <h3 class="settings-subtitle">Lists and rules</h3>

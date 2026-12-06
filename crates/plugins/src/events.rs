@@ -8,8 +8,8 @@
 //! the base capability and removes every field the receiver may not see.
 //!
 //! Some tabs, groups and downloads do not exist for a plugin (`scope`): private ones
-//! without `tabs.private` (ADR 0062), protected containers' for every plugin (ADR
-//! 0065). [`public_view`] decides, for every kind, what of an event a plugin may learn
+//! without `tabs.private` (ADR 0062), a protected container's unless the plugin holds
+//! `containers.protected` and the user allowed it that container (ADR 0065). [`public_view`] decides, for every kind, what of an event a plugin may learn
 //! when it names one of them, before its other grants are looked at; [`view`] applies
 //! it with what the browser recorded of each item and the plugin's reach.
 
@@ -182,6 +182,32 @@ impl<S: Scopes> Privacy for Seen<'_, S> {
 /// recorded of the items it names ([`public_view`]).
 pub fn view(event: &Event, scopes: &impl Scopes, about: &About, reach: &Reach) -> Option<Event> {
     public_view(event, &Seen { scopes, reach }, about)
+}
+
+/// Whether `event`, as a plugin received it, names a tab, group or download that
+/// `scopes` records in a protected container: data the plugin got only through
+/// `containers.protected`, counted for the audit. `split.closed` and `split.resized`
+/// name no tab in their fields and are not counted.
+pub fn names_protected(event: &Event, scopes: &impl Scopes) -> bool {
+    struct Protected<'a, S: Scopes>(&'a S);
+    impl<S: Scopes> Privacy for Protected<'_, S> {
+        fn hidden_tab(&self, id: TabId) -> bool {
+            matches!(self.0.tab(id), Some(Scope::Protected(_)))
+        }
+        fn hidden_group(&self, id: GroupId) -> bool {
+            matches!(self.0.group(id), Some(Scope::Protected(_)))
+        }
+        fn hidden_download(&self, id: u32) -> bool {
+            matches!(self.0.download(id), Some(Scope::Protected(_)))
+        }
+    }
+    let about = About {
+        split: Some(Vec::new()),
+        following: None,
+    };
+    // Unchanged only when it names no protected item: one would withhold the event or
+    // drop the field that names it.
+    public_view(event, &Protected(scopes), &about).as_ref() != Some(event)
 }
 
 /// What the browser knows about an event that its fields do not say.
@@ -669,27 +695,55 @@ mod tests {
     }
 
     #[test]
-    fn no_event_about_a_protected_container_reaches_any_plugin_whatever_it_holds() {
+    fn an_event_about_a_protected_container_reaches_only_a_plugin_allowed_that_container() {
         let split = About {
             split: Some(vec![1, 3]),
             following: Some(vec![1, 2, 3]),
         };
+        let lists: [BTreeSet<u32>; 3] = [BTreeSet::new(), [3].into(), [4, 99].into()];
         for set in every_grant_set() {
-            let reach = Reach::of(&set);
-            for event in sample_events() {
-                let names_none = NAME_NO_ITEM.contains(&event.kind());
-                for hidden in [All(Some(Scope::Protected(3))), All(None)] {
+            for allowed in &lists {
+                let reach = Reach::of(&set, allowed);
+                let holds = set.contains(&Capability::ContainersProtected) && allowed.contains(&3);
+                for event in sample_events() {
+                    let names_none = NAME_NO_ITEM.contains(&event.kind());
+                    let seen = view(&event, &All(Some(Scope::Protected(3))), &split, &reach);
+                    if holds {
+                        assert_eq!(seen, Some(event.clone()), "{event:?} {set:?}");
+                    } else {
+                        assert_eq!(seen.is_some(), names_none, "{event:?} {set:?} {allowed:?}");
+                    }
+                    // Unrecorded items stay hidden whatever is allowed.
                     assert_eq!(
-                        view(&event, &hidden, &split, &reach).is_some(),
+                        view(&event, &All(None), &split, &reach).is_some(),
                         names_none,
+                        "{event:?} {set:?} {allowed:?}"
+                    );
+                    assert_eq!(
+                        view(&event, &All(Some(Scope::Open)), &split, &reach),
+                        Some(event.clone()),
                         "{event:?} {set:?}"
                     );
                 }
-                assert_eq!(
-                    view(&event, &All(Some(Scope::Open)), &split, &reach),
-                    Some(event.clone()),
-                    "{event:?} {set:?}"
-                );
+            }
+        }
+    }
+
+    #[test]
+    fn exactly_the_events_naming_a_protected_item_are_counted_as_such() {
+        let unnamed = |kind: EventKind| {
+            NAME_NO_ITEM.contains(&kind)
+                || matches!(kind, EventKind::SplitClosed | EventKind::SplitResized)
+        };
+        for event in sample_events() {
+            let kind = event.kind();
+            assert_eq!(
+                names_protected(&event, &All(Some(Scope::Protected(3)))),
+                !unnamed(kind),
+                "{event:?}"
+            );
+            for other in [All(Some(Scope::Open)), All(Some(Scope::Private)), All(None)] {
+                assert!(!names_protected(&event, &other), "{event:?}");
             }
         }
     }
@@ -701,7 +755,7 @@ mod tests {
             following: Some(vec![1, 2, 3]),
         };
         for set in every_grant_set() {
-            let reach = Reach::of(&set);
+            let reach = Reach::of(&set, &[3].into());
             let holds = set.contains(&Capability::TabsPrivate);
             for event in sample_events() {
                 let kind = event.kind();

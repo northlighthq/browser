@@ -18,7 +18,7 @@
 
 use crate::capabilities::Capability;
 use crate::events::{self, Event, EventKind, EventRules, KindRules, Requirement};
-use crate::scope::Reach;
+use crate::scope::{ContainerId, Reach};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -43,6 +43,9 @@ pub struct Subscription {
     /// The user's event switches; a kind without one is on unless it needs a High-grade
     /// capability (`EventKind::on_by_default`).
     pub switches: BTreeMap<EventKind, bool>,
+    /// The protected containers the user allowed for it; they exist for it only while
+    /// it also holds `containers.protected` (`scope::Reach::of`).
+    pub containers: BTreeSet<ContainerId>,
 }
 
 impl Subscription {
@@ -64,7 +67,7 @@ impl Subscription {
 
     /// The tabs, groups and downloads that exist for this receiver (`scope`).
     pub fn reach(&self) -> Reach {
-        Reach::of(&self.grants)
+        Reach::of(&self.grants, &self.containers)
     }
 }
 
@@ -123,7 +126,8 @@ impl Bus {
 
     /// Adds a receiver, or replaces the one with the same name (its queue is kept, so
     /// changed grants apply to events emitted from now on; queued events were already
-    /// redacted for the old grants, so a revocation also clears the queue).
+    /// redacted for the old grants and viewed for the old reach, so a revocation, or a
+    /// protected container taken out of its reach, also clears the queue).
     pub fn subscribe(&mut self, subscription: Subscription) {
         match self
             .receivers
@@ -131,7 +135,11 @@ impl Bus {
             .find(|r| r.subscription.receiver == subscription.receiver)
         {
             Some(existing) => {
-                let revoked = !existing.subscription.grants.is_subset(&subscription.grants);
+                let revoked = !existing.subscription.grants.is_subset(&subscription.grants)
+                    || !existing
+                        .subscription
+                        .reach()
+                        .is_within(&subscription.reach());
                 if revoked {
                     existing.queue.clear();
                 }
@@ -318,6 +326,7 @@ mod tests {
             grants: grants.iter().copied().collect(),
             events: events.iter().copied().collect(),
             switches: BTreeMap::new(),
+            containers: BTreeSet::new(),
         }
     }
 
@@ -394,6 +403,52 @@ mod tests {
         ));
         assert!(!bus.emit_views(EventKind::NavigationCommitted, || private_only(&private)));
         assert!(deliver(&mut bus, at(start, 100)).is_empty());
+    }
+
+    /// The views of an event about a tab of protected container 3: the event itself
+    /// for a receiver whose reach includes the container, nothing for others.
+    fn in_container_3(event: &Event) -> impl Fn(&Reach) -> Option<Event> + use<> {
+        let event = event.clone();
+        move |reach: &Reach| reach.containers.contains(&3).then(|| event.clone())
+    }
+
+    #[test]
+    fn a_container_taken_out_of_a_receivers_reach_drops_what_it_had_queued() {
+        let mut bus = Bus::new();
+        let start = Instant::now();
+        let closed = Event::TabClosed { tab: 9 };
+        let grants = [Capability::TabsRead, Capability::ContainersProtected];
+        let mut allowed = subscription("p", &grants, &[EventKind::TabClosed]);
+        allowed.containers = [3, 4].into();
+        bus.subscribe(allowed.clone());
+        assert!(bus.emit_views(EventKind::TabClosed, || in_container_3(&closed)));
+        assert_eq!(deliver(&mut bus, start)[0].events, std::slice::from_ref(&closed));
+
+        // Container 3 turned off, the grant kept: the queued event goes, and no event
+        // of the container is queued from then on.
+        assert!(bus.emit_views(EventKind::TabClosed, || in_container_3(&closed)));
+        let mut narrowed = allowed.clone();
+        narrowed.containers = [4].into();
+        bus.subscribe(narrowed);
+        assert!(!bus.emit_views(EventKind::TabClosed, || in_container_3(&closed)));
+        assert!(deliver(&mut bus, at(start, 100)).is_empty());
+
+        // Allowed again, then the grant revoked with the container still allowed.
+        bus.subscribe(allowed.clone());
+        assert!(bus.emit_views(EventKind::TabClosed, || in_container_3(&closed)));
+        let mut revoked = allowed.clone();
+        revoked.grants.remove(&Capability::ContainersProtected);
+        bus.subscribe(revoked);
+        assert!(!bus.emit_views(EventKind::TabClosed, || in_container_3(&closed)));
+        assert!(deliver(&mut bus, at(start, 200)).is_empty());
+
+        // Widening keeps what is queued.
+        let mut narrowed = allowed.clone();
+        narrowed.containers = [3].into();
+        bus.subscribe(narrowed);
+        assert!(bus.emit_views(EventKind::TabClosed, || in_container_3(&closed)));
+        bus.subscribe(allowed);
+        assert_eq!(deliver(&mut bus, at(start, 300))[0].events, [closed]);
     }
 
     #[test]

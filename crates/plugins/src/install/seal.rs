@@ -200,6 +200,7 @@ mod tests {
             grants: BTreeSet::new(),
             event_switches: BTreeMap::new(),
             previous: None,
+            containers: Default::default(),
         }
     }
 

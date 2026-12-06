@@ -80,11 +80,28 @@ allowed it, and only those:
   stop with the next request and scripts and styles with the next document; code
   already running in a document keeps running until the document goes, as for any
   revoked script grant (ADR 0035).
+- Revoking the grant also forgets the containers allowed under it, so granting it
+  again starts with none; an update that drops the grant drops them too. A record that
+  allows containers without the grant opens none (`Installed::dropped` says so).
+- Deleting a protected container turns it off for every plugin before its tabs close,
+  so its queued events are dropped and no plugin is told those tabs closed.
+- In an allowed container's tab the lock card lists the plugin without a pause: a
+  pause is kept per site in `settings.json`, which would record a site visited there,
+  as for private tabs (ADR 0062).
+- Events that name a protected container's tab, group or download count under
+  `containers.protected` in the plugin's audit counts.
 - The switches are kept with the plugin: an installed plugin's in its install record
-  (`containers`), which the plugin-set seal covers like its grants, so a change made
-  outside the browser disables the plugin; an unpacked plugin's (`--load-plugin`, on
-  throwaway profiles only) in memory for the run. A deleted container's id stays in a
-  record and allows nothing, since ids are never reused.
+  (`containers`, written only when not empty, so a record that allows none keeps the
+  bytes and the seal it had before), which the plugin-set seal covers like its grants,
+  so a change made outside the browser disables the plugin once the seal is checked;
+  an unpacked plugin's (`--load-plugin`, on throwaway profiles only) in memory for the
+  run. Turning a switch on for an installed plugin waits for the Passwords keyring to
+  be unlocked, when there is one, so the set is sealed again; turning one off never
+  waits.
+- Not in `settings.json`: it is not sealed, and anything that can write the profile
+  could open a container to a plugin. Not in the container's own sealed state
+  (ADR 0025): only some protection levels keep one, and it cannot be read while the
+  container is locked, when both lists of switches must still show.
 
 ## Consequences
 
@@ -99,5 +116,8 @@ allowed it, and only those:
 - The scope record beside the bus must see every tab, group and download the shell
   adds; a path that forgets one makes its events withheld (fail closed), which the
   end-to-end checks show as a missing event.
+- The seal is checked only once the Passwords keyring is unlocked, and not at all
+  without one: until then a switch added to a record outside the browser takes effect,
+  as a grant added there does.
 - Revisit if plugins need a container's data while it is locked (they get nothing
   then), or if users ask to allow a container for a plugin per site.

@@ -25,12 +25,16 @@
 //!
 //! Private tabs do not exist for plugins unless they were granted `tabs.private` (ADR
 //! 0062): in a private tab only those plugins' lists, rules and style sheets apply
-//! ([`Reach::Private`]), and a revoked grant takes them out of the next request and
-//! the next document.
+//! ([`Reach::Private`]). A protected container's tabs exist only for the plugins
+//! granted `containers.protected` that the user allowed that container (ADR 0065,
+//! [`Reach::Protected`]). A tab's reach is fixed when it is made, and who is admitted
+//! there is looked up with each request and document, so a grant, a revocation or a
+//! container switch reaches open tabs from the next request and the next document.
 
 use super::{Engine, is_hiding_off, is_site_allowed, lists, same_site, site};
 use plugins::blocking::StyleSheet;
 use plugins::netrules::{self, PluginRules, ResourceType, Verdict};
+use plugins::scope::ContainerId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -47,22 +51,24 @@ static RULES: RwLock<Option<Arc<Vec<PluginRules>>>> = RwLock::new(None);
 static STYLES: RwLock<Option<Arc<ByPlugin<StyleSheet>>>> = RwLock::new(None);
 /// The plugins paused per site (`plugins::pause::Paused::by_site`).
 static PAUSED: RwLock<Option<Arc<PausedBySite>>> = RwLock::new(None);
-/// The plugins granted `tabs.private`, whose lists, rules and style sheets apply in
-/// private tabs too; `None`: no plugin's does.
-static PRIVATE: RwLock<Option<Arc<BTreeSet<String>>>> = RwLock::new(None);
+/// The plugins whose lists, rules and style sheets apply in private tabs and in each
+/// protected container's tabs; `None`: no plugin's applies in any of them.
+static ADMITTED: RwLock<Option<Arc<Admitted>>> = RwLock::new(None);
 /// Raised by every [`configure`]; a compile for an older one is dropped.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Which plugins' lists, rules and style sheets may apply in a browser's pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
-    /// None: a pop-up, whose opener's session is not known where its handlers are made,
-    /// or a protected container's tab, which exists for no plugin (ADR 0065).
+    /// None: a pop-up, whose opener's session is not known where its handlers are made.
     Off,
-    /// Every plugin's: a tab that is not private.
+    /// Every plugin's: a tab that is neither private nor a protected container's.
     All,
     /// Only those of the plugins granted `tabs.private`: a private tab.
     Private,
+    /// Only those of the plugins allowed protected container `id`
+    /// (`containers.protected`): a tab of that container.
+    Protected(ContainerId),
 }
 
 impl Reach {
@@ -73,26 +79,53 @@ impl Reach {
         match scope {
             Scope::Open => Reach::All,
             Scope::Private => Reach::Private,
-            Scope::Protected(_) => Reach::Off,
+            Scope::Protected(id) => Reach::Protected(id),
         }
+    }
+}
+
+/// The plugins that may apply where not every plugin may.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Admitted {
+    /// The plugins granted `tabs.private`.
+    pub private: BTreeSet<String>,
+    /// By protected container, the plugins granted `containers.protected` that the
+    /// user allowed it.
+    pub protected: BTreeMap<ContainerId, BTreeSet<String>>,
+}
+
+impl Admitted {
+    /// The plugins admitted in a browser reached as `reach`; `None` where every plugin
+    /// is (`All`) or none is (`Off`).
+    fn of(&self, reach: Reach) -> Option<&BTreeSet<String>> {
+        match reach {
+            Reach::Off | Reach::All => None,
+            Reach::Private => Some(&self.private),
+            Reach::Protected(id) => self.protected.get(&id),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.private.is_empty() && self.protected.values().all(BTreeSet::is_empty)
     }
 }
 
 /// Applies `lists` (per plugin id, the texts of its lists that are granted and turned
 /// on), `rules`, `styles` (per plugin id), `paused` (the plugins paused per site) and
-/// `private` (the plugins granted `tabs.private`) from now on, in place of what applied
-/// before. Rules, styles, pauses and `private` take effect at once (styles in documents
-/// that start from now on); lists once compiled, on a thread of their own.
+/// `admitted` (the plugins that may apply in private tabs and in each protected
+/// container's tabs) from now on, in place of what applied before. Rules, styles,
+/// pauses and `admitted` take effect at once (styles in documents that start from now
+/// on); lists once compiled, on a thread of their own.
 pub fn configure(
     lists: Vec<(String, Vec<Arc<str>>)>,
     rules: Vec<PluginRules>,
     styles: Vec<(String, StyleSheet)>,
     paused: BTreeMap<String, BTreeSet<String>>,
-    private: BTreeSet<String>,
+    admitted: Admitted,
 ) {
-    match PRIVATE.write() {
-        Ok(mut guard) => *guard = (!private.is_empty()).then(|| Arc::new(private)),
-        Err(_) => eprintln!("error: the private-tab plugins lock is poisoned"),
+    match ADMITTED.write() {
+        Ok(mut guard) => *guard = (!admitted.is_empty()).then(|| Arc::new(admitted)),
+        Err(_) => eprintln!("error: the admitted plugins lock is poisoned"),
     }
     match PAUSED.write() {
         Ok(mut guard) => *guard = (!paused.is_empty()).then(|| Arc::new(paused)),
@@ -171,30 +204,40 @@ fn paused_at(top_url: &str) -> BTreeSet<String> {
 struct Applying {
     /// Left out: paused on the page's site.
     paused: BTreeSet<String>,
-    /// In a private tab, the only plugins that may apply (those granted `tabs.private`).
-    only: Option<Arc<BTreeSet<String>>>,
+    /// In a private tab or a protected container's, the plugins admitted there, and
+    /// the reach that says which of them may apply.
+    only: Option<(Arc<Admitted>, Reach)>,
 }
 
 impl Applying {
     /// For a page whose plugins paused on its site are `paused`, in a browser reached
-    /// as `reach`, with `holders` the plugins granted `tabs.private`; `None` when no
-    /// plugin's applies there at all.
+    /// as `reach`, with `admitted` the plugins that may apply where not every plugin
+    /// may; `None` when no plugin's applies there at all.
     fn new(
         paused: BTreeSet<String>,
         reach: Reach,
-        holders: Option<Arc<BTreeSet<String>>>,
+        admitted: Option<Arc<Admitted>>,
     ) -> Option<Applying> {
         let only = match reach {
             Reach::Off => return None,
             Reach::All => None,
-            // No holder (or a poisoned lock): no plugin applies.
-            Reach::Private => Some(holders?),
+            // No plugin admitted (or a poisoned lock): none applies.
+            Reach::Private | Reach::Protected(_) => {
+                let admitted = admitted?;
+                if admitted.of(reach).is_none_or(BTreeSet::is_empty) {
+                    return None;
+                }
+                Some((admitted, reach))
+            }
         };
         Some(Applying { paused, only })
     }
 
     fn admits(&self, plugin: &str) -> bool {
-        !self.paused.contains(plugin) && self.only.as_ref().is_none_or(|o| o.contains(plugin))
+        !self.paused.contains(plugin)
+            && self.only.as_ref().is_none_or(|(admitted, reach)| {
+                admitted.of(*reach).is_some_and(|o| o.contains(plugin))
+            })
     }
 }
 
@@ -203,15 +246,16 @@ fn applying_at(top_url: &str, reach: Reach) -> Option<Applying> {
     if reach == Reach::Off {
         return None;
     }
-    Applying::new(paused_at(top_url), reach, holders())
+    Applying::new(paused_at(top_url), reach, admitted())
 }
 
-/// The plugins granted `tabs.private`; `None` when there is none.
-fn holders() -> Option<Arc<BTreeSet<String>>> {
-    match PRIVATE.read() {
+/// The plugins admitted in private tabs and protected containers' tabs; `None` when
+/// there is none.
+fn admitted() -> Option<Arc<Admitted>> {
+    match ADMITTED.read() {
         Ok(guard) => guard.clone(),
         Err(_) => {
-            eprintln!("error: the private-tab plugins lock is poisoned");
+            eprintln!("error: the admitted plugins lock is poisoned");
             None
         }
     }
@@ -241,7 +285,8 @@ fn install(generation: u64, engines: Vec<(String, Engine)>) {
 }
 
 /// The plugins' engines that apply in one page: every plugin's but those paused on its
-/// site and, in a private tab, those of plugins not granted `tabs.private`.
+/// site and, in a private tab or a protected container's, those of plugins not
+/// admitted there.
 pub(super) struct PluginEngines {
     all: Arc<Vec<(String, Engine)>>,
     applying: Applying,
@@ -319,7 +364,7 @@ pub fn verdict(request: &netrules::Request, top_url: &str, reach: Reach) -> Verd
         .and_then(|guard| guard.clone())
         .and_then(|p| p.get(request.top_host).cloned())
         .unwrap_or_default();
-    let Some(applying) = Applying::new(paused, reach, holders()) else {
+    let Some(applying) = Applying::new(paused, reach, admitted()) else {
         return Verdict::default();
     };
     let same = |a: &str, b: &str| same_site(&format!("https://{a}/"), &format!("https://{b}/"));
@@ -359,37 +404,83 @@ mod tests {
         ids.iter().map(|id| id.to_string()).collect()
     }
 
+    /// `org.example.private` granted `tabs.private`, `org.example.three` allowed
+    /// protected container 3, `org.example.both` both and container 4 too.
+    fn admitted() -> Option<Arc<Admitted>> {
+        Some(Arc::new(Admitted {
+            private: ids(&["org.example.private", "org.example.both"]),
+            protected: [
+                (3, ids(&["org.example.three", "org.example.both"])),
+                (4, ids(&["org.example.both"])),
+                (5, BTreeSet::new()),
+            ]
+            .into(),
+        }))
+    }
+
     #[test]
-    fn no_plugin_applies_in_a_protected_containers_tab_whoever_holds_tabs_private() {
+    fn a_tab_reaches_what_its_scope_says_and_a_protected_container_keeps_its_id() {
         use plugins::scope::Scope;
-        let holders = Some(Arc::new(ids(&["org.example.held"])));
-        let reach = Reach::of_tab(Scope::Protected(3));
-        assert!(Applying::new(BTreeSet::new(), reach, holders).is_none());
         assert_eq!(Reach::of_tab(Scope::Open), Reach::All);
         assert_eq!(Reach::of_tab(Scope::Private), Reach::Private);
+        assert_eq!(Reach::of_tab(Scope::Protected(3)), Reach::Protected(3));
+    }
+
+    #[test]
+    fn a_protected_containers_tab_gets_only_what_plugins_allowed_that_container_bring() {
+        let none = BTreeSet::new;
+        let three = Applying::new(none(), Reach::Protected(3), admitted()).unwrap();
+        assert!(three.admits("org.example.three"));
+        assert!(three.admits("org.example.both"));
+        // Granted tabs.private only, or another container only: not here.
+        assert!(!three.admits("org.example.private"));
+        assert!(!three.admits("org.example.other"));
+        let four = Applying::new(none(), Reach::Protected(4), admitted()).unwrap();
+        assert!(four.admits("org.example.both"));
+        assert!(!four.admits("org.example.three"));
+
+        // A container nobody is allowed, one the browser does not know, or nobody
+        // admitted anywhere: nothing applies.
+        for id in [5, 99] {
+            assert!(Applying::new(none(), Reach::Protected(id), admitted()).is_none());
+        }
+        assert!(Applying::new(none(), Reach::Protected(3), None).is_none());
+
+        // Paused on the site: out, allowed or not.
+        let paused =
+            Applying::new(ids(&["org.example.three"]), Reach::Protected(3), admitted()).unwrap();
+        assert!(!paused.admits("org.example.three"));
+        assert!(paused.admits("org.example.both"));
     }
 
     #[test]
     fn a_private_tab_gets_only_what_plugins_granted_tabs_private_bring() {
-        let holders = Some(Arc::new(ids(&["org.example.held"])));
         let none = BTreeSet::new;
-        let ordinary = Applying::new(none(), Reach::All, holders.clone()).unwrap();
-        assert!(ordinary.admits("org.example.held"));
+        let ordinary = Applying::new(none(), Reach::All, admitted()).unwrap();
+        assert!(ordinary.admits("org.example.private"));
         assert!(ordinary.admits("org.example.other"));
 
-        let private = Applying::new(none(), Reach::Private, holders.clone()).unwrap();
-        assert!(private.admits("org.example.held"));
+        let private = Applying::new(none(), Reach::Private, admitted()).unwrap();
+        assert!(private.admits("org.example.private"));
+        assert!(private.admits("org.example.both"));
+        // Allowed a protected container only: not in private tabs.
+        assert!(!private.admits("org.example.three"));
         assert!(!private.admits("org.example.other"));
 
         // Paused on the site: out, granted or not.
-        let paused = Applying::new(ids(&["org.example.held"]), Reach::Private, holders).unwrap();
-        assert!(!paused.admits("org.example.held"));
+        let paused =
+            Applying::new(ids(&["org.example.private"]), Reach::Private, admitted()).unwrap();
+        assert!(!paused.admits("org.example.private"));
 
         // No plugin granted it: nothing applies in a private tab.
+        let only_containers = Some(Arc::new(Admitted {
+            private: BTreeSet::new(),
+            protected: [(3, ids(&["org.example.three"]))].into(),
+        }));
+        assert!(Applying::new(none(), Reach::Private, only_containers).is_none());
         assert!(Applying::new(none(), Reach::Private, None).is_none());
         // A pop-up: nothing applies.
-        let all = Some(Arc::new(ids(&["org.example.held"])));
-        assert!(Applying::new(none(), Reach::Off, all).is_none());
+        assert!(Applying::new(none(), Reach::Off, admitted()).is_none());
     }
 
     #[test]

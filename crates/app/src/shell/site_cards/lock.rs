@@ -55,8 +55,8 @@ pub(super) fn lock_card_now(
         plugins: plugins_on_page(browser, &url, session),
         from_program,
         // A pause is kept in the settings by site, which would record a site visited
-        // in a private tab.
-        pausable: session.private_id().is_none(),
+        // in a private tab or a protected container.
+        pausable: with_shell(|s| s.containers.plugin_scope(session) == Scope::Open),
     }
 }
 
@@ -101,8 +101,8 @@ pub(in crate::shell) fn refresh_lock_plugins() {
 }
 
 /// The plugins acting on the page at `url` shown by `browser`, and those paused on its
-/// site, for the lock card; in a private tab only those granted `tabs.private`, and
-/// none on other systems than Linux.
+/// site, for the lock card; in a private tab only those granted `tabs.private`, in a
+/// protected container's those allowed it, and none on other systems than Linux.
 pub(in crate::shell) fn plugins_on_page(
     browser: &Browser,
     url: &str,

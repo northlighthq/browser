@@ -41,6 +41,18 @@ All notable changes to this project are documented in this file. The format is b
   which would keep the site in your settings. The confirmation says that what it
   learns in private tabs can outlast them. Taken back, it hears nothing more of
   private tabs at once, and its scripts and rules stop from the next page.
+- A plugin can ask to work in protected containers (the `containers.protected`
+  permission). It is off until you allow it by holding to confirm, on the install card
+  or in the plugin's settings, and even then the plugin sees no protected container
+  until you turn one on for it: under "Plugins that see it" in the container's
+  settings (Privacy & security, Containers), or under "Protected containers it sees"
+  in the plugin's. In a container you turned on, the plugin works as in your other
+  tabs within its other permissions, its downloads included; the lock card lists it
+  there without "Pause on this site", and nothing typed there reaches its address-bar
+  keyword. The confirmation says that what it learns there can outlast the
+  container's lock. Turning a container off, taking the permission back or deleting
+  the container hides it from the plugin at once; taking the permission back also
+  turns every container off for it.
 - Plugins that change pages can be paused on a site. A mark next to the address shows
   when plugins change the page in the tab (their scripts or styles apply, or their
   lists or rules acted on its requests); it opens the lock card, whose "Plugins on
@@ -1523,8 +1535,9 @@ All notable changes to this project are documented in this file. The format is b
   (opening, loading, moves, closing) and could list them; their menu entries,
   shortcuts, filter lists, request rules and style sheets acted there; and plugins
   allowed to read downloads learnt the names and origins of files downloaded, saved or
-  printed there. Now no plugin learns that a protected container's tab or file exists,
-  and nothing typed in one reaches a plugin's address-bar keyword.
+  printed there. Now no plugin learns that a protected container's tab or file exists
+  unless you turn that container on for a plugin granted `containers.protected`, and
+  nothing typed in one reaches a plugin's address-bar keyword.
 - A download folder is never the browser's profile or inside it, the root of the file
   system, a system folder (`/usr`, `/etc`, `/dev` and others) or a folder the browser
   cannot write to, also when a link leads there; before, any absolute path was taken,
