@@ -1,0 +1,5 @@
+#!/bin/sh
+# The AppImage's entry point: starts the browser from the install tree inside the
+# image. The AppImage runtime sets APPDIR (the image's mount) and APPIMAGE (the file);
+# the browser reads both to offer installing itself (ADR 0058).
+exec "$APPDIR/opt/@NAME@/@NAME@" "$@"

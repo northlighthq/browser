@@ -42,6 +42,22 @@ All notable changes to this project are documented in this file. The format is b
   browser with the project's patched libcef into `/opt/northlight-browser`, owned by
   root, with Chromium's setuid sandbox, a menu entry and icons (`packaging/`). None are
   published yet.
+- An AppImage of the same files, which is both an installer and a portable copy. Started,
+  it offers to install the browser ("Install Northlight Browser"), with a choice of how
+  updates are installed: silently by a daily system task (the default), when you click
+  "Update now", or not at all (notify only); "Run without installing" keeps using the
+  file, with a profile of its own. Installing asks for the administrator's password and
+  checks the file's signature with the key it carries. Where the system gives programs
+  no sandbox without root (Ubuntu 24.04 and later), the AppImage cannot run without
+  installing: it says why and asks to install itself, and `--portable` stops with the
+  reason. The offer waits in the notice tray. Once installed, Settings › Privacy, next
+  to the update check, shows the installed version, the update mode (changing it asks
+  for the password), the updater's last check, "Check now", "Update now" and
+  "Uninstall"; the update notice offers "Update now" too, and a step that fails also
+  leaves a message in the tray. A newer version installed while the browser runs asks
+  for a restart there, which can be put off until the next start. Copies installed by a
+  package manager say in Settings how they are updated.
+  Installing and updating stay off until the project publishes signed releases.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's

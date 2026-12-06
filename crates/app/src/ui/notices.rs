@@ -67,6 +67,8 @@ pub(crate) enum Topic {
     /// Something outside the browser leaves it less protected: code injected through
     /// the environment, a libcef that lets pages lock the keyboard.
     Protection,
+    /// Installing this copy, or the installation's updates (ADR 0058).
+    Installation,
     /// Chrome extensions, which the browser cannot install: said on the Chrome Web
     /// Store's pages, whose install buttons it turns off (`security::web_store`).
     Extensions,
@@ -85,7 +87,8 @@ impl Topic {
             | Topic::DevTools
             | Topic::Backups
             | Topic::Session
-            | Topic::Protection => Placement::Tray,
+            | Topic::Protection
+            | Topic::Installation => Placement::Tray,
         }
     }
 }
@@ -184,6 +187,8 @@ pub(crate) enum Kind {
     CrashLoop,
     /// The tabs earlier runs left.
     SessionOffer,
+    /// The offer to install a copy started from an AppImage (ADR 0058).
+    InstallOffer,
     /// The tabs a protected container had open, once it is unlocked.
     ContainerRestore,
     /// Logins saved while the saved passwords were locked were merged.
@@ -192,6 +197,8 @@ pub(crate) enum Kind {
     Update,
     /// No current list of releases could be had for too long.
     UpdateStale,
+    /// A newer version was installed under the running copy: restart to use it.
+    RestartUpdate,
     /// A plugin's notice (`UiState::plugin_notices`, by id).
     PluginNotice,
     /// "Clear" closed the window's unpinned tabs a moment ago; its Undo reopens them.
@@ -234,11 +241,13 @@ pub(crate) struct Waiting<'a> {
     pub(crate) notices: Vec<&'a Notice>,
     pub(crate) crash_loop: bool,
     pub(crate) session_offer: bool,
+    pub(crate) install_offer: bool,
     pub(crate) container_restore: bool,
     pub(crate) locked_saves: bool,
     /// A newer release; `Some(true)` when this copy is below its minimum (a security fix).
     pub(crate) update: Option<bool>,
     pub(crate) update_stale: bool,
+    pub(crate) restart_update: bool,
     /// Plugins' notices, oldest first.
     pub(crate) plugin_notices: Vec<u32>,
     pub(crate) clear_notice: bool,
@@ -281,9 +290,12 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
     if w.update == Some(true) {
         out.push(slot(Kind::Update, Placement::Tray, None));
     }
+    // A release is installed and waits for the restart, often a security fix.
     for (waiting, kind) in [
+        (w.restart_update, Kind::RestartUpdate),
         (w.crash_loop, Kind::CrashLoop),
         (w.session_offer, Kind::SessionOffer),
+        (w.install_offer, Kind::InstallOffer),
         (w.container_restore, Kind::ContainerRestore),
     ] {
         if waiting {
@@ -317,7 +329,7 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
 mod tests {
     use super::*;
 
-    const EVERY_TOPIC: [Topic; 10] = [
+    const EVERY_TOPIC: [Topic; 11] = [
         Topic::Address,
         Topic::Files,
         Topic::Downloads,
@@ -327,6 +339,7 @@ mod tests {
         Topic::Backups,
         Topic::Session,
         Topic::Protection,
+        Topic::Installation,
         Topic::Extensions,
     ];
 
@@ -497,10 +510,12 @@ mod tests {
             notices: q.ordered(),
             crash_loop: true,
             session_offer: true,
+            install_offer: true,
             container_restore: true,
             locked_saves: true,
             update: Some(true),
             update_stale: true,
+            restart_update: true,
             plugin_notices: vec![7, 9],
             ..Waiting::default()
         };
@@ -509,8 +524,10 @@ mod tests {
             [
                 (Kind::Notice, Some(security)),
                 (Kind::Update, None),
+                (Kind::RestartUpdate, None),
                 (Kind::CrashLoop, None),
                 (Kind::SessionOffer, None),
+                (Kind::InstallOffer, None),
                 (Kind::ContainerRestore, None),
                 (Kind::Notice, Some(error)),
                 (Kind::LockedSaves, None),
@@ -562,10 +579,12 @@ mod tests {
             notices: q.ordered(),
             crash_loop: true,
             session_offer: true,
+            install_offer: true,
             container_restore: true,
             locked_saves: true,
             update: Some(false),
             update_stale: true,
+            restart_update: true,
             plugin_notices: vec![1],
             clear_notice: true,
         };
@@ -573,7 +592,7 @@ mod tests {
         let slots = arrange(&w);
         assert_eq!(kinds(&slots, Placement::Toast), [(Kind::ClearNotice, None)]);
         // Every waiting notice has exactly one slot.
-        assert_eq!(slots.len(), 2 + queued + 6 + 1 + 1);
+        assert_eq!(slots.len(), 2 + queued + 8 + 1 + 1);
     }
 
     #[test]

@@ -1692,3 +1692,50 @@ fn release_command_line_mistakes_are_usage_errors() {
     );
     assert!(error.contains("--to is required"), "{error}");
 }
+
+#[test]
+fn release_embed_appends_the_signed_manifest_to_the_appimage_it_lists() {
+    use package::releases::{Kind, embedded_tail_len, split_embedded};
+    let dir = Scratch::new("release-embed");
+    let root = new_key(&dir, "root.key");
+    new_key(&dir, "release.key");
+    let image = dir.write(
+        "dist/browser-1.0.0-x86_64.AppImage",
+        b"\x7fELF runtime and squashfs image",
+    );
+    let other = dir.write("dist/browser-1.0.1-x86_64.AppImage", b"another build");
+    let image_arg = image.to_str().unwrap();
+    let embed =
+        |file: &str, out: &str| devkit(&dir, &["release", "embed", "out", file, "--out", out]);
+    // Nothing to embed before a delegation and a manifest exist.
+    assert!(failed(embed(image_arg, "published.AppImage"), 1).contains("delegate"));
+    ok(release_delegate(&dir, "root.key", "release.key", &[]));
+    assert!(failed(embed(image_arg, "published.AppImage"), 1).contains("add the release first"));
+    ok(release_add(&dir, "release.key", "1.0.0", &[image_arg]));
+    // A file the manifest does not list is refused: the installer would refuse it.
+    let error = failed(embed(other.to_str().unwrap(), "published.AppImage"), 1);
+    assert!(error.contains("does not list"), "{error}");
+    ok(embed(image_arg, "published.AppImage"));
+    let published = fs::read(dir.path("published.AppImage")).unwrap();
+    let original = fs::read(&image).unwrap();
+    assert!(published.starts_with(&original));
+    let tail = &published[published.len() - embedded_tail_len(published.len() as u64)..];
+    let embedded = split_embedded(published.len() as u64, tail)
+        .unwrap()
+        .unwrap();
+    assert_eq!(embedded.image_len, original.len() as u64);
+    let manifest =
+        package::releases::open(embedded.manifest, embedded.signature, &public_key(&root)).unwrap();
+    assert!(
+        manifest
+            .release_of(Kind::AppImage, original.len() as u64, &sha256_of(&image))
+            .is_some()
+    );
+    // A file that carries a manifest already is not given a second one.
+    let again = dir.path("published.AppImage");
+    let error = failed(embed(again.to_str().unwrap(), "twice.AppImage"), 1);
+    assert!(
+        error.contains("does not list") || error.contains("already"),
+        "{error}"
+    );
+}

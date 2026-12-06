@@ -4,6 +4,7 @@
 import { createSignal, For, Show, type JSX } from "solid-js";
 import { shownAddress } from "../app/address";
 import { send } from "../app/bridge";
+import { ui } from "../app/store";
 import type { Notice } from "../bindings/Notice";
 import type { Permission } from "../bindings/Permission";
 import type { PromptKind } from "../bindings/PromptKind";
@@ -105,6 +106,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   backups: { title: "Backups", icon: () => <RestoreIcon size={16} /> },
   session: { title: "Restored tabs", icon: () => <ReloadIcon /> },
   protection: { title: "Browser protection", icon: () => <ShieldIcon /> },
+  installation: { title: "Installation", icon: () => <DownloadIcon /> },
   extensions: { title: "Chrome extensions", icon: () => <PuzzleIcon size={16} /> },
 };
 
@@ -452,6 +454,16 @@ export function UpdateNotice(props: { update: UiUpdateNotice; more?: number | un
         <button class="button" onClick={() => send({ cmd: "open_tab", url: props.update.notes })}>
           Release notes
         </button>
+        {/* An installation from the AppImage whose updater waits for the user (ADR 0058). */}
+        <Show when={ui.settings.installation.managed && ui.settings.installation.mode !== "silent"}>
+          <button
+            class="button primary"
+            disabled={ui.settings.installation.busy !== null}
+            onClick={() => send({ cmd: "installation", action: { do: "update_now" } })}
+          >
+            Update now
+          </button>
+        </Show>
       </NoticeActions>
     </NoticeCard>
   );

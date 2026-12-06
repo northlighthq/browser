@@ -9,11 +9,17 @@
 # 24.04 and later, current Fedora and Arch. stage.sh refuses executables that need a
 # newer glibc than GLIBC_FLOOR.
 #
-# Usage: CEF_PATH=~/.cache/cef packaging/build.sh
-#   CEF_PATH   the stock CEF distribution cache the cef crate builds against (mounted
-#              read-only; the patched libcef replaces its runtime files in stage.sh)
-# Output: target/packaging/build/target/release/{browser,plugin-host,plugin-host-js,sealer}
-# and target/packaging/build/build-env with the image and compiler used.
+# Usage: CEF_PATH=~/.cache/cef packaging/build.sh [--test-updater]
+#   CEF_PATH        the stock CEF distribution cache the cef crate builds against
+#                   (mounted read-only; the patched libcef replaces its runtime files in
+#                   stage.sh)
+#   --test-updater  also builds the updater with its `test-source` feature, which takes
+#                   the release root key and manifest address from a root-owned file,
+#                   into target/packaging/build/target-test/release/updater; only the
+#                   container tests use it (packaging/test/appimage.sh), and stage.sh
+#                   refuses to stage it
+# Output: target/packaging/build/target/release/{browser,plugin-host,plugin-host-js,
+# sealer,updater} and target/packaging/build/build-env with the image and compiler used.
 # The UI page must be built first (npm --prefix crates/app/ui run build); the build
 # script refuses a stale one.
 set -eu
@@ -29,6 +35,12 @@ if [ -z "$cef_cache" ] || [ ! -d "$cef_cache" ]; then
   exit 1
 fi
 command -v podman >/dev/null || { echo "error: podman is needed to build in a container" >&2; exit 1; }
+test_updater=0
+case "${1:-}" in
+  "") ;;
+  --test-updater) test_updater=1 ;;
+  *) echo "error: unknown argument '$1'; see the header of $0" >&2; exit 2 ;;
+esac
 
 out="$repo/target/packaging/build"
 mkdir -p "$out"
@@ -37,11 +49,16 @@ mkdir -p "$out"
 podman run --rm \
   -v "$repo:/src:ro" -v "$out:/out" -v "$cef_cache:/cef:ro" \
   -e CEF_PATH=/cef -e CARGO_HOME=/out/cargo-home -e CARGO_TARGET_DIR=/out/target \
-  -e RUSTUP_TOOLCHAIN="$toolchain" -e IMAGE="$IMAGE" \
+  -e RUSTUP_TOOLCHAIN="$toolchain" -e IMAGE="$IMAGE" -e TEST_UPDATER="$test_updater" \
   -w /src "$IMAGE" sh -euc '
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends cmake ninja-build g++ make pkg-config libtss2-dev >/dev/null
-    cargo build --release --locked -p app -p host -p sealer
+    cargo build --release --locked -p app -p host -p sealer -p updater
+    if [ "$TEST_UPDATER" = 1 ]; then
+      # A target directory of its own, so that the release updater above is never
+      # replaced by the test build.
+      CARGO_TARGET_DIR=/out/target-test cargo build --release --locked -p updater --features test-source
+    fi
     {
       echo "image=$IMAGE"
       echo "rustc=$(rustc -V)"

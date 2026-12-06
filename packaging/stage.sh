@@ -52,6 +52,17 @@ done
 compiled_name="$(sed -n 's/^pub const APP_DIR_NAME: &str = "\(.*\)";$/\1/p' "$repo/crates/app/src/system/profile.rs")"
 [ "$compiled_name" = "$NAME" ] ||
   fail "packaging/name.env says NAME=$NAME but the browser's APP_DIR_NAME is '$compiled_name'; change both"
+# The root-owned updater (crates/updater) and the browser's install card compile the
+# names in too: the install directory, the polkit policy, the AppStream file's name.
+compiled() { sed -n "s/^pub const $2: &str = \"\(.*\)\";\$/\1/p" "$repo/$1"; }
+for check in "crates/updater/src/lib.rs NAME $NAME" "crates/updater/src/lib.rs DISPLAY_NAME $DISPLAY_NAME" \
+  "crates/updater/src/lib.rs APP_ID $APP_ID" "crates/app/src/updates/install.rs DISPLAY_NAME $DISPLAY_NAME"; do
+  set -- $check
+  file="$1" const="$2"
+  shift 2
+  [ "$(compiled "$file" "$const")" = "$*" ] ||
+    fail "packaging/name.env says '$*' but $file's $const is '$(compiled "$file" "$const")'; change both"
+done
 
 # ------------------------------------------------------------------ version
 commit="$(git -C "$repo" rev-parse HEAD)"
@@ -72,9 +83,14 @@ version="$base_version+$snapshot"
 
 # ------------------------------------------------------------------ inputs
 release="$build/target/release"
-for exe in browser plugin-host plugin-host-js sealer; do
+for exe in browser plugin-host plugin-host-js sealer updater; do
   [ -x "$release/$exe" ] || fail "$release/$exe is missing; run packaging/build.sh first"
 done
+# The updater built for the container tests reads its release key from a file
+# (`--features test-source`); a release never carries it.
+if grep -aqF "/test-source" "$release/updater"; then
+  fail "$release/updater was built with the test-source feature; build the release with packaging/build.sh"
+fi
 [ -f "$build/build-env" ] || fail "$build/build-env is missing; run packaging/build.sh first"
 
 manifest="$libcef/manifest.json"
@@ -155,7 +171,7 @@ done
 
 # Every executable and library must run on glibc $GLIBC_FLOOR (weak references too:
 # the dynamic loader checks their versions as well).
-for f in "$release"/{browser,plugin-host,plugin-host-js,sealer} "$libcef"/{libcef.so,libvk_swiftshader.so,libvulkan.so.1,chrome-sandbox}; do
+for f in "$release"/{browser,plugin-host,plugin-host-js,sealer,updater} "$libcef"/{libcef.so,libvk_swiftshader.so,libvulkan.so.1,chrome-sandbox}; do
   newest="$(objdump -T "$f" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n1)"
   if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "$GLIBC_FLOOR" | sort -V | tail -n1)" != "$GLIBC_FLOOR" ]; then
     fail "$f needs GLIBC_$newest, newer than the supported floor $GLIBC_FLOOR; build with packaging/build.sh"
@@ -174,7 +190,10 @@ install -d "$opt" "$opt/locales"
 # The executable carries the product's name, which process lists, systemd and tools
 # that group processes by executable name show; the user's command is the symlink.
 install -m 0755 "$release/browser" "$opt/$NAME"
-for exe in plugin-host plugin-host-js sealer; do
+# updater: the root step of AppImage installs (crates/updater, ADR 0058). Packages
+# carry it too, so that every format has the same files; it refuses to touch an
+# installation it did not make.
+for exe in plugin-host plugin-host-js sealer updater; do
   install -m 0755 "$release/$exe" "$opt/$exe"
 done
 for f in libcef.so libvk_swiftshader.so libvulkan.so.1; do
@@ -269,7 +288,7 @@ python3 - "$root" "$NAME" <<'EOF' || exit 1
 import os, stat, sys
 root, name = sys.argv[1:]
 opt = f"opt/{name}"
-executables = {f"{opt}/{f}" for f in (name, "plugin-host", "plugin-host-js", "sealer",
+executables = {f"{opt}/{f}" for f in (name, "plugin-host", "plugin-host-js", "sealer", "updater",
                                       "chrome-sandbox", "libcef.so", "libvk_swiftshader.so",
                                       "libvulkan.so.1")}
 symlinks = {f"usr/bin/{name}": f"/opt/{name}/{name}"}
