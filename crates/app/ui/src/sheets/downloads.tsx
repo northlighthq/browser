@@ -1,6 +1,6 @@
 // The downloads sheet: the downloads of this session, newest first.
 
-import { createEffect, createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createSignal, For, Match, Show, Switch, untrack, type JSX } from "solid-js";
 import { formatBytes } from "../app/address";
 import type { DownloadEntry } from "../bindings/DownloadEntry";
 import { send } from "../app/bridge";
@@ -36,6 +36,90 @@ const FILE_TYPES: [RegExp, () => JSX.Element][] = [
   [/\.(txt|md|csv|json|xml|log|docx?|odt|rtf|xlsx?|ods|pptx?|odp)$/, () => <FileTextIcon size={20} />],
 ];
 
+declare global {
+  // Called by the browser process (`lend_downloads` in shell/download_drag.rs) through
+  // DevTools: returns the hidden input it then gives the files of downloads `ids`, in
+  // that order. Web content never reaches this page.
+  var lendTarget: (ids: number[]) => HTMLInputElement;
+}
+
+/**
+ * The page's own copies of finished downloads, by download id: what a dragged row
+ * carries. Chromium drags a file only when this page's renderer may read it, which
+ * the browser allows when it gives the page the file (see shell/download_drag.rs).
+ */
+const lent = new Map<number, File>();
+/** The downloads held in `lent`: their rows can be dragged. */
+const [held, setHeld] = createSignal<ReadonlySet<number>>(new Set());
+/** The ids the browser is giving the files of now, in its order. */
+let lending: number[] = [];
+let target: HTMLInputElement | undefined;
+
+globalThis.lendTarget = (ids) => {
+  if (!target) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.hidden = true;
+    input.tabIndex = -1;
+    input.addEventListener("change", () => {
+      const files = [...(input.files ?? [])];
+      const asked = lending;
+      // In the order asked; a file whose name differs from its download's is not taken.
+      asked.forEach((id, i) => {
+        const file = files[i];
+        const entry = ui.downloads.find((d) => d.id === id);
+        if (file && entry && file.name === entry.name) lent.set(id, file);
+      });
+      lending = [];
+      input.value = "";
+      setHeld(new Set(lent.keys()));
+      // Downloads that finished meanwhile; never again those just asked for.
+      if (ui.downloads.some((d) => d.state === "done" && !lent.has(d.id) && !asked.includes(d.id))) lendMissing();
+    });
+    document.body.append(input);
+    target = input;
+  }
+  lending = ids;
+  return target;
+};
+
+/** Asks the browser for copies of the finished downloads this page does not hold yet. */
+function lendMissing() {
+  const done = ui.downloads.filter((d) => d.state === "done");
+  for (const id of [...lent.keys()]) if (!done.some((d) => d.id === id)) lent.delete(id);
+  if (untrack(held).size !== lent.size) setHeld(new Set(lent.keys()));
+  if (done.some((d) => !lent.has(d.id))) send({ cmd: "lend_downloads", held: [...lent.keys()] });
+}
+
+/**
+ * Starts a native drag of finished download `item` from row `el`: the file itself,
+ * which a file manager copies and a page takes as a dropped file. Its image is the
+ * file's symbol and name.
+ */
+function dragFile(e: DragEvent, item: DownloadEntry, el: HTMLElement) {
+  const file = lent.get(item.id);
+  const dt = e.dataTransfer;
+  if (!file || !dt) {
+    e.preventDefault();
+    return;
+  }
+  dt.items.add(file);
+  dt.effectAllowed = "copy";
+  const image = document.createElement("div");
+  image.className = "download-drag-image";
+  const icon = el.querySelector(".download-icon")?.cloneNode(true);
+  if (icon) image.append(icon);
+  const name = document.createElement("span");
+  name.textContent = item.name;
+  image.append(name);
+  document.body.append(image);
+  dt.setDragImage(image, 16, 16);
+  setTimeout(() => image.remove(), 0);
+  el.classList.add("drag-source");
+  el.addEventListener("dragend", () => el.classList.remove("drag-source"), { once: true });
+}
+
 /** The symbol of a file's type, from its name. */
 const fileIcon = (name: string) => (FILE_TYPES.find(([type]) => type.test(name.toLowerCase()))?.[1] ?? (() => <FileIcon />))();
 
@@ -49,7 +133,13 @@ function Download(props: { item: DownloadEntry }) {
       ? `${formatBytes(props.item.received)} of ${formatBytes(props.item.total)}`
       : formatBytes(props.item.received);
   return (
-    <div class="download" classList={{ canceled: props.item.state === "canceled" }} data-download={props.item.id}>
+    <div
+      class="download"
+      classList={{ canceled: props.item.state === "canceled" }}
+      data-download={props.item.id}
+      draggable={props.item.state === "done" && held().has(props.item.id) ? "true" : "false"}
+      onDragStart={(e) => dragFile(e, props.item, e.currentTarget)}
+    >
       <span class="download-icon">{fileIcon(props.item.name)}</span>
       <div class="download-body">
         <span class="name" title={props.item.name}>
@@ -134,6 +224,9 @@ function Download(props: { item: DownloadEntry }) {
 }
 
 export function DownloadsSheet(props: { sheet: SheetState; ref: (el: HTMLElement) => void }) {
+  // Copies of finished downloads are asked for while the sheet is mounted, so that a
+  // row is ready to drag when the pointer reaches it: a drag starts synchronously.
+  createEffect(lendMissing);
   return (
     <Sheet
       sheet={props.sheet}

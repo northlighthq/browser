@@ -72,6 +72,20 @@ exists. What it must not do is make theft easier or leave more behind:
   source profile's whole cookie table (removing only the imported ones would leave a
   stealable copy of the rest), which the offer says before the user confirms.
 
+## Files the browser hands out
+
+Some features give a renderer read access to files on disk, which Chromium otherwise
+gives only for a file the user picked in a chooser or dropped:
+
+- Dragging a finished download out of the downloads sheet (`shell/download_drag.rs`):
+  the UI page's renderer is given read access to the finished downloads of the session
+  (through `DOM.setFileInputFiles` on the browser's own DevTools channel to that page),
+  so that a drag it starts may carry them. Only files the browser lists as finished
+  downloads are given, never a path the page names. That renderer runs only the
+  browser's own pages (the UI page, its top bar and its surface; web content never
+  shares it), and the files are already readable by any program of the user. A
+  compromised UI renderer could read them; it can already drive the browser.
+
 ## The AppImage's installer and updater
 
 Source: `docs/adr/0058-appimage-installer-and-updater.md`. The asset is the installed

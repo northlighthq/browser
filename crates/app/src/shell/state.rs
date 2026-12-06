@@ -215,6 +215,8 @@ pub(super) struct Shell {
     pub(super) next_menu: u32,
     /// Id of the next DevTools message of a tab's lock question (see `lock_probe`).
     pub(super) next_probe_message: i32,
+    /// Id of the next DevTools message lending files to a UI page (see `download_drag`).
+    pub(super) next_lend_message: i32,
     /// The image being copied from a page, and the ids of the copies and of their
     /// DevTools messages (see `image_copy`).
     pub(super) image_copy: Option<ImageCopy>,
@@ -384,6 +386,8 @@ pub(super) struct WindowState {
     pub(super) fullscreen: Option<PageFullscreen>,
     /// The open site card, or the last one (see `OpenCard`).
     pub(super) card: Option<OpenCard>,
+    /// Files of finished downloads on their way to the UI page (see `download_drag`).
+    pub(super) lend: Option<Lend>,
     /// The escape chord was pressed and the UI page was asked for the lock card; the
     /// next card opened is marked as the escape chord's (`site_cards::escape`).
     pub(super) escape_pending: bool,

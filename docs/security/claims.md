@@ -416,6 +416,13 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | `downloads_list` gives file names and origins, never paths or addresses, and never lists a download hidden from plugins. | Verified | `shell::handlers::download::tests::plugins_get_names_states_and_origins_never_paths_or_private_downloads`, `supervisor::tests::requests::the_download_list_needs_downloads_read_and_is_carried_to_the_browser` |
 | Downloads, saved pages and prints from private tabs, or from a tab the browser could not place, are hidden from plugins: neither listed nor reported in `download.*` events. | Verified (code path only) | `DownloadHandler::on_download_updated`, `list_saved_file`; no end-to-end check |
 
+## Dragging downloads (`crates/app/src/shell/download_drag.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| The UI page is given read access only to finished downloads the browser lists, never to running or canceled ones or to a path the page names (it sends only the ids it already holds). | Verified | `shell::handlers::download::tests::only_finished_downloads_not_yet_held_are_lent_up_to_the_limit`; "a finished download's row drags its file" |
+| A finished download's row starts a drag that carries the file with its name and content. | Verified inside the browser; what another application or a page in a tab receives is UNVERIFIED (XTEST presses on Xvfb start no drag, DevTools' intercepted drag data lists no files; Wayland untested) | "a finished download's row drags its file" |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

@@ -175,3 +175,32 @@
   mask: radial-gradient(farthest-side, transparent calc(100% - 2px), var(--mask-opaque) calc(100% - 2px));
   pointer-events: none;
 }
+
+/* A finished download dragged out of the sheet: the row stays dimmed while its file
+   travels, and the system's drag image is the file's symbol and name. */
+.download.drag-source {
+  opacity: 0.45;
+}
+
+.download-drag-image {
+  position: fixed;
+  top: -200px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow:
+    0 8px 22px var(--shadow-drag),
+    inset 0 0 0 1px var(--hairline);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.download-drag-image span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

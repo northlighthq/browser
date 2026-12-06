@@ -115,6 +115,7 @@ use ui_page::*;
 use ui_state::*;
 
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
+mod download_drag;
 mod fullscreen;
 mod handlers;
 mod image_copy;
@@ -126,6 +127,7 @@ mod popup_windows;
 mod tab_governor;
 mod tab_views;
 mod workspaces;
+use download_drag::*;
 use fullscreen::*;
 use handlers::*;
 use image_copy::*;

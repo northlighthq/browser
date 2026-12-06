@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Finished downloads can be dragged out of the downloads sheet: the row carries the
+  file itself, for a file manager, a chat or a page that takes dropped files. The
+  dragged image shows the file's symbol and name.
 - Plugins' context menu entries: an entry a plugin's manifest declares appears in the
   page, link, image, selection, tab and other menus it names, after the browser's own
   entries in a section of its own (more than two entries of one plugin go into a

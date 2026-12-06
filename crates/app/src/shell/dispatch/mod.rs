@@ -347,6 +347,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::PauseDownload { id, pause } => pause_download(id, pause),
         Command::OpenDownload { id } => open_download(w, id),
         Command::DeleteDownload { id } => delete_download(id),
+        Command::LendDownloads { held } => lend_downloads(w, &held),
         Command::ShowDownloads => match with_shell(|s| s.download_dir.clone()) {
             Some(dir) => show_directory(dir),
             None => Err("cannot show downloads: no download directory".to_string()),

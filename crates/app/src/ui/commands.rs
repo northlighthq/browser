@@ -636,6 +636,12 @@ pub enum Command {
     DeleteDownload {
         id: u32,
     },
+    /// Gives the UI page a file for each finished download it does not hold yet
+    /// (`held`), so that it can drag them out of the downloads sheet (see
+    /// `shell::download_drag`).
+    LendDownloads {
+        held: Vec<u32>,
+    },
     /// Answers a page dialog or permission request; `text` is a `prompt()` reply. With
     /// `remember`, a permission request's answer is remembered for the site (see
     /// `security::permissions`).
@@ -1489,6 +1495,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::PauseDownload { .. } => Emits(&[K::DownloadProgressed]),
         Command::ShowDownloads => Silent("opens the file manager; nothing in the browser changes"),
         Command::OpenDownload { .. } => Silent("opens a tab, which reports itself (tab.created)"),
+        Command::LendDownloads { .. } => {
+            Silent("hands the UI page its own copies of finished downloads; nothing changes")
+        }
         Command::DeleteDownload { .. } => {
             Silent("deletes a file the user downloaded; events never carry file names or paths")
         }
@@ -2327,6 +2336,7 @@ mod tests {
             Command::ShowDownloads,
             Command::OpenDownload { id: 1 },
             Command::DeleteDownload { id: 1 },
+            Command::LendDownloads { held: vec![1] },
             Command::AnswerPrompt {
                 id: 1,
                 accept: true,

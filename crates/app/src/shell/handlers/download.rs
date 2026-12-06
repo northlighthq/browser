@@ -93,6 +93,22 @@ pub(in crate::shell) fn plugin_downloads(
         .collect()
 }
 
+/// The finished downloads the UI page may be given for dragging (see `download_drag`),
+/// oldest first: ids and paths of those it does not hold yet (`held`), at most `limit`.
+/// Running and canceled downloads have no file to give.
+pub(in crate::shell) fn lendable_downloads(
+    downloads: &[DownloadEntry],
+    held: &[u32],
+    limit: usize,
+) -> Vec<(u32, std::path::PathBuf)> {
+    downloads
+        .iter()
+        .filter(|d| d.state == DownloadState::Done && !held.contains(&d.id))
+        .map(|d| (d.id, d.path.clone()))
+        .take(limit)
+        .collect()
+}
+
 /// Shows `dir` in the file manager, from a thread of its own: creating the folder and
 /// starting the file manager touch the disk, and the thread waits for the opener to exit
 /// so it leaves no zombie process. Failures are printed.
@@ -767,6 +783,32 @@ mod tests {
             hidden,
             origin: Some("https://files.example.org".to_string()),
         }
+    }
+
+    #[test]
+    fn only_finished_downloads_not_yet_held_are_lent_up_to_the_limit() {
+        let downloads = [
+            entry(1, DownloadState::Done, false),
+            entry(2, DownloadState::Running, false),
+            entry(3, DownloadState::Canceled, false),
+            entry(4, DownloadState::Done, true),
+            entry(5, DownloadState::Done, false),
+            entry(6, DownloadState::Done, false),
+        ];
+        let ids = |lent: Vec<(u32, std::path::PathBuf)>| {
+            lent.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(lendable_downloads(&downloads, &[], 10)), [1, 4, 5, 6]);
+        assert_eq!(ids(lendable_downloads(&downloads, &[1, 5], 10)), [4, 6]);
+        assert_eq!(ids(lendable_downloads(&downloads, &[], 2)), [1, 4]);
+        let lent = lendable_downloads(&downloads, &[1, 4, 6], 10);
+        assert_eq!(
+            lent,
+            [(
+                5,
+                std::path::PathBuf::from("/home/someone/Downloads/file-5.zip")
+            )]
+        );
     }
 
     #[test]

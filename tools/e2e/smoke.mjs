@@ -213,6 +213,7 @@ await runSuite([
   search.remoteSuggestions,
   search.defaultEngineRemoved,
   downloads.sanitizedName,
+  downloads.downloadDrags,
   files.noPortalNotice,
   files.portalChooses,
   downloads.printSavesPdf,
