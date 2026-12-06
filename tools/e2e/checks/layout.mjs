@@ -174,6 +174,14 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
   const belowBar = async () => { const l = await layout(); return l.h === l.uiHeight - 8 - 2 && l.w === l.barWidth - l.uiWidth - 8 - 2; };
   const inSidebar = belowBar;
   await waitFor("page with margins", inSidebar);
+  // Every size the page and the sidebar take from here on, for the report of a failure.
+  for (const s of [page, ui]) {
+    await s.eval(`window.__sizes = []; addEventListener("resize", () => __sizes.push([Math.round(performance.now()), innerWidth, innerHeight])); true`);
+  }
+  const moved = async (what) => {
+    const sizes = { page: await page.eval("__sizes"), sidebar: await ui.eval("__sizes") };
+    return new Error(`the page moved for ${what}: ${JSON.stringify({ now: await layout(), ...sizes })}`);
+  };
   const before = windows ? 0 : renderers();
   await command({ cmd: "set_address_bar", position: "top" });
   await waitFor("address bar in the top bar only", async () =>
@@ -196,7 +204,7 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
     // The surface follows the list as it grows: wait until it holds all of it.
     const onSurface = r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
     return onSurface && { top: y + r.top, rows: l.querySelectorAll(".suggestion").length }; })()`));
-  if (!(await belowBar())) throw new Error("the page moved for the suggestions");
+  if (!(await belowBar())) throw await moved("the suggestions");
   if (dropdown.top < 40) throw new Error(`suggestions at ${dropdown.top}, over the address field`);
   if ((await bar.eval("document.activeElement?.getAttribute('aria-label')")) !== "Address and search bar") throw new Error("the field lost the focus");
   // The keyboard still walks the list from the field.
@@ -220,7 +228,7 @@ export const topBarAndSidebarSide = check("the address bar moves to a top bar ab
   await bar.eval(`(() => { const i = document.querySelector(".omnibox input"); i.value = "";
     i.dispatchEvent(new Event("input", { bubbles: true })); i.blur(); })()`);
   await surfaceAway();
-  if (!(await belowBar())) throw new Error("the page moved for the menu");
+  if (!(await belowBar())) throw await moved("the menu");
   // The sidebar moves to the other side: the page keeps its size.
   await command({ cmd: "set_sidebar_side", side: "right" });
   await waitFor("right", async () => (await uiState()).settings.sidebarSide === "right" && (await ui.eval("document.body.classList.contains('right')")));
