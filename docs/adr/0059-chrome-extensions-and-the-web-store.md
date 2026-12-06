@@ -140,8 +140,9 @@ request-observing blockers would not work at all.
    taking the pointer so the tooltip shows (Material buttons turn `pointer-events` off
    when disabled). A `MutationObserver` marks buttons as they appear and again when the
    store changes them, and capture listeners on `window`, registered before any page
-   script, stop pointer, click, and Enter or Space events aimed at them. Everything
-   lives in a closure the page's global scope cannot reach. This runs in the page's main
+   script, stop pointer, click, and Enter or Space events aimed at them. Its functions
+   live in a closure the page's global scope cannot reach, and the built-ins that
+   decide and stop events are taken before any page script runs. This runs in the page's main
    world rather than a DevTools isolated world: only the document-start evaluation
    comes before the store's own listeners and needs no DevTools session per document.
    The bindings (decision 3), not this guard, are what keeps the installer out of

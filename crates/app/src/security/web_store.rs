@@ -61,9 +61,10 @@ pub const BUTTON_TOOLTIP: &str = "Chrome extensions aren't supported in this bro
 /// keeps Chromium's installer out of reach.
 ///
 /// It runs in the same evaluation as the bindings' removal, before any page script, so
-/// its capture listeners on `window` come before every listener the store registers
-/// and nothing of it is reachable from the page's global scope (the functions live in
-/// a closure only). A button counts as an install button when its text mentions
+/// its capture listeners on `window` come before every listener the store registers,
+/// its functions live in a closure the page's global scope cannot reach, and the
+/// built-ins that decide and stop events are taken before any page script could
+/// replace them (marking a button uses the page's DOM methods as they are). A button counts as an install button when its text mentions
 /// "Chrome" (the store translates the rest: "Add to Chrome", "Añadir a Chrome",
 /// "Chrome に追加") and it has no `aria-label`: the store's "Install Chrome" banner
 /// button, which only links to Chrome's download page and stays as it is, carries the
@@ -77,9 +78,20 @@ pub const BUTTON_TOOLTIP: &str = "Chrome extensions aren't supported in this bro
 const BUTTON_GUARD: &str = r#"(function (tooltip) {
   "use strict";
   const doc = document;
-  const isInstall = (node) => node instanceof HTMLButtonElement
-    && !node.hasAttribute("aria-label")
-    && String(node.textContent).includes("Chrome");
+  // What decides and stops events is taken now, before any page script can replace it.
+  const { apply } = Reflect;
+  const Button = HTMLButtonElement;
+  const hasAttribute = Element.prototype.hasAttribute;
+  const text = Object.getOwnPropertyDescriptor(Node.prototype, "textContent").get;
+  const includes = String.prototype.includes;
+  const path = Event.prototype.composedPath;
+  const stopImmediate = Event.prototype.stopImmediatePropagation;
+  const preventDefault = Event.prototype.preventDefault;
+  const later = queueMicrotask;
+  const listen = EventTarget.prototype.addEventListener;
+  const isInstall = (node) => node instanceof Button
+    && !apply(hasAttribute, node, ["aria-label"])
+    && apply(includes, String(apply(text, node, [])), ["Chrome"]);
   const mark = (button) => {
     if (!button.disabled) button.disabled = true;
     if (button.getAttribute("aria-disabled") !== "true") button.setAttribute("aria-disabled", "true");
@@ -101,7 +113,7 @@ const BUTTON_GUARD: &str = r#"(function (tooltip) {
   new MutationObserver(() => {
     if (!pending) {
       pending = true;
-      queueMicrotask(scan);
+      later(scan);
     }
   }).observe(doc, {
     childList: true,
@@ -112,13 +124,13 @@ const BUTTON_GUARD: &str = r#"(function (tooltip) {
   });
   const stop = (event) => {
     if (event.type.startsWith("key") && event.key !== "Enter" && event.key !== " ") return;
-    if (event.composedPath().some(isInstall)) {
-      event.stopImmediatePropagation();
-      event.preventDefault();
+    if (apply(path, event, []).some(isInstall)) {
+      apply(stopImmediate, event, []);
+      apply(preventDefault, event, []);
     }
   };
   for (const type of ["click", "auxclick", "dblclick", "pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "keydown", "keyup"]) {
-    addEventListener(type, stop, true);
+    apply(listen, self, [type, stop, true]);
   }
 })"#;
 
