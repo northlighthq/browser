@@ -353,6 +353,8 @@ pub(super) fn run(w: WindowId, command: Command) {
             replace,
         } => bind_chord(action, chord, replace),
         Command::UnbindShortcut { action, chord } => unbind_chord(action, chord),
+        Command::SetCaretBrowsing { on } => set_caret_browsing(on),
+        Command::SetCaretBrowsingAsk { ask } => set_caret_browsing_ask(ask),
         Command::ResetShortcuts { action } => reset_shortcuts(action),
         Command::SetGesture { gesture, action } => set_gesture(gesture, action),
         Command::OpenMenu {

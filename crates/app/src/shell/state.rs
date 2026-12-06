@@ -251,6 +251,10 @@ pub(super) struct Shell {
     pub(super) recording: Option<actions::Action>,
     /// Why the last shortcut the user recorded was not bound, until the next attempt.
     pub(super) shortcut_notice: Option<UiShortcutNotice>,
+    /// Caret browsing is on in every session (see `caret`).
+    pub(super) caret_browsing: bool,
+    /// F7 asks before turning caret browsing on.
+    pub(super) caret_browsing_ask: bool,
     /// Request contexts of the sessions other than the default one, kept while any tab
     /// (discarded ones included) belongs to the session. Dropping a private session's
     /// context, once its browsers are gone, is what discards its data.

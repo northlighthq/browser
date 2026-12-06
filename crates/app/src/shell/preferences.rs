@@ -132,6 +132,8 @@ pub(super) fn save_settings() {
                 rejected: Vec::new(),
                 shortcuts: s.keymap.saved(),
                 gestures: s.gestures.saved(),
+                caret_browsing: s.caret_browsing,
+                caret_browsing_ask: s.caret_browsing_ask,
                 replacements: s.consent.enabled(),
                 replaced_pieces: s.consent.saved(),
                 plugin_widgets: plugin_widgets::saved_placements(),

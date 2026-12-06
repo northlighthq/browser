@@ -156,6 +156,7 @@ pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
+mod caret;
 mod chromium;
 mod focus_regions;
 #[cfg(target_os = "linux")]
@@ -177,6 +178,7 @@ mod sponsorblock;
 pub(crate) use sponsorblock::renderer_switch as sponsorblock_renderer_switch;
 mod suggestions;
 mod update_check;
+use caret::*;
 use chromium::*;
 use focus_regions::*;
 pub use installation::InstallLaunch;
@@ -354,6 +356,8 @@ pub fn open(
         s.keymap = Keymap::restore(&prefs.shortcuts).0;
         s.consent = plugins::pieces::Consent::restore(prefs.replacements, &prefs.replaced_pieces).0;
         s.gestures = Gestures::restore(&prefs.gestures).0;
+        s.caret_browsing = prefs.caret_browsing;
+        s.caret_browsing_ask = prefs.caret_browsing_ask;
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
@@ -395,6 +399,19 @@ pub fn open(
     // Before the first tab: its browser takes the default session's preferences.
     apply_privacy_everywhere(&prefs.privacy);
     apply_chromium_everywhere();
+    if prefs.caret_browsing
+        && let Err(e) = apply_caret_browsing_everywhere()
+    {
+        eprintln!("warning: caret browsing is off: {e}");
+        with_shell(|s| {
+            s.caret_browsing = false;
+            s.notices.push(
+                Level::Error,
+                Topic::Accessibility,
+                format!("Caret browsing is off: {e}."),
+            );
+        });
+    }
     match request_context_get_global_context() {
         Some(global) => {
             apply_site_permissions(&global, Session::Default);

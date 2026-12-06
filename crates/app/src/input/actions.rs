@@ -110,11 +110,13 @@ pub enum Action {
     FocusNextRegion,
     /// Moves the keyboard focus to the previous region of the window.
     FocusPreviousRegion,
+    /// Turns caret browsing on (after asking, see `caret`) or off.
+    ToggleCaretBrowsing,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 56] = [
+    pub const ALL: [Action; 57] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -171,6 +173,7 @@ impl Action {
         Action::SearchTabs,
         Action::FocusNextRegion,
         Action::FocusPreviousRegion,
+        Action::ToggleCaretBrowsing,
     ];
 
     /// The command that performs this action, when one command does it alone.
@@ -178,7 +181,7 @@ impl Action {
     /// gesture can supply (`OpenTabFromClipboard`), on the UI page (`NewContainerTab`
     /// shows a picker beside the new tab row; `ShowHistory`, `ShowDownloads` and
     /// `SearchTabs` a sheet; `FindNext` and `FindPrevious` the find bar's text; the
-    /// region actions where its focus is), on the shown tab (`SavePage`,
+    /// region actions where its focus is; caret browsing its question), on the shown tab (`SavePage`,
     /// `ToggleBookmark`) or on the window (`ToggleFullscreen`); the browser performs
     /// those itself.
     pub fn command(self) -> Option<Command> {
@@ -242,7 +245,8 @@ impl Action {
             | Action::ToggleBookmark
             | Action::ToggleFullscreen
             | Action::FocusNextRegion
-            | Action::FocusPreviousRegion => None,
+            | Action::FocusPreviousRegion
+            | Action::ToggleCaretBrowsing => None,
         }
     }
 
@@ -304,6 +308,7 @@ mod tests {
                     | Action::ToggleFullscreen
                     | Action::FocusNextRegion
                     | Action::FocusPreviousRegion
+                    | Action::ToggleCaretBrowsing
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }

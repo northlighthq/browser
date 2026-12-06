@@ -38,6 +38,7 @@ import {
   MonitorIcon,
   OpenIcon,
   PrinterIcon,
+  KeyboardIcon,
   PuzzleIcon,
   ReloadIcon,
   RestoreIcon,
@@ -108,6 +109,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   protection: { title: "Browser protection", icon: () => <ShieldIcon /> },
   installation: { title: "Installation", icon: () => <DownloadIcon /> },
   extensions: { title: "Chrome extensions", icon: () => <PuzzleIcon size={16} /> },
+  accessibility: { title: "Keyboard navigation", icon: () => <KeyboardIcon /> },
 };
 
 /** The buttons of a page's dialog or request: the answer that refuses first, when there is one. */

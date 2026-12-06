@@ -32,6 +32,7 @@ import {
 } from "./bodies";
 import { leaveWithGhost } from "./card";
 import { InstallSheet, RestartSheet } from "../sheets/install";
+import { CaretQuestion, caretAsked } from "../sheets/caret";
 
 /** A slot's identity: a new prompt, warning or message is a new card, which enters anew. */
 function keyOf(slot: NoticeSlot): string {
@@ -51,6 +52,7 @@ const slotsIn = (placement: NoticeSlot["placement"]) => ui.noticeOrder.filter((s
 
 /** A page or tray notice is waiting (the compact sidebar peeks while one is). */
 export const noticeWaiting = () =>
+  caretAsked() ||
   ui.noticeOrder.some((slot) => slot.placement !== "toast") || (sheetCard() !== null && !ui.settingsOpen);
 
 /** The card for `slot`, or nothing when what it names is gone. */
@@ -126,11 +128,14 @@ function PageNotices() {
   const key = createMemo(() => (first() ? keyOf(first()!) : null));
   return (
     <div class="notice-region notice-page" classList={{ anchored: placed("sidebar", "omnibox") }}>
-      <Show when={key()} keyed>
-        {(k) => <PageCard slot={first()!} k={k} />}
-      </Show>
-      <Show when={!key() && !ui.settingsOpen}>
-        <PasswordSheetSlot />
+      {/* F7's question comes first: it was just asked for, and takes the keyboard. */}
+      <Show when={!caretAsked()} fallback={<CaretQuestion />}>
+        <Show when={key()} keyed>
+          {(k) => <PageCard slot={first()!} k={k} />}
+        </Show>
+        <Show when={!key() && !ui.settingsOpen}>
+          <PasswordSheetSlot />
+        </Show>
       </Show>
     </div>
   );

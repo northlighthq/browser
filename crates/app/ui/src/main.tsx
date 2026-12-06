@@ -13,6 +13,7 @@ import { mountDock } from "./layout/dock";
 import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
 import { focusRegion, reportRegions } from "./app/regions";
+import { askCaretBrowsing } from "./sheets/caret";
 import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
 import { notePress, onContextMenu, placeMenu } from "./overlays/menu/state";
@@ -124,6 +125,8 @@ subscribe((message) => {
     requestFind();
   } else if (message.type === "escape") {
     setEscapeRequest((n) => n + 1);
+  } else if (message.type === "caret-ask") {
+    askCaretBrowsing();
   } else if (message.type === "regions") {
     reportRegions(message.forward, message.interface);
   } else if (message.type === "focus-region") {

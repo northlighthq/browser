@@ -121,6 +121,14 @@ const scriptletInternals = ["scriptletGlobals", "e2eMark", "e2eMarkFn", "trusted
 
 const pages = {
   "/one.html": "<!doctype html><title>Fixture One</title><p>one</p>",
+  // Keyboard navigation (checks/keyboard.mjs): text for the caret, links and a button
+  // for hints, a field to type in, and a page tall enough to scroll.
+  "/keys.html": `<!doctype html><title>Fixture Keys</title><style>body{margin:0;font:16px sans-serif}
+    p,a,button,input{display:block;margin:12px}.tall{height:4000px}</style>
+    <p id=text>Caret browsing moves through this text.</p>
+    <a id=first href="/one.html">first link</a><a id=second href="/two.html">second link</a>
+    <button id=press onclick="document.title = 'Fixture Keys pressed'">a button</button>
+    <input id=field><div class=tall></div><p id=end>end</p>`,
   // A fake check that copies a disguised command (two ways), and a page that copies an
   // install command; the addresses in the commands are never fetched.
   "/clickfix.html": `<!doctype html><title>Verify</title><style>button{display:block;margin:16px;width:240px;height:40px}</style>

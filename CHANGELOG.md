@@ -15,6 +15,10 @@ All notable changes to this project are documented in this file. The format is b
   pinned tabs, tabs and group headers, Enter shows the tab and gives its page the
   focus, Space shows it and stays in the list, Left and Right fold and unfold a group,
   and Shift+F10 or the menu key opens the focused tab's menu.
+- Caret browsing: F7 shows a caret in the text of pages that the arrow keys move, and
+  Shift with them selects. As in Chromium, F7 asks before turning it on until told not
+  to; Settings › Shortcuts has both switches. It applies to private and container tabs
+  too, and stays on between runs.
 - Escape gives the page the keyboard focus back from the tab list, the find bar (which
   it closes) and the address bar once nothing is left to undo there.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that

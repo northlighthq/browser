@@ -178,6 +178,9 @@ struct UiSettings<'a> {
     new_tab_position: NewTabPosition,
     /// The address's pieces take their tints while the pointer is over the bar.
     address_colours: bool,
+    /// Caret browsing is on, and whether F7 asks before turning it on (`caret`).
+    caret_browsing: bool,
+    caret_browsing_ask: bool,
     dock_side: DockSide,
     /// The appearance controls' choices; `None` where the theme editor set values no
     /// choice of the control gives.
@@ -620,6 +623,8 @@ fn send_state(w: WindowId) {
                 sidebar_side: s.sidebar_side,
                 new_tab_position: s.new_tab_position,
                 address_colours: s.address_colours,
+                caret_browsing: s.caret_browsing,
+                caret_browsing_ask: s.caret_browsing_ask,
                 dock_side: s.win(w).dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,

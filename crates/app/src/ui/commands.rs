@@ -684,6 +684,15 @@ pub enum Command {
         chord: String,
         replace: bool,
     },
+    /// Turns caret browsing on or off in every session (Settings, or the answer to
+    /// F7's question).
+    SetCaretBrowsing {
+        on: bool,
+    },
+    /// Whether F7 asks before turning caret browsing on.
+    SetCaretBrowsingAsk {
+        ask: bool,
+    },
     /// Removes `chord` from `action`.
     UnbindShortcut {
         action: Action,
@@ -1414,6 +1423,8 @@ pub fn announced(command: &Command) -> Announced {
         | Command::SetChromiumOption { .. }
         | Command::ResetChromiumOptions
         | Command::BindShortcut { .. }
+        | Command::SetCaretBrowsing { .. }
+        | Command::SetCaretBrowsingAsk { .. }
         | Command::UnbindShortcut { .. }
         | Command::ResetShortcuts { .. }
         | Command::SetGesture { .. } => Emits(&[K::SettingsChanged]),
@@ -2356,6 +2367,8 @@ mod tests {
                 clipboard: None,
             },
             Command::RecordShortcut { action: None },
+            Command::SetCaretBrowsing { on: true },
+            Command::SetCaretBrowsingAsk { ask: false },
             Command::BindShortcut {
                 action: Action::Reload,
                 chord: "F7".into(),

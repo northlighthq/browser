@@ -21,7 +21,7 @@ import type { UiImport } from "../bindings/UiImport";
 import type { UiSurface } from "../bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiHistory | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | { type: "foreign_drag"; ids: number[] | null } | UiPasswordCard | UiRevealed | UiBackupCode | UiPlugins | UiImport | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" } | { type: "regions"; forward: boolean; interface: boolean } | { type: "focus-region"; region: Region };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiHistory | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | { type: "foreign_drag"; ids: number[] | null } | UiPasswordCard | UiRevealed | UiBackupCode | UiPlugins | UiImport | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" } | { type: "regions"; forward: boolean; interface: boolean } | { type: "focus-region"; region: Region } | { type: "caret-ask" };
 
 interface QueryOptions {
   request: string;

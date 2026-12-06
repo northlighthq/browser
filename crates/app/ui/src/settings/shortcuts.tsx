@@ -71,6 +71,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   print: "Print (saves a PDF)",
   focus_next_region: "Focus the next part of the window",
   focus_previous_region: "Focus the previous part of the window",
+  toggle_caret_browsing: "Caret browsing on or off",
 };
 
 /** Shortcut groups; `folded` actions are alike and shown behind one row. */
@@ -104,7 +105,7 @@ const GROUPS: { title: string; actions: Action[]; folded?: { label: string; acti
     },
   },
   { title: "Interface", actions: ["new_window", "quit", "toggle_compact", "toggle_fullscreen", "open_settings", "toggle_dev_tools", "lock_everything"] },
-  { title: "Keyboard navigation", actions: ["focus_next_region", "focus_previous_region"] },
+  { title: "Keyboard navigation", actions: ["focus_next_region", "focus_previous_region", "toggle_caret_browsing"] },
 ];
 
 const GESTURES: { gesture: Gesture; label: string }[] = [
@@ -326,6 +327,26 @@ registerCategory({
           : []),
       ],
     })),
+    {
+      title: "Reading with the keyboard",
+      items: [
+        {
+          kind: "toggle",
+          id: "caret-browsing",
+          label: "Caret browsing",
+          note: "A caret in the text of pages, moved with the arrow keys; Shift with them selects",
+          value: () => ui.settings.caretBrowsing,
+          set: (on) => send({ cmd: "set_caret_browsing", on }),
+        },
+        {
+          kind: "toggle",
+          id: "caret-browsing-ask",
+          label: "Ask before F7 turns caret browsing on",
+          value: () => ui.settings.caretBrowsingAsk,
+          set: (ask) => send({ cmd: "set_caret_browsing_ask", ask }),
+        },
+      ],
+    },
     { title: "Sidebar gestures", items: GESTURES.map(gestureItem) },
     {
       items: [

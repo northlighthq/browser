@@ -140,3 +140,51 @@ export const tabListArrows = check("the tab list is driven with the arrow keys, 
     second.close();
   }
 });
+
+/** Puts a collapsed selection at offset 3 of the fixture's first paragraph. */
+const caretAt3 = (page) => page.eval(`(() => { const s = getSelection(); s.collapse(document.querySelector("#text").firstChild, 3); return s.focusOffset; })()`);
+
+/** Presses Right on the real keyboard and returns where the selection's focus went. */
+const afterRight = async (keyboard, page) => {
+  keyboard.press("Right");
+  await sleep(300);
+  return page.eval("getSelection().focusOffset");
+};
+
+export const caretBrowsing = check("F7 asks, then turns caret browsing on and off in pages", async () => {
+  const keyboard = nativeKeyboard();
+  if ((await uiState()).settings.caretBrowsing) throw new Error("caret browsing is on before the check");
+  const page = await openPage("/keys.html", "Fixture Keys");
+  try {
+    await focusPage(page);
+    await caretAt3(page);
+    if ((await afterRight(keyboard, page)) !== 3) throw new Error("Right moved the caret with caret browsing off");
+    // F7 asks first; Escape leaves it off.
+    keyboard.press("F7");
+    await waitFor("the question", () => ui.eval(`!!document.querySelector(".caret-question") && document.hasFocus()`));
+    keyboard.press("Escape");
+    await waitFor("the question gone", () => ui.eval(`!document.querySelector(".caret-question")`));
+    await waitFor("the page focused again", () => page.eval("document.hasFocus()"));
+    if ((await uiState()).settings.caretBrowsing) throw new Error("Escape turned caret browsing on");
+    // Enter turns it on: the button that takes the keyboard is "Turn on".
+    keyboard.press("F7");
+    await waitFor("the question", () => ui.eval(`document.activeElement?.textContent === "Turn on"`));
+    keyboard.press("Return");
+    await waitFor("caret browsing on", async () => (await uiState()).settings.caretBrowsing);
+    await waitFor("the page focused again", () => page.eval("document.hasFocus()"));
+    if (!(await uiState()).settings.caretBrowsingAsk) throw new Error("F7 stopped asking without being told");
+    // In the page that was already open, without a reload.
+    await caretAt3(page);
+    if ((await afterRight(keyboard, page)) !== 4) throw new Error("Right did not move the caret with caret browsing on");
+    // F7 turns it off without asking.
+    keyboard.press("F7");
+    await waitFor("caret browsing off", async () => !(await uiState()).settings.caretBrowsing);
+    if (await ui.eval(`!!document.querySelector(".caret-question")`)) throw new Error("turning caret browsing off asked");
+    await caretAt3(page);
+    if ((await afterRight(keyboard, page)) !== 3) throw new Error("Right still moved the caret after F7 turned it off");
+  } finally {
+    await command({ cmd: "set_caret_browsing", on: false });
+    await command({ cmd: "close_tab", id: (await uiState()).active });
+    page.close();
+  }
+});

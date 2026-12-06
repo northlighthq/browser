@@ -77,6 +77,7 @@ const VK_F4: i32 = 0x73;
 const VK_F3: i32 = 0x72;
 const VK_F5: i32 = 0x74;
 const VK_F6: i32 = 0x75;
+const VK_F7: i32 = 0x76;
 const VK_F11: i32 = 0x7A;
 const VK_F12: i32 = 0x7B;
 const VK_F24: i32 = 0x87;
@@ -343,6 +344,7 @@ const LATER_DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FocusNextRegion, VK_F6, 0),
     (Action::FocusPreviousRegion, VK_F6, SHIFT),
     (Action::FocusAddressBar, VK_D, ALT),
+    (Action::ToggleCaretBrowsing, VK_F7, 0),
 ];
 
 /// Actions whose chords reach a page before the browser: pressed in a tab, the key goes
@@ -427,6 +429,8 @@ const DEFAULTS: &[(Action, i32, u32)] = &[
     (Action::FocusNextRegion, VK_F6, 0),
     (Action::FocusPreviousRegion, VK_F6, SHIFT),
     (Action::FocusAddressBar, VK_D, ALT),
+    // As in Chromium and Firefox.
+    (Action::ToggleCaretBrowsing, VK_F7, 0),
 ];
 
 /// Chords no plugin can bind, even with the user's confirmation, because a plugin
@@ -1140,6 +1144,7 @@ mod tests {
         assert_eq!(action(VK_F6, SHIFT), Some(Action::FocusPreviousRegion));
         assert_eq!(action(VK_D, ALT), Some(Action::FocusAddressBar));
         assert_eq!(action(VK_L, CONTROL), Some(Action::FocusAddressBar));
+        assert_eq!(action(VK_F7, 0), Some(Action::ToggleCaretBrowsing));
     }
 
     #[test]
@@ -1336,7 +1341,8 @@ mod tests {
                 "{text}"
             );
         }
-        assert!(keymap.bind(Action::Home, chord("F7"), false).is_ok());
+        // A function key no default uses (F7 turns caret browsing on or off).
+        assert!(keymap.bind(Action::Home, chord("F8"), false).is_ok());
         assert!(keymap.bind(Action::Stop, chord("Alt+S"), false).is_ok());
         assert!(matches!(
             keymap.bind(Action::OpenTabFromClipboard, chord("Ctrl+Alt+V"), false),

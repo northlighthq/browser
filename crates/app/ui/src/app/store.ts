@@ -41,6 +41,8 @@ export const [ui, setUi] = createStore<UiState>({
     customEngines: [],
     remoteSuggestions: false,
     addressColours: true,
+    caretBrowsing: false,
+    caretBrowsingAsk: true,
     followSystem: false,
     adBlocking: true,
     // Replaced by the browser's first state; these are the defaults of `privacy::Choices`.

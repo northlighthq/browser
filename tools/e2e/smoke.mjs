@@ -294,6 +294,7 @@ await runSuite([
   focus.afterTpmCard,
   keyboard.f6CyclesRegions,
   keyboard.tabListArrows,
+  keyboard.caretBrowsing,
   // Plugin hosts exist on Linux only.
   ...(process.platform === "win32" ? [] : [
     plugins.nothingWithoutAGrant,

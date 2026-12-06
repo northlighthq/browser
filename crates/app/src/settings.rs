@@ -67,6 +67,11 @@ pub struct Settings {
     /// The user's sidebar gesture bindings by gesture name (`null`: off), validated by
     /// `keymap::Gestures::restore`.
     pub gestures: BTreeMap<String, Option<String>>,
+    /// Caret browsing: a caret in pages' text that the arrow keys move (F7; Chromium's
+    /// `settings.a11y.caretbrowsing.enabled`, set on every session's context).
+    pub caret_browsing: bool,
+    /// F7 asks before it turns caret browsing on, until the user says not to.
+    pub caret_browsing_ask: bool,
     /// Names, colours and keyring ids of the containers, but nothing of what they hold
     /// (see `session::Container`).
     pub containers: Vec<Container>,
@@ -215,6 +220,8 @@ impl Default for Settings {
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
+            caret_browsing: false,
+            caret_browsing_ask: true,
         }
     }
 }
@@ -581,6 +588,14 @@ mod tests {
         // Scriptlets download uBlock Origin's code: only after the user turns them on.
         assert!(!Settings::default().scriptlets);
         assert!(!parse("{}").unwrap().scriptlets);
+    }
+
+    #[test]
+    fn caret_browsing_is_off_and_asked_for_by_default() {
+        for settings in [Settings::default(), parse("{}").unwrap()] {
+            assert!(!settings.caret_browsing);
+            assert!(settings.caret_browsing_ask);
+        }
     }
 
     #[test]
@@ -1000,6 +1015,8 @@ mod tests {
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),
+            caret_browsing: true,
+            caret_browsing_ask: false,
         };
         save(&file, &saved).unwrap();
         assert_eq!(load(&file), Ok(saved));

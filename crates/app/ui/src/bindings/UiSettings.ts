@@ -56,7 +56,11 @@ memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide,
 /**
  * The address's pieces take their tints while the pointer is over the bar.
  */
-addressColours: boolean, dockSide: DockSide, 
+addressColours: boolean, 
+/**
+ * Caret browsing is on, and whether F7 asks before turning it on (`caret`).
+ */
+caretBrowsing: boolean, caretBrowsingAsk: boolean, dockSide: DockSide, 
 /**
  * The appearance controls' choices; `None` where the theme editor set values no
  * choice of the control gives.
