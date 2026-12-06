@@ -180,6 +180,7 @@ fn repaint_window_ground(w: WindowId) {
         repaint_mask(&mask.overlay, mask.corner, true);
     }
     repaint_startup_cover(w);
+    repaint_divider(w);
     let (panels, dock_masks) = with_shell(|s| {
         let win = s.win(w);
         let d = &win.dock;

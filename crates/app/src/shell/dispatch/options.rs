@@ -179,7 +179,7 @@ pub(super) fn cancel_download(id: u32) -> Result<(), String> {
         s.downloads
             .iter_mut()
             .find(|d| d.id == id)
-            .map(|d| d.cancel.take())
+            .map(|d| d.control.take())
     }) {
         Some(Some(callback)) => {
             callback.cancel();
@@ -187,6 +187,29 @@ pub(super) fn cancel_download(id: u32) -> Result<(), String> {
         }
         Some(None) => Err(format!("cannot cancel download {id}: it is not running")),
         None => Err(format!("cannot cancel download {id}: no such download")),
+    }
+}
+
+/// Pauses running download `id` (`pause`), or resumes it after a pause or an
+/// interruption. CEF reports the new state through `on_download_updated`.
+pub(super) fn pause_download(id: u32, pause: bool) -> Result<(), String> {
+    let verb = if pause { "pause" } else { "resume" };
+    match with_shell(|s| {
+        s.downloads
+            .iter()
+            .find(|d| d.id == id)
+            .map(|d| d.control.clone())
+    }) {
+        Some(Some(control)) => {
+            if pause {
+                control.pause();
+            } else {
+                control.resume();
+            }
+            Ok(())
+        }
+        Some(None) => Err(format!("cannot {verb} download {id}: it is not running")),
+        None => Err(format!("cannot {verb} download {id}: no such download")),
     }
 }
 

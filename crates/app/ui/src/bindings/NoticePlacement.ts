@@ -3,4 +3,4 @@
 /**
  * Where in the window a notice is drawn (see the module's documentation).
  */
-export type NoticePlacement = "page" | "tray";
+export type NoticePlacement = "page" | "tray" | "toast";

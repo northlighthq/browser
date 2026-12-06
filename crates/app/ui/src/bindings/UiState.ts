@@ -9,6 +9,7 @@ import type { NoticeSlot } from "./NoticeSlot";
 import type { UiBackups } from "./UiBackups";
 import type { UiCardRef } from "./UiCardRef";
 import type { UiChromium } from "./UiChromium";
+import type { UiClearNotice } from "./UiClearNotice";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiInstallOffer } from "./UiInstallOffer";
@@ -68,6 +69,10 @@ prompt: UiPrompt | null,
  * The oldest scam warning about the active tab's page.
  */
 warning: UiWarning | null, 
+/**
+ * This window's "Clear" closed tabs a moment ago; its Undo reopens them.
+ */
+clearNotice: UiClearNotice | null, 
 /**
  * A newer release exists (see `update_check`).
  */

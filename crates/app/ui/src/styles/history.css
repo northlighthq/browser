@@ -1,0 +1,150 @@
+/* The history sheet (sheets/history.tsx), whose search field and rows the tab search
+   sheet (sheets/tabsearch.tsx) uses too. */
+
+.history-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0 10px 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-4);
+}
+
+.history-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.history-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  user-select: text;
+}
+
+.history-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.history-day {
+  padding: 10px 8px 4px;
+  color: var(--text-4);
+  font-size: calc(11px * var(--ui-scale));
+  font-weight: 600;
+}
+
+.history-day:first-child {
+  padding-top: 2px;
+}
+
+.visit {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  transition: background-color var(--fast) ease;
+}
+
+.visit:hover {
+  background: var(--fill-hover);
+}
+
+.visit-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 4px 6px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.visit-open:focus-visible {
+  border-radius: 8px;
+  outline: 1.5px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.visit-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-3);
+}
+
+.visit-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.visit-title,
+.visit-host {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.visit-title {
+  color: var(--text);
+}
+
+.visit-host {
+  color: var(--text-4);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.visit-time {
+  flex: none;
+  color: var(--text-4);
+  font-size: calc(11px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+/* The row's time gives way to its remove button while the pointer is over it. */
+.visit-forget {
+  display: none;
+  margin-right: 4px;
+}
+
+.visit:hover .visit-forget,
+.visit:focus-within .visit-forget {
+  display: grid;
+}
+
+.visit:hover .visit-time,
+.visit:focus-within .visit-time {
+  display: none;
+}
+
+.history-clear.confirm {
+  width: auto;
+  padding: 0 8px;
+  color: var(--bad);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.history-more {
+  padding: 10px 8px;
+  color: var(--text-4);
+  font-size: calc(11px * var(--ui-scale));
+  text-align: center;
+}
+
+/* The row Enter would show in the tab search sheet. */
+.tab-search .visit.selected {
+  background: var(--fill-hover);
+}

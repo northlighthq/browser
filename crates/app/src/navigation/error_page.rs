@@ -87,33 +87,164 @@ fn explain(error_code: i32) -> (&'static str, &'static str) {
     }
 }
 
-/// Builds the HTML for a failed navigation: what happened in words (`explain`), the
-/// site, and Chromium's name and code for the error below.
-pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) -> String {
+/// The symbol the error page shows for what went wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Symbol {
+    /// The address leads nowhere: no such name or file.
+    NotFound,
+    /// No network, or it changed.
+    Offline,
+    /// The site was too slow.
+    Slow,
+    /// Anything else.
+    Broken,
+    /// The page's process ended (`crashed`).
+    Crashed,
+    /// The browser stopped the address (`stopped`).
+    Stopped,
+}
+
+/// Whether the error says the address leads nowhere (no such host), the only failure
+/// for which "Did you mean" is worth asking.
+pub fn is_not_found(error_code: i32) -> bool {
+    matches!(error_code, -105 | -137)
+}
+
+fn symbol(error_code: i32) -> Symbol {
+    match error_code {
+        -105 | -137 | -6 => Symbol::NotFound,
+        -106 | -21 => Symbol::Offline,
+        -7 | -118 => Symbol::Slow,
+        _ => Symbol::Broken,
+    }
+}
+
+/// Line drawings in the text colour, one per [`Symbol`].
+fn symbol_svg(symbol: Symbol) -> &'static str {
+    match symbol {
+        Symbol::NotFound => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/>\
+             <path d=\"m15.5 15.5 5 5M8.6 8.7a2 2 0 1 1 2.6 2.4c-.5.2-.7.6-.7 1.1M10.5 14h.01\"/></svg>"
+        }
+        Symbol::Offline => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2.5 8.8a14 14 0 0 1 4.7-3M10.6 5a14 14 0 0 1 10.9 3.8\
+             M5.6 12.2a9.5 9.5 0 0 1 3.7-2.3M15 10.1a9.5 9.5 0 0 1 3.4 2.1M8.8 15.6a4.5 4.5 0 0 1 6.4 0M12 19.5h.01M3 3l18 18\"/></svg>"
+        }
+        Symbol::Slow => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.5V12l3 2\"/></svg>"
+        }
+        Symbol::Broken => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3.8 2.8 19.5h18.4L12 3.8zM12 10v4M12 17h.01\"/></svg>"
+        }
+        Symbol::Crashed => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6.5 3.5h7l4 4v13h-11z\
+             M13.5 3.5v4h4M9 11.5l1.5 1.5L9 14.5M15 11.5l-1.5 1.5 1.5 1.5M9.5 18c1.4-1 3.6-1 5 0\"/></svg>"
+        }
+        Symbol::Stopped => {
+            "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3 4.5 6v5.5c0 4.5 3.2 8.2 7.5 9.5\
+             4.3-1.3 7.5-5 7.5-9.5V6L12 3zM9.5 9.5l5 5M14.5 9.5l-5 5\"/></svg>"
+        }
+    }
+}
+
+/// `failed_url` with its mistyped site `typed` (a registrable domain, as in its host)
+/// replaced by `meant`, keeping the path: what "Did you mean" links to.
+fn corrected(failed_url: &str, typed: &str, meant: &str) -> String {
+    let Some((scheme, rest)) = failed_url.split_once("://") else {
+        return format!("https://{meant}/");
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (host, tail) = rest.split_at(end);
+    let lower = host.to_ascii_lowercase();
+    let typed = typed.trim_end_matches('.').to_ascii_lowercase();
+    match lower.rfind(&typed) {
+        Some(at) => format!(
+            "{scheme}://{}{meant}{}{tail}",
+            &host[..at],
+            &host[at + typed.len()..]
+        ),
+        None => format!("{scheme}://{meant}/"),
+    }
+}
+
+/// Builds the HTML for a failed navigation over the new tab page's photo: a symbol, what
+/// happened in words (`explain`), "Did you mean" when `meant` names the site the address
+/// most likely mistypes (with the site typed: `(typed, meant)`), Try again, and
+/// Chromium's name and code for the error folded under Details.
+pub fn render(
+    failed_url: &str,
+    error_text: &str,
+    error_code: i32,
+    look: &Look,
+    meant: Option<(&str, &str)>,
+) -> String {
     let url = escape(failed_url);
     let text = escape(error_text);
     let site = escape(site_of(failed_url));
     let (heading, advice) = explain(error_code);
     let heading = heading.replace("{site}", &site);
-    let style = page_style(look);
+    let icon = symbol_svg(symbol(error_code));
+    let suggestion = match meant {
+        Some((typed, meant)) if retryable(failed_url) => format!(
+            "<p class=\"meant\">Did you mean <a href=\"{}\">{}</a>?</p>",
+            escape(&corrected(failed_url, typed, meant)),
+            escape(meant)
+        ),
+        _ => String::new(),
+    };
     let retry = if retryable(failed_url) {
         format!("<a class=\"retry\" href=\"{url}\">Try again</a>")
     } else {
         String::new()
     };
+    card_page(
+        "Page not available",
+        look,
+        ".meant{margin-top:16px;color:var(--text)}\
+         .meant a{color:inherit;font-weight:600;text-underline-offset:3px}\
+         details{margin-top:22px;color:var(--text-4);font-size:12px}\
+         summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}\
+         summary:hover{color:var(--text-3)}\
+         .detail{margin-top:8px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}",
+        &format!(
+            "<span class=\"symbol\">{icon}</span><h1>{heading}</h1>\
+             <p>{advice}</p>{suggestion}{retry}<details><summary>Details</summary>\
+             <p class=\"detail\">{url}<br>{text} ({error_code})</p></details>"
+        ),
+    )
+}
+
+/// The frame of the browser's own pages in place of an address: the new tab page's
+/// photo, blurred, behind a glass card holding `body`. `title` is the page's title and
+/// must be escaped; `css` styles what `body` adds. No script runs and nothing loads but
+/// the photo.
+fn card_page(title: &str, look: &Look, css: &str, body: &str) -> String {
+    let style = page_style(look);
+    // The photo stays dark under a dark look and is lifted under a light one, so the
+    // card's text keeps its contrast with the glass over it.
+    let photo_filter = match look.variant {
+        Variant::Dark => "blur(32px) brightness(.5) saturate(1.1)",
+        Variant::Light => "blur(32px) brightness(1.15) saturate(.85)",
+    };
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
-         <title>Page not available</title><style>{style}\
-         main{{width:min(520px,100%);box-sizing:border-box;padding:32px}}\
-         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}}\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src {PHOTO_URL}\">\
+         <title>{title}</title><style>{style}\
+         body::before{{content:\"\";position:fixed;inset:-64px;z-index:-1;\
+         background:var(--ground) url(\"{PHOTO_URL}\") center/cover;filter:{photo_filter}}}\
+         main{{width:min(460px,calc(100% - 48px));box-sizing:border-box;padding:36px 36px 28px;\
+         border-radius:22px;background:var(--glass);backdrop-filter:blur(24px) saturate(1.2);\
+         box-shadow:inset 0 1px 0 var(--sheen),0 24px 60px rgba(0,0,0,.28);text-align:center}}\
+         .symbol{{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 18px;\
+         border-radius:16px;background:var(--fill);color:var(--text-2)}}\
+         .symbol svg{{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.7;\
+         stroke-linecap:round;stroke-linejoin:round}}\
+         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.015em;line-height:1.25;overflow-wrap:anywhere}}\
          p{{margin:0;color:var(--text-2)}}\
-         .retry{{display:inline-block;margin-top:24px;padding:7px 14px;border-radius:8px;\
-         background:var(--fill);color:var(--text);text-decoration:none}}\
+         .retry{{display:inline-block;margin-top:24px;padding:8px 18px;border-radius:10px;\
+         background:var(--fill);color:var(--text);text-decoration:none;transition:background-color .15s}}\
          .retry:hover{{background:var(--fill-hover)}}\
-         .detail{{margin-top:32px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
-         </style></head><body><main><h1>{heading}</h1><p>{advice}</p>{retry}\
-         <p class=\"detail\">{url}<br>{text} ({error_code})</p></main></body></html>"
+         {css}</style></head><body><main>{body}</main></body></html>"
     )
 }
 
@@ -122,28 +253,22 @@ pub fn render(failed_url: &str, error_text: &str, error_code: i32, look: &Look) 
 /// would keep the dead page's last frame on screen, which looks alive and takes no input.
 pub fn crashed(url: &str, look: &Look) -> String {
     let escaped = escape(url);
-    let style = page_style(look);
     let reload = if retryable(url) {
         format!("<a class=\"retry\" href=\"{escaped}\">Reload</a>")
     } else {
         String::new()
     };
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
-         <title>Page crashed</title><style>{style}\
-         main{{max-width:440px;padding:32px;border-radius:16px;background:var(--card);\
-         box-shadow:inset 0 0 0 1px var(--line)}}\
-         h1{{margin:0 0 12px;font-size:20px;font-weight:600}}\
-         code{{display:block;margin:0 0 16px;color:var(--text-3);font-size:12.5px;word-break:break-all}}\
-         p{{margin:0;color:var(--text-2)}}\
-         .retry{{display:inline-block;margin-top:20px;padding:8px 14px;border-radius:8px;\
-         background:var(--fill);color:var(--text);text-decoration:none}}\
-         .retry:hover{{background:var(--fill-hover)}}\
-         </style></head><body><main><h1>This page stopped working</h1>\
-         <code>{escaped}</code><p>The process that showed it ended: it crashed, or the \
-         system stopped it, for example to free memory. What was typed into the page is \
-         lost.</p>{reload}</main></body></html>"
+    let icon = symbol_svg(Symbol::Crashed);
+    card_page(
+        "Page crashed",
+        look,
+        ".address{margin-top:18px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}",
+        &format!(
+            "<span class=\"symbol\">{icon}</span><h1>This page stopped working</h1>\
+             <p>The process that showed it ended: it crashed, or the system stopped it, \
+             for example to free memory. What was typed into the page is lost.</p>\
+             {reload}<p class=\"address\">{escaped}</p>"
+        ),
     )
 }
 
@@ -172,17 +297,16 @@ pub fn stopped(blocked_url: &str, heading: &str, text: &str, look: &Look) -> Str
     let url = escape(blocked_url);
     let heading = escape(heading);
     let text = escape(text);
-    let style = page_style(look);
-    format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\
-         <title>{heading}</title><style>{style}\
-         main{{width:min(520px,100%);box-sizing:border-box;padding:32px}}\
-         h1{{margin:0 0 8px;font-size:24px;font-weight:650;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}}\
-         p{{margin:0 0 8px;color:var(--text-2)}}\
-         code{{display:block;margin-top:32px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}}\
-         </style></head><body><main><h1>{heading}</h1>\
-         <p>{text}</p><p>The sidebar offers to go back or to continue.</p><code>{url}</code></main></body></html>"
+    let icon = symbol_svg(Symbol::Stopped);
+    card_page(
+        &heading,
+        look,
+        "p+p{margin-top:8px}\
+         code{display:block;margin-top:24px;color:var(--text-4);font:12px/1.5 ui-monospace,monospace;word-break:break-all}",
+        &format!(
+            "<span class=\"symbol\">{icon}</span><h1>{heading}</h1>\
+             <p>{text}</p><p>The sidebar offers to go back or to continue.</p><code>{url}</code>"
+        ),
     )
 }
 
@@ -543,14 +667,14 @@ mod tests {
         let ember = crate::ui::theme::find(&themes, "builtin.ember")
             .unwrap()
             .look(Variant::Light);
-        let html = render("https://x.test", "e", -1, &ember);
+        let html = render("https://x.test", "e", -1, &ember, None);
         // Ember's light ground and text, as the theme file gives them.
         assert!(
             html.contains("--ground:#f4ede4;--text:#24170ce6;"),
             "{html}"
         );
         // The built-in look keeps the pages' own palette: ground #1c1c1e, text at 0.92.
-        let html = render("https://x.test", "e", -1, &dark());
+        let html = render("https://x.test", "e", -1, &dark(), None);
         assert!(html.contains("--ground:#1c1c1e;"));
         assert!(html.contains("--text:#ffffffeb;"));
     }
@@ -562,6 +686,7 @@ mod tests {
             "bad \"thing\" & 'more'",
             -105,
             &dark(),
+            None,
         );
         assert!(!html.contains("<script>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
@@ -575,6 +700,7 @@ mod tests {
             "ERR_NAME_NOT_RESOLVED",
             -105,
             &dark(),
+            None,
         );
         assert!(html.contains("<h1>Cannot find shop.test:8443</h1>"));
         assert!(html.contains("mistyped"));
@@ -587,7 +713,7 @@ mod tests {
         ] {
             assert_ne!(explain(code), explain(-1), "code {code}");
         }
-        let html = render("https://x.test", "ERR_SOMETHING", -999, &dark());
+        let html = render("https://x.test", "ERR_SOMETHING", -999, &dark(), None);
         assert!(html.contains("<h1>x.test did not load</h1>"));
     }
 
@@ -600,15 +726,62 @@ mod tests {
 
     #[test]
     fn the_site_in_the_heading_is_escaped() {
-        let html = render("https://<b>x/", "e", -105, &dark());
+        let html = render("https://<b>x/", "e", -105, &dark(), None);
         assert!(html.contains("Cannot find &lt;b&gt;x"));
         assert!(!html.contains("<b>x"));
     }
 
     #[test]
+    fn a_mistyped_address_links_the_meant_site_keeping_its_path() {
+        let html = render(
+            "https://www.gogle.com/search?q=1",
+            "ERR_NAME_NOT_RESOLVED",
+            -105,
+            &dark(),
+            Some(("gogle.com", "google.com")),
+        );
+        assert!(html.contains(
+            "Did you mean <a href=\"https://www.google.com/search?q=1\">google.com</a>?"
+        ));
+        assert_eq!(
+            corrected("http://GOGLE.com", "gogle.com", "google.com"),
+            "http://google.com"
+        );
+        // Escaped like everything else, and only for addresses the page could retry.
+        let html = render(
+            "https://a.test",
+            "e",
+            -105,
+            &dark(),
+            Some(("a.test", "<b>")),
+        );
+        assert!(html.contains("&lt;b&gt;") && !html.contains("<b>"));
+        let html = render("chrome://x", "e", -105, &dark(), Some(("x", "y.test")));
+        assert!(!html.contains("Did you mean"));
+    }
+
+    #[test]
+    fn each_kind_of_failure_has_its_symbol_and_details_stay_folded() {
+        assert_eq!(symbol(-105), Symbol::NotFound);
+        assert_eq!(symbol(-106), Symbol::Offline);
+        assert_eq!(symbol(-118), Symbol::Slow);
+        assert_eq!(symbol(-999), Symbol::Broken);
+        let html = render("https://x.test", "ERR_X", -1, &dark(), None);
+        assert!(html.contains("<details><summary>Details</summary>"));
+        assert!(html.contains("img-src https://new-tab.invalid/cabin.jpg"));
+    }
+
+    #[test]
     fn includes_error_code() {
         assert!(
-            render("https://x.test", "ERR_NAME_NOT_RESOLVED", -105, &dark()).contains("(-105)")
+            render(
+                "https://x.test",
+                "ERR_NAME_NOT_RESOLVED",
+                -105,
+                &dark(),
+                None
+            )
+            .contains("(-105)")
         );
     }
 
@@ -627,9 +800,48 @@ mod tests {
         assert!(html.contains("default-src 'none'") && !html.contains("script-src"));
     }
 
+    /// The custom properties `html` uses (`var(--x)`) that it never declares
+    /// (`--x:`): each falls back to nothing, so a card loses its background or edge.
+    fn undeclared_properties(html: &str) -> Vec<String> {
+        let mut missing: Vec<String> = html
+            .split("var(--")
+            .skip(1)
+            .filter_map(|rest| rest.split([')', ',']).next())
+            .filter(|name| !html.contains(&format!("--{name}:")))
+            .map(str::to_string)
+            .collect();
+        missing.dedup();
+        missing
+    }
+
+    #[test]
+    fn the_browsers_pages_declare_every_property_they_use() {
+        for look in [dark(), variant(true)] {
+            let pages = [
+                ("error", render("https://x.test", "e", -105, &look, None)),
+                ("crash", crashed("https://x.test", &look)),
+                ("stopped", stopped("https://x.test", "h", "t", &look)),
+                (
+                    "new tab",
+                    new_tab(
+                        template("https://duckduckgo.com/?q=%s"),
+                        "DuckDuckGo",
+                        &[],
+                        &[],
+                        NewTabStats::default(),
+                        &look,
+                    ),
+                ),
+            ];
+            for (name, html) in pages {
+                assert_eq!(undeclared_properties(&html), Vec::<String>::new(), "{name}");
+            }
+        }
+    }
+
     #[test]
     fn page_forbids_scripts() {
-        let html = render("https://x.test", "e", -1, &dark());
+        let html = render("https://x.test", "e", -1, &dark(), None);
         assert!(html.contains("default-src 'none'"));
         assert!(!html.contains("script-src"));
     }
@@ -638,7 +850,7 @@ mod tests {
     fn retry_link_only_for_web_and_file_addresses() {
         for url in ["https://x.test/a", "http://x.test", "file:///tmp/a.html"] {
             assert!(
-                render(url, "e", -1, &dark()).contains("class=\"retry\""),
+                render(url, "e", -1, &dark(), None).contains("class=\"retry\""),
                 "{url}"
             );
         }
@@ -648,7 +860,7 @@ mod tests {
             "chrome://settings",
         ] {
             assert!(
-                !render(url, "e", -1, &dark()).contains("class=\"retry\""),
+                !render(url, "e", -1, &dark(), None).contains("class=\"retry\""),
                 "{url}"
             );
         }
@@ -702,7 +914,7 @@ mod tests {
 
     #[test]
     fn retry_link_escapes_the_address() {
-        let html = render("https://x.test/\"><script>", "e", -1, &dark());
+        let html = render("https://x.test/\"><script>", "e", -1, &dark(), None);
         assert!(html.contains("href=\"https://x.test/&quot;&gt;&lt;script&gt;\""));
         assert!(!html.contains("<script>"));
     }
@@ -1037,7 +1249,7 @@ mod tests {
             } else {
                 "color-scheme:dark"
             };
-            assert!(render("https://x.test", "e", -1, &variant(light)).contains(scheme));
+            assert!(render("https://x.test", "e", -1, &variant(light), None).contains(scheme));
             assert!(
                 new_tab(
                     template("https://duckduckgo.com/?q=%s"),

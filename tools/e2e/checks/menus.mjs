@@ -3,11 +3,12 @@
 //
 // Order: "settings items have menus" leaves the settings closed and the dark theme,
 // whatever failed. "pages get the browser's menus" closes every tab that shows
-// /two.html when it ends, not only the ones it opened. "the page's source" closes the
+// /two.html or /menu.html when it ends, not only the ones it opened, so it needs a tab
+// that shows neither, or closing the last tab ends the browser. "the page's source" closes the
 // tabs it opens, the private one included.
 
 import { origin } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
+import { sleep, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, drawnMenu, insideWindow, surfaceAway, clickRow, chooseItem } from "../lib/surface.mjs";
 
@@ -243,4 +244,32 @@ export const addressBarMenu = check("the address bar's menu copies the address a
   await rightClick(ui, await centerOf(ui, ".omnibox input"));
   await chooseItem(await openMenu("address_bar"), "Paste and go");
   await waitFor("back at the copied address", async () => (await uiState()).url === url);
+});
+
+export const copyImage = check("Copy image puts the page's image on the clipboard as a PNG", async () => {
+  // The fixture's origin is a loopback address, a secure context, which the copy needs
+  // (navigation/copied_image.rs). Under Xvfb the clipboard is the test display's own.
+  const url = `${origin}/image.html`;
+  const before = (await uiState()).active;
+  await command({ cmd: "open_tab", url });
+  const tab = await waitFor("image page shown", async () => { const st = await uiState(); return st.active !== before && st.url === url && st.active; });
+  const page = new Session((await waitFor("image page target", async () => (await targets()).find((x) => x.url === url))).webSocketDebuggerUrl);
+  try {
+    await waitFor("image loaded", () => page.eval("document.getElementById('i').complete && document.getElementById('i').naturalWidth === 3"));
+    await rightClick(page, await centerOf(page, "#i"));
+    await chooseItem(await openMenu("image"), "Copy image");
+    await surfaceAway();
+    await sleep(1500);
+    const failed = (await uiState()).notices.find((n) => n.text.startsWith("The image was not copied"));
+    if (failed) throw new Error(`the copy failed: ${failed.text}`);
+    await page.eval("document.getElementById('paste').focus(); true");
+    for (const type of ["keyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", { type, key: "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: 2, commands: type === "keyDown" ? ["paste"] : [] });
+    }
+    await waitFor("the image pasted at its size", async () => (await page.eval("document.title")) === "pasted: 3x2");
+  } finally {
+    page.close();
+  }
+  await command({ cmd: "close_tab", id: tab });
+  await waitFor("image page closed", async () => !(await uiState()).tabs.some((t) => t.id === tab));
 });

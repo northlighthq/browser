@@ -5,7 +5,7 @@
 import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
 import { send } from "../app/bridge";
 import { FindBar } from "./findbar";
-import { escapeRequest, findOpen, focusAddress, requestAddressFocus } from "../app/focus";
+import { escapeRequest, findOpen, focusAddress, requestAddressFocus, requestFind, setFindStep } from "../app/focus";
 import { emptySpaceClicks, runGesture } from "../app/gestures";
 import { moveHighlight } from "../app/highlight";
 import { SearchIcon } from "../components/icons";
@@ -13,12 +13,15 @@ import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
 import { DownloadsSheet } from "../sheets/downloads";
-import { createSheet } from "../sheets/sheet";
+import { HistorySheet } from "../sheets/history";
+import { TabSearchSheet } from "../sheets/tabsearch";
+import { createSheet, SHEET_CLOSE_MS, SIDEBAR_MOTION_MS } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { NoticeHost, noticeWaiting } from "../notices/host";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
 import { placed, status, ui } from "../app/store";
 import { NewTabRow } from "./tablist/newtab";
+import { TabsDivider } from "./tablist/divider";
 import { PinnedGrid } from "./tablist/pinned";
 import { TabRows } from "./tablist/rows";
 import { acceptsRows, dropInList, rowsMoving, setSlot, shownTabs, slotFromY, viewedWorkspace } from "./tablist/state";
@@ -122,20 +125,81 @@ export function Sidebar() {
   const spaces = createSheet();
   let spacesPanel: HTMLElement | undefined;
   let spacesButton: HTMLButtonElement | undefined;
+  const history = createSheet();
+  let historyPanel: HTMLElement | undefined;
+  const tabSearch = createSheet();
+  let tabSearchPanel: HTMLElement | undefined;
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
+    history.hide();
+    tabSearch.hide();
   };
-  const showSpaces = () => {
-    if (ui.compact) setCompact(false);
-    downloads.hide();
-    spaces.show();
+  // A sheet needs the wide sidebar. From the compact one, the sidebar widens first and
+  // the sheet rises once it has its width; when the last sheet has gone down, the
+  // sidebar narrows again, unless the user changed it meanwhile.
+  let widenedForSheet = false;
+  let pendingSheet: (() => void) | undefined;
+  createEffect(on(() => ui.compact, (compact) => compact && (widenedForSheet = false), { defer: true }));
+  const showWide = (show: () => void) => {
+    if (!ui.compact) {
+      pendingSheet = undefined;
+      show();
+      return;
+    }
+    const waiting = pendingSheet !== undefined;
+    pendingSheet = show;
+    if (waiting) return;
+    widenedForSheet = true;
+    setCompact(false);
+    setTimeout(() => {
+      const next = pendingSheet;
+      pendingSheet = undefined;
+      next?.();
+    }, SIDEBAR_MOTION_MS);
   };
-  const showDownloads = () => {
-    if (ui.compact) setCompact(false);
-    spaces.hide();
-    downloads.show();
-  };
+  createEffect(
+    on(
+      () => downloads.open() || spaces.open() || history.open() || tabSearch.open(),
+      (anyOpen) => {
+        if (anyOpen || !widenedForSheet) return;
+        setTimeout(() => {
+          if (!widenedForSheet || downloads.open() || spaces.open() || history.open() || tabSearch.open() || pendingSheet) return;
+          widenedForSheet = false;
+          setCompact(true);
+        }, SHEET_CLOSE_MS);
+      },
+      { defer: true },
+    ),
+  );
+  const showSpaces = () =>
+    showWide(() => {
+      downloads.hide();
+      history.hide();
+      tabSearch.hide();
+      spaces.show();
+    });
+  const showDownloads = () =>
+    showWide(() => {
+      spaces.hide();
+      history.hide();
+      tabSearch.hide();
+      downloads.show();
+    });
+  const showHistory = () =>
+    showWide(() => {
+      spaces.hide();
+      downloads.hide();
+      tabSearch.hide();
+      history.show();
+    });
+  const showTabSearch = () =>
+    showWide(() => {
+      spaces.hide();
+      downloads.hide();
+      history.hide();
+      tabSearch.show();
+    });
   // A download the browser warns about opens the sheet, once for each download.
   const warned = new Set<number>();
   createEffect(() => {
@@ -145,6 +209,13 @@ export function Sidebar() {
   });
   // Menu entries that need the workspaces sheet open; it renders before the next task.
   onPerform("workspace.manage", showSpaces);
+  onPerform("history.show", showHistory);
+  onPerform("tabs.search", showTabSearch);
+  onPerform("downloads.show", showDownloads);
+  // F3 and Ctrl+G step through the matches, or open the find bar when it is closed.
+  const stepFind = (forward: boolean) => (findOpen() ? setFindStep({ forward }) : requestFind());
+  onPerform("find.next", () => stepFind(true));
+  onPerform("find.previous", () => stepFind(false));
   onPerform("widgets.arrange", () => setLayoutMode(true));
   onPerform("workspace.rename", (target) => {
     showSpaces();
@@ -161,6 +232,8 @@ export function Sidebar() {
   const onPointerDown = (e: PointerEvent) => {
     const target = e.target as Element;
     if (!(downloads.held() || panel?.contains(target) || downloadsButton?.contains(target))) downloads.hide();
+    if (!(history.held() || historyPanel?.contains(target) || target.closest(".menu"))) history.hide();
+    if (!(tabSearch.held() || tabSearchPanel?.contains(target) || target.closest(".menu"))) tabSearch.hide();
     // A choice in a menu can open the workspaces sheet: the click that made it does
     // not count as a click outside.
     if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
@@ -175,6 +248,8 @@ export function Sidebar() {
     if (menuOpen()) return;
     if (!downloads.held()) downloads.hide();
     if (!spaces.held()) spaces.hide();
+    if (!history.held()) history.hide();
+    if (!tabSearch.held()) tabSearch.hide();
   };
   window.addEventListener("blur", onBlur);
   onCleanup(() => {
@@ -198,6 +273,7 @@ export function Sidebar() {
       <PluginSlot placement="sidebar.top" />
       <PluginSlot placement="sidebar.compact" />
       <PinnedGrid />
+      <TabsDivider />
       <div
         class="list"
         classList={{ moving: rowsMoving() }}
@@ -232,6 +308,8 @@ export function Sidebar() {
         />
       </div>
       <DownloadsSheet sheet={downloads} ref={(el) => (panel = el)} />
+      <HistorySheet sheet={history} ref={(el) => (historyPanel = el)} />
+      <TabSearchSheet sheet={tabSearch} ref={(el) => (tabSearchPanel = el)} />
       <WorkspacesSheet sheet={spaces} ref={(el) => (spacesPanel = el)} />
       <NoticeHost />
       <Show when={ui.split !== null}>

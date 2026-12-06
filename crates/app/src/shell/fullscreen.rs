@@ -32,7 +32,7 @@ pub(super) struct PageFullscreen {
 }
 
 /// What the window says at start when this libcef lets pages lock the keyboard.
-const KEYBOARD_LOCK_NOTICE: &str = "This libcef lets pages lock the keyboard: a page in fullscreen can keep the browser's shortcuts and Ctrl+Shift+L. Escape still leaves fullscreen.";
+const KEYBOARD_LOCK_NOTICE: &str = "Pages in fullscreen can lock the keyboard and keep the browser's shortcuts and Ctrl+Shift+L: this build's engine (libcef) lacks the patch that refuses it. Escape still leaves fullscreen.";
 
 /// Says once per start, on standard error and in the window, when this libcef lets
 /// pages lock the keyboard: without the keyboard lock patch (ADR 0052), a page that was

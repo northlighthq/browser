@@ -549,7 +549,7 @@ export const pageFullscreen = check("a page in fullscreen has the whole window u
 // one it saw); the patched libcef shows none.
 export const keyboardLockSaid = check("a stock libcef says in the window that pages in fullscreen can keep the browser's shortcuts", async () => {
   if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
-    if (!keyboardLockNotice?.includes("a page in fullscreen can keep the browser's shortcuts and Ctrl+Shift+L")) {
+    if (!keyboardLockNotice?.includes("Pages in fullscreen can lock the keyboard and keep the browser's shortcuts and Ctrl+Shift+L")) {
       throw new Error(`the notice at start: ${keyboardLockNotice}`);
     }
   } else if ((await uiState()).notices.some((n) => n.text.includes("lock the keyboard"))) {
@@ -563,6 +563,28 @@ export const keyboardLockSaid = check("a stock libcef says in the window that pa
 // keyboard lock by) reach the browser, and the page never sees them. With a stock
 // libcef such a page receives both and the check is skipped. Opens its own tab and the
 // one Ctrl+T opens, and closes both.
+export const windowFullscreen = check("F11 makes the window fill the screen with the sidebar still shown, and F11 again gives its size back", async () => {
+  // Only a window manager makes a window fullscreen on X11, and the isolated display
+  // has none unless one was started on it (_NET_SUPPORTING_WM_CHECK on the root window).
+  if (display) {
+    if (!findProgram("xprop")) throw new Skipped("needs xprop to tell whether the isolated display has a window manager");
+    const root = execFileSync("xprop", ["-root", "_NET_SUPPORTING_WM_CHECK"], { env: { ...process.env, ...display.env }, encoding: "utf8" });
+    if (!root.includes("window id")) throw new Skipped("the isolated display has no window manager, which X11 needs to make a window fullscreen");
+  }
+  // The window's size as the UI page sees it, and the screen's.
+  const size = () => ui.eval("JSON.stringify([outerWidth, outerHeight, screen.width, screen.height])").then(JSON.parse);
+  const [w, h, sw, sh] = await size();
+  if (w === sw && h === sh) throw new Error(`the window already fills the screen (${w}x${h})`);
+  await command({ cmd: "run_action", action: "toggle_fullscreen" });
+  try {
+    await waitFor("the window fills the screen", async () => { const [x, y] = await size(); return x === sw && y === sh; });
+    if ((await ui.eval("document.visibilityState")) !== "visible") throw new Error("the sidebar was hidden");
+  } finally {
+    await command({ cmd: "run_action", action: "toggle_fullscreen" });
+  }
+  await waitFor(`the window back to ${w}x${h}`, async () => { const [x, y] = await size(); return x === w && y === h; });
+});
+
 export const keyboardLockRefused = check("a page that went fullscreen and asked for the keyboard lock keeps neither Ctrl+Shift+L nor Ctrl+T from the browser", async () => {
   if (stderr.includes(STOCK_KEYBOARD_LOCK)) {
     throw needsPatch("needs the libcef keyboard lock patch (patches/cef/keyboard-lock.patch, docs/adr/0052-libcef-refuses-keyboard-lock.md); a stock libcef lets such a page keep the browser's shortcuts");

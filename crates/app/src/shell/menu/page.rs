@@ -78,6 +78,14 @@ pub(in crate::shell) fn open_page_menu(
             "image.has_address",
             image && !source.is_empty() && !source.starts_with("data:"),
         )
+        .set(
+            "image.copyable",
+            image
+                && (is_web(&source)
+                    || source
+                        .get(..11)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("data:image/"))),
+        )
         .set("media", media)
         .set("media.web", media && is_web(&source))
         .set(

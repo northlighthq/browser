@@ -21,11 +21,17 @@ pub(in crate::shell) struct DownloadEntry {
     #[cfg_attr(test, ts(type = "number"))]
     total: i64,
     pub(in crate::shell) state: DownloadState,
+    /// A running download the user paused.
+    pub(in crate::shell) paused: bool,
+    /// A running download that stopped on its own (the connection or the disk failed);
+    /// it can be resumed like a paused one.
+    pub(in crate::shell) interrupted: bool,
     /// Why the file looks like a program in disguise (see `disguise`); the file is
     /// saved all the same and never opened.
     pub(in crate::shell) warning: Option<String>,
+    /// Kept while the download runs: how it is canceled, paused and resumed.
     #[serde(skip)]
-    pub(in crate::shell) cancel: Option<DownloadItemCallback>,
+    pub(in crate::shell) control: Option<DownloadItemCallback>,
     /// Where the file is on disk, as CEF reports it.
     #[serde(skip)]
     pub(in crate::shell) path: std::path::PathBuf,
@@ -143,6 +149,14 @@ enum FileJob {
         name: String,
         source: std::path::PathBuf,
     },
+    /// Write saved page `id`'s snapshot `text` to `dir`, or else the default folder, as
+    /// `name` or a free name like it; [`PageSavedTask`] gets the path or the error.
+    SavePage {
+        id: u32,
+        dir: Option<std::path::PathBuf>,
+        name: String,
+        text: String,
+    },
 }
 
 /// The downloads thread's queue, started by the first job.
@@ -208,6 +222,19 @@ fn run_file_job(job: FileJob) {
             let mut task = PrintSavedTask::new(id, saved);
             post_task(ThreadId::UI, Some(&mut task))
         }
+        FileJob::SavePage {
+            id,
+            dir,
+            name,
+            text,
+        } => {
+            let saved = dir
+                .map_or_else(download_directory, Ok)
+                .and_then(|dir| write_new_file(&dir, &name, &text))
+                .map(|path| (path, text.len() as u64));
+            let mut task = PageSavedTask::new(id, saved);
+            post_task(ThreadId::UI, Some(&mut task))
+        }
     };
     if posted != 1 {
         eprintln!("error: cannot post the downloads thread's answer to the UI thread");
@@ -256,9 +283,74 @@ fn copy_to_new_file(
     Ok((path, size))
 }
 
-/// Download ids of saved print jobs start here, far above the ids CEF gives downloads
-/// (counted from 1 in each run), so that both share the downloads list.
+/// Download ids of saved print jobs and pages start here, far above the ids CEF gives
+/// downloads (counted from 1 in each run), so that all share the downloads list.
 const FIRST_PRINT_ID: u32 = 1 << 31;
+
+/// The download id of the next print job or page the browser saves itself.
+fn next_saved_id(s: &mut Shell) -> u32 {
+    s.next_print = s.next_print.wrapping_add(1) % FIRST_PRINT_ID;
+    FIRST_PRINT_ID + s.next_print
+}
+
+/// Saves the snapshot `text` of a page as `name` in the download folder, where it
+/// shows as a finished download; the file is written on the downloads thread. A
+/// failure is said in a notice.
+pub(in crate::shell) fn save_page_file(name: String, text: String) {
+    let (id, dir) = with_shell(|s| (next_saved_id(s), s.download_dir.clone()));
+    if let Err(e) = queue_file_job(FileJob::SavePage {
+        id,
+        dir,
+        name,
+        text,
+    }) {
+        page_not_saved(&e);
+    }
+}
+
+/// Says that a page was not saved, and why.
+pub(in crate::shell) fn page_not_saved(why: &str) {
+    eprintln!("error: cannot save the page: {why}");
+    with_shell(|s| {
+        s.notices.push(
+            Level::Error,
+            Topic::Downloads,
+            format!("The page was not saved: {why}."),
+        )
+    });
+    push_state();
+}
+
+/// Lists a file the browser saved itself (`id`, at `path`, `size` bytes) as a finished
+/// download, and reports it as one.
+fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let size = i64::try_from(size).unwrap_or(i64::MAX);
+    let entry = DownloadEntry {
+        id,
+        name: name.clone(),
+        received: size,
+        total: size,
+        state: DownloadState::Done,
+        paused: false,
+        interrupted: false,
+        warning: None,
+        control: None,
+        path: path.to_path_buf(),
+    };
+    with_shell(|s| s.downloads.push(entry));
+    push_state();
+    emit(EventKind::DownloadStarted, || Event::DownloadStarted {
+        download: id,
+        name: Text::truncated(&name),
+    });
+    emit(EventKind::DownloadCompleted, || Event::DownloadCompleted {
+        download: id,
+    });
+}
 
 /// Saves a print job, rendered by CEF into the PDF at `source`, as `name` in the
 /// download folder, where it shows as a finished download. The copy runs on the
@@ -270,8 +362,7 @@ pub(in crate::shell) fn save_print_job(
     callback: PrintJobCallback,
 ) {
     let (id, dir) = with_shell(|s| {
-        s.next_print = s.next_print.wrapping_add(1) % FIRST_PRINT_ID;
-        let id = FIRST_PRINT_ID + s.next_print;
+        let id = next_saved_id(s);
         s.print_jobs.insert(id, callback.clone());
         (id, s.download_dir.clone())
     });
@@ -373,6 +464,22 @@ wrap_task! {
 }
 
 wrap_task! {
+    struct PageSavedTask {
+        id: u32,
+        saved: Result<(std::path::PathBuf, u64), String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            match &self.saved {
+                Ok((path, size)) => list_saved_file(self.id, path, *size),
+                Err(e) => page_not_saved(e),
+            }
+        }
+    }
+}
+
+wrap_task! {
     struct PrintSavedTask {
         id: u32,
         saved: Result<(std::path::PathBuf, u64), String>,
@@ -382,28 +489,7 @@ wrap_task! {
         fn execute(&self) {
             let callback = with_shell(|s| s.print_jobs.remove(&self.id));
             match &self.saved {
-                Ok((path, size)) => {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let size = i64::try_from(*size).unwrap_or(i64::MAX);
-                    let entry = DownloadEntry {
-                        id: self.id,
-                        name: name.clone(),
-                        received: size,
-                        total: size,
-                        state: DownloadState::Done,
-                        warning: None,
-                        cancel: None,
-                        path: path.clone(),
-                    };
-                    with_shell(|s| s.downloads.push(entry));
-                    push_state();
-                    let id = self.id;
-                    emit(EventKind::DownloadStarted, || Event::DownloadStarted { download: id, name: Text::truncated(&name) });
-                    emit(EventKind::DownloadCompleted, || Event::DownloadCompleted { download: id });
-                }
+                Ok((path, size)) => list_saved_file(self.id, path, *size),
                 Err(e) => print_not_saved(e),
             }
             // CEF deletes its file once the job is done.
@@ -547,9 +633,10 @@ wrap_download_handler! {
                 received: item.received_bytes(),
                 total: item.total_bytes(),
                 state,
+                paused: state == DownloadState::Running && item.is_paused() == 1,
+                interrupted: state == DownloadState::Running && item.is_interrupted() == 1,
                 warning: None,
-                // Kept only while running: it is how the download is canceled.
-                cancel: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
+                control: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
                 path: full,
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);

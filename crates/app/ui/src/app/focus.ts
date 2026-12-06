@@ -17,6 +17,9 @@ export const [escapeRequest, setEscapeRequest] = createSignal(0);
 /** Asks the address bar to take the focus. */
 export const requestAddressFocus = () => setFocusAddress((n) => n + 1);
 
+/** Bumped for F3 and Ctrl+G (`forward`) and with Shift (not), while the find bar is open. */
+export const [findStep, setFindStep] = createSignal<{ forward: boolean } | null>(null);
+
 /** Shows the find bar and asks it to take the focus. */
 export function requestFind() {
   setFindOpen(true);

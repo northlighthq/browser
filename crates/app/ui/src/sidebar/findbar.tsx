@@ -1,8 +1,8 @@
 // The find bar in the sidebar: searches the active page as the user types.
 
-import { createEffect } from "solid-js";
+import { createEffect, on } from "solid-js";
 import { send } from "../app/bridge";
-import { focusFind, setFindOpen } from "../app/focus";
+import { findStep, focusFind, setFindOpen } from "../app/focus";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon } from "../components/icons";
 import { ui } from "../app/store";
 
@@ -13,6 +13,8 @@ export function FindBar() {
     send({ cmd: "stop_find" });
   };
   const find = (forward: boolean, next: boolean) => send({ cmd: "find", text: input.value, forward, next });
+
+  createEffect(on(findStep, (step) => step && input.value && find(step.forward, true), { defer: true }));
 
   createEffect(() => {
     if (focusFind() === 0) return;

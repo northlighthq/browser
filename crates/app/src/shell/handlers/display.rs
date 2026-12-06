@@ -73,7 +73,7 @@ wrap_display_handler! {
                     }
                     // Private pages never reach the address bar's suggestions.
                     if recorded {
-                        with_shell(|s| history::record(&mut s.history, &committed, ""));
+                        with_shell(|s| history::record(&mut s.history, &committed, "", unix_seconds()));
                     }
                     if let Some(tab) = tab {
                         let private = is_private_tab(tab);
@@ -171,4 +171,12 @@ wrap_download_image_callback! {
             }
         }
     }
+}
+
+/// Now, in seconds since the Unix epoch, for the time of a visit; 0 for a clock set
+/// before 1970, which only sorts that visit oddly in the history sheet.
+fn unix_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }

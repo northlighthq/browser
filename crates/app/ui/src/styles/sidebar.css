@@ -219,6 +219,51 @@ body.compact .chip {
   display: none;
 }
 
+/* The line between the pinned tabs and the others, and its "Clear" (tablist/divider.tsx). */
+.tabs-divider {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  padding: 0 4px 0 10px;
+}
+
+.tabs-divider-line {
+  flex: 1;
+  height: 1px;
+  background: var(--hairline);
+}
+
+.tabs-clear {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: calc(11px * var(--ui-scale));
+  cursor: pointer;
+  transition:
+    color var(--fast) ease,
+    background-color var(--fast) ease;
+}
+
+.tabs-clear:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+.tabs-clear:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: -1px;
+}
+
+/* Icons only: the line stays, its word has no room. */
+body.compact .tabs-clear {
+  display: none;
+}
+
 /* The compact sidebar peeking over the pages: a hairline on the side facing them, so
    the page under it does not run into the sidebar's own ground. */
 body.peek {

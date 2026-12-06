@@ -16,6 +16,7 @@ import type { UiPluginNotice } from "../bindings/UiPluginNotice";
 import type { UiPrompt } from "../bindings/UiPrompt";
 import type { UiRestoreOffer } from "../bindings/UiRestoreOffer";
 import type { UiSessionOffer } from "../bindings/UiSessionOffer";
+import type { UiClearNotice } from "../bindings/UiClearNotice";
 import type { UiUpdateNotice } from "../bindings/UiUpdateNotice";
 import type { UiUpdateStale } from "../bindings/UiUpdateStale";
 import type { UiWarning } from "../bindings/UiWarning";
@@ -35,6 +36,7 @@ import {
   MapPinIcon,
   MicrophoneIcon,
   MonitorIcon,
+  OpenIcon,
   PrinterIcon,
   PuzzleIcon,
   ReloadIcon,
@@ -79,6 +81,8 @@ const DIALOGS: Record<Exclude<PromptKind, "permission">, { sub: string; icon: ()
   leave: { sub: "Leave this page? What you changed may not be saved.", icon: () => <WarningIcon size={16} /> },
   popup: { sub: "Pop-up blocked", icon: () => <AppWindowIcon size={16} /> },
   print: { sub: "Print", icon: () => <PrinterIcon /> },
+  external: { sub: "Link to another program", icon: () => <OpenIcon /> },
+  external_refused: { sub: "Link to another program refused", icon: () => <WarningIcon size={16} /> },
 };
 
 /** What each kind of warning is about, as its title. */
@@ -119,6 +123,10 @@ function promptLabels(kind: PromptKind): { accept: string; decline: string | nul
       return { accept: "OK", decline: null };
     case "print":
       return { accept: "Save as PDF", decline: "Cancel" };
+    case "external":
+      return { accept: "Open", decline: "Cancel" };
+    case "external_refused":
+      return { accept: "OK", decline: null };
     default:
       return { accept: "OK", decline: "Cancel" };
   }
@@ -479,5 +487,23 @@ export function UpdateStaleNotice(props: { stale: UiUpdateStale; more?: number |
         <NoticeActions more={props.more} />
       </Show>
     </NoticeCard>
+  );
+}
+
+/** "Clear" closed this window's unpinned tabs, with an Undo that reopens them while it shows. */
+export function ClearToast(props: { notice: UiClearNotice }) {
+  const text = () => (props.notice.count === 1 ? "Closed 1 tab" : `Closed ${props.notice.count} tabs`);
+  return (
+    <div class="notice-toast clear-notice" role="status" title={text()}>
+      <span class="notice-toast-text">{text()}</span>
+      <Show when={props.notice.undoable}>
+        <button class="button small" title={`Undo: ${text()}`} aria-label={`Undo: ${text()}`} onClick={() => send({ cmd: "undo_clear", notice: props.notice.id })}>
+          <span class="notice-toast-label">Undo</span>
+          <span class="notice-toast-icon">
+            <RestoreIcon size={14} />
+          </span>
+        </button>
+      </Show>
+    </div>
   );
 }

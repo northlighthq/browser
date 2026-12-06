@@ -71,11 +71,46 @@ pub enum Action {
     LockEverything,
     /// Prints the active tab's page: saves it as a PDF in the download folder.
     Print,
+    /// Opens the history sheet in the sidebar.
+    ShowHistory,
+    /// Opens the downloads sheet in the sidebar.
+    ShowDownloads,
+    #[serde(rename = "select_tab_1")]
+    SelectTab1,
+    #[serde(rename = "select_tab_2")]
+    SelectTab2,
+    #[serde(rename = "select_tab_3")]
+    SelectTab3,
+    #[serde(rename = "select_tab_4")]
+    SelectTab4,
+    #[serde(rename = "select_tab_5")]
+    SelectTab5,
+    #[serde(rename = "select_tab_6")]
+    SelectTab6,
+    #[serde(rename = "select_tab_7")]
+    SelectTab7,
+    #[serde(rename = "select_tab_8")]
+    SelectTab8,
+    /// Shows the last tab of the workspace on screen.
+    SelectLastTab,
+    /// Shows the next match of the find bar's text, opening the find bar if it is closed.
+    FindNext,
+    /// Shows the previous match of the find bar's text, opening it if it is closed.
+    FindPrevious,
+    /// Saves the shown page in the download folder (see `saved_page`).
+    SavePage,
+    /// Bookmarks the shown page, or removes its bookmark.
+    ToggleBookmark,
+    /// Makes the window fill the screen, or gives it back its size; the browser's
+    /// interface stays. A page that has the window gives it back instead.
+    ToggleFullscreen,
+    /// Shows the tab search sheet: every tab of the window, in every workspace.
+    SearchTabs,
 }
 
 impl Action {
     /// Every action, in the order the settings list them.
-    pub const ALL: [Action; 37] = [
+    pub const ALL: [Action; 54] = [
         Action::NewTab,
         Action::NewPrivateTab,
         Action::CloseTab,
@@ -113,14 +148,35 @@ impl Action {
         Action::Print,
         Action::NewWindow,
         Action::Quit,
+        Action::ShowHistory,
+        Action::ShowDownloads,
+        Action::SelectTab1,
+        Action::SelectTab2,
+        Action::SelectTab3,
+        Action::SelectTab4,
+        Action::SelectTab5,
+        Action::SelectTab6,
+        Action::SelectTab7,
+        Action::SelectTab8,
+        Action::SelectLastTab,
+        Action::FindNext,
+        Action::FindPrevious,
+        Action::SavePage,
+        Action::ToggleBookmark,
+        Action::ToggleFullscreen,
+        Action::SearchTabs,
     ];
 
     /// The command that performs this action, when one command does it alone.
     /// `None` for actions that depend on state (`ToggleCompact`), on data only a
-    /// gesture can supply (`OpenTabFromClipboard`) or on the UI page (`NewContainerTab`
-    /// shows a picker beside the new tab row); the browser performs those itself.
+    /// gesture can supply (`OpenTabFromClipboard`), on the UI page (`NewContainerTab`
+    /// shows a picker beside the new tab row; `ShowHistory`, `ShowDownloads` and
+    /// `SearchTabs` a sheet; `FindNext` and `FindPrevious` the find bar's text), on the
+    /// shown tab (`SavePage`, `ToggleBookmark`) or on the window (`ToggleFullscreen`);
+    /// the browser performs those itself.
     pub fn command(self) -> Option<Command> {
         let workspace = |index| Some(Command::SwitchWorkspaceAt { index });
+        let tab = |index| Some(Command::ActivateTabAt { index });
         match self {
             Action::NewTab => Some(Command::NewTab),
             Action::NewWindow => Some(Command::NewWindow),
@@ -152,13 +208,32 @@ impl Action {
             Action::SwitchWorkspace7 => workspace(6),
             Action::SwitchWorkspace8 => workspace(7),
             Action::SwitchWorkspace9 => workspace(8),
+            Action::SelectTab1 => tab(Some(0)),
+            Action::SelectTab2 => tab(Some(1)),
+            Action::SelectTab3 => tab(Some(2)),
+            Action::SelectTab4 => tab(Some(3)),
+            Action::SelectTab5 => tab(Some(4)),
+            Action::SelectTab6 => tab(Some(5)),
+            Action::SelectTab7 => tab(Some(6)),
+            Action::SelectTab8 => tab(Some(7)),
+            Action::SelectLastTab => tab(None),
             Action::CloseSplit => Some(Command::CloseSplit),
             Action::OpenSettings => Some(Command::SetSettingsOpen { open: true }),
             Action::ToggleDevTools => Some(Command::ToggleDevTools),
             Action::LockEverything => Some(Command::Passwords {
                 action: crate::ui::commands::PasswordsAction::Lock,
             }),
-            Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab => None,
+            Action::ToggleCompact
+            | Action::OpenTabFromClipboard
+            | Action::NewContainerTab
+            | Action::ShowHistory
+            | Action::ShowDownloads
+            | Action::SearchTabs
+            | Action::FindNext
+            | Action::FindPrevious
+            | Action::SavePage
+            | Action::ToggleBookmark
+            | Action::ToggleFullscreen => None,
         }
     }
 
@@ -203,11 +278,21 @@ mod tests {
     }
 
     #[test]
-    fn only_state_gesture_or_ui_dependent_actions_lack_a_command() {
+    fn only_state_gesture_ui_or_tab_dependent_actions_lack_a_command() {
         for action in Action::ALL {
             let expected = !matches!(
                 action,
-                Action::ToggleCompact | Action::OpenTabFromClipboard | Action::NewContainerTab
+                Action::ToggleCompact
+                    | Action::OpenTabFromClipboard
+                    | Action::NewContainerTab
+                    | Action::ShowHistory
+                    | Action::ShowDownloads
+                    | Action::SearchTabs
+                    | Action::FindNext
+                    | Action::FindPrevious
+                    | Action::SavePage
+                    | Action::ToggleBookmark
+                    | Action::ToggleFullscreen
             );
             assert_eq!(action.command().is_some(), expected, "{action:?}");
         }
@@ -219,6 +304,21 @@ mod tests {
         for (index, action) in switches.iter().enumerate() {
             assert_eq!(action.command(), Some(Command::SwitchWorkspaceAt { index }));
         }
+    }
+
+    #[test]
+    fn tab_actions_pick_their_position_and_the_last() {
+        let picks = &Action::ALL[39..48];
+        for (index, action) in picks[..8].iter().enumerate() {
+            assert_eq!(
+                action.command(),
+                Some(Command::ActivateTabAt { index: Some(index) })
+            );
+        }
+        assert_eq!(
+            picks[8].command(),
+            Some(Command::ActivateTabAt { index: None })
+        );
     }
 
     #[test]
