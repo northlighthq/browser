@@ -1,0 +1,3 @@
+[{"url": "https://rust-lang.org", "title": [{"value": "Rust", "is_bold": true}, {"value": " Programming ", "is_bold": false}, {"value": "Language", "is_bold": true}], "extract": [{"value": "A language empowering everyone.", "is_bold": false}], "source": "mwmbl"},
+ {"url": "javascript:alert(document.domain)", "title": [{"value": "Hostile", "is_bold": false}], "extract": [], "source": "mwmbl"},
+ {"url": "https://doc.rust-lang.org/book/", "title": [], "extract": [], "source": "mwmbl"}]

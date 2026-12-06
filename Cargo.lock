@@ -1322,6 +1322,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "metasearch"
+version = "0.0.1"
+dependencies = [
+ "idna",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
