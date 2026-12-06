@@ -15,7 +15,9 @@
 //! it dropped without notice.
 
 use crate::netrules::{self, Allowance, RuleSet};
+use crate::styles;
 use package::manifest::{Capability, Manifest, Site, Sites};
+use package::pattern::MatchPattern;
 use std::sync::Arc;
 
 /// Largest filter list, in bytes (the package's file limit is larger).
@@ -120,11 +122,33 @@ pub struct RuleFile {
     pub rules: Arc<RuleSet>,
 }
 
-/// What a plugin offers for blocking, and the sites its rules apply on.
+/// What a content script entry with style sheets adds to the pages it applies to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StyleSheet {
+    pub matches: Vec<MatchPattern>,
+    pub exclude_matches: Vec<MatchPattern>,
+    /// Whether frames inside the page get it too, not only the top document.
+    pub all_frames: bool,
+    /// The rules of its `.css` files, in order, each on one line (`styles`).
+    pub rules: Arc<[String]>,
+}
+
+impl StyleSheet {
+    /// Whether it applies to a document at `url`, the top document when `main`.
+    pub fn applies_to(&self, url: &str, main: bool) -> bool {
+        (main || self.all_frames)
+            && self.matches.iter().any(|p| p.matches(url))
+            && !self.exclude_matches.iter().any(|p| p.matches(url))
+    }
+}
+
+/// What a plugin's package declares for pages, checked: filter lists, request rule
+/// files with the sites they apply on, and content scripts' style sheets.
 #[derive(Debug, Clone, Default)]
 pub struct Blocking {
     pub lists: Vec<FilterList>,
     pub rules: Vec<RuleFile>,
+    pub styles: Vec<StyleSheet>,
     /// Where its rules apply (`scopes["page.rules"]`): `None` on every site; otherwise
     /// hosts, `true` for every host under the one named (`*.`).
     pub rules_sites: Option<Vec<(String, bool)>>,
@@ -134,7 +158,7 @@ pub struct Blocking {
 
 impl Blocking {
     pub fn is_empty(&self) -> bool {
-        self.lists.is_empty() && self.rules.is_empty()
+        self.lists.is_empty() && self.rules.is_empty() && self.styles.is_empty()
     }
 }
 
@@ -203,6 +227,24 @@ pub fn blocking_of(
             title: file.title.clone(),
             enabled: file.enabled,
             rules: Arc::new(rules),
+        });
+    }
+    for script in &manifest.contributes.content_scripts {
+        if script.css.is_empty() {
+            continue;
+        }
+        let mut rules = Vec::new();
+        for file in &script.css {
+            let path = file.as_str();
+            let fail = |e: String| (path.to_string(), e);
+            let bytes = read_file(path, styles::MAX_SHEET_BYTES).map_err(fail)?;
+            rules.extend(styles::check_sheet(&bytes).map_err(fail)?);
+        }
+        blocking.styles.push(StyleSheet {
+            matches: script.matches.clone(),
+            exclude_matches: script.exclude_matches.clone(),
+            all_frames: script.all_frames,
+            rules: rules.into(),
         });
     }
     Ok(blocking)

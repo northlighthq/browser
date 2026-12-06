@@ -229,6 +229,10 @@ pub fn text(capability: Capability) -> &'static str {
             "Block, upgrade or redirect requests and change some request headers by fixed \
              rules on the sites listed; never sees your traffic"
         }
+        Capability::PageStyles => {
+            "Change how the pages listed look and hide parts of them; reads nothing and runs \
+             no code"
+        }
         Capability::TabsOrigins => "See which sites your tabs show",
         Capability::TabsUrls => "See the full addresses and titles of your tabs",
         Capability::HistoryRead => "See the pages you visited in this session",
@@ -270,6 +274,7 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
         | Capability::OmniboxKeyword
         | Capability::ShieldLists
         | Capability::PageRules
+        | Capability::PageStyles
         | Capability::PageRedirect
         | Capability::UiHtml
         | Capability::CredentialsFill => None,
@@ -353,6 +358,23 @@ pub fn trust_sentence(plugin: &str, piece: Piece) -> String {
         .to_string()
 }
 
+/// The pages content scripts apply to, for a card line: "all sites" when a pattern
+/// reaches every site, otherwise each pattern once, as written.
+fn patterns_text<'a>(
+    scripts: impl Iterator<Item = &'a package::manifest::ContentScript>,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for pattern in scripts.flat_map(|c| &c.matches) {
+        if pattern.is_all_sites() {
+            return vec!["all sites".to_string()];
+        }
+        if !out.iter().any(|p| p == pattern.as_str()) {
+            out.push(pattern.as_str().to_string());
+        }
+    }
+    out
+}
+
 fn site_text(site: &Site) -> String {
     match site {
         Site::Host(host) => host.clone(),
@@ -430,6 +452,13 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                         .iter()
                         .map(|list| list.title.clone())
                         .collect(),
+                    (Capability::PageStyles, None) => patterns_text(
+                        manifest
+                            .contributes
+                            .content_scripts
+                            .iter()
+                            .filter(|c| !c.css.is_empty()),
+                    ),
                     _ => Vec::new(),
                 };
                 (

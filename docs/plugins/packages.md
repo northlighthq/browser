@@ -62,6 +62,7 @@ file. Signature domain strings are product-independent and never change with a r
 | `replaces` | list of piece names from the catalog of ADR 0032, each once | Pieces of the interface the plugin draws instead of the browser; each is replaced only once the user accepted it |
 | `contributes` | see the linked documents | Every referenced file must exist in the package |
 | `contributes.filter_lists` | list of `{id, title, file}`, at most 8, each a `.txt` filter list | Needs `shield.lists` and logic; each list is off until the user turns it on; checked line by line (`plugins::blocking`, ADR 0035) |
+| `contributes.content_scripts` | list of `{matches, exclude_matches?, css?, js?, run_at?, world?, all_frames?}`, at most 16, as Chrome's `content_scripts` | `matches`: 1 to 64 match patterns (`http`, `https` or `*` schemes; host `*`, a DNS name or `*.` before one; a path), `exclude_matches` the same; `css`: up to 8 `.css` files, needs `page.styles`; `js`: up to 8 `.js` files, needs `page.scripts`; `run_at` (`document_start`, `document_end`, `document_idle`) and `world` (`ISOLATED`, `MAIN`, the latter needing `page.scripts.main`) only with `js`; needs logic in this version (ADR 0035) |
 | `contributes.rule_resources` | list of `{id, title, file, enabled}`, at most 8, each a `.json` rule file in a subset of Chrome's `declarativeNetRequest` shape, at most 5,000 rules | Needs `page.rules` (and its scope) and logic; on as `enabled` says until the user switches it (ADR 0035, tier 2) |
 | `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes only themes needs no capability and never loads in a plugin host (a theme package); plugins may contribute themes too, and apply them at run time with `theme.apply` (ADR 0031) |
 | `kind` | optional: `"plugin"` (default) or `"library"` | A library carries data only (section 1.2) |
@@ -229,7 +230,7 @@ them as unknown fields until their work packages add them.
 | `exports[].schema` | A JSON file in the package in the schema subset of ADR 0036 |
 | `libraries[]` | A library id and a version range; the library must be installed or installed with the plugin |
 | `contributes.page.*[].sites` | As `scopes.automation.sites`; `"*"` is allowed in `styles` and `rules`, refused for redirects (`page.redirect`), and in `scripts` only as a wish the user still chooses on the grant |
-| `contributes.page.styles[].file` | A `.css` file parsed and validated in Rust (ADR 0035, tier 1) |
+| `contributes.page.styles[].file` | Superseded by `contributes.content_scripts[].css` (section 1.1), checked by `plugins::styles` |
 | `contributes.page.rules[].file` | Superseded by `contributes.rule_resources` (section 1.1), whose sites are `scopes["page.rules"]` |
 | `contributes.page.scripts[].file`, `.frames` | A `.js` file; `frames` is `top` (default) or `all` |
 | `kind: "library"` | Allowed fields: identity, `description`, `icon`, `publisher`, `contributes.themes`, `contributes.components`, `contributes.icons`; refused: `logic`, `capabilities`, `events`, `replaces`, `exports`, `uses`, `programs`, `dbus`, `storage` |
@@ -272,10 +273,9 @@ package
   `..` segment, no leading `/`; unique byte for byte and also after ASCII case folding.
   There are no directories, links or permissions.
 - The first entry is `plugin.json`. Allowed extensions: `.json`, `.png`, `.wasm` (at
-  most one, the one `logic.module` names), `.txt` (licences). Others are refused.
-  Proposed additions: `.js` for JavaScript logic (ADR 0030) and content scripts
-  (ADR 0035), `.css` for page style rules (ADR 0035), added to
-  `container::EXTENSIONS` by the work packages that need them.
+  most one, the one `logic.module` names), `.js` (JavaScript logic, ADR 0030),
+  `.txt` (licences, filter lists) and `.css` (content scripts' style sheets,
+  ADR 0035). Others are refused.
 - Contents are checked against their digests when the package is installed and when it
   is loaded; the browser reads files only through the verified container.
 

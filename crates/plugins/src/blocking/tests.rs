@@ -328,3 +328,57 @@ fn redirects_to_a_listed_host_are_allowed_with_page_redirect() {
         }
     ));
 }
+
+#[test]
+fn style_sheets_are_read_per_entry_checked_and_matched_by_their_patterns() {
+    use crate::consent::testing::{base, manifest, with_capabilities};
+    let mut value = with_capabilities(base("org.example.a", "1.0.0"), &["page.styles"], &[]);
+    value["contributes"]["content_scripts"] = serde_json::json!([
+        { "matches": ["https://*.news.example/*"], "exclude_matches": ["https://news.example/live/*"],
+          "css": ["dark.css", "fonts.css"] },
+        { "matches": ["https://mail.example/*"], "css": ["dark.css"], "all_frames": true }
+    ]);
+    let manifest = manifest(&value);
+    let mut asked = Vec::new();
+    let blocking = blocking_of(&manifest, |path, limit| {
+        asked.push((path.to_string(), limit));
+        Ok(match path {
+            "dark.css" => b"body { color: #eee }".to_vec(),
+            _ => b"p { font-family: serif }\nh1 { font-size: 2em }".to_vec(),
+        })
+    })
+    .unwrap();
+    assert_eq!(asked.len(), 3);
+    assert!(
+        asked
+            .iter()
+            .all(|(_, limit)| *limit == styles::MAX_SHEET_BYTES)
+    );
+    let [news, mail] = &blocking.styles[..] else {
+        panic!("{:?}", blocking.styles);
+    };
+    assert_eq!(
+        &news.rules[..],
+        [
+            "body { color: #eee }",
+            "p { font-family: serif }",
+            "h1 { font-size: 2em }"
+        ]
+    );
+    assert!(news.applies_to("https://www.news.example/a", true));
+    assert!(!news.applies_to("https://www.news.example/a", false));
+    assert!(!news.applies_to("https://news.example/live/1", true));
+    assert!(!news.applies_to("https://mail.example/", true));
+    assert!(mail.applies_to("https://mail.example/inbox", false));
+    assert!(!blocking.is_empty());
+    // A refused sheet refuses the plugin, naming the file and the line.
+    let (path, error) = blocking_of(&manifest, |path, _| {
+        Ok(match path {
+            "fonts.css" => b"p { color: red }\np { background-image: url(x) }".to_vec(),
+            _ => b"p { color: red }".to_vec(),
+        })
+    })
+    .unwrap_err();
+    assert_eq!(path, "fonts.css");
+    assert!(error.starts_with("line 2: "), "{error}");
+}

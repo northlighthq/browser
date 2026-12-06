@@ -20,6 +20,10 @@ All notable changes to this project are documented in this file. The format is b
   block, upgrade or redirect requests and change some request headers on the sites the
   install card lists; you can switch each rule file off. Neither applies in private
   tabs, on sites where you allowed ads, or once you revoke the plugin's permission.
+- Plugins can restyle pages: a plugin allowed to change how pages look adds its own
+  style sheets (colours, fonts, sizes, hiding elements) to the pages its install card
+  lists. The sheets cannot load anything, insert text or read what you type, and never
+  apply in private tabs.
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.

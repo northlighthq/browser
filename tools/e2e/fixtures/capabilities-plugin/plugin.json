@@ -4,11 +4,11 @@
   "name": "Capabilities fixture",
   "version": "0.1.0",
   "api": 1,
-  "description": "Adds context menu entries, a filter list, request rules and a theme it applies, and logs every delivery it receives.",
+  "description": "Adds context menu entries, a filter list, request rules, a style sheet and a theme it applies, and logs every delivery it receives.",
   "publisher": { "name": "End-to-end test" },
   "icon": "icon.png",
   "logic": { "module": "logic.js" },
-  "capabilities": { "optional": ["shield.lists", "page.rules", "theme.apply"] },
+  "capabilities": { "optional": ["shield.lists", "page.rules", "page.styles", "theme.apply"] },
   "scopes": { "page.rules": { "sites": ["*"] } },
   "contributes": {
     "filter_lists": [
@@ -16,6 +16,9 @@
     ],
     "rule_resources": [
       { "id": "e2e-rules", "title": "Fixture rules", "file": "rules/e2e.json", "enabled": true }
+    ],
+    "content_scripts": [
+      { "matches": ["<all_urls>"], "css": ["styles/e2e.css"] }
     ],
     "themes": [
       { "id": "night", "file": "themes/night.json" }

@@ -162,6 +162,10 @@ mod tests {
                             .push(json!("page.rules"));
                     }
                 }
+                Capability::PageStyles => {
+                    manifest["contributes"]["content_scripts"] =
+                        json!([{ "matches": ["https://example.org/*"], "css": ["s.css"] }]);
+                }
                 _ => {}
             }
             let result = check(&manifest);

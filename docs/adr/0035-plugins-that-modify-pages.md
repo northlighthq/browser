@@ -97,6 +97,32 @@ that modifies the current page, with "Pause on this site".
   creation and the browser answers with the plugin's rules for that frame's site, added
   as a constructed style sheet of their own per plugin. The plugin reads nothing and
   runs no code; its logic is not involved.
+- Implementation (first step): the pages are named as Chrome's content scripts name
+  them, not by a site list: `contributes.content_scripts` entries (`matches`,
+  `exclude_matches`, `css`, `js`, `run_at`, `world`, `all_frames`) whose `css` files
+  need `page.styles`. Match patterns (`package::pattern`) are a strict subset of
+  Chrome's: schemes `http`, `https` or `*`, a host that is `*`, a DNS name with the
+  rules of `net:` hosts or `*.` before one, and a path; no port, user name, IP address,
+  local-only name, escape or non-ASCII character. `*.example.org` covers
+  `example.org` too, as in Chrome. The install card lists the patterns as written, or
+  "all sites" when one has the host `*`. The style sheets are checked line by line
+  (`plugins::styles`): plain rules only, a property allowlist (colours, fonts and
+  text, spacing, sizes, borders and radius, outlines and shadows, `display`,
+  `visibility`, `opacity`, `filter`; not `background` with images, `content`,
+  `position`, `z-index`, `transform`, `cursor`, `mask` or `border-image`), a function
+  allowlist (colour functions, `calc`, `min`, `max`, `clamp` and `filter`'s own; not
+  `url`, `image-set`, `var`, `attr` or `env`), no escape, at-rule or custom property,
+  and no selector on the `value` attribute in any spelling. Rules are written again
+  from the parsed form, one per line. Two departures from the design above: the
+  plugins' rules join the shield's document-start rules in one constructed sheet
+  rather than one per plugin, and the page's own scripts can read them (through
+  `document.adoptedStyleSheets`), as they can read the shield's; neither gives the
+  plugin anything. They follow only their patterns and the grant (allowing ads on a
+  site leaves them on), apply to frames other than the top document only with
+  `all_frames`, never in private tabs or pop-up windows, and reach documents that
+  start after a grant changes. Like lists and rules, content scripts need a logic
+  module in this version. The per-plugin "never on this site" list and the lock
+  card's list of plugins that change the page are not built yet.
 
 ### Tier 2: declarative network rules (`page.rules` Medium, `page.redirect` High)
 

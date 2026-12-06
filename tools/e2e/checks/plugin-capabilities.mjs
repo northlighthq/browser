@@ -296,3 +296,37 @@ export const pluginAppliesOnlyItsOwnTheme = check("a plugin applies its own them
     await closePage(opened);
   }
 });
+
+/** The colour of /plugin-lists.html's styled element: the fixture's style sheet sets it
+ * to rgb(1, 2, 3). */
+const styledColour = (page) =>
+  page.eval(`getComputedStyle(document.getElementById("plugin-styled")).color`);
+const STYLED = "rgb(1, 2, 3)";
+
+export const pluginStylesApplyWhileGranted = check("a plugin's style sheet changes matching pages only while granted, and never private tabs", async () => {
+  const opened = await openPage(`${origin}/plugin-lists.html`);
+  const { page } = opened;
+  let privately;
+  try {
+    if ((await styledColour(page)) === STYLED) throw new Error("styled before any grant");
+    // Granted: pages that start from now on get it.
+    await grant("page.styles", true);
+    await waitFor("the style applied after a reload", async () => {
+      await reload(page);
+      return (await styledColour(page)) === STYLED;
+    }, 15000);
+    // Not in a private tab.
+    privately = await openPage(`${origin}/plugin-lists.html`, true);
+    if ((await styledColour(privately.page)) === STYLED) throw new Error("styled in a private tab");
+    await closePage(privately);
+    privately = undefined;
+    // Revoked: gone from the next document.
+    await grant("page.styles", false);
+    await reload(page);
+    if ((await styledColour(page)) === STYLED) throw new Error("still styled once revoked");
+  } finally {
+    if (privately) await closePage(privately);
+    await grant("page.styles", false).catch(() => {});
+    await closePage(opened);
+  }
+});

@@ -12,7 +12,7 @@ and scaffolds a plugin.
 |---|---|---|
 | `manifest.json` | `plugin.json` ([packages](packages.md)) | Signed package, publisher key pinned |
 | Background service worker | WASM logic, event-driven, unloaded when idle | Same lifecycle idea; Rust (or another language) instead of JavaScript; no DOM, no `fetch` of its own |
-| Content scripts | `page.scripts`, `page.styles` | Proposed in ADR 0035: scripts from the package in an isolated world per plugin on listed sites, messages to the logic through the browser; CSS as validated rules. Until implemented: `page.read` after a gesture, or the automation API |
+| Content scripts | `contributes.content_scripts` with `page.styles`, `page.scripts` | Chrome's entry shape (`matches`, `exclude_matches`, `css`, `js`, `run_at`, `world`, `all_frames`) with a stricter match-pattern subset (no ports, IP addresses or `file:`); style sheets work, checked against a property and function allowlist (ADR 0035). Scripts: proposed, in an isolated world per plugin, messages to the logic through the browser |
 | Action button and popup | `titlebar.trailing` or `footer` icon opening a modal or `sidebar.panel` | Component trees instead of HTML |
 | Side panel | `sidebar.panel` | |
 | Options page | Settings schema ([events-and-contributions](events-and-contributions.md), section 4) | No custom HTML |

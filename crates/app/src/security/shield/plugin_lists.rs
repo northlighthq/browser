@@ -13,8 +13,14 @@
 //! Plugins' lists apply whether the shield's own blocking is on or off (they have their
 //! own switches), but follow the per-site exceptions: nothing of them applies on a site
 //! where the user allowed ads, and their hiding rules not where hiding is turned off.
+//!
+//! Plugins' style sheets (`page.styles`) travel with the shield's document-start rules,
+//! so that they get the same delivery and retry, but are no part of the shield: they
+//! follow only their match patterns and the grant, and allowing ads on a site leaves
+//! them on.
 
 use super::{Engine, is_hiding_off, is_site_allowed, lists, same_site, site};
+use plugins::blocking::StyleSheet;
 use plugins::netrules::{self, PluginRules, ResourceType, Verdict};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -22,13 +28,20 @@ use std::sync::{Arc, RwLock};
 /// One compiled engine per plugin with a list that applies.
 static ENGINES: RwLock<Option<Arc<Vec<Engine>>>> = RwLock::new(None);
 static RULES: RwLock<Option<Arc<Vec<PluginRules>>>> = RwLock::new(None);
+/// The style sheets of the plugins granted `page.styles`.
+static STYLES: RwLock<Option<Arc<Vec<StyleSheet>>>> = RwLock::new(None);
 /// Raised by every [`configure`]; a compile for an older one is dropped.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// Applies `lists` (per plugin, the texts of its lists that are granted and turned on)
-/// and `rules` from now on, in place of what applied before. Rules take effect at
-/// once; lists once compiled, on a thread of their own.
-pub fn configure(lists: Vec<Vec<Arc<str>>>, rules: Vec<PluginRules>) {
+/// Applies `lists` (per plugin, the texts of its lists that are granted and turned on),
+/// `rules` and `styles` from now on, in place of what applied before. Rules and
+/// styles take effect at once (styles in documents that start from now on); lists
+/// once compiled, on a thread of their own.
+pub fn configure(lists: Vec<Vec<Arc<str>>>, rules: Vec<PluginRules>, styles: Vec<StyleSheet>) {
+    match STYLES.write() {
+        Ok(mut guard) => *guard = (!styles.is_empty()).then(|| Arc::new(styles)),
+        Err(_) => eprintln!("error: the plugin styles lock is poisoned"),
+    }
     match RULES.write() {
         Ok(mut guard) => *guard = (!rules.is_empty()).then(|| Arc::new(rules)),
         Err(_) => eprintln!("error: the plugin rules lock is poisoned"),
@@ -44,6 +57,24 @@ pub fn configure(lists: Vec<Vec<Arc<str>>>, rules: Vec<PluginRules>) {
     if let Err(e) = started {
         eprintln!("error: cannot start a thread to compile the plugins' filter lists: {e}");
     }
+}
+
+/// The plugins' style rules for a document at `url` (the top document when `main`),
+/// one per line as the shield's rules; empty where none applies.
+pub fn style_rules(url: &str, main: bool) -> Vec<String> {
+    let styles = match STYLES.read() {
+        Ok(guard) => guard.clone(),
+        Err(_) => {
+            eprintln!("error: the plugin styles lock is poisoned");
+            None
+        }
+    };
+    styles
+        .iter()
+        .flat_map(|sheets| sheets.iter())
+        .filter(|sheet| sheet.applies_to(url, main))
+        .flat_map(|sheet| sheet.rules.iter().cloned())
+        .collect()
 }
 
 /// Compiles each plugin's lists into an engine of its own.

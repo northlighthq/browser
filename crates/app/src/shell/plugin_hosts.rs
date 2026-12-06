@@ -727,10 +727,11 @@ fn list_on(plugin: &Plugin, key: &str) -> bool {
 /// of plugins granted `shield.lists` (lists) or `page.rules` (rules); cross-site
 /// redirects only from the sites of a granted `page.redirect`.
 fn blocking_changed() {
-    let (lists, rules) = PLUGINS.with(|p| {
+    let (lists, rules, styles) = PLUGINS.with(|p| {
         let plugins = p.borrow();
         let mut lists = Vec::new();
         let mut rules = Vec::new();
+        let mut styles = Vec::new();
         for (id, plugin) in plugins.iter() {
             if plugin.blocking.is_empty() {
                 continue;
@@ -768,10 +769,13 @@ fn blocking_changed() {
                     });
                 }
             }
+            if plugin.grants.contains(&Capability::PageStyles) {
+                styles.extend(plugin.blocking.styles.iter().cloned());
+            }
         }
-        (lists, rules)
+        (lists, rules, styles)
     });
-    shield::plugin_lists::configure(lists, rules);
+    shield::plugin_lists::configure(lists, rules, styles);
 }
 
 /// [`blocking_changed`] in a task of its own, for callers that hold the plugins.

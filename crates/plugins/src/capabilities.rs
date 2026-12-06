@@ -55,6 +55,11 @@ pub enum Capability {
     /// changes; it never sees the traffic (ADR 0035).
     #[serde(rename = "page.rules")]
     PageRules,
+    /// Style sheets from its package added to the pages its content scripts' match
+    /// patterns name: colours, fonts, sizes, hiding; it reads nothing and runs no code
+    /// (ADR 0035, tier 1).
+    #[serde(rename = "page.styles")]
+    PageStyles,
     /// The origin (scheme, host, port) of tabs and navigations.
     #[serde(rename = "tabs.origins")]
     TabsOrigins,
@@ -107,7 +112,7 @@ pub enum Grade {
 
 impl Capability {
     /// The whole catalog, so that rules over capabilities can be checked for each.
-    pub const ALL: [Capability; 23] = [
+    pub const ALL: [Capability; 24] = [
         Capability::BrowserEvents,
         Capability::Notify,
         Capability::ClipboardWrite,
@@ -120,6 +125,7 @@ impl Capability {
         Capability::OmniboxKeyword,
         Capability::ShieldLists,
         Capability::PageRules,
+        Capability::PageStyles,
         Capability::TabsOrigins,
         Capability::TabsUrls,
         Capability::HistoryRead,
@@ -146,7 +152,8 @@ impl Capability {
             | Capability::NetUser
             | Capability::OmniboxKeyword
             | Capability::ShieldLists
-            | Capability::PageRules => Grade::Medium,
+            | Capability::PageRules
+            | Capability::PageStyles => Grade::Medium,
             Capability::TabsOrigins
             | Capability::TabsUrls
             | Capability::HistoryRead
@@ -174,6 +181,7 @@ impl Capability {
             Capability::OmniboxKeyword => "omnibox.keyword",
             Capability::ShieldLists => "shield.lists",
             Capability::PageRules => "page.rules",
+            Capability::PageStyles => "page.styles",
             Capability::TabsOrigins => "tabs.origins",
             Capability::TabsUrls => "tabs.urls",
             Capability::HistoryRead => "history.read",
@@ -251,6 +259,7 @@ mod tests {
         assert_eq!(Capability::Notify.grade(), Grade::Low);
         assert_eq!(Capability::ShieldLists.grade(), Grade::Medium);
         assert_eq!(Capability::PageRules.grade(), Grade::Medium);
+        assert_eq!(Capability::PageStyles.grade(), Grade::Medium);
         assert_eq!(Capability::PageRedirect.grade(), Grade::High);
     }
 }

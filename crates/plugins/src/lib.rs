@@ -28,6 +28,7 @@ pub mod rate;
 pub mod resolve;
 pub mod settings;
 pub mod store;
+pub mod styles;
 pub mod supervisor;
 pub mod timers;
 pub mod unpacked;

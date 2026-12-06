@@ -36,7 +36,7 @@ events and shield sections.
 | `desktop.shortcuts` | Medium | Global shortcuts through the desktop's portal (ADR 0034) | Per shortcut; the portal confirms the binding |
 | `desktop.autostart` | Medium | Start the browser with the session; never a plugin alone (ADR 0034) | A card when the plugin asks, during a gesture |
 | `shield.lists` | Medium | Filter lists from its package (Adblock syntax without scriptlets, style injection or rewriting options) that block requests and hide elements on every site, each off until the user turns it on in the plugin's settings; reads nothing (ADR 0035) | Install card, each list named |
-| `page.styles` | Medium | Validated styles and element hiding on listed sites; reads nothing ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) | Install card, each site listed |
+| `page.styles` | Medium | Validated styles and element hiding on the pages its content scripts' match patterns name; reads nothing ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) | Install card, each pattern listed, or "all sites" |
 | `page.rules` | Medium | Declarative request rules on listed sites: block, upgrade, same-site redirect, limited request header changes; never sees traffic (ADR 0035) | Install card, each site listed |
 | `tabs.origins` | High | Origin of each tab and navigation | Install card, emphasised |
 | `tabs.urls` | High | Full address and title of each tab and navigation; addresses can carry session tokens | Install card, emphasised |
@@ -105,7 +105,8 @@ Some capabilities carry options chosen at grant time and shown on the sheet:
 | `files.read`, `files.write` | `folder` | chosen in the chooser | The granted folder; refused for `/`, the home directory itself, system directories, the profile and other programs' configuration folders (ADR 0034) |
 | `files.write` | `quota_mib` | 100 | Bytes the plugin may write in that folder |
 | `net:lan` | `host` | confirmed in the card | An address with port in a private, unique-local or link-local range, or an mDNS device; the TLS certificate seen in the card is pinned |
-| `page.styles`, `page.rules`, `page.redirect`, `page.scripts` | `sites` | the sites the manifest lists | Exact hosts or `*.` suffixes, or all sites (`"*"`): allowed in the manifest for `page.styles` and `page.rules`, never for `page.redirect`, and for `page.scripts` only as the user's choice on the grant, with hold-to-confirm, never the default |
+| `page.rules`, `page.redirect` | `sites` | the sites the manifest lists | Exact hosts or `*.` suffixes, or all sites (`"*"`): allowed for `page.rules`, never for `page.redirect` |
+| `page.styles`, `page.scripts` | `matches` | the content scripts' match patterns | Chrome match patterns (`package::pattern`); a host of `*` reaches all sites, which for `page.scripts` is only the user's choice on the grant, with hold-to-confirm, never the default |
 | `page.scripts` | `containers` | none | Protected containers where its scripts may run; off for each until the user turns it on |
 | `program:<id>` | `max_runtime_s` | the declared value | Wall-clock limit per run, at most 3,600 |
 

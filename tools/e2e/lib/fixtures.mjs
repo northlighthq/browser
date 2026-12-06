@@ -148,7 +148,8 @@ const pages = {
   // What the capabilities fixture plugin's list and rules act on (checks/plugin-capabilities.mjs):
   // an element its list hides; the pings and the header echo are fetched by the check.
   "/plugin-lists.html": `<!doctype html><title>Fixture Plugin Lists</title>
-    <div id=plugin-hidden class=e2e-plugin-hide>hide me</div><div id=plugin-shown>keep me</div>`,
+    <div id=plugin-hidden class=e2e-plugin-hide>hide me</div><div id=plugin-shown>keep me</div>
+    <div id=plugin-styled>styled</div>`,
   "/menu.html": `<!doctype html><title>Fixture Menu</title><style>body{margin:0;font:16px sans-serif}
     a,textarea,p{display:block;margin:12px}</style><a id=l href="/two.html">a link</a>
     <textarea id=t rows=2></textarea><p id=p>plain words</p>`,

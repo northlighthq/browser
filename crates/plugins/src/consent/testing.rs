@@ -54,8 +54,8 @@ pub fn base(id: &str, version: &str) -> Value {
 
 /// `value` with `capabilities` set to these lists, and what some of them need to be
 /// listed: the scopes of `automation`, `page.rules` and `page.redirect`, a filter list
-/// for `shield.lists`, a rule file for `page.rules`, and `page.rules` (in the same
-/// list) for `page.redirect`.
+/// for `shield.lists`, a rule file for `page.rules`, a content script's style sheet
+/// for `page.styles`, and `page.rules` (in the same list) for `page.redirect`.
 pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str]) -> Value {
     let listed = |name: &str| required.contains(&name) || optional.contains(&name);
     let mut required = required.to_vec();
@@ -89,6 +89,11 @@ pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str])
     if listed("shield.lists") {
         value["contributes"]["filter_lists"] =
             json!([{ "id": "ads", "title": "Ads and trackers", "file": "ads.txt" }]);
+    }
+    if listed("page.styles") {
+        value["contributes"]["content_scripts"] = json!([
+            { "matches": ["https://*.news.example/*", "https://mail.example/*"], "css": ["dark.css"] }
+        ]);
     }
     if !scopes.is_empty() {
         value["scopes"] = Value::Object(scopes);

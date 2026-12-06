@@ -356,6 +356,30 @@ fn list_and_rule_lines_name_the_lists_and_the_sites() {
 }
 
 #[test]
+fn style_lines_name_the_patterns_or_all_sites() {
+    let value = with_capabilities(base("org.example.a", "1.0.0"), &["page.styles"], &[]);
+    let details = |value: &serde_json::Value| {
+        lines(&card(&manifest(value), &facts()))
+            .into_iter()
+            .find(|l| l.capability == "page.styles")
+            .unwrap()
+            .details
+            .clone()
+    };
+    assert_eq!(
+        details(&value),
+        ["https://*.news.example/*", "https://mail.example/*"]
+    );
+    // One pattern that reaches every site makes the line "all sites", whatever else.
+    let mut all = value.clone();
+    all["contributes"]["content_scripts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "matches": ["*://*/*", "https://mail.example/*"], "css": ["more.css"] }));
+    assert_eq!(details(&all), ["all sites"]);
+}
+
+#[test]
 fn each_menu_entry_says_what_page_data_it_gets() {
     let mut value = base("org.example.a", "1.0.0");
     value["contributes"] = json!({

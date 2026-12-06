@@ -1,0 +1,4 @@
+/* The capabilities fixture's style sheet: one colour the check reads back. */
+#plugin-styled {
+  color: rgb(1, 2, 3) !important;
+}
