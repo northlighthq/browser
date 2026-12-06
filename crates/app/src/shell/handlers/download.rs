@@ -807,6 +807,32 @@ mod tests {
     }
 
     #[test]
+    fn a_full_list_of_the_longest_names_and_origins_fits_one_message() {
+        // Control characters are the longest a name can get in JSON (`\u0001`).
+        let longest: Vec<DownloadEntry> = (0..ipc::limits::MAX_LISTED_DOWNLOADS as u32)
+            .map(|id| {
+                let mut d = entry(id, DownloadState::Running, false);
+                d.name = "\u{1}".repeat(ipc::limits::MAX_FILE_NAME + 10);
+                d.origin = Some(format!("https://{}", "a".repeat(MAX_LISTED_ORIGIN - 8)));
+                d.received = (1 << 53) - 1;
+                d.total = (1 << 53) - 1;
+                d
+            })
+            .collect();
+        let listed = plugin_downloads(&longest);
+        assert!(listed.iter().all(|d| d.origin.is_some()));
+        let answer = ipc::request::Response::Downloads {
+            downloads: ipc::text::List::new(listed).unwrap(),
+        };
+        let bytes = serde_json::to_vec(&answer).unwrap().len();
+        // The reply's envelope (instance, call, result tag) takes well under 1 KiB.
+        assert!(
+            bytes + 1024 <= ipc::limits::MAX_MESSAGE_BYTES as usize,
+            "{bytes} bytes"
+        );
+    }
+
+    #[test]
     fn only_the_newest_downloads_are_listed() {
         let many: Vec<DownloadEntry> = (0..ipc::limits::MAX_LISTED_DOWNLOADS as u32 + 5)
             .map(|id| entry(id, DownloadState::Done, false))
