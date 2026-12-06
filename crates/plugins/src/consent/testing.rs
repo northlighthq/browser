@@ -1,6 +1,6 @@
 //! Manifests and packages for the tests of consent and installation.
 
-use crate::capabilities::{Capability, Grade};
+use crate::capabilities::Capability;
 use crate::events::{EventKind, KindRules, Requirement};
 use crate::pieces::Piece;
 use package::container::{sign, write};
