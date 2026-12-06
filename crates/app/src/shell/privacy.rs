@@ -102,6 +102,7 @@ pub(super) fn clear_site_records(context: &RequestContext) {
 pub(super) fn apply_privacy_everywhere(choices: &Choices) {
     STRIP_TRACKING.store(choices.strip_tracking, Ordering::Relaxed);
     STRIP_CAMPAIGN.store(choices.strip_campaign, Ordering::Relaxed);
+    crate::navigation::fetch::set_gpc(choices.gpc);
     match request_context_get_global_context() {
         Some(global) => apply_privacy(&global, Session::Default, choices),
         None => eprintln!(

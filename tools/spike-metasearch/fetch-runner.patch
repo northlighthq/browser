@@ -1,8 +1,8 @@
 diff --git a/crates/app/src/navigation/fetch.rs b/crates/app/src/navigation/fetch.rs
-index 9ab2b183..fb57dd74 100644
+index 9ab2b183..9ae21a54 100644
 --- a/crates/app/src/navigation/fetch.rs
 +++ b/crates/app/src/navigation/fetch.rs
-@@ -126,9 +126,27 @@ pub fn stream(
+@@ -126,9 +126,34 @@ pub fn stream(
      accept: &str,
      on_streamed: OnStreamed,
      done: StreamEnd,
@@ -21,6 +21,13 @@ index 9ab2b183..fb57dd74 100644
      let mut context = context().ok_or("cannot create the request context")?;
      let mut request = cookieless_request(url, accept)?;
 +    for (name, value) in extra {
++        if name == "__first_party" {
++            request.set_first_party_for_cookies(Some(&CefString::from(value.as_str())));
++            continue;
++        }
++        if name == "__initiator_none" {
++            continue;
++        }
 +        request.set_header_by_name(
 +            Some(&CefString::from(name.as_str())),
 +            Some(&CefString::from(value.as_str())),

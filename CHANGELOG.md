@@ -1296,6 +1296,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Requests the browser makes itself (search suggestions, plugin marketplaces, files the
+  upload menu fetches from a link) now send Global Privacy Control (`Sec-GPC: 1`) while
+  it is on, as the tabs do; they sent none before.
 - An installed plugin was turned off as "added or changed outside the browser" after a
   restart when, in a session in which the saved passwords stayed locked, one of its
   grants was revoked, a protected container was turned off for it or deleted, or it or
