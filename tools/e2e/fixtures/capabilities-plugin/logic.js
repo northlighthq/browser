@@ -3,7 +3,8 @@
 // delivery {...}"), which checks/plugin-capabilities.mjs reads, and acknowledges every
 // batch of events. Its "apply-theme" command asks for the theme whose id is the
 // selected text, and logs the call ("sent theme_apply as call <n>") so that the check
-// can find the answer.
+// can find the answer. It answers each message of its content script with
+// "pong:<path>" in the frame it came from.
 
 let nextCall = 1;
 const log = (text) => nl.log(1, text);
@@ -26,5 +27,9 @@ export function handle(json) {
   if (d.d === "events") send({ req: "ack", batch: d.batch });
   if (d.d === "command" && d.command === "apply-theme") {
     send({ req: "theme_apply", theme: (d.context["selection.text"] ?? "").trim() });
+  }
+  if (d.d === "page_message") {
+    const { path } = JSON.parse(d.data);
+    send({ req: "page_post", tab: d.tab, frame: d.frame, data: `pong:${path}` });
   }
 }

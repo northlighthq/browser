@@ -313,6 +313,8 @@ await runSuite([
     pluginCapabilities.noListsOrRulesInPrivateTabs,
     pluginCapabilities.pluginAppliesOnlyItsOwnTheme,
     pluginCapabilities.pluginStylesApplyWhileGranted,
+    pluginCapabilities.pluginScriptsRunIsolatedWhileGranted,
+    pluginCapabilities.pluginScriptsMakeFillsAsk,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,

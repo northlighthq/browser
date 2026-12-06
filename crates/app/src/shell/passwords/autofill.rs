@@ -31,6 +31,11 @@ pub(super) struct Dropdown {
     pub(super) epoch: u32,
     /// Where it was on the window (DIP) when it armed; `None` until it is on it.
     pub(super) armed_at: Option<(i32, i32)>,
+    /// Names of the plugins whose content scripts run in a document of the field's
+    /// origin in its tab: they can read what is filled (ADR 0035, "The honest limit").
+    pub(super) readers: Vec<String>,
+    /// The login row chosen once while `readers` is not empty; choosing it again fills.
+    pub(super) confirm: Option<usize>,
 }
 
 pub(super) enum Row {
@@ -329,6 +334,10 @@ fn open_dropdown(w: WindowId, field: Field, rows: Vec<Row>) {
         other => other.map(|(token, epoch, _)| (token, epoch)),
     };
     let anchor = CardAnchor::Field(field.area);
+    #[cfg(target_os = "linux")]
+    let readers = super::super::page_scripts::plugins_at(field.tab, &field.origin.to_string());
+    #[cfg(not(target_os = "linux"))]
+    let readers: Vec<String> = Vec::new();
     let shown = |token: u32, epoch: u32| {
         CardKind::Dropdown(Dropdown {
             field: field.clone(),
@@ -338,6 +347,8 @@ fn open_dropdown(w: WindowId, field: Field, rows: Vec<Row>) {
             highlight: None,
             epoch: epoch.wrapping_add(1),
             armed_at: with_shell(|s| placed_at(s, w, token)),
+            readers: readers.clone(),
+            confirm: None,
         })
     };
     let token = match existing {
@@ -354,6 +365,8 @@ fn open_dropdown(w: WindowId, field: Field, rows: Vec<Row>) {
             highlight: None,
             epoch: 1,
             armed_at: None,
+            readers: readers.clone(),
+            confirm: None,
         }),
     };
     if let CardKind::Dropdown(d) = &mut kind {
@@ -457,8 +470,14 @@ pub(super) fn choose_row(w: WindowId, token: u32, row: usize) -> Result<(), Stri
         let armed = d
             .shown
             .is_some_and(|t| t.elapsed() >= Duration::from_millis(ARMING_MS));
+        let index = row;
         let row = d.rows.get(row)?;
+        // A login filled where a plugin's scripts run can be read by them: the first
+        // choice asks, the same row chosen again fills.
+        let fills = matches!(row, Row::Login { .. } | Row::Hint { .. });
+        let ask = fills && !d.readers.is_empty() && d.confirm != Some(index);
         Some((
+            ask.then_some(index),
             armed,
             d.field.clone(),
             match row {
@@ -472,9 +491,26 @@ pub(super) fn choose_row(w: WindowId, token: u32, row: usize) -> Result<(), Stri
             },
         ))
     });
-    let (armed, field, login, unlock) = chosen.ok_or("that row is not in the dropdown")?;
+    let (ask, armed, field, login, unlock) = chosen.ok_or("that row is not in the dropdown")?;
     if !armed {
         return Err("the dropdown was chosen too soon after it appeared".into());
+    }
+    if let Some(index) = ask {
+        // Shown anew, so the second choice is armed only after the warning was on screen.
+        with_shell(|s| {
+            if let Some(Card {
+                kind: CardKind::Dropdown(d),
+                ..
+            }) = &mut s.passwords.card
+            {
+                d.confirm = Some(index);
+                d.highlight = Some(index);
+                d.shown = Some(Instant::now());
+                d.epoch = d.epoch.wrapping_add(1);
+            }
+        });
+        send_card();
+        return Ok(());
     }
     if let Some(then) = unlock {
         // The dropdown closes and the unlock card asks in the sidebar; once unlocked, the

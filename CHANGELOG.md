@@ -24,6 +24,13 @@ All notable changes to this project are documented in this file. The format is b
   style sheets (colours, fonts, sizes, hiding elements) to the pages its install card
   lists. The sheets cannot load anything, insert text or read what you type, and never
   apply in private tabs.
+- Plugins can run their own scripts on the pages their install card lists, each
+  plugin's in a world of its own that the page cannot see into; the scripts talk to the
+  plugin only through the browser. Scripts that would run on every site are asked for
+  with a hold to confirm. They never run in private tabs or protected containers, and
+  revoking the permission stops them from the next page. Where a plugin's script runs,
+  the login dropdown says that it can read what is filled, and a login fills only when
+  chosen a second time.
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.

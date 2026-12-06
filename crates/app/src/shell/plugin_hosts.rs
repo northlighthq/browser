@@ -776,6 +776,40 @@ fn blocking_changed() {
         (lists, rules, styles)
     });
     shield::plugin_lists::configure(lists, rules, styles);
+    super::page_scripts::plugins_changed();
+}
+
+/// The content scripts each plugin holding `page.scripts` has for its isolated world,
+/// by plugin id. Scripts for the page's main world need a capability of their own and
+/// are left out.
+pub(super) fn script_sets() -> Vec<(String, Vec<plugins::scripts::ScriptSet>)> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| plugin.grants.contains(&Capability::PageScripts))
+            .filter_map(|(id, plugin)| {
+                let sets: Vec<_> = plugin
+                    .blocking
+                    .scripts
+                    .iter()
+                    .filter(|s| s.world == package::manifest::World::Isolated)
+                    .cloned()
+                    .collect();
+                (!sets.is_empty()).then(|| (id.clone(), sets))
+            })
+            .collect()
+    })
+}
+
+/// A message from `plugin`'s content scripts, for its logic; false when `plugin-io`
+/// stopped.
+pub(super) fn page_message(plugin: &str, message: plugins::supervisor::PageMessage) -> bool {
+    send(HostCommand::PageMessage(plugin.to_string(), message))
+}
+
+/// The name of plugin `id`, if it is loaded.
+pub(super) fn plugin_name(id: &str) -> Option<String> {
+    PLUGINS.with(|p| p.borrow().get(id).map(|plugin| plugin.name.clone()))
 }
 
 /// [`blocking_changed`] in a task of its own, for callers that hold the plugins.

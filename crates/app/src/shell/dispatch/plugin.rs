@@ -92,6 +92,20 @@ pub(in crate::shell) fn carry(
             CallResult::Ok(Response::Done {})
         }
         PluginRequest::ThemeApply { theme } => apply_theme(plugin, theme.as_str()),
+        PluginRequest::PagePost { tab, frame, data } => {
+            if !visible_tab(tab) {
+                return no_tab();
+            }
+            match super::super::page_scripts::post(
+                plugin,
+                tab,
+                frame.as_ref().map(|f| f.as_str()),
+                data.as_str(),
+            ) {
+                Ok(()) => CallResult::Ok(Response::Done {}),
+                Err(why) => refused(ErrorCode::NotFound, &why),
+            }
+        }
         PluginRequest::SettingsOpen { .. } => {
             show_settings(w, true);
             super::super::plugin_hosts::show_category(w, plugin);

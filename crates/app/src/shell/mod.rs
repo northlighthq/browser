@@ -152,6 +152,8 @@ mod chromium;
 #[cfg(target_os = "linux")]
 mod importer;
 mod inspector;
+#[cfg(target_os = "linux")]
+mod page_scripts;
 mod page_zoom;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;

@@ -20,8 +20,8 @@ use crate::broker::{self, Grants};
 use crate::layout::WidgetNode;
 use crate::net;
 use crate::supervisor::{
-    Action, ActionPlace, Appearance, Carrier, Exit, HostId, HostSpec, ModalAction, PluginSpec,
-    Severity, State, Supervisor, Timings,
+    Action, ActionPlace, Appearance, Carrier, Exit, HostId, HostSpec, ModalAction, PageMessage,
+    PluginSpec, Severity, State, Supervisor, Timings,
 };
 use ipc::codec::{Decoder, encode};
 use ipc::delivery::{CommandContext, ComponentValue, Delivery, PlacedWidget};
@@ -99,6 +99,8 @@ pub enum Command {
         command: Key,
         context: CommandContext,
     },
+    /// A message from one of the plugin's content scripts, mapped by the browser.
+    PageMessage(String, PageMessage),
     /// Whether one of the plugin's widgets is visible.
     SetVisible(String, bool),
     /// The plugin's configuration values changed (validated by the caller).
@@ -456,6 +458,9 @@ impl Io {
                         .to_string(),
                 }],
             },
+            Input::Command(Command::PageMessage(plugin, message)) => {
+                self.supervisor.page_message(&plugin, message, now)
+            }
             Input::Command(Command::SetVisible(plugin, visible)) => {
                 self.supervisor.set_visible(&plugin, visible);
                 Vec::new()

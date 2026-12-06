@@ -7,9 +7,10 @@
 // revokes what it granted; the menu checks need /menu.html of the fixture server. Linux
 // only (plugin hosts).
 
-import { origin } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, ui, uiState, command, stderr, capabilitiesPluginId } from "../lib/harness.mjs";
-import { centerOf, rightClick } from "../lib/input.mjs";
+import { origin, loginUrl, loginUser, loginPassword } from "../lib/fixtures.mjs";
+import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, capabilitiesPluginId } from "../lib/harness.mjs";
+import { centerOf, rightClick, leftClick } from "../lib/input.mjs";
+import { drawnPassword, clickInPasswordCard, passwordCardGone } from "./passwords.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, surfaceAway, chooseItem } from "../lib/surface.mjs";
 
 const LOG = `plugin ${capabilitiesPluginId} log info: delivery `;
@@ -327,6 +328,120 @@ export const pluginStylesApplyWhileGranted = check("a plugin's style sheet chang
   } finally {
     if (privately) await closePage(privately);
     await grant("page.styles", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+/** What the main world of `page` sees of the content script. */
+const scriptView = (page) => page.eval(`JSON.stringify({
+  ran: document.documentElement.dataset.pluginScript ?? null,
+  reply: document.documentElement.dataset.pluginReply ?? null,
+  worldGlobal: typeof window.fixtureWorldMark,
+  nl: typeof window.nl,
+  dispatch: typeof window.__nlDispatch,
+  bindings: Object.getOwnPropertyNames(window).filter((k) => k.startsWith("__nl")),
+  frameLoaded: window.frameLoaded,
+})`).then(JSON.parse);
+
+async function reloadScriptPage(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", () => page.eval("document.readyState === 'complete' && !!document.getElementById('s')"));
+}
+
+export const pluginScriptsRunIsolatedWhileGranted = check("a plugin's content script runs in its own world only while granted, talks to its logic, and never in private tabs", async () => {
+  const url = `${origin}/plugin-script.html`;
+  const opened = await openPage(url);
+  const { page } = opened;
+  let privately;
+  try {
+    let view = await scriptView(page);
+    if (view.ran !== null) throw new Error(`ran before any grant: ${JSON.stringify(view)}`);
+    // Granted: the tab's session registers the world; documents from now on run it.
+    const mark = stderr.length;
+    await grant("page.scripts", true);
+    view = await waitFor("the script ran and the logic answered", async () => {
+      await reloadScriptPage(page);
+      const v = await waitFor("an answer or a timeout", async () => {
+        const seen = await scriptView(page);
+        return seen.reply !== null && seen;
+      }, 3000).catch(() => null);
+      return v;
+    }, 20000);
+    // The page sees the document change and nothing of the world: no global, no `nl`,
+    // no binding, no dispatch function.
+    if (view.ran !== "ran") throw new Error(`not marked: ${JSON.stringify(view)}`);
+    if (view.worldGlobal !== "undefined" || view.nl !== "undefined" || view.dispatch !== "undefined" || view.bindings.length) {
+      throw new Error(`the page sees the world: ${JSON.stringify(view)}`);
+    }
+    if (view.reply !== "pong:/plugin-script.html") throw new Error(`reply: ${JSON.stringify(view)}`);
+    // The frame from another site was let run, and its own world reported in too.
+    if (view.frameLoaded !== 1) throw new Error(`the cross-site frame did not load: ${JSON.stringify(view)}`);
+    const messages = await waitFor("messages from both frames", () => {
+      // Other open tabs on pages its patterns name (a login page) report in too.
+      const found = deliveriesSince(mark).filter((d) => d.d === "page_message" && d.tab === opened.tab.id);
+      return found.some((d) => d.origin === origin) && found.some((d) => d.origin.startsWith("http://localhost:")) && found;
+    }, 15000);
+    for (const d of messages) {
+      const data = JSON.parse(d.data);
+      // The world does not see the page's own global.
+      if (data.pageSecret !== "undefined") throw new Error(`the world sees the page: ${d.data}`);
+      if (d.tab !== opened.tab.id || typeof d.frame !== "string" || !d.frame) throw new Error(`message: ${JSON.stringify(d)}`);
+    }
+    // Not in a private tab.
+    privately = await openPage(url, true);
+    await new Promise((r) => setTimeout(r, 1500));
+    if ((await scriptView(privately.page)).ran !== null) throw new Error("ran in a private tab");
+    await closePage(privately);
+    privately = undefined;
+    // Revoked: the next document runs nothing.
+    await grant("page.scripts", false);
+    await new Promise((r) => setTimeout(r, 500));
+    await reloadScriptPage(page);
+    await new Promise((r) => setTimeout(r, 1500));
+    view = await scriptView(page);
+    if (view.ran !== null) throw new Error(`still runs once revoked: ${JSON.stringify(view)}`);
+    if (view.frameLoaded !== 1) throw new Error("the frame did not load once revoked");
+  } finally {
+    if (privately) await closePage(privately);
+    await grant("page.scripts", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+export const pluginScriptsMakeFillsAsk = check("a login filled where a plugin's content script runs says so and fills only when chosen twice", async () => {
+  // Relies on the saved login of passwords.mjs ("a submitted login offers to save") and
+  // its unlocked keyring.
+  const opened = await openPage(loginUrl);
+  const { page } = opened;
+  try {
+    await grant("page.scripts", true);
+    await waitFor("the script ran on the login page", async () => {
+      await page.send("Page.reload", { ignoreCache: true });
+      await waitFor("reloaded", () => page.eval("document.readyState === 'complete' && !!document.getElementById('user')"));
+      await new Promise((r) => setTimeout(r, 800));
+      return (await page.eval("document.documentElement.dataset.pluginScript ?? null")) === "ran";
+    }, 20000);
+    await leftClick(page, await centerOf(page, "#user"));
+    const dropdown = await waitFor("dropdown with the warning", async () => {
+      const c = await drawnPassword();
+      return c?.dropdown && c.text.includes(loginUser) && c.text.includes("Capabilities fixture runs on this site") ? c : null;
+    });
+    if (dropdown.text.includes("Choose the login again")) throw new Error(`asks before a choice: ${dropdown.text}`);
+    await new Promise((r) => setTimeout(r, 600));
+    await clickInPasswordCard(".login-row", loginUser);
+    await waitFor("asked to choose again", async () => (await drawnPassword())?.text.includes("Choose the login again"));
+    const once = await page.eval(`[user.value, pass.value]`);
+    if (once.join("") !== "") throw new Error(`filled by the first choice: ${once}`);
+    await waitFor("rows lit", () => surf.eval(`!!document.querySelector(".password-card .login-rows:not(.arming)")`), 3000);
+    await new Promise((r) => setTimeout(r, 200));
+    await clickInPasswordCard(".login-row", loginUser);
+    await waitFor("both fields filled", async () => {
+      const [user, pass] = await page.eval(`[user.value, pass.value]`);
+      return user === loginUser && pass === loginPassword;
+    });
+    await passwordCardGone();
+  } finally {
+    await grant("page.scripts", false).catch(() => {});
     await closePage(opened);
   }
 });

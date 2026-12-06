@@ -61,6 +61,8 @@ wrap_browser_view_delegate! {
             if bound.is_none() {
                 eprintln!("error: browser created for unknown tab {}", self.tab);
             }
+            #[cfg(target_os = "linux")]
+            super::page_scripts::browser_created(self.tab);
         }
 
         fn delegate_for_popup_browser_view(

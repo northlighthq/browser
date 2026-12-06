@@ -15,6 +15,7 @@
 //! it dropped without notice.
 
 use crate::netrules::{self, Allowance, RuleSet};
+use crate::scripts::{self, ScriptSet};
 use crate::styles;
 use package::manifest::{Capability, Manifest, Site, Sites};
 use package::pattern::MatchPattern;
@@ -149,6 +150,8 @@ pub struct Blocking {
     pub lists: Vec<FilterList>,
     pub rules: Vec<RuleFile>,
     pub styles: Vec<StyleSheet>,
+    /// Content scripts' scripts, run where `page.scripts` is granted (`scripts`).
+    pub scripts: Vec<ScriptSet>,
     /// Where its rules apply (`scopes["page.rules"]`): `None` on every site; otherwise
     /// hosts, `true` for every host under the one named (`*.`).
     pub rules_sites: Option<Vec<(String, bool)>>,
@@ -158,7 +161,10 @@ pub struct Blocking {
 
 impl Blocking {
     pub fn is_empty(&self) -> bool {
-        self.lists.is_empty() && self.rules.is_empty() && self.styles.is_empty()
+        self.lists.is_empty()
+            && self.rules.is_empty()
+            && self.styles.is_empty()
+            && self.scripts.is_empty()
     }
 }
 
@@ -230,6 +236,23 @@ pub fn blocking_of(
         });
     }
     for script in &manifest.contributes.content_scripts {
+        if !script.js.is_empty() {
+            let mut sources = Vec::new();
+            for file in &script.js {
+                let path = file.as_str();
+                let fail = |e: String| (path.to_string(), e);
+                let bytes = read_file(path, scripts::MAX_SCRIPT_BYTES).map_err(fail)?;
+                sources.push(Arc::from(scripts::check_script(&bytes).map_err(fail)?));
+            }
+            blocking.scripts.push(ScriptSet {
+                matches: script.matches.clone(),
+                exclude_matches: script.exclude_matches.clone(),
+                all_frames: script.all_frames,
+                run_at: script.run_at,
+                world: script.world,
+                sources: sources.into(),
+            });
+        }
         if script.css.is_empty() {
             continue;
         }

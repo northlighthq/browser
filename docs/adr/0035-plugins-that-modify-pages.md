@@ -251,6 +251,52 @@ that modifies the current page, with "Pause on this site".
   plugin's grants, and an escape from another instance would give its access to those
   sites. The capability catalog marks it so that `host_for` decides from the catalog,
   not from the name.
+- Spike in CEF 158 (a throwaway profile on Xvfb, fixture pages on 127.0.0.1 and
+  localhost): `Page.addScriptToEvaluateOnNewDocument` with `worldName` and
+  `runImmediately` creates the world in the open document; `Runtime.addBinding` with
+  `executionContextName` puts the binding in that world only: the main world sees
+  neither the world's globals nor the binding, and calling its name there throws,
+  while the world does not see the page's globals and both share the DOM.
+  `Runtime.bindingCalled` carries the payload and the calling context's id, and comes
+  only while `Runtime.enable` is on. An indirect `eval` works in the world under a page
+  policy without `'unsafe-eval'`. The world comes back with each new document, same
+  site or cross-site, and a cross-site navigation of the tab keeps the session and its
+  registrations. An out-of-process frame attached through `Target.setAutoAttach` with
+  `waitForDebuggerOnStart` gets its world once its session has `Page.enable`,
+  `Runtime.enable` and the registration, then `Runtime.runIfWaitingForDebugger`;
+  without `Page.enable` it gets none. `setAutoAttach` accepts a `filter` limited to
+  frames. A page that logs an `Error` with a `stack` getter every 100 ms (a known way
+  to notice a DevTools client) saw no call of the getter before or after
+  `Runtime.enable`; other ways to notice the session are not ruled out (UNVERIFIED). A
+  request from the world to another origin failed, most likely by CORS; the world's
+  policy against requests stays UNVERIFIED. The session's memory and its effect on the
+  back-forward cache were not measured (UNVERIFIED).
+- Implementation (first step), deviations and limits: scripts are the `js` files of
+  `contributes.content_scripts` entries, scoped by their match patterns as for tier 1
+  (`page.scripts` on the card lists them; a pattern with the host `*` makes the install
+  card ask with the hold-to-confirm sheet, worded as above). Each `.js` file in a
+  package must be the logic module or a content script, never both. The prologue
+  (`plugins::scripts`) checks the document's address against the patterns, the
+  exclusions and `all_frames` with a fixed matcher that reads the patterns as data and
+  agrees with the Rust matcher (a test runs it under Node), then runs each file with an
+  indirect `eval` of a JSON string, so that no file can end the check; `run_at` is
+  kept (`document_start` at once, `document_end` at `DOMContentLoaded`,
+  `document_idle` after `load`). Documents that are not `http` or `https`
+  (`about:blank`, `srcdoc`) get nothing. Scripts use `nl.post(text)` and
+  `nl.onMessage(listener)`; the binding is removed from the world's global scope.
+  Messages are at most 16,384 characters (at most 64 KiB of UTF-8, and within a message
+  frame even escaped as JSON), 50 a second per tab; `page_post` takes a frame id from
+  a `page_message`, or none for the top frame, at most 50 a second. A world whose
+  `eval` a page's Trusted Types policy would stop was not tested (UNVERIFIED). Not
+  built yet: the clipboard wrapping of ADR 0033 (proposed), the indicator, "Pause on
+  this site", the audit counts, and turning scripts on for a protected container
+  (they never run there). When a grant is revoked or the plugin's scripts change, the
+  tab's session is detached, which unregisters the worlds; code already running in a
+  document keeps running until the document goes, and its messages are dropped at
+  once. Scripts for the page's main world (`world: "MAIN"`) are not run by this step.
+  Logins: the dropdown names the plugins whose worlds exist in a document of the
+  field's origin in the tab, and a login row then fills only when chosen a second
+  time.
 
 ### The honest limit
 

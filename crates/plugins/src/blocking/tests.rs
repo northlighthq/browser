@@ -382,3 +382,48 @@ fn style_sheets_are_read_per_entry_checked_and_matched_by_their_patterns() {
     assert_eq!(path, "fonts.css");
     assert!(error.starts_with("line 2: "), "{error}");
 }
+
+#[test]
+fn scripts_are_read_per_entry_in_order_with_their_timing() {
+    use crate::consent::testing::{base, manifest, with_capabilities};
+    let mut value = with_capabilities(base("org.example.a", "1.0.0"), &["page.scripts"], &[]);
+    value["contributes"]["content_scripts"] = serde_json::json!([
+        { "matches": ["https://mail.example/*"], "js": ["a.js", "b.js"], "run_at": "document_start" },
+        { "matches": ["https://*.news.example/*"], "js": ["a.js"], "all_frames": true }
+    ]);
+    let manifest = manifest(&value);
+    let mut asked = Vec::new();
+    let blocking = blocking_of(&manifest, |path, limit| {
+        asked.push((path.to_string(), limit));
+        Ok(format!("// {path}").into_bytes())
+    })
+    .unwrap();
+    assert_eq!(asked.len(), 3);
+    assert!(
+        asked
+            .iter()
+            .all(|(_, limit)| *limit == scripts::MAX_SCRIPT_BYTES)
+    );
+    let [mail, news] = &blocking.scripts[..] else {
+        panic!("{:?}", blocking.scripts);
+    };
+    let sources = |s: &ScriptSet| s.sources.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(sources(mail), ["// a.js", "// b.js"]);
+    assert_eq!(mail.run_at, package::manifest::RunAt::DocumentStart);
+    assert!(!mail.all_frames);
+    assert_eq!(news.run_at, package::manifest::RunAt::DocumentIdle);
+    assert!(news.all_frames);
+    assert!(blocking.styles.is_empty());
+    assert!(!blocking.is_empty());
+    // A file that is not UTF-8 refuses the plugin, naming it.
+    let (path, error) = blocking_of(&manifest, |path, _| {
+        Ok(if path == "b.js" {
+            vec![0xff]
+        } else {
+            Vec::new()
+        })
+    })
+    .unwrap_err();
+    assert_eq!(path, "b.js");
+    assert!(error.contains("UTF-8"), "{error}");
+}

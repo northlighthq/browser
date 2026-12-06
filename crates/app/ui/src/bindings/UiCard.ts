@@ -35,4 +35,13 @@ field: [number, number, number, number],
  * Changes whenever the rows are shown anew; they take a click only
  * `arming_ms` after that.
  */
-epoch: number, arming_ms: number, } | { "card": "saved", site: string, state: UiSaved, error: string | null, };
+epoch: number, arming_ms: number, 
+/**
+ * Plugins whose content scripts run on the field's site and can read what is
+ * filled; with any, a login is filled only when chosen twice.
+ */
+readers: Array<string>, 
+/**
+ * The row chosen once, which fills when chosen again.
+ */
+confirm: number | null, } | { "card": "saved", site: string, state: UiSaved, error: string | null, };

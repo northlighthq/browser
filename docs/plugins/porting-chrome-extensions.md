@@ -12,7 +12,7 @@ and scaffolds a plugin.
 |---|---|---|
 | `manifest.json` | `plugin.json` ([packages](packages.md)) | Signed package, publisher key pinned |
 | Background service worker | WASM logic, event-driven, unloaded when idle | Same lifecycle idea; Rust (or another language) instead of JavaScript; no DOM, no `fetch` of its own |
-| Content scripts | `contributes.content_scripts` with `page.styles`, `page.scripts` | Chrome's entry shape (`matches`, `exclude_matches`, `css`, `js`, `run_at`, `world`, `all_frames`) with a stricter match-pattern subset (no ports, IP addresses or `file:`); style sheets work, checked against a property and function allowlist (ADR 0035). Scripts: proposed, in an isolated world per plugin, messages to the logic through the browser |
+| Content scripts | `contributes.content_scripts` with `page.styles`, `page.scripts` | Chrome's entry shape (`matches`, `exclude_matches`, `css`, `js`, `run_at`, `world`, `all_frames`) with a stricter match-pattern subset (no ports, IP addresses or `file:`); style sheets work, checked against a property and function allowlist (ADR 0035). Scripts run in an isolated world per plugin; `chrome.runtime.sendMessage` and `onMessage` become `nl.post(text)` and `nl.onMessage(listener)` in the script and `page_message` and `page_post` in the logic; `world: "MAIN"` is not run yet |
 | Action button and popup | `titlebar.trailing` or `footer` icon opening a modal or `sidebar.panel` | Component trees instead of HTML |
 | Side panel | `sidebar.panel` | |
 | Options page | Settings schema ([events-and-contributions](events-and-contributions.md), section 4) | No custom HTML |
@@ -49,7 +49,7 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `bookmarks` | none | | No bookmark API yet |
 | `cookies` | none | | Never available |
 | `webRequest`, `declarativeNetRequest`, `proxy` | partial | `contributes.rule_resources` with `page.rules` and `page.redirect` (ADR 0035); filter lists in Adblock syntax with `shield.lists` | `rule_resources` keeps Chrome's `id`, `enabled` and rule shape (`path` is `file`, plus a `title` for the switch); `urlFilter`, domains, resource types, methods and `domainType` match as in Chrome; no `regexFilter`, `transform`, substitution into redirect targets, response headers, `allowAllRequests` or dynamic and session rules; host permissions become `scopes["page.rules"]`; no `webRequest` or `proxy` |
-| `scripting`, `tabs.executeScript`, `userScripts` | partial (proposed) | `page.scripts` declared in the manifest (ADR 0035) | No code injected at run time; scripts come from the package |
+| `scripting`, `tabs.executeScript`, `userScripts` | partial | `page.scripts` declared in the manifest (ADR 0035) | No code injected at run time; scripts come from the package |
 | `identity` (OAuth) | none | `net_fetch` with a device-code flow the user completes | Open question |
 | `i18n` | none | | Open question |
 | `offscreen`, `debugger`, `devtools.*` | none | | No DevTools access; the plugin inspector is the browser's |

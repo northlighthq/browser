@@ -413,6 +413,20 @@ export const server = createServer((req, res) => {
     res.end("ping");
     return;
   }
+  if (req.url === "/plugin-script.html") {
+    // A page with a global of its own and a frame from another site (localhost), for
+    // the capabilities fixture's content script; the frame's load is noted.
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Fixture Plugin Script</title>
+      <script>window.pageSecret = "page"; window.frameLoaded = 0;</script><p id=s>script</p>
+      <iframe onload="window.frameLoaded = 1" src="http://localhost:${server.address().port}/plugin-script.html?frame"></iframe>`);
+    return;
+  }
+  if (req.url === "/plugin-script.html?frame") {
+    res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    res.end(`<!doctype html><title>Fixture Plugin Script Frame</title><p>frame</p>`);
+    return;
+  }
   if (req.url === "/xframe.html") {
     // A frame from another site (localhost), which site isolation puts in another renderer.
     res.writeHead(200, { "content-type": "text/html" });

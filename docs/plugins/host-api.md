@@ -147,6 +147,7 @@ no grant needed. Limits are initial values.
 | `theme_apply { theme }` | `theme.apply` | One of the plugin's own themes by id (403 for any other, 404 when not in the gallery); refused with 400 when the user's overrides do not fit it; at most 10 per minute ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) |
 | `page_snapshot { tab, gesture }` | `page.read` | The structured snapshot of [automation](automation.md), section 4, once per gesture on that tab (a command from the page's menu or a widget control while the tab is active), without an automation grant |
 | `omnibox_suggestions { input, rows }` | `omnibox.keyword` | Answer to an `omnibox.input` event; at most 6 rows, shown below the browser's own, attributed |
+| `page_post { tab, frame?, data }` | `page.scripts` | Text (at most 16,384 characters) to the plugin's content scripts in a tab: in the frame a `page_message` named, or the top frame; their `nl.onMessage` listeners get it; 404 when its scripts do not run there; never private tabs; at most 50 a second ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) |
 
 Clipboard reads are not a request: a widget control declared with
 `"clipboard": "read"` makes the UI page read the clipboard inside the click handler
@@ -185,7 +186,7 @@ the broker checks the grant for that resource.
 | `capture_*`, `input_*` | `capture.*`, `input.*` | ADR 0034 |
 | `dbus_call`, `dbus_subscribe` | `dbus:<id>` | ADR 0034 |
 | `credentials_entries`, `credentials_secret` (answers to the browser's deliveries) | `credentials.provide` | ADR 0034 |
-| `page_post`, `page_rule_counts` | `page.scripts`, `page.rules` | ADR 0035 |
+| `page_rule_counts` | `page.rules` | ADR 0035 |
 | `service_call`, `service_reply`, `service_chunk` | own, with link consent | ADR 0036 |
 
 Files and devices reach the plugin as bytes and attachments; no descriptor ever does.
@@ -201,7 +202,8 @@ scripts are declared in the package and run in the plugin's own world (ADR 0035)
 ## 4. Deliveries
 
 As listed in [ipc](ipc.md), section 4.3, including `net_chunk { call, seq, data, done }` for
-streamed fetches and `omnibox_input { input, text }` for keyword-mode input. Every
+streamed fetches, `omnibox_input { input, text }` for keyword-mode input and
+`page_message { tab, frame, origin, data }` for what a content script sent. Every
 delivery that results from a user's action on the plugin's own interface carries a
 `gesture` token (random, valid 2 s, single use for requests that need one).
 
