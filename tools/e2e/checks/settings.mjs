@@ -23,7 +23,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { origin } from "../lib/fixtures.mjs";
-import { child, display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session, Skipped } from "../lib/harness.mjs";
+import { atRest, child, display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session, Skipped } from "../lib/harness.mjs";
 import { capabilitiesPluginId, newTabPluginId, pluginId, requestsPluginId, widgetPluginId } from "../lib/harness.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
 import { centerOf, fixturePage, leftClick, rightClick } from "../lib/input.mjs";
@@ -398,6 +398,26 @@ const listedPages = async () => (await treeRows()).filter((r) => r.page && (r.ki
 const shownPage = () => ui.eval(`globalThis.settingsTree.shown() ?? null`);
 const activeRow = () => ui.eval(`document.querySelector(".settings-tree .settings-row.active")?.dataset.key ?? null`);
 
+// Once the tree is at rest: the row the highlight covers, and for the pages of a
+// section, the guide's piece and the mark beside each (their horizontal centres, widths
+// and opacities, read from the rows' ::before and ::after).
+const treeLook = async (section) => {
+  await atRest(ui);
+  return ui.call((section) => {
+    const h = document.querySelector(".settings-tree > .highlight").getBoundingClientRect();
+    const under = [...document.querySelectorAll(".settings-tree > .settings-row:not(.row-ghost)")].find((r) => {
+      const b = r.getBoundingClientRect();
+      return Math.abs(b.top - h.top) < 1 && Math.abs(b.height - h.height) < 1;
+    });
+    const line = (r, pseudo) => {
+      const c = getComputedStyle(r, pseudo);
+      return { centre: parseFloat(c.left) + parseFloat(c.width) / 2, width: parseFloat(c.width), opacity: c.opacity };
+    };
+    const pages = [...document.querySelectorAll(`.settings-tree > .settings-page-row[data-section="${section}"]:not(.row-ghost)`)];
+    return { highlighted: under?.dataset.key ?? null, pages: pages.map((r) => ({ key: r.dataset.key, guide: line(r, "::before"), mark: line(r, "::after"), colour: getComputedStyle(r).color })) };
+  }, section);
+};
+
 // A key pressed on the element that has the focus in the UI page.
 const KEYS = { Enter: 13, " ": 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 const key = async (name, modifiers = 0) => {
@@ -446,6 +466,17 @@ export const settingsTree = check("the settings' sidebar lists the browser's sec
     if ((await shownPage()) !== "themes") throw new Error(`opening Appearance shows ${await shownPage()}`);
     await leftClick(ui, await centerOf(ui, '.settings-page-row[data-page="layout"]'));
     await waitFor("Layout shown", async () => (await shownPage()) === "layout" && (await activeRow()) === "p:layout");
+    // The highlight stays on the section; its pages hang from a guide that swells,
+    // around the same centre, beside the page shown, whose title alone is in full colour.
+    const look = await treeLook("appearance");
+    if (look.highlighted !== "s:appearance") throw new Error(`the highlight covers ${look.highlighted}, not Appearance's row`);
+    for (const p of look.pages) {
+      const shown = p.key === "p:layout";
+      if (p.guide.width !== 1 || (shown ? p.mark.opacity !== "1" || p.mark.width !== 3 : p.mark.opacity !== "0")) throw new Error(`${p.key}'s guide: ${JSON.stringify(p)}`);
+      if (Math.abs(p.mark.centre - p.guide.centre) > 0.01) throw new Error(`${p.key}'s mark is off the guide's centre: ${JSON.stringify(p)}`);
+    }
+    const colours = new Set(look.pages.filter((p) => p.key !== "p:layout").map((p) => p.colour));
+    if (colours.size !== 1 || colours.has(look.pages.find((p) => p.key === "p:layout").colour)) throw new Error(`the pages' titles: ${JSON.stringify(look.pages)}`);
     await leftClick(ui, await centerOf(ui, '.settings-section-row[data-section="appearance"]'));
     await waitFor("Appearance closed", async () => (await expandedOf("appearance")) === "false");
     await waitFor("its pages folded away", async () => !(await treeRows()).some((r) => r.kind === "page" && r.section === "appearance"));

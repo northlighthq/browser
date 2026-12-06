@@ -46,10 +46,11 @@ function Tab(props: { tab: UiTab }) {
   const host = () => shownAddress(props.tab.url, false);
   const label = () => props.tab.title || host() || "New tab";
   const group = () => groupById(props.tab.group);
-  // The last tab of its group ends the group's guide.
+  // The last tab of its group ends the group's guide. A tab whose row collapses as it
+  // closes hands the end over at once, so the end's margin moves while the row collapses.
   const groupEnd = () => {
     if (group() === undefined) return false;
-    const list = items();
+    const list = items().filter((item) => isGroup(item) || item.id === props.tab.id || !closing().has(item.id));
     const next = list[list.findIndex((item) => !isGroup(item) && item.id === props.tab.id) + 1];
     return next === undefined || isGroup(next) || next.group !== props.tab.group;
   };

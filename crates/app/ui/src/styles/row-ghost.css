@@ -1,7 +1,9 @@
-/* Rows that left the tab list, fading where they were (captureRows in tablist/glide.ts). It
-   overrides the rows it copies, so it comes after pinned.css and groups.css. */
+/* Rows that left the tab list, fading or collapsing where they were (captureRows in
+   tablist/glide.ts). It overrides the rows it copies, so it comes after pinned.css and
+   groups.css. */
 
-/* A row that left the list, fading where it was (captureRows in tablist/glide.ts). */
+/* A row that left the list, fading or collapsing where it was (captureRows in
+   tablist/glide.ts). */
 .row-ghost {
   position: absolute;
   top: 0;
@@ -10,4 +12,10 @@
   pointer-events: none;
   transform: translate(var(--x), var(--y));
   animation: none;
+}
+
+/* A row of the tab list collapsing where it was (captureRows): its content is cut at its
+   edge. */
+.row-ghost:is(.tab, .group-header) {
+  overflow: hidden;
 }

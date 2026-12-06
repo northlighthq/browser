@@ -41,7 +41,7 @@ import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
 import { PluginModalLayer, onPluginModal, onPluginModalClosed } from "./plugins/modal";
 import { onPluginMenu, onPluginTree } from "./plugins/state";
-import { applyLook, closeTabs, setFavicons, setStatus, setUi, sidebarRight, ui } from "./app/store";
+import { applyLook, closeTabs, setFavicons, setStatus, settleClosing, setUi, sidebarRight, ui } from "./app/store";
 import "./styles/index.css";
 import { mountSurface, onSurface, current, playing, visible } from "./layout/surface";
 import { captureRows } from "./sidebar/tablist/glide";
@@ -84,6 +84,8 @@ subscribe((message) => {
     setUi(reconcile(message, { key: "id" }));
     // Solid updates the DOM synchronously; measure the new layout and animate from the old.
     glide();
+    // A closed tab's row, collapsed while the browser closed it, goes with it.
+    settleClosing();
     setStateShown(true);
   } else if (message.type === "favicons") {
     // Sent before the state that first lists a new tab; a closed tab's is null.

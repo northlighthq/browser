@@ -61,6 +61,9 @@ export function Sidebar() {
   const placeHighlight = () => {
     if (rowsMoving()) return;
     const row = list.querySelector<HTMLElement>(`.tab[data-id="${ui.active}"]`);
+    // The active tab's row collapsing as it closes: the highlight holds its place and
+    // size for the tab the browser shows next, which the rows below bring up into it.
+    if (row?.classList.contains("closing")) return;
     // The density changes the row's height without moving any row: the highlight
     // follows the active row's size.
     if (row && row !== watchedRow) {

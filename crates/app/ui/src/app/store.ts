@@ -222,8 +222,45 @@ export function applyLook(doc: Document) {
 /** How long a closing tab collapses before it is closed, in ms; matches styles/tabs.css. */
 const TAB_CLOSE_MS = 160;
 
-// Tabs collapsing before they close. The browser closes them after the animation.
+/**
+ * How long a collapsed row waits for the browser to close its tab, in ms, before it
+ * comes back: a tab the browser did not close (without asking anything) is shown again.
+ */
+const TAB_CLOSE_WAIT_MS = 5000;
+
+// Tabs collapsing before they close. The browser closes them after the animation; a row
+// stays collapsed until the state no longer lists its tab (`settleClosing`), so it is
+// never drawn again between the command and the state that answers it.
 export const [closing, setClosing] = createSignal<ReadonlySet<number>>(new Set());
+
+/** Tabs the close command was sent for, and whether a question of theirs was waiting then. */
+const asked = new Map<number, boolean>();
+
+const forget = (ids: readonly number[]) => {
+  for (const id of ids) asked.delete(id);
+  setClosing((s) => {
+    if (!ids.some((id) => s.has(id))) return s;
+    const next = new Set(s);
+    for (const id of ids) next.delete(id);
+    return next;
+  });
+};
+
+/**
+ * Lets go of the collapsed rows whose tabs the state no longer lists, and of those
+ * whose page asks something since the command was sent ("Leave this page?" from
+ * `beforeunload`): the tab stays until it is answered, so its row comes back. Called
+ * after each state.
+ */
+export function settleClosing() {
+  const tabs = new Map(ui.tabs.map((t) => [t.id, t]));
+  forget(
+    [...closing()].filter((id) => {
+      const tab = tabs.get(id);
+      return !tab || (tab.waiting && asked.get(id) === false);
+    }),
+  );
+}
 
 export function closeTab(id: number) {
   closeTabs([id]);
@@ -238,11 +275,8 @@ export function closeTabs(ids: number[]) {
   if (fresh.length === 0) return;
   setClosing((s) => new Set([...s, ...fresh]));
   setTimeout(() => {
+    for (const id of fresh) asked.set(id, ui.tabs.find((t) => t.id === id)?.waiting ?? false);
     send(fresh.length === 1 ? { cmd: "close_tab", id: fresh[0] ?? null } : { cmd: "close_tabs", ids: fresh });
-    setClosing((s) => {
-      const next = new Set(s);
-      for (const id of fresh) next.delete(id);
-      return next;
-    });
+    setTimeout(() => forget(fresh), TAB_CLOSE_WAIT_MS);
   }, TAB_CLOSE_MS);
 }

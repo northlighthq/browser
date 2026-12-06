@@ -5,12 +5,18 @@
 // starts from where each row is seen, so it turns back without a jump. With reduced
 // motion rows take their places at once. Uses the Web Animations API, which the page's
 // Content-Security-Policy allows.
+//
+// The selected page's mark on the guide along a section's pages (styles/settings.css)
+// slides along the guide when another page of the same section is selected.
 
 /** The tab list's glide (styles/tabs.css, tablist/glide.ts). */
 const MOVE_MS = 240;
 const SPRING = "cubic-bezier(0.22, 1.18, 0.36, 1)";
 /** Marks this module's animations, so only they are cancelled when a row moves again. */
 const FOLD = "fold";
+/** The mark's slide: the sliding highlight's duration and curve (`--spring`, styles/tabs.css). */
+const MARK_MS = 240;
+const MARK_EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -106,4 +112,23 @@ export function captureFold(list: HTMLElement): () => void {
       fold.oncancel = () => ghost.remove();
     }
   };
+}
+
+/**
+ * Slides the selected page's mark (the `::after` of its row) from the row with key
+ * `from` to the row with key `to`, in `list`, when both are pages of the same section;
+ * anywhere else the mark grows where it is (styles/settings.css). Call it once the rows
+ * show the new selection.
+ */
+export function slideMark(list: HTMLElement, from: string | undefined, to: string | undefined): void {
+  if (reducedMotion.matches || from === undefined || to === undefined || from === to) return;
+  const row = (key: string) => list.querySelector<HTMLElement>(`:scope > .settings-page-row[data-key="${CSS.escape(key)}"]`);
+  const [old, now] = [row(from), row(to)];
+  if (!old || !now || old.dataset.section !== now.dataset.section) return;
+  const dy = old.getBoundingClientRect().top - now.getBoundingClientRect().top;
+  now.animate([{ transform: `translateY(${dy}px)`, opacity: 1 }, { transform: "none", opacity: 1 }], {
+    duration: MARK_MS,
+    easing: MARK_EASE,
+    pseudoElement: "::after",
+  });
 }

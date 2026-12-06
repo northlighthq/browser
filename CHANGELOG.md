@@ -959,6 +959,12 @@ All notable changes to this project are documented in this file. The format is b
 - Switching an installed plugin's event kind on, or turning its automatic updates on,
   asks to unlock the saved passwords first, as granting already did, so that the
   plugin is not turned off at a later start as changed outside the browser.
+- In the settings' sidebar, the highlight stays on the section that holds the page
+  shown, and the pages of an open section (a plugin's too, through its category
+  headings) hang from a thin guide line. Beside the page shown the line swells into
+  a short bar in the strongest text colour, which slides along the line to the next
+  page of the section (at once with reduced motion); the other pages' names are
+  greyer.
 - The settings are a tree of sections, each opening into its pages: General (Startup,
   Tabs & memory, Downloads & files), Appearance (Themes, Layout, Accessibility), Search
   & address bar, Privacy & security (Privacy, Security, Sites, Ad blocking,
@@ -1296,6 +1302,13 @@ All notable changes to this project are documented in this file. The format is b
   one of its event kinds was turned off. Such changes now only take access away and
   are accepted; one that adds anything still turns the plugin off. See
   `docs/adr/0067-plugin-changes-while-the-keyring-is-locked.md`.
+- Closing a tab no longer shows its row twice. A row closed with its button, a middle
+  click or the tab menu came back at full size for a moment after it had collapsed,
+  then faded again while the rows below jumped back and slid up a second time; a tab
+  closed with Ctrl+W left a fading copy that the row below slid over. The row now
+  collapses once and the rows below close the gap with it, and the highlight of the
+  active tab stays in place for the tab shown next. Several tabs next to each other
+  closed with Ctrl+W collapse as one block.
 - Downloads started in a pop-up window (a sign-in or "export" window) are saved;
   before, every one was cancelled. They go where a download of the tab that opened
   the pop-up would: its container's own folder, the browser's folder otherwise, with

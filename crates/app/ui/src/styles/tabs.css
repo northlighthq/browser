@@ -279,7 +279,9 @@ body.light .spinner {
   border-top-color: var(--text-2);
 }
 
-/* Duration matches TAB_CLOSE_MS in store.ts. */
+/* Duration matches TAB_CLOSE_MS in store.ts. The row keeps its collapsed end until the
+   state no longer lists its tab; the gap after it (`.tabs`) closes with it, so the rows
+   below are already where they stay when it goes. */
 .tab.closing {
   overflow: hidden;
   pointer-events: none;
@@ -289,6 +291,7 @@ body.light .spinner {
 @keyframes tab-out {
   to {
     height: 0;
+    margin-bottom: -2px;
     opacity: 0;
     transform: translateX(-8px) scale(0.96);
   }
