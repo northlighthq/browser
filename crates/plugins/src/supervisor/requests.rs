@@ -76,6 +76,7 @@ pub(super) struct Requests {
     tab_open: Window,
     tab_write: Window,
     workspace_write: Window,
+    theme_apply: Window,
     fetch: Window,
     refused: Window,
     /// Calls of the current instance not answered yet.
@@ -110,6 +111,9 @@ impl Requests {
             tab_open: Window::new(10, MINUTE),
             tab_write: Window::new(60, MINUTE),
             workspace_write: Window::new(30, MINUTE),
+            // host-api, section 3.2: enough for a theme that follows the time of day
+            // or the page, too few to flicker the window.
+            theme_apply: Window::new(10, MINUTE),
             fetch: Window::new(FETCHES_PER_MINUTE, MINUTE),
             refused: Window::new(MAX_REFUSED_PER_MINUTE, MINUTE),
             calls: BTreeSet::new(),
@@ -377,6 +381,12 @@ impl Supervisor {
                 if let Err(refused) =
                     window(&mut r.workspace_write, "30 workspace changes per minute")
                 {
+                    return refused;
+                }
+                carry(Carrier::Browser, request, None, &p.grants, out)
+            }
+            R::ThemeApply { .. } => {
+                if let Err(refused) = window(&mut r.theme_apply, "10 theme changes per minute") {
                     return refused;
                 }
                 carry(Carrier::Browser, request, None, &p.grants, out)

@@ -62,6 +62,7 @@ export {
 } from "./core.ts";
 export { widget, type RenderContext, type Widget, type WidgetDefinition } from "./widget.ts";
 export {
+  applyTheme,
   closeModal,
   getConfig,
   log,

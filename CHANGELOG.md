@@ -20,6 +20,9 @@ All notable changes to this project are documented in this file. The format is b
   block, upgrade or redirect requests and change some request headers on the sites the
   install card lists; you can switch each rule file off. Neither applies in private
   tabs, on sites where you allowed ads, or once you revoke the plugin's permission.
+- Plugins allowed to switch themes can switch the browser to one of their own themes,
+  at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
+  plugins loaded from a folder for development now appear in the theme gallery.
 - Linux packages can be built from a release: a `.deb` (Debian 13, Ubuntu 24.04 and
   later), an `.rpm` (Fedora), an AUR `-bin` package and a tarball, all installing the
   browser with the project's patched libcef into `/opt/northlight-browser`, owned by

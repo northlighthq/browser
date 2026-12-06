@@ -133,6 +133,8 @@ struct Read {
     /// The kept `local` store, or why it cannot be read.
     store: Result<Option<Vec<u8>>, String>,
     directory: PathBuf,
+    /// Its themes, parsed.
+    themes: Vec<theme::Theme>,
 }
 
 /// Reads the plugins in `dirs` on a worker thread and loads those with logic. Nothing
@@ -151,6 +153,22 @@ pub(super) fn start(dirs: Vec<PathBuf>) {
             for dir in dirs {
                 match unpacked::read(&dir, &BrowserVocabulary) {
                     Ok(plugin) => {
+                        let id = &plugin.manifest.id;
+                        let themes: Result<Vec<theme::Theme>, String> = plugin
+                            .theme_files
+                            .iter()
+                            .map(|(path, bytes)| crate::installed::theme_of(id, path, bytes))
+                            .collect();
+                        let themes = match themes {
+                            Ok(themes) => themes,
+                            Err(e) => {
+                                eprintln!(
+                                    "error: cannot load the plugin in {}: {e}",
+                                    dir.display()
+                                );
+                                continue;
+                            }
+                        };
                         let directory = data_dir.join("plugins").join(&plugin.manifest.id);
                         let config = read_kept(&directory.join("config.json"))
                             .and_then(|b| b.map(|b| Kept::parse(&b)).transpose().map_err(|e| e.0));
@@ -164,6 +182,7 @@ pub(super) fn start(dirs: Vec<PathBuf>) {
                             config,
                             store,
                             directory,
+                            themes,
                         });
                     }
                     Err(e) => eprintln!("error: cannot load the plugin in {e}"),
@@ -356,7 +375,26 @@ fn starting_values(
 
 /// The plugins read from their directories, on the UI thread: starts `plugin-io` and
 /// adds each plugin with logic to it and to the bus.
-fn add_plugins(read: Vec<Read>) {
+fn add_plugins(mut read: Vec<Read>) {
+    // Their themes join the gallery whether or not they have logic, as installed
+    // plugins' do; not those of a plugin refused below as loaded already.
+    let themes: Vec<theme::Theme> = read
+        .iter_mut()
+        .filter(|r| !PLUGINS.with(|p| p.borrow().contains_key(&r.plugin.manifest.id)))
+        .flat_map(|r| std::mem::take(&mut r.themes))
+        .collect();
+    if !themes.is_empty() {
+        with_shell(|s| {
+            for theme in themes {
+                if s.themes.iter().any(|t| t.id == theme.id) {
+                    eprintln!("error: theme {} is in the gallery already", theme.id);
+                } else {
+                    s.themes.push(theme);
+                }
+            }
+        });
+        refresh_look();
+    }
     let (with_logic, declarative): (Vec<Read>, Vec<Read>) =
         read.into_iter().partition(|r| r.plugin.spec.is_some());
     // A declarative plugin draws only its widgets, from their files.
@@ -387,10 +425,12 @@ fn add_plugins(read: Vec<Read>) {
                     settings,
                     widgets,
                     blocking,
+                    ..
                 },
             config,
             store,
             directory,
+            ..
         } = read
         else {
             continue;

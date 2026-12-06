@@ -297,6 +297,7 @@ await runSuite([
     pluginCapabilities.pluginListBlocksOnlyWhenOn,
     pluginCapabilities.pluginRulesApplyWhileGranted,
     pluginCapabilities.noListsOrRulesInPrivateTabs,
+    pluginCapabilities.pluginAppliesOnlyItsOwnTheme,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,

@@ -144,6 +144,7 @@ no grant needed. Limits are initial values.
 | `history_query { text?, limit }` | `history.read` | The session's history (`history.rs`), at most 100 rows per call |
 | `shield_page { tab }` | `shield.read` | Counts per request type; hosts also need `tabs.origins` |
 | `clipboard_write { text, gesture }` | `clipboard.write` | During a gesture on the plugin's own control; at most 64 KiB |
+| `theme_apply { theme }` | `theme.apply` | One of the plugin's own themes by id (403 for any other, 404 when not in the gallery); refused with 400 when the user's overrides do not fit it; at most 10 per minute ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) |
 | `page_snapshot { tab, gesture }` | `page.read` | The structured snapshot of [automation](automation.md), section 4, once per gesture on that tab (a command from the page's menu or a widget control while the tab is active), without an automation grant |
 | `omnibox_suggestions { input, rows }` | `omnibox.keyword` | Answer to an `omnibox.input` event; at most 6 rows, shown below the browser's own, attributed |
 

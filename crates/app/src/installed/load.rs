@@ -164,14 +164,19 @@ pub fn themes_of(checked: &Checked<'_>) -> Result<Vec<theme::Theme>, String> {
             .package
             .file(path)
             .ok_or_else(|| format!("its theme file {path} is missing"))?;
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| format!("its theme file {path} is not UTF-8"))?;
-        let theme = theme::Theme::parse(text).map_err(|e| format!("its theme file {path}: {e}"))?;
-        check_theme_id(&checked.manifest.id, &theme.id)
-            .map_err(|e| format!("its theme file {path}: {e}"))?;
-        themes.push(theme);
+        themes.push(theme_of(&checked.manifest.id, path, bytes)?);
     }
     Ok(themes)
+}
+
+/// The theme in the file at `path` of plugin `plugin`, parsed by the theme crate's
+/// rules, with an id of the plugin's own (`check_theme_id`).
+pub fn theme_of(plugin: &str, path: &str, bytes: &[u8]) -> Result<theme::Theme, String> {
+    let text =
+        std::str::from_utf8(bytes).map_err(|_| format!("its theme file {path} is not UTF-8"))?;
+    let theme = theme::Theme::parse(text).map_err(|e| format!("its theme file {path}: {e}"))?;
+    check_theme_id(plugin, &theme.id).map_err(|e| format!("its theme file {path}: {e}"))?;
+    Ok(theme)
 }
 
 /// Whether theme id `theme` belongs to plugin `plugin`: the same id, or one under it.

@@ -666,6 +666,39 @@ fn tab_and_workspace_requests_need_their_grades_and_keep_their_rates() {
     assert!(carried(&out).is_some());
 }
 
+#[test]
+fn theme_changes_need_the_grant_and_keep_their_rate() {
+    let (mut w, host, instance) = loaded();
+    let apply = || PluginRequest::ThemeApply {
+        theme: Text::new("org.example.a.night").unwrap(),
+    };
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 1, apply())),
+        Some(ErrorCode::Denied)
+    );
+    grant(&mut w, A, &[Capability::ThemeApply], &[]);
+    // Ten per minute, carried by the browser, which checks the theme is the plugin's.
+    for i in 0..10 {
+        let out = ask(&mut w, host, instance, 10 + i, apply());
+        assert!(matches!(carried(&out), Some((Carrier::Browser, _))), "{i}");
+        answer_carried(&mut w, instance, &out);
+    }
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 30, apply())),
+        Some(ErrorCode::RateLimited)
+    );
+    w.now += Duration::from_secs(60);
+    let out = ask(&mut w, host, instance, 40, apply());
+    assert!(carried(&out).is_some());
+    answer_carried(&mut w, instance, &out);
+    // Revoked: refused again.
+    grant(&mut w, A, &[], &[]);
+    assert_eq!(
+        code(&ask(&mut w, host, instance, 50, apply())),
+        Some(ErrorCode::Denied)
+    );
+}
+
 fn gesture(n: u8) -> Token {
     token_from([n; 18]).unwrap()
 }

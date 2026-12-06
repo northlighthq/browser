@@ -236,3 +236,63 @@ export const noListsOrRulesInPrivateTabs = check("a plugin's filter list and req
     await grant("page.rules", false).catch(() => {});
   }
 });
+
+/** Selects `theme` as the text of /menu.html's paragraph and chooses "Fixture: apply
+ * theme", whose command makes the plugin ask for the theme of that id; the answer the
+ * plugin got (`{ok: ...}` or `{err: {code, detail}}`). */
+async function applyThroughMenu(page, theme) {
+  const mark = stderr.length;
+  await page.eval(`(() => { const p = document.getElementById("p"); p.textContent = ${JSON.stringify(theme)};
+    getSelection().selectAllChildren(p); return true; })()`);
+  await rightClick(page, await centerOf(page, "#p"));
+  const menu = await openMenu("selection");
+  await chooseItem(menu, "Fixture: apply theme");
+  await surfaceAway();
+  await commandSince(mark, "apply-theme");
+  const call = await waitFor("theme_apply sent", () => {
+    const sent = stderr.slice(mark).match(/sent theme_apply as call (\d+)/);
+    return sent && Number(sent[1]);
+  }, 15000);
+  const reply = await waitFor("its answer", () =>
+    deliveriesSince(mark).find((d) => d.d === "reply" && d.call === call), 15000);
+  await page.eval("getSelection().removeAllRanges(); true");
+  return reply.result;
+}
+
+const FIXTURE_THEME = "org.example.e2e.capabilities.night";
+
+export const pluginAppliesOnlyItsOwnTheme = check("a plugin applies its own theme only while granted, and never another's", async () => {
+  const before = (await uiState()).theme.id;
+  const opened = await openPage(`${origin}/menu.html`);
+  const { page } = opened;
+  const refusedWith = (result, code, what) => {
+    if (result.err?.code !== code) throw new Error(`${what}: ${JSON.stringify(result)}`);
+  };
+  try {
+    // Not granted: refused, the theme stays.
+    refusedWith(await applyThroughMenu(page, FIXTURE_THEME), 403, "applied without the grant");
+    if ((await uiState()).theme.id !== before) throw new Error("the theme changed without the grant");
+    await grant("theme.apply", true);
+    // Another plugin's theme and a built-in one: refused as not its own, whether or not
+    // they exist; an own id that is not in the gallery: not found.
+    for (const other of ["builtin.ember", "org.example.e2e.night", "org.example.e2e.capabilitiesx.night"]) {
+      refusedWith(await applyThroughMenu(page, other), 403, `applied ${other}`);
+    }
+    refusedWith(await applyThroughMenu(page, `${FIXTURE_THEME}-missing`), 404, "applied a theme it does not have");
+    if ((await uiState()).theme.id !== before) throw new Error("a refused theme was applied");
+    // Its own: applied and in the gallery.
+    const result = await applyThroughMenu(page, FIXTURE_THEME);
+    if (result.ok?.res !== "done") throw new Error(`its own theme: ${JSON.stringify(result)}`);
+    await waitFor("its theme in use", async () => (await uiState()).theme.id === FIXTURE_THEME);
+    // Revoked: refused again; the user's choice stays the user's.
+    await command({ cmd: "choose_theme", id: before });
+    await waitFor("the theme back", async () => (await uiState()).theme.id === before);
+    await grant("theme.apply", false);
+    refusedWith(await applyThroughMenu(page, FIXTURE_THEME), 403, "applied once revoked");
+    if ((await uiState()).theme.id !== before) throw new Error("the theme changed once revoked");
+  } finally {
+    await grant("theme.apply", false).catch(() => {});
+    await command({ cmd: "choose_theme", id: before }).catch(() => {});
+    await closePage(opened);
+  }
+});

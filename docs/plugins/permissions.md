@@ -21,7 +21,7 @@ events and shield sections.
 | `browser.events` | Low | Theme, window focus, settings opened and closed, startup and shutdown, sidebar gestures | Install card |
 | `notify` | Low | Status-area notices, attributed | Install card |
 | `clipboard.write` | Low | Write text during a gesture on its own control | Install card |
-| `theme.apply` | Low | Apply the plugin's own themes or token overrides at run time, validated and guarded like any theme, rate-limited ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) | Install card |
+| `theme.apply` | Low | Switch to one of the plugin's own themes at run time (`theme_apply`), checked like the user's choice, at most 10 per minute; token overrides at run time are not available yet ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) | Install card |
 | `device.gamepad` | Low | Gamepad input, sampled by the browser from the UI page at a bounded rate ([ADR 0034](../adr/0034-system-capabilities-brokered-by-the-browser.md); input while the window is unfocused UNVERIFIED) | Install card |
 | `desktop.tray`, `desktop.notifications`, `desktop.media` | Low | A tray item, system notifications with buttons, an MPRIS player of its own (ADR 0034) | Install card |
 | `system.power`, `system.network`, `system.disk` | Low | Battery and power profile; online, metered and connectivity (never network names or addresses); free space of its granted folders' volumes and the download folder (ADR 0034) | Install card |

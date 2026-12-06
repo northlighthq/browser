@@ -133,6 +133,15 @@ decision left open were settled as follows:
 - **Which layout is used**: the chosen theme's when it is a built-in theme, otherwise
   the browser's own. An installed theme's layout is not used until accepting it
   exists (with theme packages).
+- **`theme_apply`**: the request carries one theme id and switches to it as if the
+  user chose it in the gallery (the user's overrides stay, and a theme they do not fit
+  is refused with 400). The id must be the plugin's own (`<plugin id>` or under it, the
+  rule its theme files follow), checked before the gallery is looked at, so asking for
+  a built-in or another plugin's theme is 403 whether or not it exists; an own id that
+  is not in the gallery is 404. At most 10 per minute. The choice is saved like the
+  user's and stays after the grant is revoked; revoking stops further changes. Token
+  overrides set at run time are not available yet. Unpacked plugins
+  (`--load-plugin`) put their themes in the gallery as installed ones do.
 
 ## Consequences
 

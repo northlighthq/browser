@@ -803,6 +803,14 @@ export function notify(text: string): Promise<void> {
   return done(request({ req: "notify", text }));
 }
 
+/**
+ * Switches the browser to one of the plugin's own themes, by the id in its
+ * `theme.json` (`theme_apply`, capability `theme.apply`). At most 10 per minute.
+ */
+export function applyTheme(theme: string): Promise<void> {
+  return done(request({ req: "theme_apply", theme }));
+}
+
 /** Rejects an answer of another kind than the request's. */
 function expect<K extends Response["res"]>(answer: Answer, kind: K): Extract<Response, { res: K }> {
   if (answer.response.res !== kind) {
