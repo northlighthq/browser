@@ -46,6 +46,7 @@ import * as menus from "./checks/menus.mjs";
 import * as navigation from "./checks/navigation.mjs";
 import * as onboarding from "./checks/onboarding.mjs";
 import * as backups from "./checks/backups.mjs";
+import * as sync from "./checks/sync.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
 import * as widgets from "./checks/widgets.mjs";
@@ -418,6 +419,20 @@ await runSuite([
   backups.importedAfterRestart,
   shutdown.windowCloseExits,
   backups.backToProfile,
+  // Sync, on two new profiles of its own started in turn; the suite's comes back after.
+  sync.start,
+  sync.offUntilTurnedOn,
+  sync.turnOnFolder,
+  sync.wrongCode,
+  sync.joinFolder,
+  sync.choicesWritten,
+  sync.tamperedReported,
+  sync.stopAndDelete,
+  sync.turnOnWebDav,
+  sync.joinWebDav,
+  sync.offAfterStop,
+  shutdown.windowCloseExits,
+  sync.end,
   // The first-run flow, on two new profiles of its own; the suite's comes back after.
   onboarding.newProfile,
   onboarding.shownOverThePages,

@@ -217,6 +217,8 @@ enum After {
     /// (`imported::logins_imported`) or the operation fails.
     #[cfg(target_os = "linux")]
     Import(ImportDone),
+    /// Runs with the operation's result (sync's recovery-code check).
+    Then(Box<dyn FnOnce(Result<(), Failure>)>),
     /// The sessions of earlier runs were asked for; what was opened waits in `opened`
     /// for the operation's end.
     Sessions {
@@ -467,6 +469,7 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
             refresh_list();
             push_state();
             if !opened.is_empty() {
+                super::syncing::keyrings_unlocked(&opened);
                 keyrings_unlocked(&opened);
                 #[cfg(target_os = "linux")]
                 super::plugin_install::keyring_unlocked(&opened);
@@ -535,6 +538,8 @@ fn on_key_event(w: WindowId, event: KeyEvent) {
             card.error = request.retry.then(|| "Wrong PIN. Try again.".to_string());
         }),
         KeyEvent::RecoveryCode { op, code } => update_card(op, |card| card.code = Some(code)),
+        KeyEvent::SyncCreated { keyring, upload } => super::syncing::created(keyring, upload),
+        KeyEvent::SyncKeyring(keyring) => super::syncing::keyring_known(keyring),
         KeyEvent::Created {
             purpose, keyring, ..
         } => {
@@ -739,6 +744,7 @@ fn done(w: WindowId, op: u32, after: Option<After>, result: Result<(), Failure>)
             Failure::Other("the key vault ended the import without saying what it did".into())
         }))),
         Some(After::Sessions { then, opened }) => sessions_done(then, opened, result),
+        Some(After::Then(then)) => then(result),
         Some(After::Quiet) | Some(After::List) | None => {
             if let Err(e) = result {
                 if e == Failure::Locked {
@@ -811,6 +817,64 @@ fn is_unlocked(s: &Shell, id: KeyringId) -> bool {
     view_of(s, id).is_some_and(|k| k.unlocked)
 }
 
+/// Whether keyring `id` is unlocked, as the vault's thread last said.
+pub(in crate::shell) fn keyring_unlocked(s: &Shell, id: KeyringId) -> bool {
+    is_unlocked(s, id)
+}
+
+/// Hands a sync job to the vault's thread.
+pub(in crate::shell) fn submit_sync(job: keys::SyncJob) -> Result<(), String> {
+    keys::submit(Job::Sync(job))
+}
+
+/// Opens the storage copy of a sync group's keyring with its recovery code on the
+/// vault's thread; `then` gets the result.
+pub(in crate::shell) fn join_sync(
+    copy: Vec<u8>,
+    code: SecretText,
+    then: Box<dyn FnOnce(Result<(), Failure>)>,
+) -> Result<(), String> {
+    let op = next_op(After::Then(then));
+    keys::submit(Job::Sync(keys::SyncJob::Join {
+        op,
+        copy,
+        code: code.into_secret(),
+    }))
+}
+
+/// Opens the vault card that creates the sync keyring (after `SyncJob::Begin`); `then`
+/// runs once the card is done, after its recovery code was written down.
+pub(in crate::shell) fn create_sync_keyring(
+    w: WindowId,
+    then: Box<dyn FnOnce()>,
+) -> Result<(), String> {
+    open_vault(
+        w,
+        Goal::Create {
+            purpose: Purpose::Sync,
+            then: Then::Run(then),
+        },
+    )
+}
+
+/// Asks for the sync keyring `id` to be unlocked, then runs `then`.
+pub(in crate::shell) fn unlock_sync(
+    w: WindowId,
+    id: KeyringId,
+    then: Box<dyn FnOnce()>,
+) -> Result<(), String> {
+    if !with_shell(|s| view_of(s, id).is_some()) {
+        return Err("the sync keyring is not in the profile".into());
+    }
+    open_vault(
+        w,
+        Goal::Unlock {
+            keyring: id,
+            then: Then::Run(then),
+        },
+    )
+}
+
 /// The keyring ids of the containers that are unlocked, for the container gate.
 pub(super) fn unlocked_keyrings(s: &Shell) -> Vec<String> {
     s.passwords
@@ -860,6 +924,9 @@ fn store_of(s: &Shell, session: Session) -> Result<Option<StoreRef>, String> {
 fn keyring_name(s: &Shell, id: KeyringId) -> String {
     if s.passwords.passwords == Some(id) {
         return "Passwords".into();
+    }
+    if s.sync.keyring == Some(id) {
+        return "Sync".into();
     }
     let text = id.to_string();
     s.containers

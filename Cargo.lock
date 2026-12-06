@@ -155,6 +155,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "sync",
  "theme",
  "ts-rs",
  "ureq",
@@ -2079,6 +2080,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "sync"
+version = "0.0.1"
+dependencies = [
+ "package",
+ "serde",
+ "serde_json",
+ "sha2",
+ "vault",
+ "zeroize",
 ]
 
 [[package]]

@@ -92,7 +92,7 @@ function useCountdown(ms: () => number | null) {
 }
 
 /** The recovery code, shown once, with a copy button. */
-function CodeStep(props: { token: number; code: string; passwords: boolean; onReady: () => void }) {
+function CodeStep(props: { token: number; code: string; passwords: boolean; sync: boolean; onReady: () => void }) {
   const [copied, setCopied] = createSignal(false);
   const timer = setTimeout(props.onReady, CODE_READ_MS);
   onCleanup(() => clearTimeout(timer));
@@ -119,9 +119,11 @@ function CodeStep(props: { token: number; code: string; passwords: boolean; onRe
         </button>
       </div>
       <p class="card-note">
-        {props.passwords
-          ? "If you forget your password, this code is the only way back in. Anyone with it and a copy of your profile can open your saved passwords."
-          : "If you lose the other ways to unlock, this code is the only way back in. Anyone with it and a copy of your profile can open the keyring."}
+        {props.sync
+          ? "Your other devices join sync with this code, and it is the only way back in if you lose this device. Anyone with it and access to your storage can read what syncs."
+          : props.passwords
+            ? "If you forget your password, this code is the only way back in. Anyone with it and a copy of your profile can open your saved passwords."
+            : "If you lose the other ways to unlock, this code is the only way back in. Anyone with it and a copy of your profile can open the keyring."}
       </p>
       <Show when={copied()}>
         <p class="vault-hint">Cleared from the clipboard in 30 seconds.</p>
@@ -376,7 +378,7 @@ export function VaultBody(props: { token: number; body: Vault }) {
         </Match>
         <Match when={accessStep()}>{(st) => <AccessBody token={props.token} step={st()} />}</Match>
         <Match when={codeStep()}>
-          {(st) => <CodeStep token={props.token} code={st().code} passwords={b().creating && b().method === "password"} onReady={() => setCodeReady(true)} />}
+          {(st) => <CodeStep token={props.token} code={st().code} passwords={b().creating && b().method === "password"} sync={b().sync} onReady={() => setCodeReady(true)} />}
         </Match>
       </Switch>
       <Show when={b().no_pin && (step().step === "touch" || step().step === "working")}>

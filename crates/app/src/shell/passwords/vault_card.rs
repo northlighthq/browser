@@ -191,6 +191,7 @@ pub(super) fn open_vault_at(w: WindowId, goal: Goal, opening: Opening) -> Result
                         methods,
                         Step::Choose,
                     ),
+                    Purpose::Sync => (false, "Sync".to_string(), methods, Step::Choose),
                 }
             }
             Goal::AddMethod { keyring, method } => {
@@ -375,6 +376,13 @@ pub(super) fn vault_words(
                 }
                 _ => String::new(),
             },
+        ),
+        Goal::Create {
+            purpose: Purpose::Sync,
+            ..
+        } => words(
+            "Choose how to unlock sync",
+            "On this device. The other devices keep their own ways.".to_string(),
         ),
         Goal::Create { .. } => words(
             "Choose how to unlock",

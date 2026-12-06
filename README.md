@@ -144,6 +144,10 @@ Chrome's or Google's user interface.
   Settings › Import & backups exports the whole profile state (keyrings and saved logins
   included, still sealed) into one file protected by a recovery code or a passphrase,
   and imports one at the next start. See `docs/adr/0049-profile-backups.md`.
+- Sync (Settings › Sync), off by default: bookmarks, settings, themes and shortcuts,
+  end-to-end encrypted, through a folder or a WebDAV server the user connects; other
+  computers join with a recovery code. See `docs/sync.md` and
+  `docs/adr/0057-sync-on-the-users-own-storage.md`.
 
 Known gaps: location requests are denied (there is no location service); web
 push and periodic background sync do not work (background sync does); there is no
@@ -210,6 +214,7 @@ installing or updating from the AppImage stays off until the project has a relea
 cargo test                    # unit tests
 node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs a display)
 node tools/e2e/governor.mjs   # end-to-end test of freezing, discarding and service workers (about a minute)
+node tools/e2e/wayland-drag.mjs [--hyprland]   # a tab dragged out of the window on Wayland, on a headless mutter
 ```
 
 CI runs formatting, the UI build, clippy and the unit tests, and CodeQL analyses the code;

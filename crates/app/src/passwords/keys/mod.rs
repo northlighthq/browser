@@ -17,9 +17,12 @@
 
 mod hints;
 mod policy;
+mod sync_keyring;
 mod tags;
 mod throttle;
 mod tpm;
+
+pub use sync_keyring::{Session as SyncSession, SyncError, SyncJob};
 
 pub use hints::HintJob;
 pub use policy::{AUTO_LOCK_MINUTES, DEFAULT_AUTO_LOCK_MINUTES, Method, auto_lock_minutes};
@@ -82,6 +85,9 @@ pub enum Purpose {
     Passwords,
     /// The keyring of a new protected container.
     Container,
+    /// The sync keyring (`sync_keyring`): a new group's, or the copy of the group the
+    /// last [`SyncJob::Join`] opened.
+    Sync,
 }
 
 /// Which saved logins a request is about.
@@ -260,6 +266,8 @@ pub enum Job {
         keyring: KeyringId,
         action: ReviewAction,
     },
+    /// Sync's keys and sealed files (`sync_keyring`).
+    Sync(SyncJob),
 }
 
 /// What the user decided about a login saved while locked.
@@ -577,6 +585,14 @@ pub enum Event {
         op: u32,
         plain: Option<Plain>,
     },
+    /// The sync keyring was created; `upload` is the storage copy of a new group's
+    /// keyring, to write before sync starts (`None` when joining).
+    SyncCreated {
+        keyring: KeyringId,
+        upload: Option<Vec<u8>>,
+    },
+    /// Which keyring sync uses, if sync is set up; sent with every [`Event::Keyrings`].
+    SyncKeyring(Option<KeyringId>),
     /// Something the user should know that is not an operation's result.
     Warning(String),
     /// Like `Warning`, but the window shows it at once, not only the settings: what
@@ -969,6 +985,12 @@ pub struct Keys {
     tags: Option<Sender<TagJob>>,
     /// The password-reuse check is on: the Passwords keyring's logins get tags.
     reuse_tags: bool,
+    /// The sync keyring, when sync is set up.
+    sync: Option<KeyringId>,
+    /// What the next sync keyring is created with.
+    sync_pending: Option<sync_keyring::PendingSync>,
+    /// The device's sync secrets, opened while the sync keyring is unlocked.
+    sync_secrets: Option<::sync::Secrets>,
 }
 
 /// File holding the Passwords keyring's id, in the logins directory.
@@ -1002,8 +1024,12 @@ impl Keys {
             hints: None,
             tags: None,
             reuse_tags: false,
+            sync: None,
+            sync_pending: None,
+            sync_secrets: None,
         };
         keys.passwords = keys.read_passwords_id();
+        keys.sync = keys.read_sync_id();
         keys
     }
 
@@ -1098,6 +1124,7 @@ impl Keys {
             passwords: self.passwords,
             keyrings,
         });
+        out(Event::SyncKeyring(self.sync));
     }
 
     /// Carries out one job.
@@ -1107,7 +1134,10 @@ impl Keys {
         out: &dyn Fn(Event),
         answers: &Receiver<(u32, Option<Secret>)>,
     ) {
-        let changes_keyrings = !matches!(
+        let changes_keyrings = match &job {
+            Job::Sync(sync) => sync.changes_keyrings(),
+            _ => true,
+        } && !matches!(
             job,
             Job::Logins { .. }
                 | Job::Verify { .. }
@@ -1142,6 +1172,7 @@ impl Keys {
             | Job::SaveLocked { op, .. }
             | Job::SetOptions { op, .. }
             | Job::Review { op, .. } => Some(*op),
+            Job::Sync(sync) => sync.op(),
             Job::Lock { .. } | Job::Flush { .. } | Job::Hold { .. } | Job::ReuseTags { .. } => None,
         };
         let result = match job {
@@ -1281,6 +1312,7 @@ impl Keys {
             Job::Review {
                 keyring, action, ..
             } => self.review(keyring, action, out),
+            Job::Sync(job) => self.run_sync(job),
         };
         // The keyrings first: what happens when the operation is done may depend on them
         // (saving into a keyring that was just created or unlocked).
@@ -1387,6 +1419,9 @@ impl Keys {
         }
         if purpose == Purpose::Passwords && self.passwords.is_some() {
             return Err(other("the Passwords keyring exists already"));
+        }
+        if purpose == Purpose::Sync {
+            return self.create_sync(op, method, secret, asker, out);
         }
         let mut unlock_method = self.method(method, secret, asker)?;
         let mut keyring = match self.vault.create(unlock_method.as_mut()) {
@@ -1526,6 +1561,13 @@ impl Keys {
         tpm_asker: &mut dyn Prompter,
         out: &dyn Fn(Event),
     ) -> Result<(), Failure> {
+        if self.sync == Some(id) {
+            // Every device holds the sync key; a new one needs every device enrolled
+            // again, which sync does not do yet.
+            return Err(other(
+                "the sync keyring's keys cannot be rotated; to start with new keys, stop sync, delete the synced data and turn sync on again",
+            ));
+        }
         let methods = self.methods_of(id)?;
         let has = |m: Method| methods.iter().any(|(_, x)| *x == Some(m));
         if has(Method::Password) && password.is_none() {
@@ -1737,6 +1779,7 @@ impl Keys {
                 self.indexes.clear();
             }
         }
+        self.sync_locked();
     }
 
     fn seal_container(

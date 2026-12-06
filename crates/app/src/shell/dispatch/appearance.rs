@@ -58,7 +58,7 @@ pub(in crate::shell) fn quit(w: WindowId) -> Result<(), String> {
 }
 
 /// Shows the sidebar with icons only, or in full.
-pub(super) fn set_compact(compact: bool) -> Result<(), String> {
+pub(in crate::shell) fn set_compact(compact: bool) -> Result<(), String> {
     // In every window, the sidebar moves from the width it has now, also when it was
     // already moving.
     let start = with_shell(|s| {
@@ -102,7 +102,7 @@ pub(super) fn set_compact(compact: bool) -> Result<(), String> {
 }
 
 /// Moves the address bar to the sidebar or the top bar.
-pub(super) fn set_address_bar(position: AddressBar) -> Result<(), String> {
+pub(in crate::shell) fn set_address_bar(position: AddressBar) -> Result<(), String> {
     with_shell(|s| s.address_bar = position);
     for w in with_shell(|s| s.window_ids()) {
         ensure_top_bar(w);
@@ -112,14 +112,14 @@ pub(super) fn set_address_bar(position: AddressBar) -> Result<(), String> {
 }
 
 /// Moves the sidebar to the left or right of the pages.
-pub(super) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
+pub(in crate::shell) fn set_sidebar_side(side: SidebarSide) -> Result<(), String> {
     with_shell(|s| s.sidebar_side = side);
     apply_layout_everywhere();
     settings_changed(Setting::SidebarSide)
 }
 
 /// Puts the sidebar's new tab row above the tabs or after the last one.
-pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), String> {
+pub(in crate::shell) fn set_new_tab_position(position: NewTabPosition) -> Result<(), String> {
     with_shell(|s| s.new_tab_position = position);
     settings_changed(Setting::NewTabPosition)
 }
@@ -131,7 +131,7 @@ pub(super) fn set_file_chooser(chooser: settings::FileChooser) -> Result<(), Str
 }
 
 /// Chooses where links opened from a tab go.
-pub(super) fn set_link_tabs(links: LinkTabs) -> Result<(), String> {
+pub(in crate::shell) fn set_link_tabs(links: LinkTabs) -> Result<(), String> {
     with_shell(|s| s.link_tabs = links);
     settings_changed(Setting::LinkTabs)
 }
@@ -300,7 +300,7 @@ wrap_task! {
 }
 
 /// Turns the address's tints under the pointer on or off.
-pub(super) fn set_address_colours(on: bool) -> Result<(), String> {
+pub(in crate::shell) fn set_address_colours(on: bool) -> Result<(), String> {
     with_shell(|s| s.address_colours = on);
     settings_changed(Setting::Appearance)
 }
@@ -439,7 +439,7 @@ pub(super) fn set_system_contrast(more: bool) -> Result<(), String> {
 }
 
 /// Lets the high contrast theme replace the chosen one while the system asks, or not.
-pub(super) fn set_follow_system_contrast(follow: bool) -> Result<(), String> {
+pub(in crate::shell) fn set_follow_system_contrast(follow: bool) -> Result<(), String> {
     with_shell(|s| s.follow_system_contrast = follow);
     if SYSTEM_CONTRAST.load(Ordering::Relaxed) {
         redraw_contrast();
@@ -457,7 +457,7 @@ fn redraw_contrast() {
 
 /// Switches between the light and dark variant of the theme: the window, its panels,
 /// the masks, the UI page and DevTools follow.
-pub(super) fn set_theme(light: bool) -> Result<(), String> {
+pub(in crate::shell) fn set_theme(light: bool) -> Result<(), String> {
     LIGHT_THEME.store(light, Ordering::Relaxed);
     #[cfg(target_os = "linux")]
     super::plugin_hosts::appearance_changed();

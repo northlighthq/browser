@@ -94,6 +94,11 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // user watches and choose where they seek to.
     "sponsorblock-api",
     "sponsorblock-video-host",
+    // Test double: lets sync's WebDAV connections use plain http to a loopback address
+    // (`syncing::webdav::Address`), for the end-to-end test's local server. Any program
+    // on the machine could listen there and read what sync sends: the encrypted files,
+    // and the user name and app password of the connection.
+    "sync-allow-http-loopback",
     // Test double: the update check fetches a release manifest from a server of the
     // caller's choice, over plain http too, trusts a root key of its choice and assumes
     // an install kind (`updates::Source::test`). That server would choose what the

@@ -25,6 +25,8 @@ enum UiCard<'a> {
         subject: String,
         /// It creates a keyring (its password is new, typed twice).
         creating: bool,
+        /// It creates the sync keyring: its recovery code is the group's.
+        sync: bool,
         methods: &'a [Method],
         method: Option<Method>,
         step: UiStep<'a>,
@@ -404,6 +406,13 @@ pub(super) fn send_card() {
                     title,
                     subject,
                     creating: matches!(v.goal, Goal::Create { .. }),
+                    sync: matches!(
+                        v.goal,
+                        Goal::Create {
+                            purpose: Purpose::Sync,
+                            ..
+                        }
+                    ),
                     methods: &v.methods,
                     method: v.method,
                     step: match v.step {

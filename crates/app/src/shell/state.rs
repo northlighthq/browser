@@ -94,6 +94,8 @@ pub(super) struct Shell {
     pub(super) theme_exported: Option<Result<String, String>>,
     /// Settings, Backups (see `backups`).
     pub(super) backups: backups::Backups,
+    /// Settings, Sync (see `syncing`).
+    pub(super) sync: syncing::SyncShell,
     /// DevTools frontends being given the browser's appearance, by browser id (see
     /// `style_devtools`).
     pub(super) devtools_styles: HashMap<i32, StyleRun>,

@@ -38,6 +38,7 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 | The project's release host (not chosen yet) | Our own update check (ADR 0056), outside Chromium's network stack: `GET` of the signed release manifest and of its signature (`<url>.sig`), carrying only `Host`: no cookie, user agent, `Accept`, `Accept-Encoding` or `Referer`, no version, no redirect followed; the URL is the same for every copy of a channel and architecture, which is all it tells the host | Only once the maintainers configure the release root key and the manifest's address (none in this build, so no request is made): 10 minutes after start plus up to an hour at random, then every 24 hours plus up to an hour, and at most once a day across restarts; never in a developer build | Settings, Privacy, "Check for updates" (on once configured) | Ours (off in this build) |
 | The project's release host (not chosen yet), from the root-owned updater | The updater of a copy installed from the AppImage (ADR 0058), run by root, not by the browser: the same two bare requests as the update check, then the new release's AppImage when there is one | Only once the maintainers configure the release root key and the manifest's address (none in this build): daily at a random time within 6 hours of midnight, or soon after boot when a run was missed, in the silent update mode only; and when the user clicks "Update now" | The update mode in Settings, Privacy (installed copies only); the browser's "Check for updates" does not stop it | Ours (off in this build) |
 | `sponsor.ajay.app` | Our own SponsorBlock lookup (ADR 0055), off by default, outside Chromium's network stack like the filter lists: `GET /api/skipSegments/<5 hex characters of SHA-256(video id)>?categories=[all eleven]&actionTypes=[skip,mute,full,poi]`, no cookie, `Referer` or `Origin` | Only once the user turns it on: when a tab's main frame shows a YouTube watch page whose video was not looked up in the last 30 minutes (60 s after a failure), and for open watch pages when it is turned on | Settings, SponsorBlock, "Use SponsorBlock on YouTube" | Ours (added after these runs) |
+| The WebDAV server the user connects | Sync (ADR 0057, `docs/sync.md`), off by default, outside Chromium's network stack: `MKCOL`, `PROPFIND` (depth 1), `GET`, `PUT` and `DELETE` of the browser's own folder `northlight-sync/` and its encrypted files, with Basic authentication (the user's app password) and the user agent `sync`, no cookie, `Referer` or `Origin`, no proxy, no redirect followed | Only once the user connects the server in Settings, Sync (one check) and turns sync on or joins: when the sync keyring is unlocked, 3 s after a synced setting changed, every 5 minutes and on "Sync now"; never while the sync keyring is locked | Settings, Sync, "Stop sync" | Ours (end to end: no request while sync is off or after it stopped) |
 
 Not observed in these runs, with their control (from Chromium's source at the 158 tag;
 see section 3): variations seed (off in unbranded builds unless
@@ -414,6 +415,19 @@ then default). Notes are kept to one line, so each switch stays beside its label
   change: such a program can hide the notices.
 - A line without a switch: "This copy: <version>, <how it was installed>", with the
   newest release the last check found, or why the last check failed.
+
+**Settings, Sync** (ADR 0057, `docs/sync.md`; a category of its own)
+
+- Off until the user connects storage (a folder, or a WebDAV server over `https://`)
+  and turns sync on or joins with a recovery code. Off, no request is made and nothing
+  is written outside the profile. On, the storage receives only files sealed under the
+  sync key, padded to fixed sizes and under random names: the provider learns how many
+  files there are, their padded sizes and when they are written, which tells when and
+  roughly how much synced data changes, but not what it is or which device wrote it.
+- What syncs, each a switch: bookmarks, settings, themes, shortcuts. History, open
+  tabs, passwords and cookies never sync in this version.
+- A folder is only written by the browser; whatever program carries it to the other
+  computers (Syncthing, a cloud client, a share) makes its own requests.
 
 **Settings, SponsorBlock** (ADR 0055; a category of its own, next to Ad blocking)
 

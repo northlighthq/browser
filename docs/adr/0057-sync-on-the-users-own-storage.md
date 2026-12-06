@@ -109,3 +109,49 @@ and Google Drive once their applications are registered; S3 when asked for.
 - Revisit if users cannot set up storage themselves in practice (then consider a
   hosted store that still only sees ciphertext), or if a provider's API terms forbid
   this use.
+
+## Implementation notes (phase 1, 2026-12-06)
+
+What phase 1 built, and where it settles details the decision left open (`docs/sync.md`
+describes it for users; `docs/security/claims.md`, "Sync", lists the tests):
+
+- **Crates.** The format, merge and trust decisions are the pure crate `sync` (no I/O,
+  no clock, no CEF; GPL-3.0-or-later, as it builds on `vault`). The browser's side is
+  `app::syncing` (storage, records, the `sync` worker thread), the vault thread's sync
+  jobs (`passwords/keys/sync_keyring.rs`) and Settings, Sync (`shell/syncing.rs`).
+- **The sync key** is the master secret of a vault keyring; the keyring's id is the
+  group's id. The storage holds a copy of that keyring with only the recovery code's
+  slot (file `keyring`), so joining by code is "open the copy, add this device's own
+  method". Turning on writes that copy first and refuses if one appeared meanwhile.
+  Enrolling a FIDO2 key on the storage copy and pairing add slots or seal the key to
+  the new device the same way, without a format change.
+- **Only the vault's thread holds the key.** The `sync` thread lists, reads and writes
+  the storage and hands each file to the vault's thread to open, or to sign and seal.
+  The device's Ed25519 key, its name, the connection (with the WebDAV app password) and
+  the merge state are sealed under the sync keyring in `<profile>/sync/`, with seal
+  contexts of their own. A locked keyring stops a round before the storage is touched.
+- **Files.** `<32 hex>.nls`, random names; a signed header (group, epoch, device,
+  public key, counter, previous file's hash) and a payload sealed with the vault's
+  AEAD, padded to 1 KiB doubling to 16 MiB. A snapshot every 32 change files replaces
+  the device's older files.
+- **Merge.** Per field, last writer wins by hybrid logical clock (ties by device id),
+  tombstones kept; stamps more than an hour ahead wait. A kind turned on, and a device
+  joining, take the synced values where there are any. Records are applied on the UI
+  thread through the settings' own setters and checks, and only if nothing synced
+  changed while the round ran; values the browser refuses are reported and not sent
+  back.
+- **Triggers.** On unlock of the sync keyring, 3 s after synced settings settle, every
+  5 minutes, and on request; never while locked.
+- **WebDAV.** `ureq` (already a dependency), https only, no cookies, no proxy, no
+  redirects, timeouts; plain http only to loopback with a switch that only throwaway
+  profiles accept. "Delete synced data" deletes only the format's names and leaves the
+  WebDAV folder itself (deleting a collection would delete what another device is
+  writing).
+- **Uploads.** `syncing::storage::Browse` (list a path, fetch a file with a size limit,
+  confined to the connection's root) is the interface the upload menu's "From remote
+  storage…" can use; the menu does not use it yet, and the connection is readable only
+  while the sync keyring is unlocked.
+- **Left out of phase 1.** Removing a device (it needs rotation: a new sync key sealed
+  to every remaining device and re-encryption, so the sync keyring refuses rotation
+  until then); FIDO2 enrolment on the storage copy and pairing; a notice topic of its
+  own for sync's alerts (they use the passwords' topic).

@@ -77,6 +77,8 @@ struct UiState<'a> {
     chromium: Option<UiChromium>,
     /// Settings, Backups; only while the settings are open.
     backups: Option<backups::UiBackups<'a>>,
+    /// Settings, Sync; only while the settings are open.
+    sync: Option<syncing::UiSync<'a>>,
     /// The dock shows the active tab's DevTools (see `dock`).
     dock_open: bool,
     active_workspace: WorkspaceId,
@@ -252,6 +254,8 @@ struct UiDefaults {
     /// A keyring's options (`logins::options::Options`).
     save_while_locked: bool,
     hints_while_locked: bool,
+    /// What syncs once sync is on.
+    sync_choices: crate::syncing::records::Choices,
     /// The appearance controls without overrides: the chosen theme's own look.
     accent: Option<Accent>,
     density: Density,
@@ -299,6 +303,7 @@ fn ui_defaults(base: &theme::Look, variant: theme::Variant) -> UiDefaults {
         auto_lock_minutes: d.auto_lock_minutes,
         save_while_locked: keyring.save_while_locked,
         hints_while_locked: keyring.hints,
+        sync_choices: crate::syncing::records::Choices::default(),
         accent: appearance.accent,
         density: appearance.density,
         corners: appearance.corners,
@@ -776,6 +781,7 @@ fn send_state(w: WindowId) {
             themes: s.win(w).settings_open.then(|| ui_themes(s, variant)),
             chromium: s.win(w).settings_open.then(|| ui_chromium(s)),
             backups: s.win(w).settings_open.then(|| backups::ui_backups(s)),
+            sync: s.win(w).settings_open.then(|| syncing::ui_sync(s)),
             dock_open: s.win(w).dock.open,
             active_workspace: s.win(w).active_workspace,
             split: s.win(w).split,
@@ -1079,7 +1085,7 @@ mod tests {
             "downloadDir",
         ];
         // Defaults of settings the UI page reads elsewhere than in `UiSettings`.
-        const ELSEWHERE: [&str; 9] = [
+        const ELSEWHERE: [&str; 10] = [
             "light",
             "compact",
             "scriptlets",
@@ -1089,6 +1095,7 @@ mod tests {
             "autoLockMinutes",
             "saveWhileLocked",
             "hintsWhileLocked",
+            "syncChoices",
         ];
         let variant = theme::Variant::Dark;
         let base = theme::builtin::default_look(variant);
@@ -1129,6 +1136,10 @@ mod tests {
         assert_eq!(d["accent"], "theme");
         assert_eq!(d["corners"], "normal");
         assert_eq!(d["blockedPermissions"], serde_json::json!([]));
+        assert_eq!(
+            d["syncChoices"],
+            serde_json::json!({"bookmarks": true, "settings": true, "themes": true, "shortcuts": true})
+        );
         let budget = if cfg!(target_os = "linux") {
             serde_json::json!(1024)
         } else {

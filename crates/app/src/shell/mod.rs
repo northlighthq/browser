@@ -204,6 +204,8 @@ use vim_mode::*;
 // Snapshots, export and import of the profile's state.
 mod backups;
 pub use backups::finish_backups;
+// Settings, Sync and the sync rounds.
+mod syncing;
 use inspector::*;
 use page_zoom::*;
 #[cfg(target_os = "linux")]
@@ -215,6 +217,7 @@ use privacy::*;
 pub use session_restore::{LastRun, finish as finish_session};
 use shortcuts::*;
 use suggestions::*;
+pub use syncing::finish_sync;
 
 /// How the browser was started, from its switches.
 #[derive(Debug, Clone)]
@@ -250,6 +253,9 @@ pub struct Launch {
     /// On the real profile, why another program may be injecting code into the
     /// browser (`LD_PRELOAD`, a library directory it can write), for the window.
     pub injection: Option<String>,
+    /// Sync may use WebDAV over plain http to a loopback address
+    /// (`--sync-allow-http-loopback`, throwaway profiles only).
+    pub sync_allow_http_loopback: bool,
 }
 
 /// Says at start, in the window's tray, something that leaves the browser less
@@ -280,6 +286,7 @@ pub fn open(
         last_run,
         profile_notices,
         injection,
+        sync_allow_http_loopback,
     } = launch;
     if let Some(host) = &sponsorblock_endpoint.test_host {
         eprintln!(
@@ -384,6 +391,7 @@ pub fn open(
         s.caret_browsing = prefs.caret_browsing;
         s.caret_browsing_ask = prefs.caret_browsing_ask;
         restore_vim(s, &prefs);
+        s.sync.choices = prefs.sync;
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         // Validated by `Settings::sanitized`.
         s.plugin_lists = prefs.plugin_lists.clone();
@@ -412,6 +420,7 @@ pub fn open(
     });
     session_restore::start(data_dir, prefs.restore_session, last_run);
     backups::start(data_dir.to_path_buf(), profile_notices);
+    syncing::start(sync_allow_http_loopback);
     if let Some(injection) = injection {
         protection_notice(&format!("{injection}."));
     }

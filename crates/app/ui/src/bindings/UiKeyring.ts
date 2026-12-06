@@ -4,9 +4,13 @@ import type { UiSlot } from "./UiSlot";
 
 export type UiKeyring = { id: string, name: string, 
 /**
- * The Passwords keyring (else a container's).
+ * The Passwords keyring (else a container's or sync's).
  */
-passwords: boolean, unlocked: boolean, methods: Array<UiSlot>, 
+passwords: boolean, 
+/**
+ * The sync keyring (`syncing`).
+ */
+sync: boolean, unlocked: boolean, methods: Array<UiSlot>, 
 /**
  * Its key is locked in memory and left out of core dumps (when unlocked).
  */

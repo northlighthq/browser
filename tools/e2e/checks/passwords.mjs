@@ -48,7 +48,7 @@ const sheetCard = () => ui.eval(`(() => {
  * Evaluates `expr` in the document that holds the password card: the sidebar, where
  * `.password-card` is read as its sheet, or else the surface.
  */
-const inCard = async (expr) => (await ui.eval(`!!document.querySelector(".password-sheet:not(.closing)")`))
+export const inCard = async (expr) => (await ui.eval(`!!document.querySelector(".password-sheet:not(.closing)")`))
   ? ui.eval(expr.replaceAll(".password-card", ".password-sheet"))
   : surf.eval(expr);
 

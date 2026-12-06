@@ -15,6 +15,7 @@ import type { RestoreMode } from "./RestoreMode";
 import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
+import type { SyncChoices } from "./SyncChoices";
 
 /**
  * The settings' default values, named as in `UiSettings`: what a new profile has, and
@@ -38,6 +39,10 @@ memoryBudgetMb: number | null, addressBar: AddressBar, sidebarSide: SidebarSide,
  * A keyring's options (`logins::options::Options`).
  */
 saveWhileLocked: boolean, hintsWhileLocked: boolean, 
+/**
+ * What syncs once sync is on.
+ */
+syncChoices: SyncChoices, 
 /**
  * The appearance controls without overrides: the chosen theme's own look.
  */
