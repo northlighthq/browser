@@ -437,7 +437,7 @@ export const defaultsOnNewProfile = check("on a new profile every setting shows 
     const changed = items.filter(([, atDefault]) => atDefault === "false").map(([key]) => key);
     if (changed.length) throw new Error(`not at their default on a new profile: ${changed.join(", ")}`);
     // A few of each kind, from each source of defaults, know theirs.
-    const known = ["general/link-tabs", "general/memory-budget", "blocking/ad-blocking", "privacy/webrtc", "appearance/density", "appearance/glass", "chromium/", "gesture-"];
+    const known = ["general/link-tabs", "general/memory-budget", "blocking/ad-blocking", "privacy/webrtc", "appearance/density", "appearance/glass", "chromium/", "gesture-", "sites/default-"];
     for (const key of known) {
       const found = items.filter(([k]) => k.includes(key));
       if (key === "general/memory-budget" && (await uiState()).settings.memoryBudgetMb === null) continue;
