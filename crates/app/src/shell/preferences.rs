@@ -120,6 +120,7 @@ pub(super) fn current_settings(s: &Shell) -> Settings {
         sidebar_side: s.sidebar_side,
         new_tab_position: s.new_tab_position,
         link_tabs: s.link_tabs,
+        file_chooser: s.file_chooser,
         address_colours: s.address_colours,
         theme: s.theme.clone(),
         theme_overrides: s.theme_overrides.clone(),

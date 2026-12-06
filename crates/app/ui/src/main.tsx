@@ -19,6 +19,8 @@ import { onPerform, perform } from "./overlays/menu/actions";
 import { MenuLayer } from "./overlays/menu/layer";
 import { notePress, onContextMenu, placeMenu } from "./overlays/menu/state";
 import { PasswordLayer } from "./overlays/passwords/layer";
+import { UploadLayer } from "./overlays/upload/layer";
+import { onUploadMenu } from "./overlays/upload/state";
 import { onRevealed } from "./overlays/passwords/reveal";
 import { onBackupCode } from "./settings/backups";
 import "./overlays/passwords/settings";
@@ -108,6 +110,8 @@ subscribe((message) => {
     onPluginMenu(message);
   } else if (message.type === "password_card") {
     onPasswordCard(message);
+  } else if (message.type === "upload_menu") {
+    onUploadMenu(message);
   } else if (message.type === "password_revealed") {
     onRevealed(message);
   } else if (message.type === "backup_code") {
@@ -174,6 +178,7 @@ function Surface(props: { doc: Document }) {
       <CardLayer doc={props.doc} />
       <PluginModalLayer doc={props.doc} />
       <PasswordLayer doc={props.doc} />
+      <UploadLayer doc={props.doc} />
       <div class="dropdown-layer" id="dropdown-layer" />
     </>
   );

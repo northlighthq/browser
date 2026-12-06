@@ -116,6 +116,7 @@ use ui_page::*;
 use ui_state::*;
 
 // Tabs: their views, their CEF handlers, workspaces, and what keeps them small.
+mod download_drag;
 mod fullscreen;
 mod handlers;
 mod image_copy;
@@ -127,6 +128,7 @@ mod popup_windows;
 mod tab_governor;
 mod tab_views;
 mod workspaces;
+use download_drag::*;
 use fullscreen::*;
 use handlers::*;
 use image_copy::*;
@@ -148,6 +150,7 @@ mod prompt_queue;
 mod site_cards;
 mod site_permissions;
 mod sites;
+mod upload_menu;
 mod warnings;
 use external_links::*;
 use menu::*;
@@ -157,6 +160,7 @@ use site_cards::*;
 use site_permissions::*;
 pub use site_permissions::{finish_site_permissions, load_site_permissions};
 use sites::*;
+use upload_menu::*;
 use warnings::*;
 
 // Features behind the address bar, the settings and the hotkeys.
@@ -342,6 +346,7 @@ pub fn open(
         s.sidebar_side = prefs.sidebar_side;
         s.new_tab_position = prefs.new_tab_position;
         s.link_tabs = prefs.link_tabs;
+        s.file_chooser = prefs.file_chooser;
         s.address_colours = prefs.address_colours;
         s.theme = prefs.theme.clone();
         s.theme_overrides = prefs.theme_overrides.clone();
@@ -401,6 +406,7 @@ pub fn open(
         s.site_permissions = take_loaded_site_permissions();
         s.onboarded = prefs.onboarded;
     });
+    sweep_uploads();
     // The first window, showing the first workspace. The dock's side and sizes are
     // validated by `Settings::sanitized`.
     let w = with_shell(|s| {

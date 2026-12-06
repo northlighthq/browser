@@ -43,6 +43,11 @@ pub(in crate::shell) struct DownloadEntry {
     /// for a file the browser saved itself and for an address that is not `http(s)`.
     #[serde(skip)]
     pub(in crate::shell) origin: Option<String>,
+    /// The session of the tab it came from, decided when it was first seen; `None` for
+    /// a file the browser saved itself or a tab it did not know. The upload menu offers
+    /// a download only to tabs of the same session (`uploads::recent_downloads`).
+    #[serde(skip)]
+    pub(in crate::shell) session: Option<Session>,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +95,22 @@ pub(in crate::shell) fn plugin_downloads(
                 .filter(|o| o.len() <= MAX_LISTED_ORIGIN)
                 .and_then(|o| Text::new(o).ok()),
         })
+        .collect()
+}
+
+/// The finished downloads the UI page may be given for dragging (see `download_drag`),
+/// oldest first: ids and paths of those it does not hold yet (`held`), at most `limit`.
+/// Running and canceled downloads have no file to give.
+pub(in crate::shell) fn lendable_downloads(
+    downloads: &[DownloadEntry],
+    held: &[u32],
+    limit: usize,
+) -> Vec<(u32, std::path::PathBuf)> {
+    downloads
+        .iter()
+        .filter(|d| d.state == DownloadState::Done && !held.contains(&d.id))
+        .map(|d| (d.id, d.path.clone()))
+        .take(limit)
         .collect()
 }
 
@@ -396,6 +417,7 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
         path: path.to_path_buf(),
         hidden,
         origin: None,
+        session: None,
     };
     with_shell(|s| s.downloads.push(entry));
     push_state();
@@ -704,6 +726,7 @@ wrap_download_handler! {
                 hidden: true,
                 origin: ipc::events::origin_of(&CefString::from(&item.url()).to_string())
                     .filter(|o| o.starts_with("https://") || o.starts_with("http://")),
+                session: None,
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);
             let started = entry.name.clone();
@@ -713,12 +736,14 @@ wrap_download_handler! {
                 Some(existing) => {
                     entry.warning = existing.warning.take();
                     entry.hidden = existing.hidden;
+                    entry.session = existing.session;
                     let hidden = entry.hidden;
                     (Some(std::mem::replace(existing, entry).state), hidden)
                 }
                 None => {
                     entry.warning = s.download_warnings.remove(&entry.id);
                     entry.hidden = tab.is_none_or(|tab| s.entries.get(&tab).is_none_or(|e| e.session.private_id().is_some()));
+                    entry.session = tab.and_then(|tab| s.entries.get(&tab)).map(|e| e.session);
                     let hidden = entry.hidden;
                     s.downloads.push(entry);
                     (None, hidden)
@@ -766,7 +791,34 @@ mod tests {
             path: std::path::PathBuf::from(format!("/home/someone/Downloads/file-{id}.zip")),
             hidden,
             origin: Some("https://files.example.org".to_string()),
+            session: Some(Session::Default),
         }
+    }
+
+    #[test]
+    fn only_finished_downloads_not_yet_held_are_lent_up_to_the_limit() {
+        let downloads = [
+            entry(1, DownloadState::Done, false),
+            entry(2, DownloadState::Running, false),
+            entry(3, DownloadState::Canceled, false),
+            entry(4, DownloadState::Done, true),
+            entry(5, DownloadState::Done, false),
+            entry(6, DownloadState::Done, false),
+        ];
+        let ids = |lent: Vec<(u32, std::path::PathBuf)>| {
+            lent.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(lendable_downloads(&downloads, &[], 10)), [1, 4, 5, 6]);
+        assert_eq!(ids(lendable_downloads(&downloads, &[1, 5], 10)), [4, 6]);
+        assert_eq!(ids(lendable_downloads(&downloads, &[], 2)), [1, 4]);
+        let lent = lendable_downloads(&downloads, &[1, 4, 6], 10);
+        assert_eq!(
+            lent,
+            [(
+                5,
+                std::path::PathBuf::from("/home/someone/Downloads/file-5.zip")
+            )]
+        );
     }
 
     #[test]

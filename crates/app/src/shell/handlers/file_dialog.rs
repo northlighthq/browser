@@ -10,6 +10,10 @@
 //!
 //! Pop-up windows use this handler too: the portal draws the chooser, so no prompt of
 //! the browser's is needed.
+//!
+//! A tab's request to open files goes to the upload menu first when the user chose it
+//! (`settings::FileChooser`, `upload_menu`); its "From your computer" comes back here
+//! through [`ask_system_chooser`].
 
 use super::*;
 
@@ -49,6 +53,46 @@ fn ask_portal(id: u32, request: portal::Request) -> Result<(), String> {
         })
         .map(drop)
         .map_err(|e| format!("cannot start the file chooser's thread: {e}"))
+}
+
+/// A page's request to open files, kept while the upload menu offers other ways to
+/// answer it: what the system's chooser needs if the user picks it.
+pub(in crate::shell) struct Chooser {
+    pub(in crate::shell) multiple: bool,
+    pub(in crate::shell) title: String,
+    pub(in crate::shell) default_path: String,
+    /// CEF's lists: accepted MIME types and extensions, each MIME type's extensions,
+    /// and their descriptions.
+    pub(in crate::shell) accept: Vec<String>,
+    pub(in crate::shell) extensions: Vec<String>,
+    pub(in crate::shell) descriptions: Vec<String>,
+}
+
+/// Opens the system's file chooser for chooser `id` (its callback in the shell state),
+/// as `on_file_dialog` does without the menu.
+#[cfg(target_os = "linux")]
+pub(in crate::shell) fn ask_system_chooser(id: u32, chooser: &Chooser) -> Result<(), String> {
+    let request = portal::Request {
+        kind: if chooser.multiple {
+            portal::Kind::OpenMultiple
+        } else {
+            portal::Kind::Open
+        },
+        title: chooser.title.clone(),
+        filters: portal::filters(&chooser.accept, &chooser.extensions, &chooser.descriptions),
+        default_path: chooser.default_path.clone(),
+    };
+    ask_portal(id, request)
+}
+
+/// Without the portal there is no chooser to open; the upload menu is only offered
+/// where `on_file_dialog` handles choosers (Linux).
+#[cfg(not(target_os = "linux"))]
+pub(in crate::shell) fn ask_system_chooser(_id: u32, _chooser: &Chooser) -> Result<(), String> {
+    Err(format!(
+        "the system's file chooser is not supported from the upload menu on {}",
+        std::env::consts::OS
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -106,7 +150,7 @@ wrap_dialog_handler! {
         #[cfg(target_os = "linux")]
         fn on_file_dialog(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             mode: FileDialogMode,
             title: Option<&CefString>,
             default_file_path: Option<&CefString>,
@@ -132,15 +176,33 @@ wrap_dialog_handler! {
                 callback.cancel();
                 return 1;
             };
+            let title = title.map(|t| t.to_string()).unwrap_or_default();
+            let default_path = default_file_path.map(|p| p.to_string()).unwrap_or_default();
+            let accept = lent_strings(accept_filters);
+            let extensions = lent_strings(accept_extensions);
+            let descriptions = lent_strings(accept_descriptions);
+            // Opening files from a tab: the upload menu, if the user chose it and the tab
+            // can show it. Saving and choosing a folder always ask the system.
+            if matches!(kind, portal::Kind::Open | portal::Kind::OpenMultiple)
+                && let Some(browser) = browser.as_deref()
+            {
+                let chooser = Chooser {
+                    multiple: kind == portal::Kind::OpenMultiple,
+                    title: title.clone(),
+                    default_path: default_path.clone(),
+                    accept: accept.clone(),
+                    extensions: extensions.clone(),
+                    descriptions: descriptions.clone(),
+                };
+                if offer_upload_menu(browser, chooser, callback) {
+                    return 1;
+                }
+            }
             let request = portal::Request {
                 kind,
-                title: title.map(|t| t.to_string()).unwrap_or_default(),
-                filters: portal::filters(
-                    &lent_strings(accept_filters),
-                    &lent_strings(accept_extensions),
-                    &lent_strings(accept_descriptions),
-                ),
-                default_path: default_file_path.map(|p| p.to_string()).unwrap_or_default(),
+                title,
+                filters: portal::filters(&accept, &extensions, &descriptions),
+                default_path,
             };
             let id = with_shell(|s| {
                 s.last_file_dialog = s.last_file_dialog.wrapping_add(1).max(1);

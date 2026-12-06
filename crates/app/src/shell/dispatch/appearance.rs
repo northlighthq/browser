@@ -124,6 +124,12 @@ pub(in crate::shell) fn set_new_tab_position(position: NewTabPosition) -> Result
     settings_changed(Setting::NewTabPosition)
 }
 
+/// Chooses what a page's request for files shows.
+pub(super) fn set_file_chooser(chooser: settings::FileChooser) -> Result<(), String> {
+    with_shell(|s| s.file_chooser = chooser);
+    settings_changed(Setting::FileChooser)
+}
+
 /// Chooses where links opened from a tab go.
 pub(in crate::shell) fn set_link_tabs(links: LinkTabs) -> Result<(), String> {
     with_shell(|s| s.link_tabs = links);

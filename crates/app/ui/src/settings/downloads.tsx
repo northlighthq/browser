@@ -1,12 +1,13 @@
-// Downloads, a section of General (general.tsx): where downloaded files are saved, and
+// Downloads, a section of General (general.tsx): where downloaded files are saved,
 // whether a download that is a program in disguise is marked (a scam protection,
-// `set_scam_protection`).
+// `set_scam_protection`), and what a page's request for files shows.
 
+import type { FileChooser } from "../bindings/FileChooser";
 import { send } from "../app/bridge";
 import { ui } from "../app/store";
 import type { SettingsSection } from "./registry";
 
-/** Where downloads go, and the mark on programs in disguise. */
+/** Where downloads go, the mark on programs in disguise, and the upload menu. */
 export const downloadsSection = (): SettingsSection => ({
   title: "Downloads",
   items: [
@@ -27,6 +28,22 @@ export const downloadsSection = (): SettingsSection => ({
       value: () => ui.settings.scam.disguised_downloads,
       set: (disguised_downloads) =>
         send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, disguised_downloads } }),
+    },
+    {
+      kind: "choice",
+      id: "file-chooser",
+      label: "When a page asks for files",
+      layout: "list",
+      options: [
+        {
+          value: "menu",
+          label: "Show the upload menu",
+          note: "Next to the page's button: a file from your computer, from a link or from your last downloads",
+        },
+        { value: "system", label: "Open the system's file chooser", note: "At once, as other browsers do" },
+      ],
+      value: () => ui.settings.fileChooser,
+      set: (chooser) => send({ cmd: "set_file_chooser", chooser: chooser as FileChooser }),
     },
   ],
 });

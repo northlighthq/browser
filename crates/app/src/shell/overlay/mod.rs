@@ -200,6 +200,8 @@ pub(super) fn begin_surface(
     if !renew {
         // A plugin modal on the surface is closed, and its plugin told.
         plugin_widgets::dismiss_modal(w);
+        // An upload menu on the surface is closed, and its page's request cancelled.
+        surface_taken(w, token);
         end_surface(w);
     }
     let scale = with_shell(|s| s.win(w).window.as_ref().and_then(|w| w.display()))
@@ -487,7 +489,8 @@ pub(super) fn show_surface(w: WindowId, token: u32, veil: Option<&str>) {
                 .as_ref()
                 .is_some_and(|c| c.token == token && c.open)
             || passwords::owns_surface(s, token)
-            || plugin_widgets::owns_surface(token);
+            || plugin_widgets::owns_surface(token)
+            || owns_upload_surface(s, w, token);
         let usage = s
             .win_mut(w)
             .surface_use
@@ -499,6 +502,7 @@ pub(super) fn show_surface(w: WindowId, token: u32, veil: Option<&str>) {
         let keep_focus = usage.keep_focus;
         // A login dropdown arms from the moment it is on screen.
         passwords::surface_shown(s, w, token);
+        upload_surface_shown(s, w, token);
         Some((s.win(w).surface.clone()?, cover, keep_focus, watch))
     });
     let Some((overlay, cover, keep_focus, watch)) = shown else {
