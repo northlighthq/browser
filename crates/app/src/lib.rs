@@ -202,7 +202,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     let owns_profile = run.as_ref().is_some_and(|r| r.marker.is_some());
     if let Some(p) = paths.as_ref().filter(|_| !owns_profile) {
         eprintln!(
-            "warning: this run does not hold the run lock of {}: no staged import is applied, no damaged state file restored and Chromium's site records are left in its Preferences files",
+            "warning: this run does not hold the run lock of {}: no staged import is applied, no damaged state file restored, no container's data moved or deleted, and Chromium's history and site records are left in place",
             p.root.display()
         );
     }
@@ -266,7 +266,9 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     }
     // Data of containers the user deleted goes before CEF starts, while no request
     // context can use it. Unreadable settings define and delete nothing (the defaults
-    // have no containers), so then every container's data is kept.
+    // have no containers), so then every container's data is kept. Only the run holding
+    // the profile's lock moves or deletes any: another browser's request contexts may be
+    // using the directories.
     let reserved_containers = match &paths {
         Some(p) => {
             let defined: Vec<_> = settings.containers.iter().map(|c| c.id).collect();
@@ -276,40 +278,42 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
                 .filter(|c| c.keyring.is_some())
                 .map(|c| c.id)
                 .collect();
-            for w in workspace::session::migrate_legacy(
-                &p.root,
-                &protected,
-                &settings.deleted_containers,
-            ) {
-                eprintln!("warning: {w}");
+            if owns_profile {
+                for w in workspace::session::migrate_legacy(
+                    &p.root,
+                    &protected,
+                    &settings.deleted_containers,
+                ) {
+                    eprintln!("warning: {w}");
+                }
             }
             // Settings restored from a snapshot may predate containers made since, or
             // list deletions that were already done: nothing is deleted this start,
-            // and the next start, with the settings this one saves, does it.
-            let deleted: &[_] = if settings_restored {
-                &[]
-            } else {
+            // and the next start, with the settings this one saves, does it. A run
+            // without the lock leaves the deletions to the browser holding it.
+            let delete_now = owns_profile && !settings_restored;
+            let deleted: &[_] = if delete_now {
                 &settings.deleted_containers
+            } else {
+                &[]
             };
             let cleanup = workspace::session::remove_leftovers(&p.root, &defined, deleted);
             for w in &cleanup.warnings {
                 eprintln!("warning: {w}");
             }
             // Deletions carried out leave the list at the next save of the settings.
-            if !settings_restored {
+            if delete_now {
                 settings.deleted_containers = cleanup.pending;
             }
             cleanup.reserved
         }
         None => Vec::new(),
     };
-    if let Some(p) = &paths {
+    // Removed and rewritten only by the run holding the profile's lock: another
+    // browser's Chromium may be using the files.
+    if let Some(p) = paths.as_ref().filter(|_| owns_profile) {
         remove_chromium_history(&p.root, &settings.containers);
-        // Rewritten only by the run holding the profile's lock: another browser's Chromium
-        // may be writing the file.
-        if owns_profile {
-            remove_chromium_site_records(&p.root, &settings.containers);
-        }
+        remove_chromium_site_records(&p.root, &settings.containers);
     }
     // A new default profile (`<root>/Default`, where CEF keeps the global context's
     // profile) starts with the privacy preferences, before CEF creates it (see
@@ -421,10 +425,11 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     shell::stop_plugins();
     shell::finish_site_permissions();
     shutdown();
-    remove_chromium_history(&paths.root, &containers);
     // Chromium writes some of its site records again while the profile shuts down,
-    // after the browser emptied them (`security::privacy::remove_site_records`).
+    // after the browser emptied them (`security::privacy::remove_site_records`). A run
+    // without the lock leaves both to the next start that holds it.
     if owns_profile {
+        remove_chromium_history(&paths.root, &containers);
         remove_chromium_site_records(&paths.root, &containers);
     }
     // Last: the run counts as closed properly only once everything else is done.

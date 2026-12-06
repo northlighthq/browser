@@ -4,16 +4,34 @@
 // Order: last. "closing every tab exits the browser" ends the browser; the two checks
 // after it read the profile it left and need the private token (sessions.mjs) and the
 // saved login (passwords.mjs) to have been used. "a second browser started on the
-// profile" needs the browser running.
+// profile" needs the browser running, with Chromium's history database open.
 
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { origin, privateToken, loginPassword, loginUser, lockedPassword, lockedUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
 import { allTargets, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command } from "../lib/harness.mjs";
 
-export const secondBrowser = check("a second browser started on the profile refuses to run and opens nothing in the running one", async () => {
+export const secondBrowser = check("a second browser started on the profile refuses to run, opens nothing in the running one and leaves its files alone", async () => {
   if (child.exitCode !== null) throw new Error("the browser is not running");
+  // Its fate is told by the inode: a removed and recreated file has another.
+  const history = join(profile, "Default", "History");
+  const historyBefore = statSync(history).ino;
+  // A legacy container directory, which a start holding the profile's lock would move
+  // or remove before CEF starts (session::migrate_legacy).
+  const legacy = join(profile, "containers", "77");
+  mkdirSync(legacy, { recursive: true });
+  try {
+    await secondStart();
+    if (!existsSync(history) || statSync(history).ino !== historyBefore) throw new Error("the running browser's history database was removed");
+    if (!existsSync(legacy)) throw new Error("the legacy container directory was moved or removed");
+  } finally {
+    rmSync(join(profile, "containers"), { recursive: true, force: true });
+  }
+});
+
+/** Starts a second browser on the profile and checks it changed nothing the running one shows. */
+async function secondStart() {
   // Pages and browser interface targets only: workers come and go by themselves.
   const pages = async () => (await allTargets()).filter((t) => t.type === "page" || t.type === "browser_ui")
     .map((t) => `${t.type} ${t.url}`).sort();
@@ -44,7 +62,7 @@ export const secondBrowser = check("a second browser started on the profile refu
   if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`the targets changed: ${JSON.stringify(after.filter((t) => !before.includes(t)))}`);
   if (child.exitCode !== null) throw new Error("the running browser exited");
   if ((await uiState()).tabs.length !== tabs) throw new Error("the running browser's tabs changed");
-});
+}
 
 export const cleanExit = check("closing every tab exits the browser cleanly", async () => {
   // With DevTools open, which close with their tab.

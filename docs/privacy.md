@@ -68,7 +68,8 @@ resolved but the page's and `easylist.to` for our filter lists (`defaultsStrace`
   stops it (`defaults` run: no rows), but Chromium still records every download there
   (URL and target path), and CEF cannot mark a download as not to be kept; the browser
   therefore removes `History` and `History-journal` before CEF starts and after it shut
-  down (`privacy::CHROMIUM_HISTORY_FILES`). After a visit to example.org and a clean
+  down (`privacy::CHROMIUM_HISTORY_FILES`), in the run holding the profile's run lock
+  only: a second start on a profile in use leaves the running browser's files alone. After a visit to example.org and a clean
   exit with the defaults, the host was still named in two files of `Default`:
   `Network Persistent State` (servers and the protocols they offered), which is
   browsing data on disk against ADR 0003 and remains open, and `Preferences` (see the
