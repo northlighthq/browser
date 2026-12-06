@@ -13,14 +13,15 @@
 //! of an XML library: it needs only each response's `href` and whether it is a
 //! collection, and it is tested with hostile input.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::time::Duration;
 
 use base64::Engine;
 use vault::Zeroizing;
 
 use super::storage::{
-    Browse, Entry, MAX_READ_BYTES, Storage, StorageError, check_browse_path, check_name,
+    Browse, Entry, MAX_READ_BYTES, Storage, StorageError, check_name, check_user_path,
+    copy_limited, shown,
 };
 
 /// Longest a `PROPFIND` answer may be.
@@ -265,6 +266,33 @@ fn percent_decode(text: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|_| "an address in the listing is not UTF-8".to_string())
 }
 
+/// The path of an address or `href`: without the scheme and host when it has them.
+fn path_of(address: &str) -> &str {
+    match address.split_once("://") {
+        Some((_, rest)) => rest.find('/').map_or("/", |i| &rest[i..]),
+        None => address,
+    }
+}
+
+/// The entries of a listing of the collection whose decoded path is `collection`
+/// (ending with `/`), listed as the directory `path` of the user's files: only the
+/// collection's direct children are taken, whatever else the server put in its answer,
+/// and only those [`shown`] lets through.
+pub fn children(collection: &str, path: &str, listed: Vec<Listed>) -> Vec<Entry> {
+    listed
+        .into_iter()
+        .filter_map(|l| {
+            let href = path_of(&l.href);
+            let name = href.strip_prefix(collection)?.trim_end_matches('/');
+            (!name.contains('/') && shown(path, name)).then(|| Entry {
+                name: name.to_string(),
+                directory: l.collection,
+                size: if l.collection { None } else { l.size },
+            })
+        })
+        .collect()
+}
+
 /// The last segment of an `href` (without a trailing `/`).
 fn last_segment(href: &str) -> &str {
     href.trim_end_matches('/').rsplit('/').next().unwrap_or("")
@@ -476,32 +504,37 @@ impl Storage for WebDav {
 
 impl Browse for WebDav {
     fn browse(&self, path: &str) -> Result<Vec<Entry>, StorageError> {
-        let segments = check_browse_path(path)?;
+        let segments = check_user_path(path)?;
         let mut url = self.address.base.clone();
+        // What the server's `href`s start with, decoded as the listing decodes them.
+        let mut collection =
+            percent_decode(path_of(&self.address.base)).map_err(StorageError::Failed)?;
         for segment in &segments {
             url.push_str(&encode_segment(segment));
             url.push('/');
+            collection.push_str(segment);
+            collection.push('/');
         }
-        let listed = self.propfind(&url)?;
-        let own = last_segment(&url).to_string();
-        Ok(listed
-            .into_iter()
-            .skip_while(|l| l.collection && last_segment(&l.href) == own)
-            .map(|l| Entry {
-                name: last_segment(&l.href).to_string(),
-                directory: l.collection,
-                size: l.size,
-            })
-            .collect())
+        Ok(children(&collection, path, self.propfind(&url)?))
     }
 
-    fn fetch(&self, path: &str, limit: usize) -> Result<Vec<u8>, StorageError> {
-        let segments = check_browse_path(path)?;
+    fn fetch(&self, path: &str, limit: u64, out: &mut dyn Write) -> Result<u64, StorageError> {
+        let segments = check_user_path(path)?;
+        let Some(name) = segments.last().copied() else {
+            return Err(StorageError::Failed("no file was named".into()));
+        };
         let encoded: Vec<String> = segments.iter().map(|s| encode_segment(s)).collect();
         let url = format!("{}{}", self.address.base, encoded.join("/"));
         let response = self.send("GET", &url, None, &[])?;
         match response.status().as_u16() {
-            200 => Self::read_body(response, limit),
+            200 => {
+                let mut reader = response
+                    .into_body()
+                    .into_with_config()
+                    .limit(limit.saturating_add(1))
+                    .reader();
+                copy_limited(&mut reader, limit, out, name)
+            }
             status => Err(Self::status_error(status, "reading a file")),
         }
     }

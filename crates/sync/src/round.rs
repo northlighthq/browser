@@ -97,9 +97,10 @@ enum Content {
     Snapshot(Replica),
 }
 
-/// Keeps only the operations a device may write: device records only about itself.
+/// Keeps only the operations a device may write: records of a kind that belongs to one
+/// device (`Kind::per_device`) only about itself.
 fn allowed(device: DeviceId, op: &Op) -> bool {
-    op.key.kind != Kind::Device || op.key.id == device.to_string()
+    !op.key.kind.per_device() || op.key.id == device.to_string()
 }
 
 impl State {
@@ -366,29 +367,40 @@ impl State {
     ///
     /// A kind turned on (or synced for the first time) takes the synced values where
     /// there are any: the browser's values are only written for records the synced data
-    /// does not hold. A kind turned off is forgotten here and no longer compared.
+    /// does not hold. A kind turned off is forgotten here and no longer compared. Kinds
+    /// whose records belong to one device are the exception both ways: this device's
+    /// own record is always written from the browser's value, and turning such a kind
+    /// off deletes this device's record, so the others stop showing it.
     pub fn record_local(
         &mut self,
         local: &Local,
         enabled: &BTreeSet<Kind>,
         now_ms: u64,
     ) -> Vec<Op> {
+        let mut changes: Vec<(Key, Change)> = Vec::new();
         let dropped: Vec<Kind> = self.based.difference(enabled).copied().collect();
         for kind in dropped {
             self.based.remove(&kind);
             self.base.retain(|key, _| key.kind != kind);
+            if kind.per_device() {
+                let mine = self.device.to_string();
+                for key in self.own.live().into_keys() {
+                    if key.kind == kind && key.id == mine {
+                        changes.push((key, Change::Delete));
+                    }
+                }
+            }
         }
         let live = self.merged.live();
         for kind in enabled.difference(&self.based.clone()) {
             for (key, fields) in local.iter().filter(|(k, _)| k.kind == *kind) {
-                if live.contains_key(key) {
+                if live.contains_key(key) && !kind.per_device() {
                     self.base.insert(key.clone(), fields.clone());
                 }
             }
             self.based.insert(*kind);
         }
 
-        let mut changes: Vec<(Key, Change)> = Vec::new();
         let mut present = BTreeSet::new();
         for (key, fields) in local.iter().filter(|(k, _)| enabled.contains(&k.kind)) {
             present.insert(key.clone());
@@ -506,12 +518,16 @@ impl State {
 
     /// Records what the browser holds after applying [`State::projection`], so its
     /// differences from the synced values (values the browser refused or cut) are not
-    /// taken for local changes.
+    /// taken for local changes. Kinds whose records belong to one device are not applied
+    /// to the browser, so their base stays what this device last wrote: a value that
+    /// changed since is still written by the next round.
     pub fn confirm(&mut self, actual: &Local, enabled: &BTreeSet<Kind>) {
-        self.base
-            .retain(|key, _| !(enabled.contains(&key.kind) && self.based.contains(&key.kind)));
+        let confirmed = |kind: Kind| {
+            enabled.contains(&kind) && self.based.contains(&kind) && !kind.per_device()
+        };
+        self.base.retain(|key, _| !confirmed(key.kind));
         for (key, fields) in actual {
-            if enabled.contains(&key.kind) && self.based.contains(&key.kind) {
+            if confirmed(key.kind) {
                 self.base.insert(key.clone(), fields.clone());
             }
         }
@@ -546,11 +562,11 @@ fn newest_stamp(replica: &Replica) -> Option<Stamp> {
         .max()
 }
 
-/// The snapshot without device records about other devices.
+/// The snapshot without records of per-device kinds about other devices.
 fn filtered(device: DeviceId, replica: Replica, report: &mut Report) -> Replica {
     let mut out = Replica::default();
     for (key, record) in replica.records() {
-        if key.kind == Kind::Device && key.id != device.to_string() {
+        if key.kind.per_device() && key.id != device.to_string() {
             report.skipped += 1;
             continue;
         }

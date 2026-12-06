@@ -18,6 +18,7 @@ use ::sync::group::KEYRING_FILE;
 use ::sync::{Connection, DeviceId, FileKind, Key, Kind, Local, Register, Report, State, payload};
 
 use super::storage::{self, Storage, StorageError};
+use super::tabs::{self, DeviceTabs};
 use crate::passwords::keys::{Plain, SyncError, SyncJob, SyncSession};
 
 /// Longest the thread waits for the vault's thread, which may be waiting for the user
@@ -36,11 +37,13 @@ pub enum Control {
     Probe { connection: Connection },
     /// Writes a new group's keyring copy, unless the folder has one already.
     Upload { bytes: Vec<u8> },
-    /// A round with the browser's records, as they were at `generation`.
+    /// A round with the browser's records, as they were at `generation`, and this
+    /// device's open tabs (`syncing::tabs`) when `kinds` holds them.
     Round {
         local: Local,
         kinds: BTreeSet<Kind>,
         generation: u64,
+        tabs: Option<serde_json::Value>,
     },
     /// What the browser holds after applying the last round's records.
     Confirm {
@@ -71,6 +74,18 @@ pub struct Device {
     pub last_ms: Option<u64>,
 }
 
+/// Another device's open tabs, as its record says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteTabs {
+    pub device: DeviceId,
+    /// Its name; empty when it has no device record yet.
+    pub name: String,
+    /// When its newest file was written (its clock), ms since the epoch.
+    pub last_ms: Option<u64>,
+    /// Its tabs, or why its record was refused (`tabs::parse`).
+    pub tabs: Result<DeviceTabs, String>,
+}
+
 /// A round that ran.
 #[derive(Debug)]
 pub struct Done {
@@ -79,6 +94,10 @@ pub struct Done {
     pub records: BTreeMap<Key, BTreeMap<String, Register>>,
     pub kinds: BTreeSet<Kind>,
     pub devices: Vec<Device>,
+    /// The other devices' open tabs, when the round's kinds hold them; by device name.
+    pub remote_tabs: Vec<RemoteTabs>,
+    /// How the upload menu names the storage, without secrets.
+    pub storage: storage::Label,
 }
 
 /// Why a round did not run or stopped.
@@ -176,8 +195,9 @@ impl Worker {
                 local,
                 kinds,
                 generation,
+                tabs,
             } => {
-                let result = self.round(&local, &kinds).map(Box::new);
+                let result = self.round(&local, &kinds, tabs).map(Box::new);
                 if result.is_err() {
                     self.state = None;
                 }
@@ -300,10 +320,21 @@ impl Worker {
         Ok(())
     }
 
-    fn round(&mut self, local: &Local, kinds: &BTreeSet<Kind>) -> Result<Done, RoundError> {
+    fn round(
+        &mut self,
+        local: &Local,
+        kinds: &BTreeSet<Kind>,
+        tabs: Option<serde_json::Value>,
+    ) -> Result<Done, RoundError> {
         let session = self.session()?;
         self.session = Some(session.clone());
-        let local = with_device(local, &session);
+        let mut local = with_device(local, &session);
+        if let Some(value) = tabs.filter(|_| kinds.contains(&Kind::Tabs)) {
+            local.push((
+                Key::new(Kind::Tabs, session.device.to_string()),
+                BTreeMap::from([(tabs::FIELD.to_string(), value)]),
+            ));
+        }
         let storage = self.open(&session.connection)?;
         let listing = match storage.list() {
             Ok(listing) => listing,
@@ -353,11 +384,14 @@ impl Worker {
         let state = self.state(&session)?;
         let records = state.projection(kinds);
         let devices = devices(state, &session);
+        let remote_tabs = remote_tabs(&records, &devices, session.device);
         Ok(Done {
             report,
             records,
             kinds: kinds.clone(),
             devices,
+            remote_tabs,
+            storage: storage::label(&session.connection),
         })
     }
 
@@ -396,6 +430,9 @@ impl Worker {
     }
 
     fn stop(&mut self, delete_data: bool) -> Result<(), String> {
+        if !delete_data {
+            self.withdraw_tabs();
+        }
         if delete_data {
             let session = self.session().map_err(|e| match e {
                 SyncError::Locked => {
@@ -428,6 +465,31 @@ impl Worker {
     }
 }
 
+impl Worker {
+    /// Before this device leaves the group: a round that deletes its open tabs record,
+    /// if it has one, so the other devices stop listing them. Skipped while the sync
+    /// keyring is locked; a failure is said and does not keep sync from stopping.
+    fn withdraw_tabs(&mut self) {
+        let Ok(session) = self.session() else {
+            return;
+        };
+        let mine = session.device.to_string();
+        let listed = self.state(&session).is_ok_and(|state| {
+            state
+                .own
+                .live()
+                .keys()
+                .any(|key| key.kind == Kind::Tabs && key.id == mine)
+        });
+        if !listed {
+            return;
+        }
+        if let Err(e) = self.round(&Vec::new(), &BTreeSet::from([Kind::Device]), None) {
+            eprintln!("warning: sync: this device's open tabs stay listed on the others: {e}");
+        }
+    }
+}
+
 /// `local` with this device's own record: its name, which the others list.
 fn with_device(local: &Local, session: &SyncSession) -> Local {
     let mut local = local.clone();
@@ -436,6 +498,33 @@ fn with_device(local: &Local, session: &SyncSession) -> Local {
         BTreeMap::from([("name".to_string(), serde_json::json!(session.name))]),
     ));
     local
+}
+
+/// The other devices' tabs records among `records`, checked, by device name.
+fn remote_tabs(
+    records: &BTreeMap<Key, BTreeMap<String, Register>>,
+    devices: &[Device],
+    this: DeviceId,
+) -> Vec<RemoteTabs> {
+    let mut out: Vec<RemoteTabs> = records
+        .iter()
+        .filter(|(key, _)| key.kind == Kind::Tabs)
+        .filter_map(|(key, fields)| {
+            let device = DeviceId::from_hex(&key.id).filter(|id| *id != this)?;
+            let known = devices.iter().find(|d| d.id == device);
+            Some(RemoteTabs {
+                device,
+                name: known.map(|d| d.name.clone()).unwrap_or_default(),
+                last_ms: known.and_then(|d| d.last_ms),
+                tabs: fields
+                    .get(tabs::FIELD)
+                    .ok_or_else(|| "no tabs in the record".to_string())
+                    .and_then(|r| tabs::parse(&r.value)),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.name.cmp(&b.name).then(a.device.cmp(&b.device)));
+    out
 }
 
 /// The group's devices: those with a device record, this one first.

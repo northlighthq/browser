@@ -440,6 +440,8 @@ await runSuite([
   sync.stopAndDelete,
   sync.turnOnWebDav,
   sync.joinWebDav,
+  sync.remoteUpload,
+  sync.remoteTabs,
   sync.offAfterStop,
   shutdown.windowCloseExits,
   sync.end,

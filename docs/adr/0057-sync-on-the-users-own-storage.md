@@ -155,3 +155,49 @@ describes it for users; `docs/security/claims.md`, "Sync", lists the tests):
   to every remaining device and re-encryption, so the sync keyring refuses rotation
   until then); FIDO2 enrolment on the storage copy and pairing; a notice topic of its
   own for sync's alerts (they use the passwords' topic).
+
+## Implementation notes (phase 2, 2026-12-06)
+
+What the second step built (`docs/sync.md`, "Open tabs" and "Files for pages"; claims
+and tests in `docs/security/claims.md`):
+
+- **Uploads.** The upload menu's "From <storage>…" (ADR 0061) uses `Browse` on the
+  sync connection while the sync keyring is unlocked: the root is the folder or
+  collection the user connected, `northlight-sync/` is never listed or read, and no
+  symbolic link is followed below a connected folder. Private tabs may use it (the
+  storage is the user's own and a request carries nothing of the private session).
+- **Open tabs** are a new record kind, `tabs`: one record per device, named by the
+  device's id, written only by that device (like `device` records: another device's
+  file that writes one about someone else is skipped and counted), whose field `v`
+  holds the device's tabs of the default session, with their workspaces and groups as
+  names. Not private tabs, container tabs, private groups or pages other than `http`
+  and `https`; at most 500 tabs and 192 KiB, the rest counted. A device never takes
+  another device's record as its own value, never applies it to its windows, and
+  deletes its own record when the user turns open tabs off there. Another device's
+  value is input from another computer: it is checked whole (counts, lengths, indices,
+  addresses) and shown as refused if it breaks a rule. Off by default, since open
+  tabs say where the user is browsing now; a round carries them 30 s after they
+  change, and with every other round.
+- **Workspaces, groups and pinned tabs stay per device.** They are shown with the
+  other device's tabs (workspaces as headings, groups as labels, pinned tabs marked)
+  and never merged: a workspace is how one computer's windows are arranged, two
+  devices' workspaces of the same name need not mean the same thing, and merging tab
+  lists would open or close tabs on a device behind the user's back. Opening one of
+  another device's tabs is a new tab here, as from a bookmark.
+- **Versioning.** The file format, its epoch and the payload are unchanged: an older
+  build skips and counts the operations of a kind it does not know, so devices of the
+  group can be updated one at a time. The local merge state keeps version 1; it holds
+  `tabs` records as soon as one device of the group sends them, and an older build
+  refuses such a state ("unknown kind") and says so in Settings, Sync instead of
+  syncing on part of it; the sync choices in the settings file gain a `tabs` field,
+  which an older build refuses as it refuses any unknown setting. Downgrades are not
+  otherwise supported.
+- **Left for later in phase 2.** Plugins: their records and grants need the package
+  itself on the storage (a verified package blob per version), the install card and
+  hold-to-confirm consent on each new device, and removals that propagate; the
+  settings records leave plugins out today so that a device holding the sync key
+  cannot install code on another. History: it needs a persistent, encrypted local
+  history first, kept only while its sync is on.
+- **Stopping.** A device that stops sync with its keyring unlocked first writes the
+  deletion of its open tabs record; stopped while locked (nothing can be written
+  then), its last record stays listed on the others until the group is deleted.

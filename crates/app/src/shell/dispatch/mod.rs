@@ -55,6 +55,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::ListHistory { query } => list_history(w, &query),
         Command::ForgetVisit { url } => forget_visit(&url),
         Command::ClearHistory => clear_history(),
+        Command::ListRemoteTabs => syncing::list_remote_tabs(w),
         Command::NewContainerTab { container } => {
             new_blank_tab(w, Open::InContainer(container), None)
         }

@@ -177,10 +177,20 @@ impl Device {
     }
 
     fn round(&mut self, local: &Local) -> Result<Done, RoundError> {
+        self.round_with(local, all(), None)
+    }
+
+    fn round_with(
+        &mut self,
+        local: &Local,
+        kinds: BTreeSet<Kind>,
+        tabs: Option<serde_json::Value>,
+    ) -> Result<Done, RoundError> {
         match self.worker.run(Control::Round {
             local: local.clone(),
-            kinds: all(),
+            kinds,
             generation: 1,
+            tabs,
         }) {
             Some(Outcome::Round { result, .. }) => result.map(|done| *done),
             other => panic!("{other:?}"),
@@ -225,6 +235,73 @@ fn pair(root: &Root) -> (Device, Device) {
     };
     result.unwrap();
     (a, b)
+}
+
+#[test]
+fn open_tabs_reach_devices_that_sync_tabs_and_a_hostile_value_is_refused() {
+    let root = Root::new("tabs");
+    let (mut a, mut b) = pair(&root);
+    let with_tabs = || {
+        let mut kinds = all();
+        kinds.insert(Kind::Tabs);
+        kinds
+    };
+    let value = json!({"w": ["Home"], "t": [{"u": "https://a.example/", "t": "A", "w": 0}]});
+    let done = a.round_with(&Vec::new(), with_tabs(), Some(value)).unwrap();
+    assert!(
+        done.remote_tabs.is_empty(),
+        "a device's own tabs are not another's"
+    );
+
+    // B does not sync tabs: it gets none, and sends none of its own.
+    let done = b
+        .round_with(&Vec::new(), all(), Some(json!({"w": [], "t": []})))
+        .unwrap();
+    assert!(done.remote_tabs.is_empty());
+    assert!(!done.records.keys().any(|k| k.kind == Kind::Tabs));
+
+    let done = b.round_with(&Vec::new(), with_tabs(), None).unwrap();
+    assert_eq!(done.remote_tabs.len(), 1);
+    let laptop = &done.remote_tabs[0];
+    assert_eq!(laptop.name, "laptop");
+    assert_eq!(laptop.device, DeviceId::from_bytes([1; 16]));
+    assert!(laptop.last_ms.is_some());
+    let tabs = laptop.tabs.as_ref().unwrap();
+    assert_eq!(tabs.workspaces, vec!["Home"]);
+    assert_eq!(tabs.tabs[0].url, "https://a.example/");
+
+    // A value no browser writes, from a device holding the key, is shown as refused.
+    let hostile = json!({"w": ["Home"], "t": [{"u": "javascript:alert(1)", "t": "", "w": 0}]});
+    a.round_with(&Vec::new(), with_tabs(), Some(hostile))
+        .unwrap();
+    let done = b.round_with(&Vec::new(), with_tabs(), None).unwrap();
+    assert!(done.remote_tabs[0].tabs.is_err());
+}
+
+#[test]
+fn a_device_that_stops_sync_takes_its_open_tabs_out_of_the_group() {
+    let root = Root::new("tabs-stop");
+    let (mut a, mut b) = pair(&root);
+    let mut kinds = all();
+    kinds.insert(Kind::Tabs);
+    let value = json!({"w": ["Home"], "t": [{"u": "https://a.example/", "t": "A", "w": 0}]});
+    a.round_with(&Vec::new(), kinds.clone(), Some(value))
+        .unwrap();
+    assert_eq!(
+        b.round_with(&Vec::new(), kinds.clone(), None)
+            .unwrap()
+            .remote_tabs
+            .len(),
+        1
+    );
+    let Some(Outcome::Stopped { result, .. }) = a.worker.run(Control::Stop { delete_data: false })
+    else {
+        panic!()
+    };
+    result.unwrap();
+    assert!(a.vault.lock().unwrap().forgotten);
+    let done = b.round_with(&Vec::new(), kinds, None).unwrap();
+    assert!(done.remote_tabs.is_empty(), "{:?}", done.remote_tabs);
 }
 
 #[test]

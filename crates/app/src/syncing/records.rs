@@ -34,6 +34,10 @@ pub struct Choices {
     pub settings: bool,
     pub themes: bool,
     pub shortcuts: bool,
+    /// This device's open tabs of the default session go to the others, and theirs show
+    /// here ("Tabs on other devices"; `syncing::tabs`). Off until the user turns it on:
+    /// open tabs say where the user is browsing now, which the other choices do not.
+    pub tabs: bool,
 }
 
 impl Default for Choices {
@@ -43,6 +47,7 @@ impl Default for Choices {
             settings: true,
             themes: true,
             shortcuts: true,
+            tabs: false,
         }
     }
 }
@@ -63,6 +68,9 @@ impl Choices {
         if self.shortcuts {
             kinds.insert(Kind::Shortcut);
             kinds.insert(Kind::Gesture);
+        }
+        if self.tabs {
+            kinds.insert(Kind::Tabs);
         }
         kinds
     }

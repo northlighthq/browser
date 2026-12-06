@@ -262,9 +262,9 @@ fn send(message: Message) {
 
 /// The windows' tabs as the session keeps them; `bounds` are the windows' on the screen.
 fn capture(s: &Shell, bounds: &HashMap<WindowId, (i32, i32, i32, i32)>) -> (SavedSession, LeftOut) {
-    let ids = s.window_ids();
     let focused = s.focused_window();
-    let windows: Vec<WindowFacts> = ids
+    let windows: Vec<WindowFacts> = s
+        .window_ids()
         .iter()
         .map(|w| WindowFacts {
             bounds: bounds.get(w).copied(),
@@ -272,6 +272,15 @@ fn capture(s: &Shell, bounds: &HashMap<WindowId, (i32, i32, i32, i32)>) -> (Save
             focused: Some(*w) == focused,
         })
         .collect();
+    let (workspaces, groups, tabs) = facts(s);
+    saved_session::capture(exits::now(), &windows, &workspaces, &groups, &tabs)
+}
+
+/// The workspaces, groups and tabs of every window (window by window, each in its
+/// list's order; `TabFacts::window` indexes `Shell::window_ids`), as the session and
+/// sync (`syncing::tabs`) take them.
+pub(super) fn facts(s: &Shell) -> (Vec<WorkspaceFacts>, Vec<GroupFacts>, Vec<TabFacts>) {
+    let ids = s.window_ids();
     let workspaces: Vec<WorkspaceFacts> = s
         .spaces
         .workspaces()
@@ -320,7 +329,7 @@ fn capture(s: &Shell, bounds: &HashMap<WindowId, (i32, i32, i32, i32)>) -> (Save
             })
         })
         .collect();
-    saved_session::capture(exits::now(), &windows, &workspaces, &groups, &tabs)
+    (workspaces, groups, tabs)
 }
 
 /// The window is closing: its last session is handed over now, while every tab still

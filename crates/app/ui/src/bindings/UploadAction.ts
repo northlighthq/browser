@@ -3,4 +3,4 @@
 /**
  * What the user did on the upload menu (`shell::upload_menu`).
  */
-export type UploadAction = { "do": "computer" } | { "do": "recent", row: number, } | { "do": "link", url: string, } | { "do": "stop_link" } | { "do": "cancel", refocus: boolean, };
+export type UploadAction = { "do": "computer" } | { "do": "recent", row: number, } | { "do": "link", url: string, } | { "do": "stop_link" } | { "do": "remote" } | { "do": "remote_row", row: number, } | { "do": "remote_up", depth: number, } | { "do": "remote_close" } | { "do": "stop_remote" } | { "do": "cancel", refocus: boolean, };

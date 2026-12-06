@@ -148,3 +148,130 @@
 .tab-search .visit.selected {
   background: var(--fill-hover);
 }
+
+/* "On other devices" (sheets/remotetabs.tsx): one section per device that folds, its
+   body sliding open through a grid row from 0fr to 1fr, so its height animates without
+   being measured. */
+.remote-tabs {
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.remote-device-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fast) ease;
+}
+
+.remote-device-head:hover {
+  background: var(--fill-hover);
+}
+
+.remote-device-head:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: -1px;
+}
+
+.remote-device-chevron {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-4);
+  transform: rotate(90deg);
+  transition: transform 220ms var(--spring);
+}
+
+.remote-device-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.remote-device.folded .remote-device-chevron {
+  transform: rotate(0deg);
+}
+
+.remote-device-name {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: 550;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.remote-device-note {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-4);
+  font-size: calc(11px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.remote-device-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 260ms var(--ease-out),
+    opacity 200ms ease;
+}
+
+.remote-device.folded .remote-device-body {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.remote-device-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.remote-workspace {
+  padding-left: 12px;
+}
+
+.remote-tab .visit-open {
+  padding-left: 14px;
+}
+
+.remote-tab-group {
+  flex: none;
+  max-width: 40%;
+  padding: 1px 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tint) 18%, transparent);
+  color: var(--text-2);
+  font-size: calc(10.5px * var(--ui-scale));
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.remote-device-error,
+.remote-empty {
+  margin: 0;
+  padding: 4px 8px 8px 30px;
+  color: var(--text-4);
+  font-size: calc(11.5px * var(--ui-scale));
+}
+
+.remote-device-error {
+  color: var(--bad);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .remote-device-body,
+  .remote-device-chevron {
+    transition: none;
+  }
+}
