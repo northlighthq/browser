@@ -480,7 +480,7 @@ the files outside `/opt`, the installed version and the mode; the updater's own 
 | The updater never changes an installation it did not make (a package manager's). | Verified | `update::tests::an_installation_the_updater_did_not_make_is_never_touched`, `install::tests::uninstalling_refuses_an_installation_the_updater_did_not_make` |
 | Each change asks for the administrator's password every time. | By review only | `install::tests::the_polkit_policy_asks_for_the_administrator_every_time_for_the_fixed_updater` checks the policy's text; polkit itself is not run by any test |
 | A copy from an AppImage never runs without its sandbox: where user namespaces are unavailable it stops before CEF and says why. | Verified (with `--simulate-no-userns`, and in containers without user namespaces); AppArmor's restriction itself is not reproduced | `updates::install::tests::*`; end-to-end "appimage: without user namespaces a copy stops before CEF and says why"; container test "a copy run without installing" |
-| The test builds' release source (`test-source`) is never shipped. | Verified by `packaging/stage.sh`, which refuses an updater containing it | `stage.sh` |
+| The test builds' release source (`test-source`) is never shipped. | Verified by `packaging/stage.sh`, which refuses an updater containing the string `/test-source` | `stage.sh`; checked on 2026-12-06: a release build of the updater with `--features test-source` contains the string once, one without it never |
 
 ## Importing from other browsers (`crates/import`, `docs/adr/0046-importing-from-other-browsers.md`)
 
