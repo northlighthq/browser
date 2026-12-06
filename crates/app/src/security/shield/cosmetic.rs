@@ -32,6 +32,9 @@ pub const MSG_RULES: &str = "shield.rules";
 /// browser. Arguments: the URL, and the script to run in the next documents of its site
 /// (empty: none).
 pub const MSG_SCRIPTLETS: &str = "shield.scriptlets";
+/// Browser to renderer: the scriptlet gate changed (see `shield::scriptlet_gate`).
+/// Argument: the new gate; a scriptlet index of an older gate is no longer used.
+pub const MSG_GATE: &str = "shield.gate";
 
 /// Most classes and most ids taken from one frame; a page with more gets the generic
 /// rules of the first ones found.

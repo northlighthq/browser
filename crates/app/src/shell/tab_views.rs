@@ -235,11 +235,14 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
     } else {
         url.to_string()
     };
+    // The scriptlet index, so the tab's renderers run a site's scriptlets before its
+    // first script (see `shield::inject`).
+    let mut extra = inject::extra_info();
     let view = browser_view_create(
         Some(&mut client),
         Some(&CefString::from(load.as_str())),
         Some(&BrowserSettings::default()),
-        None,
+        extra.as_mut(),
         context.as_mut(),
         Some(&mut delegate),
     )

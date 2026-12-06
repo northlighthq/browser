@@ -149,6 +149,7 @@ dependencies = [
  "import",
  "ipc",
  "libc",
+ "miniz_oxide",
  "package",
  "plugins",
  "ring",

@@ -4,7 +4,8 @@
 //! main frame gets the SponsorBlock skip script once the browser sends it segments.
 //!
 //! Which browsers are interface pages is read from `extra_info`, which the browser
-//! process sets when it creates them; a page can never claim it.
+//! process sets when it creates them; a page can never claim it. A tab's `extra_info`
+//! may instead carry the scriptlet index (see `shield::inject`).
 
 use super::*;
 
@@ -49,16 +50,27 @@ wrap_render_process_handler! {
         fn on_browser_created(&self, browser: Option<&mut Browser>, extra_info: Option<&mut DictionaryValue>) {
             // The UI page and the split view divider get the query bridge; what each may
             // ask is checked in the browser process (UiQueryHandler).
-            let is_ui = extra_info.is_some_and(|d| {
+            let is_ui = extra_info.as_deref().is_some_and(|d| {
                 d.bool(Some(&CefString::from(UI_BROWSER_KEY))) == 1 || d.bool(Some(&CefString::from(DIVIDER_KEY))) == 1
             });
-            if let (true, Some(browser)) = (is_ui, browser)
-                && let Ok(mut set) = UI_BROWSERS.lock() {
+            let Some(browser) = browser else {
+                return;
+            };
+            if is_ui {
+                if let Ok(mut set) = UI_BROWSERS.lock() {
                     set.get_or_insert_with(HashSet::new).insert(browser.identifier());
                 }
+            } else if let Some(extra_info) = extra_info.as_deref() {
+                // Web content: the scriptlet index the browser gave the tab, if any. An
+                // interface page never gets one, and never keeps one.
+                inject::keep_index(browser, extra_info);
+            }
         }
 
         fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser.as_deref() {
+                inject::forget_index(browser);
+            }
             if let (Some(browser), Ok(mut set)) = (browser, UI_BROWSERS.lock())
                 && let Some(set) = set.as_mut() {
                     set.remove(&browser.identifier());

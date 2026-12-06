@@ -10,7 +10,11 @@
 //!
 //! Scriptlets (`##+js(...)` rules, `scriptlets`) run only once the user turned them on
 //! and the code they need was downloaded from uBlock Origin and matched the reviewed
-//! hashes; the worker keeps that code up to date with the lists.
+//! hashes; the worker keeps that code up to date with the lists. The worker also builds
+//! the scriptlet index (`scriptlets::index`) that new tabs hand to their renderers, so
+//! a site's first page in a renderer gets its scriptlets before its first script; the
+//! browser decides whether a renderer may use it ([`scriptlet_index`],
+//! [`scriptlet_gate`]).
 //!
 //! Per-site exceptions ("allow ads on this site") are kept in memory for the session
 //! only: a list of sites is browsing data, which is not written to the profile (see
@@ -27,7 +31,7 @@ use lists::FilterList;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -49,6 +53,17 @@ struct Threat {
 }
 /// Whether blocking is on (a setting); the engine stays loaded while it is off.
 static ENABLED: AtomicBool = AtomicBool::new(true);
+/// The scriptlet index of the loaded lists and code, for browsers created from now on;
+/// `None` while scriptlets are off, no code or list is loaded, or the index could not be
+/// built (scriptlets then run late on a site's first page, as before the index).
+static INDEX: RwLock<Option<scriptlets::index::Index>> = RwLock::new(None);
+/// The scriptlet gate: a counter raised whenever something that decides whether a
+/// frame's scriptlets run changes without the index changing (blocking turned on or off,
+/// a site allowed or its hiding turned off, scriptlets turned off). A renderer uses an
+/// index only if it was handed out under the newest gate the renderer knows (see
+/// `inject`), so a tab created before such a change never runs scriptlets from its
+/// older index.
+static GATE: AtomicU32 = AtomicU32::new(1);
 /// Sites (host names) where nothing is blocked or hidden, for this session.
 static ALLOWED_SITES: RwLock<Option<HashSet<String>>> = RwLock::new(None);
 /// Sites where requests are still blocked but no page element is hidden, for this
@@ -115,7 +130,81 @@ impl FilterStatus {
 
 /// Turns blocking on or off; it applies to the next request and the next page.
 pub fn set_enabled(enabled: bool) {
-    ENABLED.store(enabled, Ordering::Relaxed);
+    if ENABLED.swap(enabled, Ordering::AcqRel) != enabled {
+        raise_gate();
+    }
+}
+
+/// The current scriptlet gate (see [`GATE`]).
+pub fn scriptlet_gate() -> u32 {
+    GATE.load(Ordering::Acquire)
+}
+
+/// Raises the scriptlet gate, after the change it stands for was made.
+fn raise_gate() {
+    GATE.fetch_add(1, Ordering::AcqRel);
+}
+
+/// The scriptlet index to hand to a browser created now, with the gate it is handed out
+/// under: `None` when blocking is off, any session exception exists (see
+/// [`index_for_browser`]), or no index is loaded.
+pub fn scriptlet_index() -> Option<(Arc<[u8]>, u32)> {
+    // The gate first: a change made after this read raises it past what is returned.
+    let gate = scriptlet_gate();
+    let index = INDEX.read().ok()?.as_ref().map(|i| i.bytes.clone());
+    index_for_browser(
+        ENABLED.load(Ordering::Acquire),
+        has_session_exceptions(),
+        index,
+        gate,
+    )
+}
+
+/// Whether a new browser gets `index`. Not while blocking is off, and not while any site
+/// is allowed or has hiding turned off: a renderer cannot be told which sites those are
+/// without telling a renderer of another site, so while they exist no renderer runs
+/// scriptlets before the browser has seen its document. That a renderer got no index
+/// tells it no more than that some exception exists in this session.
+fn index_for_browser(
+    enabled: bool,
+    exceptions: bool,
+    index: Option<Arc<[u8]>>,
+    gate: u32,
+) -> Option<(Arc<[u8]>, u32)> {
+    if !enabled || exceptions {
+        return None;
+    }
+    index.map(|bytes| (bytes, gate))
+}
+
+/// Whether any site is allowed or has hiding turned off in this session.
+fn has_session_exceptions() -> bool {
+    let any = |sites: &RwLock<Option<HashSet<String>>>| {
+        // A poisoned lock counts as an exception: the index then stays unused.
+        sites
+            .read()
+            .map_or(true, |s| s.as_ref().is_some_and(|s| !s.is_empty()))
+    };
+    any(&ALLOWED_SITES) || any(&UNHIDDEN_SITES)
+}
+
+/// Uses `index` for browsers created from now on. Dropping it raises the gate, so that
+/// renderers stop using the copies they hold.
+fn set_index(index: Option<scriptlets::index::Index>) {
+    let dropped = match INDEX.write() {
+        Ok(mut guard) => {
+            let had = guard.is_some();
+            *guard = index;
+            had && guard.is_none()
+        }
+        Err(_) => {
+            eprintln!("error: the scriptlet index lock is poisoned");
+            true
+        }
+    };
+    if dropped {
+        raise_gate();
+    }
 }
 
 /// Starts the filter-lists worker: it loads the stored lists of `enabled` from `dir`
@@ -156,8 +245,11 @@ pub fn update_now() {
 }
 
 /// Turns scriptlets on (the code is downloaded if it is not stored) or off (the stored
-/// code is removed).
+/// code is removed). Off takes the index away at once, before the worker gets to it.
 pub fn set_scriptlets(enabled: bool) {
+    if !enabled {
+        set_index(None);
+    }
     send(Control::Scriptlets(enabled));
 }
 
@@ -172,20 +264,46 @@ fn send(command: Control) {
 }
 
 /// Installs the engines of the stored copies of the enabled lists, with the scriptlet
-/// code if it is on and loaded.
+/// code if it is on and loaded, and the scriptlet index built from the same list texts
+/// and code.
 fn install_all(lists: &mut Lists) {
-    let mut engine = lists.load();
+    let (mut engine, texts) = match lists.load_with_texts() {
+        Some((engine, texts)) => (Some(engine), texts),
+        None => (None, Vec::new()),
+    };
+    let mut index = None;
     if let (Some(engine), Some(loaded)) = (engine.as_mut(), lists.scriptlets.loaded()) {
         match loaded.storage() {
-            Ok(storage) => engine.use_resource_storage(storage),
+            Ok(storage) => {
+                engine.use_resource_storage(storage);
+                index = build_index(&texts, loaded);
+            }
             Err(e) => lists.scriptlets.engine_refused(e),
         }
     }
+    drop(texts);
     install(engine);
+    set_index(index);
     let threats = lists.load_threats();
     match THREATS.write() {
         Ok(mut guard) => *guard = threats,
         Err(_) => eprintln!("error: the threat lists' lock is poisoned"),
+    }
+}
+
+/// The scriptlet index of `texts` (the lists the engine was compiled from) and `loaded`;
+/// `None`, with a warning, if it cannot be built.
+fn build_index(
+    texts: &[(FilterList, String)],
+    loaded: &scriptlets::Loaded,
+) -> Option<scriptlets::index::Index> {
+    let lists: Vec<(FilterList, &str)> = texts.iter().map(|(l, t)| (*l, t.as_str())).collect();
+    match scriptlets::index::build(&lists, &loaded.resources) {
+        Ok(index) => Some(index),
+        Err(e) => {
+            eprintln!("warning: scriptlets will run late on a site's first page: {e}");
+            None
+        }
     }
 }
 
@@ -283,10 +401,17 @@ impl Lists {
         self.enabled = enabled;
     }
 
-    /// The engine for the stored copies of the enabled lists: the stored engine when it
-    /// was built from exactly those, otherwise freshly compiled (and stored). `None`
-    /// when no enabled list has a stored copy.
+    /// The engine for the stored copies of the enabled lists (see
+    /// [`Lists::load_with_texts`]).
+    #[cfg(test)]
     fn load(&mut self) -> Option<Engine> {
+        self.load_with_texts().map(|(engine, _)| engine)
+    }
+
+    /// The engine for the stored copies of the enabled lists: the stored engine when it
+    /// was built from exactly those, otherwise freshly compiled (and stored); with the
+    /// texts it stands for. `None` when no enabled list has a stored copy.
+    fn load_with_texts(&mut self) -> Option<(Engine, Vec<(FilterList, String)>)> {
         let mut texts = Vec::new();
         let mut present = Vec::new();
         for list in self.enabled.clone().into_iter().filter(|l| !l.is_threat()) {
@@ -310,15 +435,15 @@ impl Lists {
             return None;
         }
         match lists::load_engine(&self.dir, &present) {
-            Ok(Some(engine)) => return Some(engine),
+            Ok(Some(engine)) => return Some((engine, texts)),
             Ok(None) => {}
             Err(e) => eprintln!("warning: {e}"),
         }
-        let engine = lists::compile_catalog(texts);
+        let engine = lists::compile_catalog(texts.iter().cloned());
         if let Err(e) = lists::save_engine(&self.dir, &present, &engine) {
             eprintln!("warning: cannot cache the filter engine: {e}");
         }
-        Some(engine)
+        Some((engine, texts))
     }
 
     /// The threat lists among the enabled ones that have a stored copy, each compiled
@@ -600,16 +725,22 @@ fn cosmetic_engine_for(top_url: &str) -> Option<Arc<Engine>> {
 /// Turns hiding page elements off on `site` for this session (requests stay blocked),
 /// or on again.
 pub fn set_hiding_off(site: &str, off: bool) {
-    match UNHIDDEN_SITES.write() {
+    let changed = match UNHIDDEN_SITES.write() {
         Ok(mut sites) => {
             let sites = sites.get_or_insert_with(HashSet::new);
             if off {
-                sites.insert(site.to_string());
+                sites.insert(site.to_string())
             } else {
-                sites.remove(site);
+                sites.remove(site)
             }
         }
-        Err(_) => eprintln!("error: the unhidden sites lock is poisoned"),
+        Err(_) => {
+            eprintln!("error: the unhidden sites lock is poisoned");
+            true
+        }
+    };
+    if changed {
+        raise_gate();
     }
 }
 
@@ -635,16 +766,22 @@ pub fn same_site(url: &str, other: &str) -> bool {
 
 /// Allows ads on `site` for this session, or blocks them there again.
 pub fn set_site_allowed(site: &str, allowed: bool) {
-    match ALLOWED_SITES.write() {
+    let changed = match ALLOWED_SITES.write() {
         Ok(mut sites) => {
             let sites = sites.get_or_insert_with(HashSet::new);
             if allowed {
-                sites.insert(site.to_string());
+                sites.insert(site.to_string())
             } else {
-                sites.remove(site);
+                sites.remove(site)
             }
         }
-        Err(_) => eprintln!("error: the allowed sites lock is poisoned"),
+        Err(_) => {
+            eprintln!("error: the allowed sites lock is poisoned");
+            true
+        }
+    };
+    if changed {
+        raise_gate();
     }
 }
 
@@ -1169,6 +1306,50 @@ mod tests {
             kind_names(page.hosts[0].kinds),
             ["script", "image", "other"]
         );
+    }
+
+    #[test]
+    fn the_index_goes_only_to_browsers_with_nothing_to_hold_it_back() {
+        let bytes: Arc<[u8]> = Arc::from(&b"index"[..]);
+        assert_eq!(
+            index_for_browser(true, false, Some(bytes.clone()), 7),
+            Some((bytes.clone(), 7))
+        );
+        assert_eq!(
+            index_for_browser(false, false, Some(bytes.clone()), 7),
+            None
+        );
+        assert_eq!(index_for_browser(true, true, Some(bytes), 7), None);
+        assert_eq!(index_for_browser(true, false, None, 7), None);
+    }
+
+    #[test]
+    fn every_change_that_decides_whether_scriptlets_run_raises_the_gate() {
+        // Other tests change the same state at the same time; the gate only goes up, so
+        // each step is checked to raise it.
+        let raised = |step: &dyn Fn()| {
+            let before = scriptlet_gate();
+            step();
+            assert!(scriptlet_gate() > before);
+        };
+        set_index(Some(scriptlets::index::Index {
+            bytes: Arc::from(&b"index"[..]),
+            rules: 0,
+            resources: 0,
+        }));
+        raised(&|| set_site_allowed("gate.test", true));
+        // While a site is allowed no browser gets the index, whichever site it shows.
+        assert_eq!(scriptlet_index(), None);
+        raised(&|| set_site_allowed("gate.test", false));
+        raised(&|| set_hiding_off("gate.test", true));
+        assert_eq!(scriptlet_index(), None);
+        raised(&|| set_hiding_off("gate.test", false));
+        raised(&|| set_enabled(false));
+        assert_eq!(scriptlet_index(), None);
+        raised(&|| set_enabled(true));
+        // Taking the index away (scriptlets off) raises it too.
+        raised(&|| set_index(None));
+        assert_eq!(scriptlet_index(), None);
     }
 
     #[test]
