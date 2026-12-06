@@ -271,3 +271,144 @@ fn only_plain_values_are_kept_unless_the_store_may_keep_everything() {
     assert!(Kept::parse(br#"{"version":1,"values":{},"extra":1}"#).is_err());
     assert!(Kept::parse(br#"{"version":-1,"values":{}}"#).is_err());
 }
+
+/// A schema with two categories: Forecast (Place, Units) and Alerts (Rules).
+fn paged() -> Value {
+    json!({
+        "categories": [
+            { "title": "Forecast", "pages": [{ "id": "place", "title": "Place" },
+                                             { "id": "units", "title": "Units" }] },
+            { "title": "Alerts", "pages": [{ "id": "rules", "title": "Rules" }] }
+        ],
+        "settings": [
+            { "key": "city", "type": "string", "label": "City", "page": "place", "section": "Where" },
+            { "key": "units", "type": "enum", "label": "Units", "page": "units",
+              "options": [{ "value": "metric", "label": "Metric" }] },
+            { "key": "alerts", "type": "bool", "label": "Alerts", "page": "rules" },
+            { "key": "every", "type": "integer", "label": "Every", "page": "rules", "min": 1, "max": 9 }
+        ]
+    })
+}
+
+#[test]
+fn categories_keep_their_pages_and_each_setting_its_page_in_order() {
+    let s = schema(paged(), 1).unwrap();
+    let page = |id: &str, title: &str| Page {
+        id: id.to_string(),
+        title: title.to_string(),
+    };
+    assert_eq!(
+        s.categories,
+        vec![
+            Category {
+                title: "Forecast".to_string(),
+                pages: vec![page("place", "Place"), page("units", "Units")],
+            },
+            Category {
+                title: "Alerts".to_string(),
+                pages: vec![page("rules", "Rules")],
+            },
+        ]
+    );
+    let pages: Vec<(&str, Option<&str>)> = s
+        .settings
+        .iter()
+        .map(|x| (x.key.as_str(), x.page.as_deref()))
+        .collect();
+    assert_eq!(
+        pages,
+        [
+            ("city", Some("place")),
+            ("units", Some("units")),
+            ("alerts", Some("rules")),
+            ("every", Some("rules"))
+        ]
+    );
+    // The section stays a heading within the page.
+    assert_eq!(s.settings[0].section.as_deref(), Some("Where"));
+}
+
+#[test]
+fn a_schema_without_categories_is_one_page() {
+    let s = weather();
+    assert!(s.categories.is_empty());
+    assert!(s.settings.iter().all(|x| x.page.is_none()));
+}
+
+/// `paged()` with `change` applied to it.
+fn paged_with(change: impl Fn(&mut Value)) -> Value {
+    let mut v = paged();
+    change(&mut v);
+    v
+}
+
+/// A schema of `n` categories with `pages` pages each and one setting per page.
+fn categories(n: usize, pages: usize) -> Value {
+    let cats: Vec<Value> = (0..n)
+        .map(|c| {
+            let pages: Vec<Value> = (0..pages)
+                .map(|p| json!({ "id": format!("p{c}_{p}"), "title": format!("P{c} {p}") }))
+                .collect();
+            json!({ "title": format!("C{c}"), "pages": pages })
+        })
+        .collect();
+    let settings: Vec<Value> = (0..n)
+        .flat_map(|c| (0..pages).map(move |p| (c, p)))
+        .map(|(c, p)| {
+            json!({ "key": format!("k{c}_{p}"), "type": "bool", "label": "K",
+                    "page": format!("p{c}_{p}") })
+        })
+        .collect();
+    json!({ "categories": cats, "settings": settings })
+}
+
+#[test]
+fn hostile_categories_and_pages_are_refused() {
+    let bad = [
+        paged_with(|v| v["categories"] = Value::Null),
+        paged_with(|v| v["categories"] = json!([])),
+        paged_with(|v| v["categories"] = json!({ "title": "Forecast" })),
+        paged_with(|v| v["categories"][0]["pages"] = json!([])),
+        paged_with(|v| v["categories"][0]["pages"] = Value::Null),
+        paged_with(|v| v["categories"][0]["title"] = json!("")),
+        paged_with(|v| v["categories"][0]["title"] = json!("Fore\u{0007}cast")),
+        paged_with(|v| v["categories"][0]["title"] = json!("x".repeat(MAX_LABEL + 1))),
+        paged_with(|v| v["categories"][1]["title"] = json!("Forecast")),
+        paged_with(|v| v["categories"][0]["icon"] = json!("gear")),
+        paged_with(|v| v["categories"][0]["pages"][0]["id"] = json!("Place")),
+        paged_with(|v| v["categories"][0]["pages"][0]["id"] = json!("plä")),
+        paged_with(|v| v["categories"][0]["pages"][0]["id"] = json!("a/b")),
+        paged_with(|v| v["categories"][0]["pages"][0]["id"] = json!("a:b")),
+        paged_with(|v| v["categories"][0]["pages"][0]["id"] = json!("")),
+        paged_with(|v| v["categories"][0]["pages"][0]["id"] = json!("x".repeat(33))),
+        paged_with(|v| v["categories"][0]["pages"][0]["title"] = json!("\n")),
+        paged_with(|v| v["categories"][0]["pages"][0]["order"] = json!(1)),
+        // The same page id in two categories.
+        paged_with(|v| v["categories"][1]["pages"][0]["id"] = json!("place")),
+        // A setting on no page, on a page no category declares, on a page named in
+        // another case, or with a page that is not text.
+        paged_with(|v| {
+            v["settings"][0].as_object_mut().unwrap().remove("page");
+        }),
+        paged_with(|v| v["settings"][0]["page"] = json!("nowhere")),
+        paged_with(|v| v["settings"][0]["page"] = json!("PLACE")),
+        paged_with(|v| v["settings"][0]["page"] = json!(1)),
+        paged_with(|v| v["settings"][0]["page"] = Value::Null),
+        // A declared page without a setting.
+        paged_with(|v| v["settings"][1]["page"] = json!("place")),
+        // Pages named without categories.
+        paged_with(|v| {
+            v.as_object_mut().unwrap().remove("categories");
+        }),
+        // Too many categories, pages in one, and pages in all.
+        categories(MAX_CATEGORIES + 1, 1),
+        categories(1, MAX_CATEGORIES + 1),
+        categories(3, 6),
+    ];
+    for (n, bad) in bad.iter().enumerate() {
+        assert!(schema(bad.clone(), 1).is_err(), "{n}: {bad}");
+    }
+    // The limits themselves are allowed.
+    assert!(schema(categories(MAX_CATEGORIES, 2), 1).is_ok());
+    assert!(schema(categories(2, MAX_CATEGORIES), 1).is_ok());
+}

@@ -440,23 +440,54 @@ than full JSON Schema:
 | `hotkey` | default | hotkey recorder (section 3) |
 | `list` | item type (`string`, `url`), max items | editable list (new kind) |
 
-Each key has a label, an optional note, and a section. The schema is validated when the
-package is loaded; a schema the browser cannot validate disables the plugin with a
-visible error.
+Each key has a label, an optional note, and a section (a heading on its page). The
+schema is validated when the package is loaded; a schema the browser cannot validate
+disables the plugin with a visible error.
+
+A plugin with many settings spreads them over pages grouped under categories:
+
+```json
+{
+  "categories": [
+    { "title": "Forecast", "pages": [{ "id": "place", "title": "Place" },
+                                     { "id": "units", "title": "Units" }] },
+    { "title": "Alerts", "pages": [{ "id": "rules", "title": "Rules" }] }
+  ],
+  "settings": [
+    { "key": "city", "type": "string", "label": "City", "page": "place" },
+    { "key": "units", "type": "enum", "label": "Units", "page": "units",
+      "options": [{ "value": "metric", "label": "Metric" }] },
+    { "key": "alerts", "type": "bool", "label": "Alerts", "page": "rules" }
+  ]
+}
+```
+
+- `categories` is optional. Without it no setting names a page and the settings form
+  one page, as in schemas written before categories existed.
+- With it: 1 to 8 categories, each with a title (1 to 64 characters, unique) and 1 to 8
+  pages, at most 16 pages in all. A page has an `id` (1 to 32 of `a-z`, `0-9` and `_`,
+  unique in the schema) and a title (1 to 64 characters). Every setting names the
+  `page` it is on, and every page has at least one setting.
+- Refused, like any other schema error: an empty or `null` list, unknown fields,
+  control characters in a title, a setting on a page no category declares or on none.
 
 ### 4.2 Rendering
 
-The UI page registers one category per plugin with `registerCategory`, built from the
-schema, with `order` after the built-in categories (which use multiples of 10) and the
-plugin's icon and name. The `custom` item kind renders arbitrary JSX inside the
+The settings' sidebar lists the browser's own settings first, as sections that open
+into pages, then a divider, then one entry per plugin, built from its schema. A plugin
+without categories has one page: its settings, then the browser's area. A plugin with
+categories has an entry that opens like a section: an "Overview" page with its state,
+any problem and the browser's area, then each category as a heading over its pages. In
+the UI page a plugin's pages are `plugin:<id>` (its first page) and
+`plugin:<id>:<page>`, and an item is `<page>/<key>`. The `custom` item kind renders arbitrary JSX inside the
 privileged page and is not available to third-party plugins. The `folder` kind exposes
 file system paths and is not available either. `string` and `list` need new
 `SettingItem` kinds, which built-in settings can then use too.
 
-A plugin may also place declarative widgets at the top of its own category (placement
+A plugin may also place declarative widgets at the top of its first page (placement
 `settings.section`, [widgets](widgets.md)), for status a schema cannot show.
 
-Each plugin's category also shows, below its own settings and outside the plugin's
+Each plugin's first page also shows, below its own settings and outside the plugin's
 control: its grants with revoke switches, its event switches, its audit counts, its
 memory use (Linux) and its state (running, idle, failed with reason).
 

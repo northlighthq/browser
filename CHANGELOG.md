@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A plugin with many settings can spread them over pages grouped under categories
+  (`categories` in its settings schema, with each setting naming its `page`). Its entry
+  in the settings opens like the browser's own sections: an Overview page with its
+  state and permissions, then each category as a heading over its pages. A plugin
+  without categories keeps one page.
 - Plugins that change pages can be paused on a site. A mark next to the address shows
   when plugins change the page in the tab (their scripts or styles apply, or their
   lists or rules acted on its requests); it opens the lock card, whose "Plugins on

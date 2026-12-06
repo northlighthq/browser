@@ -22,6 +22,9 @@ pub(super) struct UiPlugin {
     /// Its store's mode: `session`, `local` or `sealed`.
     pub(super) storage: &'static str,
     pub(super) settings: Vec<UiPluginSetting>,
+    /// The headings its settings' pages are grouped under; empty when its settings form
+    /// one page.
+    pub(super) categories: Vec<UiPluginCategory>,
     /// Why its settings cannot be changed.
     pub(super) settings_error: Option<String>,
     /// Why the last change to its settings was refused.
@@ -87,6 +90,22 @@ pub(super) struct UiPluginList {
     pub(super) granted: bool,
 }
 
+/// A heading over some of a plugin's settings pages.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginCategory {
+    pub(super) title: String,
+    pub(super) pages: Vec<UiPluginPage>,
+}
+
+/// A page of a plugin's settings; its settings name it by `id`.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub(super) struct UiPluginPage {
+    pub(super) id: String,
+    pub(super) title: String,
+}
+
 /// One of a plugin's settings, checked again in the browser when it changes.
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
@@ -96,6 +115,8 @@ pub(super) struct UiPluginSetting {
     pub(super) label: String,
     pub(super) note: Option<String>,
     pub(super) section: Option<String>,
+    /// The page it is on, in a schema with categories.
+    pub(super) page: Option<String>,
     /// `bool`, `enum`, `integer`, `string`, `url`, `hotkey` or `list`.
     pub(super) kind: &'static str,
     /// The value as JSON text.

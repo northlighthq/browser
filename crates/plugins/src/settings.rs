@@ -24,6 +24,25 @@
 //!   ]
 //! }
 //! ```
+//!
+//! A plugin with many settings spreads them over pages, grouped under categories: the
+//! settings' sidebar shows the categories as headings under the plugin's entry and the
+//! pages under them. With `categories`, every setting names its page and every page has
+//! a setting; without, the settings form one page, as before categories existed.
+//!
+//! ```json
+//! {
+//!   "categories": [
+//!     { "title": "Forecast", "pages": [{ "id": "place", "title": "Place" },
+//!                                      { "id": "units", "title": "Units" }] }
+//!   ],
+//!   "settings": [
+//!     { "key": "city", "type": "string", "label": "City", "page": "place" },
+//!     { "key": "units", "type": "enum", "label": "Units", "page": "units",
+//!       "options": [{ "value": "metric", "label": "Metric" }] }
+//!   ]
+//! }
+//! ```
 
 use ipc::url::parse_web_url;
 use serde::Deserialize;
@@ -51,6 +70,11 @@ pub const MAX_MIGRATIONS: usize = 64;
 pub const MAX_HOTKEY: usize = 64;
 /// The characters of a URL value, as the protocol's limit.
 pub const MAX_URL: usize = ipc::limits::MAX_URL;
+/// Not documented: categories in one schema, and pages in one category.
+pub const MAX_CATEGORIES: usize = 8;
+/// Not documented: pages in one schema, every category together, so that a plugin's
+/// entry in the settings' sidebar stays a short list.
+pub const MAX_PAGES: usize = 16;
 
 /// Why a schema or a value was refused, or a migration failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +98,8 @@ pub struct Setting {
     pub label: String,
     pub note: Option<String>,
     pub section: Option<String>,
+    /// The id of the page it is on; `None` in a schema without categories.
+    pub page: Option<String>,
     pub kind: Kind,
     /// Kept in `config.json` in plain text whatever the store mode; only for kinds that
     /// cannot carry browsing data (`bool`, `enum`, `integer`, `hotkey`).
@@ -143,11 +169,28 @@ pub enum Step {
     },
 }
 
+/// A heading in the plugin's entry of the settings' sidebar, over its pages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Category {
+    pub title: String,
+    pub pages: Vec<Page>,
+}
+
+/// A page of a plugin's settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// `[a-z0-9_]`, 1 to 32 characters, unique in the schema; settings name it.
+    pub id: String,
+    pub title: String,
+}
+
 /// A plugin's settings schema.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Schema {
     /// The manifest's `contributes.settings.version`.
     pub version: u32,
+    /// Empty: the settings form one page.
+    pub categories: Vec<Category>,
     pub settings: Vec<Setting>,
     /// Steps from each version to the next, by the version they start from.
     migrations: BTreeMap<u32, Vec<Step>>,
@@ -169,9 +212,25 @@ mod raw {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct Schema {
+        #[serde(default, deserialize_with = "present")]
+        pub categories: Option<Vec<Category>>,
         pub settings: Vec<Setting>,
         #[serde(default)]
         pub migrations: Vec<Migration>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Category {
+        pub title: String,
+        pub pages: Vec<Page>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct Page {
+        pub id: String,
+        pub title: String,
     }
 
     /// Every field of every kind; which ones a kind may have is checked after.
@@ -186,6 +245,8 @@ mod raw {
         pub note: Option<String>,
         #[serde(default, deserialize_with = "present")]
         pub section: Option<String>,
+        #[serde(default, deserialize_with = "present")]
+        pub page: Option<String>,
         #[serde(default, deserialize_with = "present")]
         pub default: Option<Value>,
         #[serde(default, deserialize_with = "present")]
@@ -246,19 +307,113 @@ mod raw {
     }
 }
 
-fn check_key(key: &str) -> Result<(), Refusal> {
-    let ok = !key.is_empty()
-        && key.len() <= 32
-        && key
+/// Whether `id` is 1 to 32 of `a-z`, `0-9` and `_`, as setting keys, option values
+/// and page ids are.
+fn is_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-    if ok {
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn check_key(key: &str) -> Result<(), Refusal> {
+    if is_id(key) {
         Ok(())
     } else {
         refuse(format!(
             "setting key {key:?} is not 1 to 32 of a-z, 0-9 and _"
         ))
     }
+}
+
+/// Checks the categories and their pages: titles, page ids unique in the schema, and
+/// how many there are.
+fn parse_categories(raw: Vec<raw::Category>) -> Result<Vec<Category>, Refusal> {
+    if raw.is_empty() || raw.len() > MAX_CATEGORIES {
+        return refuse(format!(
+            "a schema with categories has 1 to {MAX_CATEGORIES} of them"
+        ));
+    }
+    let mut titles = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    let mut categories = Vec::new();
+    for category in raw {
+        check_text("a category's title", &category.title, MAX_LABEL)?;
+        if !titles.insert(category.title.clone()) {
+            return refuse(format!("category {:?} is declared twice", category.title));
+        }
+        if category.pages.is_empty() || category.pages.len() > MAX_CATEGORIES {
+            return refuse(format!(
+                "category {:?} has 1 to {MAX_CATEGORIES} pages",
+                category.title
+            ));
+        }
+        let mut pages = Vec::new();
+        for page in category.pages {
+            if !is_id(&page.id) {
+                return refuse(format!(
+                    "page id {:?} is not 1 to 32 of a-z, 0-9 and _",
+                    page.id
+                ));
+            }
+            check_text("a page's title", &page.title, MAX_LABEL)?;
+            if !ids.insert(page.id.clone()) {
+                return refuse(format!("page {:?} is declared twice", page.id));
+            }
+            pages.push(Page {
+                id: page.id,
+                title: page.title,
+            });
+        }
+        categories.push(Category {
+            title: category.title,
+            pages,
+        });
+    }
+    if ids.len() > MAX_PAGES {
+        return refuse(format!("a schema has at most {MAX_PAGES} pages"));
+    }
+    Ok(categories)
+}
+
+/// Checks that with categories every setting is on a declared page and every page has
+/// a setting, and that without categories no setting names a page.
+fn check_pages(categories: &[Category], settings: &[Setting]) -> Result<(), Refusal> {
+    let declared: BTreeSet<&str> = categories
+        .iter()
+        .flat_map(|c| &c.pages)
+        .map(|p| p.id.as_str())
+        .collect();
+    let mut used = BTreeSet::new();
+    for setting in settings {
+        let key = &setting.key;
+        match &setting.page {
+            Some(page) if declared.is_empty() => {
+                return refuse(format!(
+                    "setting {key:?} is on page {page:?}, but the schema declares no categories"
+                ));
+            }
+            Some(page) if !declared.contains(page.as_str()) => {
+                return refuse(format!(
+                    "setting {key:?} is on page {page:?}, which no category declares"
+                ));
+            }
+            Some(page) => {
+                used.insert(page.as_str());
+            }
+            None if !declared.is_empty() => {
+                return refuse(format!(
+                    "setting {key:?} names no page: with categories, every setting is on a page"
+                ));
+            }
+            None => {}
+        }
+    }
+    if let Some(empty) = declared.difference(&used).next() {
+        return refuse(format!("page {empty:?} has no setting"));
+    }
+    Ok(())
 }
 
 fn check_text(what: &str, text: &str, max: usize) -> Result<(), Refusal> {
@@ -436,6 +591,11 @@ impl Schema {
             }
             settings.push(parsed);
         }
+        let categories = match raw.categories {
+            None => Vec::new(),
+            Some(categories) => parse_categories(categories)?,
+        };
+        check_pages(&categories, &settings)?;
         if raw.migrations.len() > MAX_MIGRATIONS {
             return refuse(format!("a schema has at most {MAX_MIGRATIONS} migrations"));
         }
@@ -464,6 +624,7 @@ impl Schema {
         }
         Ok(Schema {
             version,
+            categories,
             settings,
             migrations,
         })
@@ -660,8 +821,8 @@ fn parse_setting(raw: raw::Setting) -> Result<Setting, Refusal> {
     if let Some(section) = &raw.section {
         check_text("the section", section, MAX_NOTE)?;
     }
-    // Fields each type may have besides key, type, label, note, section, default and
-    // persist.
+    // Fields each type may have besides key, type, label, note, section, page, default
+    // and persist. The page is checked with the categories (`check_pages`).
     let fields: [(&str, bool); 9] = [
         ("options", raw.options.is_some()),
         ("min", raw.min.is_some()),
@@ -844,6 +1005,7 @@ fn parse_setting(raw: raw::Setting) -> Result<Setting, Refusal> {
         label: raw.label,
         note: raw.note,
         section: raw.section,
+        page: raw.page,
         kind,
         plain,
     })

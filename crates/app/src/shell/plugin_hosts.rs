@@ -1329,6 +1329,22 @@ fn ui_plugin(id: &str, plugin: &Plugin) -> UiPlugin {
                     .collect()
             })
             .unwrap_or_default(),
+        categories: plugin
+            .settings
+            .iter()
+            .flat_map(|schema| &schema.categories)
+            .map(|c| UiPluginCategory {
+                title: c.title.clone(),
+                pages: c
+                    .pages
+                    .iter()
+                    .map(|p| UiPluginPage {
+                        id: p.id.clone(),
+                        title: p.title.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
         settings_error: plugin.settings_error.clone(),
         message: plugin.message.clone(),
         grants: plugin
@@ -1555,6 +1571,7 @@ fn ui_setting(setting: &plugins::settings::Setting, value: Option<&Value>) -> Ui
         label: setting.label.clone(),
         note: setting.note.clone(),
         section: setting.section.clone(),
+        page: setting.page.clone(),
         kind: "",
         value: value.map(Value::to_string).unwrap_or_default(),
         default: setting.kind.default_value().to_string(),
