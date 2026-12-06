@@ -416,7 +416,7 @@ pub(super) fn run(w: WindowId, action: PluginAction) -> Result<(), String> {
         } => grant(&plugin, &capability, granted),
         PluginAction::Switch { plugin, kind, on } => switch(&plugin, &kind, on),
         PluginAction::Enable { plugin, on } => enable(&plugin, on),
-        PluginAction::AutoUpdate { plugin, on } => change(&plugin, |r| r.auto_update = on),
+        PluginAction::AutoUpdate { plugin, on } => auto_update(&plugin, on),
         PluginAction::RollBack { plugin } => roll_back(&plugin),
         PluginAction::Uninstall { plugin } => uninstall(&plugin),
         PluginAction::AddMarketplace { url, fingerprint } => market::add(&url, &fingerprint),
@@ -1141,12 +1141,43 @@ pub(super) fn switch(id: &str, kind: &str, on: bool) -> Result<(), String> {
         .copied()
         .find(|k| k.name() == kind && manifest.events.iter().any(|e| e.kind == kind))
         .ok_or_else(|| format!("{} does not subscribe to {kind}", manifest.name))?;
-    change(id, |r| {
-        r.event_switches.insert(kind.to_string(), on);
-    })?;
-    plugin_hosts::set_switch(id, event, on)?;
-    // Also reached through `plugin_event`, which does not send the installed plugins.
-    push();
+    let id = id.to_string();
+    let kind = kind.to_string();
+    let apply = move || -> Result<(), String> {
+        change(&id, |r| {
+            r.event_switches.insert(kind, on);
+        })?;
+        plugin_hosts::set_switch(&id, event, on)?;
+        // Also reached through `plugin_event`, which does not send the installed plugins.
+        push();
+        Ok(())
+    };
+    if !on {
+        return apply();
+    }
+    // Switching a kind on asks to unlock, so the seal stays current.
+    with_unlocked(Box::new(move || {
+        if let Err(e) = apply() {
+            notice(e);
+            push();
+        }
+    }));
+    Ok(())
+}
+
+/// Turns automatic updates of plugin `id` on or off, kept in its record. Turning them
+/// on asks to unlock, so the seal stays current; turning them off never waits.
+fn auto_update(id: &str, on: bool) -> Result<(), String> {
+    if !on {
+        return change(id, |r| r.auto_update = false);
+    }
+    let id = id.to_string();
+    with_unlocked(Box::new(move || {
+        if let Err(e) = change(&id, |r| r.auto_update = true) {
+            notice(e);
+        }
+        push();
+    }));
     Ok(())
 }
 

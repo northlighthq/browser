@@ -956,6 +956,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Switching an installed plugin's event kind on, or turning its automatic updates on,
+  asks to unlock the saved passwords first, as granting already did, so that the
+  plugin is not turned off at a later start as changed outside the browser.
 - The settings are a tree of sections, each opening into its pages: General (Startup,
   Tabs & memory, Downloads & files), Appearance (Themes, Layout, Accessibility), Search
   & address bar, Privacy & security (Privacy, Security, Sites, Ad blocking,
