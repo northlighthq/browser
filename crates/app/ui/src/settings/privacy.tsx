@@ -1,18 +1,17 @@
-// Privacy: cookies and tracking parameters, the signals sent to sites, WebRTC, the
-// connections the browser makes on its own (the update check among them) and SponsorBlock
-// (see docs/privacy.md). Ad blocking is in blocking.tsx, threat lists and scam protection
-// in security.tsx.
+// Privacy: cookies and tracking parameters, the signals sent to sites, WebRTC and the
+// connections the browser makes on its own, the update check among them (see
+// docs/privacy.md). Ad blocking is in blocking.tsx, threat lists and scam protection in
+// security.tsx, SponsorBlock in sponsorblock.tsx.
 
 import { Show } from "solid-js";
 import type { Choices } from "../bindings/Choices";
 import type { InstallKind } from "../bindings/InstallKind";
-import type { SponsorBlockChoices } from "../bindings/SponsorBlockChoices";
 import type { WebRtc } from "../bindings/WebRtc";
 import { send } from "../app/bridge";
 import { LockIcon } from "../components/icons";
 import { ui } from "../app/store";
 import { ago } from "./blocking";
-import { registerCategory, type SettingItem } from "./registry";
+import { registerCategory } from "./registry";
 
 const updates = () => ui.settings.updates;
 /** How each kind of installation is described next to the version. */
@@ -57,22 +56,6 @@ function UpdateStatus() {
 /** Changes some privacy choices; the browser gets them all at once. */
 const setPrivacy = (change: Partial<Choices>) => send({ cmd: "set_privacy", privacy: { ...ui.settings.privacy, ...change } });
 const privacy = () => ui.settings.privacy;
-const sponsorblock = () => ui.settings.sponsorblock;
-/** Changes some SponsorBlock choices; the browser gets them all at once. */
-const setSponsorBlock = (change: Partial<SponsorBlockChoices>) =>
-  send({ cmd: "set_sponsor_block", sponsorblock: { ...ui.settings.sponsorblock, ...change } });
-/** The segment categories SponsorBlock skips when chosen: setting key, label, note. */
-const SPONSOR_CATEGORIES: [Exclude<keyof SponsorBlockChoices, "enabled">, string, string][] = [
-  ["sponsor", "Sponsors", "Paid promotions and paid referrals"],
-  ["selfpromo", "Unpaid self-promotion", "Merchandise, donations and the creator's other channels"],
-  ["interaction", "Interaction reminders", "Asking to like, subscribe or follow"],
-  ["intro", "Intros", "Intro animations and pauses without content"],
-  ["outro", "Endcards and credits", "Credits and end screens"],
-  ["preview", "Previews and recaps", "Clips of what is coming or was already shown"],
-  ["music_offtopic", "Non-music sections", "Talk and other parts of music videos that are not music"],
-  ["filler", "Filler and tangents", "Asides and jokes not needed to follow the video"],
-];
-
 registerCategory({
   id: "privacy",
   title: "Privacy",
@@ -175,42 +158,6 @@ registerCategory({
           set: (enabled) => send({ cmd: "set_update_check", enabled }),
         },
         { kind: "custom", id: "update-status", label: "Version", render: () => <UpdateStatus /> },
-      ],
-    },
-    {
-      title: "Sponsored segments on YouTube",
-      items: [
-        {
-          kind: "toggle",
-          id: "sponsorblock",
-          label: "Skip segments marked on SponsorBlock",
-          note: "While a YouTube video is open, sends sponsor.ajay.app 5 characters of a hash of its id; never the address or cookies",
-          value: () => sponsorblock().enabled,
-          set: (enabled) => setSponsorBlock({ enabled }),
-        },
-        ...SPONSOR_CATEGORIES.map(
-          ([key, label, note]): SettingItem => ({
-            kind: "toggle",
-            id: `sponsorblock-${key}`,
-            label,
-            note: () => (sponsorblock().enabled ? note : "Only while segments are skipped"),
-            value: () => sponsorblock()[key],
-            set: (on) => setSponsorBlock({ [key]: on }),
-          }),
-        ),
-        {
-          kind: "custom",
-          id: "sponsorblock-attribution",
-          label: "SponsorBlock data licence",
-          render: () => (
-            <div class="setting">
-              <span class="setting-text">
-                <span class="setting-label">Segment data from SponsorBlock, sponsor.ajay.app, CC BY-NC-SA 4.0</span>
-                <span class="setting-note">Marked by its community. This browser only reads it: it never submits or votes</span>
-              </span>
-            </div>
-          ),
-        },
       ],
     },
   ],

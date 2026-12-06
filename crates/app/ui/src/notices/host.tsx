@@ -8,13 +8,12 @@
 // - the tray: a stack above the footer for the browser's own messages. Only the first is
 //   drawn whole; up to two edges behind it say more wait, and dismissing it brings the
 //   next forward. It never takes the keyboard.
-// - the toast: a short line above the tray for what just happened (a skipped segment).
 //
 // They float over the tab list and never move it. In the compact sidebar a page or tray
 // notice keeps the sidebar peeking wide until it is answered (peek.ts), instead of
 // turning the compact sidebar off.
 
-import { createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js";
 import { placed, ui } from "../app/store";
 import { PasswordSheetSlot, sheetCard } from "../sheets/passwords";
 import type { NoticeSlot } from "../bindings/NoticeSlot";
@@ -26,7 +25,6 @@ import {
   PromptNotice,
   RestoreNotice,
   SessionNotice,
-  SkipToast,
   UpdateNotice,
   UpdateStaleNotice,
   WarningNotice,
@@ -51,7 +49,7 @@ const slotsIn = (placement: NoticeSlot["placement"]) => ui.noticeOrder.filter((s
 
 /** A page or tray notice is waiting (the compact sidebar peeks while one is). */
 export const noticeWaiting = () =>
-  ui.noticeOrder.some((s) => s.placement !== "toast") || (sheetCard() !== null && !ui.settingsOpen);
+  ui.noticeOrder.length > 0 || (sheetCard() !== null && !ui.settingsOpen);
 
 /** The card for `slot`, or nothing when what it names is gone. */
 function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
@@ -78,8 +76,6 @@ function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
       return <Show when={ui.updateStale}>{(s) => <UpdateStaleNotice stale={s()} more={props.more} />}</Show>;
     case "plugin_notice":
       return <Show when={plugin()}>{(n) => <PluginNotice notice={n()} more={props.more} />}</Show>;
-    case "skip_notice":
-      return <Show when={ui.skipNotice}>{(n) => <SkipToast notice={n()} />}</Show>;
   }
 }
 
@@ -160,7 +156,6 @@ function TrayNotices() {
       <Show when={key()} keyed>
         {(k) => <TrayCard slot={slots()[0]!} k={k} behind={Math.min(2, slots().length - 1)} more={slots().length - 1} promoted={promoted()} />}
       </Show>
-      <For each={slotsIn("toast")}>{(slot) => <Body slot={slot} />}</For>
     </div>
   );
 }

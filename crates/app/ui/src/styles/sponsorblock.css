@@ -1,0 +1,53 @@
+/* Settings, SponsorBlock (settings/sponsorblock.tsx): one row per category with its
+   colour on the progress bar, the same SponsorBlock palette the player draws
+   (`--sb-*` in tokens.css). */
+
+.sb-category {
+  flex-wrap: nowrap;
+}
+
+.sb-swatch {
+  flex: none;
+  align-self: flex-start;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition: opacity var(--fast) ease;
+}
+
+/* A category set to "off" (or the whole feature off): its colour and words recede, the
+   choice stays reachable. */
+.sb-category.sb-dim .sb-swatch {
+  opacity: 0.35;
+}
+
+.sb-category.sb-dim .setting-label {
+  color: var(--text-2);
+}
+
+.sb-category .segmented {
+  flex: none;
+}
+
+.sb-legend b {
+  color: var(--text-2);
+  font-weight: 550;
+}
+
+.sb-about {
+  gap: 12px;
+}
+
+.sb-sponsor { background: var(--sb-sponsor); }
+.sb-selfpromo { background: var(--sb-selfpromo); }
+.sb-exclusive_access { background: var(--sb-exclusive_access); }
+.sb-interaction { background: var(--sb-interaction); }
+.sb-intro { background: var(--sb-intro); }
+.sb-outro { background: var(--sb-outro); }
+.sb-preview { background: var(--sb-preview); }
+.sb-hook { background: var(--sb-hook); }
+.sb-filler { background: var(--sb-filler); }
+.sb-music_offtopic { background: var(--sb-music_offtopic); }
+.sb-poi_highlight { background: var(--sb-poi_highlight); }

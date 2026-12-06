@@ -2,7 +2,8 @@
 // message about what was just done in the page hangs from the address bar, a message of
 // the browser's own waits in the tray above the sidebar's footer, and a page's question
 // comes before a message about the page, which waits behind it. The tray's order with a
-// plugin's notice is checked in plugin-requests.mjs, the toast in sponsorblock.mjs.
+// plugin's notice is checked in plugin-requests.mjs. SponsorBlock's notices are drawn in
+// the video's player, not here (sponsorblock.mjs).
 //
 // Order: any time the seeded protected container 7 ("Bank") is still locked and its
 // keyring missing, and the address bar is in the sidebar. The checks dismiss what they

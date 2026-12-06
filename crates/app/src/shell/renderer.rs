@@ -1,7 +1,7 @@
 //! The renderer process's side of the shell. The main frame of the UI page (and of the
 //! divider) gets the message router's renderer half, its bridge to the browser; web
 //! content gets the login script and asks for its cosmetic rules instead, and a tab's
-//! main frame gets the SponsorBlock skip script once the browser sends it segments.
+//! main frame on YouTube gets the SponsorBlock page script (`media::skipper`).
 //!
 //! Which browsers are interface pages is read from `extra_info`, which the browser
 //! process sets when it creates them; a page can never claim it. A tab's `extra_info`
@@ -96,6 +96,7 @@ wrap_render_process_handler! {
                 crate::security::clickfix::inject::install(context);
                 let settled = browser.as_deref().is_some_and(|b| inject::run_scriptlets(b, frame, context));
                 inject::request_rules(frame, settled);
+                crate::media::skipper::prepare(frame, context);
             }
         }
 
