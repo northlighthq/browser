@@ -548,6 +548,118 @@ pub fn new_group_members(tabs: &[(TabId, bool, Session)]) -> Option<(TabId, Vec<
     Some((leader, members))
 }
 
+/// Where a link opened from a tab goes (the "Links opened from a tab" setting). A link
+/// always opens in its opener's session (see `session::Open::FromOpener`); this only
+/// decides its place in the list and its group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum LinkTabs {
+    /// In the opener's group; an opener in no group forms a new one with the link.
+    #[default]
+    InGroup,
+    /// Just after the opener, in its group if it has one.
+    NextToOpener,
+    /// At the end of the opener's workspace, in no group.
+    AtEnd,
+}
+
+/// A tab of the opener's window, in list order, as `link_landing` sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listed {
+    pub tab: TabId,
+    pub group: Option<GroupId>,
+    pub pinned: bool,
+    /// The tab it was opened from as a link, if any.
+    pub opener: Option<TabId>,
+}
+
+/// Where a link opened from a tab lands (see `link_landing`). `before` is the tab it is
+/// placed just before; `None`: the end of the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkLanding {
+    /// In `group` (`None`: in no group).
+    Place {
+        group: Option<GroupId>,
+        before: Option<TabId>,
+    },
+    /// In a new group of its own with the opener, which joins it where it is.
+    NewGroup { before: Option<TabId> },
+}
+
+/// Where a link opened from tab `opener` lands, given `setting`, the tabs of the
+/// opener's workspace in list order (the opener among them) and whether one more group
+/// may be added (`MAX_GROUPS`).
+///
+/// - A pinned opener is never grouped, and pinned tabs stay first: the link takes the
+///   first place after the pinned tabs (at the end with `AtEnd`), in no group.
+/// - Next to the opener means after it and after the links it opened before that still
+///   follow it in its group, so links opened one after another keep their order.
+/// - `InGroup` with an opener in no group forms a new group of the two; without room
+///   for one more group, the link goes next to the opener instead.
+/// - An opener missing from `tabs` (it closed meanwhile) sends the link to the end.
+pub fn link_landing(
+    setting: LinkTabs,
+    opener: TabId,
+    tabs: &[Listed],
+    room_for_group: bool,
+) -> LinkLanding {
+    let end = LinkLanding::Place {
+        group: None,
+        before: None,
+    };
+    let Some(at) = tabs.iter().position(|t| t.tab == opener) else {
+        return end;
+    };
+    let o = tabs[at];
+    if setting == LinkTabs::AtEnd {
+        return end;
+    }
+    if o.pinned {
+        return LinkLanding::Place {
+            group: None,
+            before: tabs.iter().find(|t| !t.pinned).map(|t| t.tab),
+        };
+    }
+    // Skip the links the opener opened before, as long as they follow it in its block.
+    let run = tabs[at + 1..]
+        .iter()
+        .take_while(|t| t.opener == Some(opener) && t.group == o.group)
+        .count();
+    let after_run = tabs.get(at + 1 + run).map(|t| t.tab);
+    match (setting, o.group) {
+        (LinkTabs::InGroup, None) if room_for_group => LinkLanding::NewGroup {
+            before: tabs.get(at + 1).map(|t| t.tab),
+        },
+        _ => LinkLanding::Place {
+            group: o.group,
+            before: after_run,
+        },
+    }
+}
+
+/// The name of a group a link forms with its opener: the opener's host without
+/// `www.`, cleaned like a typed name; `None` for an address that is not `http(s)`
+/// (a new tab page, a file), which names no site.
+pub fn site_group_name(opener_url: &str) -> Option<String> {
+    let lower = opener_url
+        .get(..8)
+        .unwrap_or(opener_url)
+        .to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return None;
+    }
+    tabs::workspace_name(crate::navigation::history::host_of(opener_url))
+}
+
+/// Whether `name` is the site name (`site_group_name`) of one of `urls`. Plugins that
+/// may not see tabs' origins are not told such a group name (see the plugin requests):
+/// it would tell them the site of a tab.
+pub fn names_a_site<'a>(name: &str, urls: impl IntoIterator<Item = &'a str>) -> bool {
+    urls.into_iter()
+        .any(|url| site_group_name(url).is_some_and(|site| site.eq_ignore_ascii_case(name)))
+}
+
 /// Splits a dropped stack (each tab with its session, in the stack's order) into the
 /// tabs that land and those that stay where they are: dropped into a group whose tabs
 /// share the private session `group` (`Some(None)`: an ordinary group; `None`: no
@@ -1005,6 +1117,184 @@ mod tests {
             new_group_members(&[(1, true, normal), (2, true, own)]),
             None
         );
+    }
+
+    /// Tabs of a window in list order: (id, group, pinned, opener).
+    fn listed(tabs: &[(TabId, Option<GroupId>, bool, Option<TabId>)]) -> Vec<Listed> {
+        tabs.iter()
+            .map(|&(tab, group, pinned, opener)| Listed {
+                tab,
+                group,
+                pinned,
+                opener,
+            })
+            .collect()
+    }
+
+    fn place(group: Option<GroupId>, before: Option<TabId>) -> LinkLanding {
+        LinkLanding::Place { group, before }
+    }
+
+    /// 1 pinned, 2 ungrouped, 3 and 4 in group 9, 5 ungrouped.
+    fn window() -> Vec<Listed> {
+        listed(&[
+            (1, None, true, None),
+            (2, None, false, None),
+            (3, Some(9), false, None),
+            (4, Some(9), false, None),
+            (5, None, false, None),
+        ])
+    }
+
+    #[test]
+    fn a_link_from_a_grouped_tab_joins_its_group_right_after_it() {
+        let tabs = window();
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 3, &tabs, true),
+            place(Some(9), Some(4))
+        );
+        // The group's last tab: the link closes the group, before the next block.
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 4, &tabs, true),
+            place(Some(9), Some(5))
+        );
+        // Next to it, a grouped opener's link is in its group too (groups stay whole).
+        assert_eq!(
+            link_landing(LinkTabs::NextToOpener, 3, &tabs, true),
+            place(Some(9), Some(4))
+        );
+        // Without room for another group nothing changes: no group is made.
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 3, &tabs, false),
+            place(Some(9), Some(4))
+        );
+    }
+
+    #[test]
+    fn a_link_from_a_tab_in_no_group_forms_a_group_with_it_by_default() {
+        let tabs = window();
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 2, &tabs, true),
+            LinkLanding::NewGroup { before: Some(3) }
+        );
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 5, &tabs, true),
+            LinkLanding::NewGroup { before: None }
+        );
+        // At the group limit the link goes next to the opener, in no group.
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 2, &tabs, false),
+            place(None, Some(3))
+        );
+    }
+
+    #[test]
+    fn next_to_the_opener_and_at_the_end_never_form_a_group() {
+        let tabs = window();
+        assert_eq!(
+            link_landing(LinkTabs::NextToOpener, 2, &tabs, true),
+            place(None, Some(3))
+        );
+        assert_eq!(
+            link_landing(LinkTabs::NextToOpener, 5, &tabs, true),
+            place(None, None)
+        );
+        for opener in [1, 2, 3, 4, 5] {
+            assert_eq!(
+                link_landing(LinkTabs::AtEnd, opener, &tabs, true),
+                place(None, None),
+                "opener {opener}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pinned_tab_is_never_grouped_and_its_links_lead_the_unpinned_tabs() {
+        let tabs = window();
+        for setting in [LinkTabs::InGroup, LinkTabs::NextToOpener] {
+            assert_eq!(
+                link_landing(setting, 1, &tabs, true),
+                place(None, Some(2)),
+                "{setting:?}"
+            );
+        }
+        let only_pinned = listed(&[(1, None, true, None), (2, None, true, None)]);
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 2, &only_pinned, true),
+            place(None, None)
+        );
+    }
+
+    #[test]
+    fn links_opened_one_after_another_keep_their_order() {
+        // 2 opened 6 and 7 before, which follow it; 8 was opened by another tab.
+        let tabs = listed(&[
+            (2, Some(9), false, None),
+            (6, Some(9), false, Some(2)),
+            (7, Some(9), false, Some(2)),
+            (8, Some(9), false, Some(3)),
+            (5, None, false, Some(2)),
+        ]);
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 2, &tabs, true),
+            place(Some(9), Some(8))
+        );
+        // A link that left the opener's group no longer counts (5 is in no group).
+        let tabs = listed(&[
+            (2, Some(9), false, None),
+            (6, Some(9), false, Some(2)),
+            (5, None, false, Some(2)),
+        ]);
+        assert_eq!(
+            link_landing(LinkTabs::NextToOpener, 2, &tabs, true),
+            place(Some(9), Some(5))
+        );
+        // A new group takes only the opener and the new link, right after the opener.
+        let tabs = listed(&[(2, None, false, None), (6, None, false, Some(2))]);
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 2, &tabs, true),
+            LinkLanding::NewGroup { before: Some(6) }
+        );
+    }
+
+    #[test]
+    fn a_link_whose_opener_closed_goes_to_the_end() {
+        assert_eq!(
+            link_landing(LinkTabs::InGroup, 42, &window(), true),
+            place(None, None)
+        );
+    }
+
+    #[test]
+    fn a_group_formed_by_a_link_is_named_after_the_opener_site() {
+        let name = site_group_name;
+        assert_eq!(
+            name("https://www.example.org:8443/a?b#c"),
+            Some("example.org".into())
+        );
+        assert_eq!(
+            name("HTTP://user:pw@Docs.Example.com/x"),
+            Some("Docs.Example.com".into())
+        );
+        assert_eq!(name("about:blank"), None);
+        assert_eq!(name("file:///home/me/a.html"), None);
+        assert_eq!(name("data:text/html,hi"), None);
+        assert_eq!(name("https://"), None, "no host");
+        let long = format!("https://{}.example/", "a".repeat(80));
+        assert_eq!(
+            name(&long).map(|n| n.chars().count()),
+            Some(tabs::MAX_WORKSPACE_NAME)
+        );
+    }
+
+    #[test]
+    fn a_group_name_that_names_a_tab_site_is_recognised() {
+        let urls = ["https://www.example.org/a", "about:blank"];
+        assert!(names_a_site("example.org", urls));
+        assert!(names_a_site("EXAMPLE.org", urls));
+        assert!(!names_a_site("Research", urls));
+        assert!(!names_a_site("about", urls));
+        assert!(!names_a_site("example.org", []));
     }
 
     #[test]

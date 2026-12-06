@@ -159,7 +159,7 @@ pub(in crate::shell) fn carry(
         | PluginRequest::TabPin { .. }
         | PluginRequest::TabMute { .. } => no_tab(),
         PluginRequest::WorkspacesList {} => workspaces_list(w),
-        PluginRequest::GroupsList {} => groups_list(),
+        PluginRequest::GroupsList {} => groups_list(grants),
         PluginRequest::WorkspaceCreate { name } => workspace_create(name.as_str()),
         PluginRequest::WorkspaceRename { workspace, name } => {
             done(rename_workspace(workspace, name.as_str().to_string()))
@@ -341,16 +341,34 @@ fn workspaces_list(w: WindowId) -> CallResult {
     }
 }
 
-fn groups_list() -> CallResult {
+/// The groups plugins may know of. A group named after the site of one of its tabs (a
+/// group a link formed, see `spaces::site_group_name`) is listed as "Group" to a plugin
+/// that may not see tabs' origins: its name would tell the plugin a tab's site.
+fn groups_list(grants: &Grants) -> CallResult {
+    let sees_origins = grants.capabilities.contains(&Capability::TabsOrigins)
+        || grants.capabilities.contains(&Capability::TabsUrls);
     let groups: Vec<GroupInfo> = with_shell(|s| {
         s.spaces
             .groups()
             .iter()
             .filter(|g| plugins_see_group(g))
-            .map(|g| GroupInfo {
+            .map(|g| {
+                let urls = s
+                    .entries
+                    .values()
+                    .filter(|e| e.group == Some(g.id))
+                    .map(|e| e.url.as_str());
+                let name = if sees_origins || !spaces::names_a_site(&g.name, urls) {
+                    g.name.as_str()
+                } else {
+                    "Group"
+                };
+                (g, name)
+            })
+            .map(|(g, name)| GroupInfo {
                 group: g.id,
                 workspace: g.workspace,
-                name: ipc::text::Text::truncated(&g.name),
+                name: ipc::text::Text::truncated(name),
                 color: ipc::text::Text::truncated(&wire_name(g.color)),
                 collapsed: g.collapsed,
             })

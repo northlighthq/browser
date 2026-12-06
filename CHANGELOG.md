@@ -35,6 +35,15 @@ All notable changes to this project are documented in this file. The format is b
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.
+- Links opened from a tab go into its group, and a tab in no group forms a new group
+  with its link, named after the tab's site; it can be renamed like any group.
+  Settings › General › Tabs offers "In a group with it" (the default), "Next to it"
+  and "At the end". Links from a pinned tab open first after the pinned tabs, in no
+  group; links from a private tab stay in its private session, and a group they form
+  is a private group of that session. Links opened one after another keep their order.
+- Ctrl+click and middle click on a link open it in a new tab in the background, and
+  Shift+click in a new tab shown at once; they used to load the link in the same tab.
+  A page's script cannot open such tabs: they need a real click.
 - Tab search: Ctrl+Shift+A, or "Search tabs" in the sidebar's menu, opens a sheet that
   finds open tabs in every workspace by title or address; Enter or a click shows the
   tab, switching to its workspace.

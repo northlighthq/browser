@@ -13,7 +13,7 @@ use crate::security::shield::lists::FilterList;
 use crate::ui::theme::{self as looks, Overrides};
 use crate::workspace::saved_session::files::RestoreMode;
 use crate::workspace::session::{Container, ContainerId, Containers, MAX_DELETED_CONTAINERS};
-use crate::workspace::spaces::SavedWorkspace;
+use crate::workspace::spaces::{LinkTabs, SavedWorkspace};
 use plugins::pieces::Consent;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,8 @@ pub struct Settings {
     pub sidebar_side: SidebarSide,
     /// Where the sidebar's new tab row is.
     pub new_tab_position: NewTabPosition,
+    /// Where links opened from a tab go: in a group with it, next to it or at the end.
+    pub link_tabs: LinkTabs,
     /// Tint the address's host, path, query and fragment while the pointer is over the
     /// address bar.
     pub address_colours: bool,
@@ -199,6 +201,7 @@ impl Default for Settings {
             address_bar: AddressBar::default(),
             sidebar_side: SidebarSide::default(),
             new_tab_position: NewTabPosition::default(),
+            link_tabs: LinkTabs::default(),
             address_colours: true,
             theme: looks::default_id(),
             theme_overrides: Overrides::default(),
@@ -432,6 +435,12 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             fields,
             "new_tab_position",
             "new tab row position",
+            &mut rejected,
+        );
+        drop_unknown::<LinkTabs>(
+            fields,
+            "link_tabs",
+            "place of links opened from a tab",
             &mut rejected,
         );
         // Settings written before themes held the look in four fields of their own.
@@ -983,6 +992,7 @@ mod tests {
                 )
                 .unwrap(),
             new_tab_position: NewTabPosition::Top,
+            link_tabs: LinkTabs::AtEnd,
             address_colours: false,
             bookmarks: vec![Bookmark {
                 url: "https://docs.test/".to_string(),
@@ -1208,6 +1218,26 @@ mod tests {
         assert_eq!(one.address_bar, AddressBar::Top);
         assert_eq!(one.sidebar_side, SidebarSide::Left);
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn links_open_in_a_group_by_default_and_an_unknown_choice_keeps_the_default() {
+        assert_eq!(parse("{}").unwrap().link_tabs, LinkTabs::InGroup);
+        for (text, want) in [
+            ("in_group", LinkTabs::InGroup),
+            ("next_to_opener", LinkTabs::NextToOpener),
+            ("at_end", LinkTabs::AtEnd),
+        ] {
+            let parsed = parse(&format!(r#"{{"link_tabs":"{text}"}}"#)).unwrap();
+            assert_eq!(parsed.link_tabs, want);
+        }
+        let (clean, warnings) = parse(r#"{"link_tabs":"beside","compact":true}"#)
+            .unwrap()
+            .sanitized();
+        assert_eq!(clean.link_tabs, LinkTabs::InGroup);
+        assert!(clean.compact, "other fields lost");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("\"beside\""), "{warnings:?}");
     }
 
     #[test]

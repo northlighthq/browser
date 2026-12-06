@@ -113,15 +113,13 @@ pub(super) fn perform(
     };
     let need = |what: &str| format!("needs {what}");
     let tab_url = |id: TabId| with_shell(|s| s.entries.get(&id).map(|e| e.url.clone()));
-    // Pages opened from a tab or its page stay in its session and group, as popups do
-    // (see `open_from`); a source that is gone opens nothing rather than guessing.
+    // Pages opened from a tab or its page are links of that tab, as popups are (see
+    // `link_tab`): in its session, placed by the "Links opened from a tab" setting. A
+    // source that is gone opens nothing rather than guessing.
     let source = tab.or_else(|| page.and_then(|p| tab_of(&p.browser)));
     let open_from_source = |url: &str| {
-        let (session, group) = source
-            .and_then(|t| with_shell(|s| s.entries.get(&t).map(|e| (e.session, e.group))))
-            .ok_or_else(|| need("the tab it was opened from"))?;
-        let group = group.filter(|&g| with_shell(|s| s.spaces.group(g).is_some()));
-        new_tab(w, url, Open::FromOpener(session), group)
+        let opener = source.ok_or_else(|| need("the tab it was opened from"))?;
+        link_tab(opener, url, true)
     };
     let open_web = |url: &str| {
         if is_web(url) {
@@ -229,7 +227,15 @@ pub(super) fn perform(
         }
         MenuAction::TabDuplicate => {
             let id = tab.ok_or_else(|| need("a tab"))?;
-            return open_web(&tab_url(id).unwrap_or_default());
+            let url = tab_url(id).unwrap_or_default();
+            if !is_web(&url) {
+                return Err(format!("{url:?} is not a web address"));
+            }
+            // A copy of the tab rather than a link of it: in its session and group,
+            // next to it.
+            let (session, group) = with_shell(|s| s.entries.get(&id).map(|e| (e.session, e.group)))
+                .ok_or_else(|| need("a tab"))?;
+            return new_tab(w, &url, Open::FromOpener(session), group);
         }
         // Two selected tabs are shown side by side, the upper one on the left.
         MenuAction::TabSplit => match targets[..] {

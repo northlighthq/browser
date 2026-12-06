@@ -124,6 +124,12 @@ pub(super) fn set_new_tab_position(position: NewTabPosition) -> Result<(), Strin
     settings_changed(Setting::NewTabPosition)
 }
 
+/// Chooses where links opened from a tab go.
+pub(super) fn set_link_tabs(links: LinkTabs) -> Result<(), String> {
+    with_shell(|s| s.link_tabs = links);
+    settings_changed(Setting::LinkTabs)
+}
+
 /// Shows window `w`'s compact sidebar wide over the pages, or compact again: only its
 /// overlay changes, so the pages keep their place and size.
 pub(super) fn peek_sidebar(w: WindowId, peek: bool) {

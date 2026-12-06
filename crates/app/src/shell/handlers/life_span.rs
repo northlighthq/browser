@@ -3,21 +3,60 @@
 
 use super::*;
 
-/// Opens `url`, which the page in `opener` asked for, in a new tab of the opener's
-/// session and group. Refused when the opener is not a known tab: guessing a session
-/// could carry a private page's cookies into the default one. Runs on the UI thread.
-pub(in crate::shell) fn open_from(opener: Option<&Browser>, url: String) {
-    let place = opener.and_then(tab_of).and_then(|tab| {
-        with_shell(|s| {
-            let e = s.entries.get(&tab)?;
-            Some((s.window_of_tab(tab)?, e.session, e.group))
-        })
-    });
-    let Some((w, session, group)) = place else {
+/// Opens `url`, which the page in `opener` asked for, as a link of that tab (see
+/// `link_tab`): in a new tab of the opener's session, shown unless `show` is false.
+/// Refused when the opener is not a known tab: guessing a session could carry a private
+/// page's cookies into the default one. Runs on the UI thread.
+pub(in crate::shell) fn open_from(opener: Option<&Browser>, url: String, show: bool) {
+    let Some(tab) = opener.and_then(tab_of) else {
         eprintln!("error: refused to open a page from an unknown tab");
         return;
     };
-    open_in_session(w, url, session, group);
+    open_link(tab, url, show);
+}
+
+/// Opens `url` as a link of tab `opener` (see `link_tab`) from a task: CEF is asking
+/// about a pop-up or a navigation while this runs. Runs on the UI thread.
+pub(in crate::shell) fn open_link(opener: TabId, url: String, show: bool) {
+    let mut task = OpenLinkTask::new(opener, url, show);
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post opening a tab to the UI thread");
+    }
+}
+
+wrap_task! {
+    struct OpenLinkTask {
+        opener: TabId,
+        url: String,
+        show: bool,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if let Err(e) = link_tab(self.opener, &self.url, self.show) {
+                eprintln!("error: {e}");
+            }
+        }
+    }
+}
+
+/// Whether a page's request to open a link with `disposition` opens it as a link of its
+/// tab: `Some(true)` in a new tab shown at once, `Some(false)` in the background
+/// (middle click, Ctrl+click), `None` for anything else (the page's own tab, a download,
+/// a pop-up window), which CEF handles as before. A new window (Shift+click) opens as a
+/// shown tab, and a request for an off-the-record tab stays in the opener's session: a
+/// link never changes session.
+pub(in crate::shell) fn link_disposition(disposition: WindowOpenDisposition) -> Option<bool> {
+    if disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB {
+        Some(false)
+    } else if disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB
+        || disposition == WindowOpenDisposition::NEW_WINDOW
+        || disposition == WindowOpenDisposition::OFF_THE_RECORD
+    {
+        Some(true)
+    } else {
+        None
+    }
 }
 
 /// Opens `url` in a new tab of `session` and `group`, from a task: CEF is asking about
@@ -89,7 +128,8 @@ wrap_life_span_handler! {
             }
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
             if !url.is_empty() {
-                open_from(browser.as_deref(), url);
+                let show = link_disposition(target_disposition) != Some(false);
+                open_from(browser.as_deref(), url, show);
             }
             1
         }

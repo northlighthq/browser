@@ -1,14 +1,15 @@
 // Tab groups: grouping, renaming, collapsing and colouring, and dragging a group by its
-// header; the folder row's count, keyboard and drags.
+// header; the folder row's count, keyboard and drags; where links opened from a tab go
+// (the "Links opened from a tab" setting).
 //
 // Order: "tabs can be grouped" ends by checking that no group is left at all, so no
 // earlier check may leave one. The checks open the tabs they need and leave them open;
-// the workspace and drag checks after them use those tabs. The folder checks ungroup
-// the groups they make.
+// the workspace and drag checks after them use those tabs. The folder and link checks
+// close the tabs and groups they make and put the links setting back to its default.
 
 import { origin } from "../lib/fixtures.mjs";
-import { sleep, waitFor, check, ui, uiState, command } from "../lib/harness.mjs";
-import { rightClick, mouse, nativeDrag, heldDrag } from "../lib/input.mjs";
+import { sleep, waitFor, check, ui, uiState, command, targets, Session, stderr } from "../lib/harness.mjs";
+import { rightClick, mouse, nativeDrag, heldDrag, centerOf, modifiedClick, click } from "../lib/input.mjs";
 import { shownIn, rectOf, groupOfLastTwo, shownOrder, highlightAndActive, highlightSettles } from "../lib/sidebar.mjs";
 import { openMenu, chooseItem } from "../lib/surface.mjs";
 
@@ -243,4 +244,154 @@ export const folderDrags = check("dragged tabs rest on a collapsed folder to ope
   });
   await command({ cmd: "ungroup", id: g });
   await waitFor("ungrouped", async () => !(await uiState()).groups.some((gr) => gr.id === g));
+});
+
+// ---------------------------------------------------------------- links opened from a tab
+
+/** Opens the fixture page with a link (`#l` to two.html) in a new tab: the tab and its page. */
+const linkPage = async (fragment) => {
+  const url = `${origin}/menu.html#${fragment}`;
+  await command({ cmd: "open_tab", url });
+  const target = await waitFor("the link page", async () => (await targets()).find((t) => t.url === url));
+  const tab = await waitFor("its tab active", async () => { const x = await uiState(); return x.tabs.find((t) => t.url === url && t.id === x.active); });
+  const page = new Session(target.webSocketDebuggerUrl);
+  await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+  return { tab, page };
+};
+const linkTabs = async () => (await uiState()).tabs.filter((t) => t.url === `${origin}/two.html`).map((t) => t.id);
+/** The tab a link opened: a tab showing two.html that `known` does not list. */
+const newLinkTab = (known) => waitFor("the link's tab", async () => {
+  const x = await uiState();
+  return x.tabs.find((t) => t.url === `${origin}/two.html` && !known.includes(t.id));
+});
+const closeAll = async (ids) => {
+  await command({ cmd: "close_tabs", ids });
+  await waitFor("tabs closed", async () => !(await uiState()).tabs.some((t) => ids.includes(t.id)));
+};
+const setLinks = async (links) => {
+  await command({ cmd: "set_link_tabs", links });
+  await waitFor(`links ${links}`, async () => (await uiState()).settings.linkTabs === links);
+};
+
+export const linksFormGroups = check("links from a tab in no group form a group with it named after its site; later links join it in order", async () => {
+  if ((await uiState()).settings.linkTabs !== "in_group") throw new Error("links do not open in a group by default");
+  const { tab: opener, page } = await linkPage("group");
+  const opened = [];
+  const known = await linkTabs();
+  let group = null;
+  try {
+    // Ctrl+click: in the background, and the two tabs form a group named after the site.
+    await modifiedClick(page, await centerOf(page, "#l"), 2);
+    opened.push((await newLinkTab([...known, ...opened])).id);
+    let x = await uiState();
+    group = x.tabs.find((t) => t.id === opener.id).group;
+    const formed = x.groups.find((gr) => gr.id === group);
+    if (!formed) throw new Error("the opener is in no group");
+    if (formed.name !== new URL(origin).hostname) throw new Error(`the group is named ${JSON.stringify(formed.name)}`);
+    if (x.active !== opener.id) throw new Error("a Ctrl+click took the focus from the opener");
+    // A middle click from the grouped tab joins its group after the first link.
+    await click(page, await centerOf(page, "#l"), "middle");
+    opened.push((await newLinkTab([...known, ...opened])).id);
+    // A page's window.open after a click opens a tab shown at once, in the group too.
+    await page.eval(`window.open("/two.html"); true`, true);
+    opened.push((await newLinkTab([...known, ...opened])).id);
+    x = await waitFor("the third link shown", async () => { const y = await uiState(); return y.active === opened[2] && y; });
+    const order = shownIn(x, x.activeWorkspace).filter((t) => t.group === group).map((t) => t.id);
+    const want = [opener.id, ...opened];
+    if (order.join() !== want.join()) throw new Error(`the group holds ${order} (want ${want})`);
+    await waitFor("the folder row drawn", () => ui.eval(`!!document.querySelector('.group-header[data-group="${group}"]')`));
+  } finally {
+    page.close();
+    await closeAll([opener.id, ...opened]);
+  }
+  if ((await uiState()).groups.some((g) => g.id === group)) throw new Error("the group outlived its tabs");
+});
+
+export const linkSetting = check("with the links setting, links open next to their tab or at the end, in no group", async () => {
+  const { tab: opener, page } = await linkPage("setting");
+  const opened = [];
+  const known = await linkTabs();
+  try {
+    await setLinks("next_to_opener");
+    await modifiedClick(page, await centerOf(page, "#l"), 2);
+    opened.push((await newLinkTab([...known, ...opened])).id);
+    let x = await uiState();
+    let order = shownIn(x, x.activeWorkspace).map((t) => t.id);
+    if ([opener.id, opened[0]].some((id) => x.tabs.find((t) => t.id === id).group !== null)) throw new Error("next to its tab, a link formed a group");
+    if (order.indexOf(opened[0]) !== order.indexOf(opener.id) + 1) throw new Error(`next to its tab, the link is at ${order.indexOf(opened[0])} of ${order}`);
+    // Back on the opener's tab, a link goes to the end of the workspace's list.
+    await setLinks("at_end");
+    await command({ cmd: "activate", id: opener.id, focus: true });
+    await waitFor("opener shown", async () => (await uiState()).active === opener.id);
+    await modifiedClick(page, await centerOf(page, "#l"), 2);
+    opened.push((await newLinkTab([...known, ...opened])).id);
+    x = await uiState();
+    order = shownIn(x, x.activeWorkspace).map((t) => t.id);
+    if (x.tabs.find((t) => t.id === opened[1]).group !== null || order.at(-1) !== opened[1]) throw new Error(`at the end, the link is at ${order.indexOf(opened[1])} of ${order}`);
+  } finally {
+    await setLinks("in_group");
+    page.close();
+    await closeAll([opener.id, ...opened]);
+  }
+});
+
+export const linkFromPinned = check("a link from a pinned tab opens first after the pinned tabs, and no group is made", async () => {
+  const { tab: opener, page } = await linkPage("pinned");
+  const opened = [];
+  const known = await linkTabs();
+  try {
+    await command({ cmd: "set_pinned", id: opener.id, pinned: true });
+    await waitFor("pinned", async () => (await uiState()).tabs.find((t) => t.id === opener.id)?.pinned);
+    await modifiedClick(page, await centerOf(page, "#l"), 2);
+    opened.push((await newLinkTab([...known, ...opened])).id);
+    const x = await uiState();
+    const first = shownIn(x, x.activeWorkspace)[0];
+    if (x.tabs.find((t) => t.id === opened[0]).group !== null) throw new Error("a pinned tab's link is in a group");
+    if (first?.id !== opened[0]) throw new Error(`the first unpinned tab is ${first?.id}, not the link ${opened[0]}`);
+  } finally {
+    page.close();
+    await command({ cmd: "set_pinned", id: opener.id, pinned: false });
+    await closeAll([opener.id, ...opened]);
+  }
+});
+
+export const linkFromPrivate = check("a link from a private tab stays in its session, in a private group of that session", async () => {
+  await command({ cmd: "new_private_tab" });
+  const opener = await waitFor("private tab", async () => { const x = await uiState(); const t = x.tabs.find((t) => t.id === x.active); return t?.session.kind === "private" && t; });
+  const url = `${origin}/menu.html#private-link`;
+  await command({ cmd: "navigate", input: url });
+  const target = await waitFor("its page", async () => (await targets()).find((t) => t.url === url));
+  const page = new Session(target.webSocketDebuggerUrl);
+  const opened = [];
+  const known = await linkTabs();
+  try {
+    await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+    await modifiedClick(page, await centerOf(page, "#l"), 2);
+    opened.push((await newLinkTab([...known, ...opened])).id);
+    const x = await uiState();
+    const link = x.tabs.find((t) => t.id === opened[0]);
+    const group = x.groups.find((g) => g.id === link.group);
+    if (link.session.kind !== "private" || link.session.id !== opener.session.id) throw new Error(`the link opened in ${JSON.stringify(link.session)}`);
+    if (!group || group.private !== opener.session.id || x.tabs.find((t) => t.id === opener.id).group !== group.id) {
+      throw new Error(`the link and its tab are in ${JSON.stringify(group ?? null)}`);
+    }
+  } finally {
+    page.close();
+    await closeAll([opener.id, ...opened]);
+  }
+});
+
+export const linksNeedClick = check("a page cannot open tabs by clicking its own links with a modifier", async () => {
+  const { tab: opener, page } = await linkPage("unasked");
+  try {
+    const count = (await uiState()).tabs.length;
+    await page.eval(`for (const button of [0, 1]) document.querySelector("#l").dispatchEvent(new MouseEvent(button ? "auxclick" : "click", { bubbles: true, cancelable: true, ctrlKey: !button, button })); true`);
+    await sleep(1000);
+    if ((await uiState()).tabs.length !== count) throw new Error("a script's click opened a tab");
+    // Refused by the browser, not lost on the way: Blink hands the modified click over.
+    if (!stderr.includes("blocked a page's link to a new tab opened without a click")) throw new Error("the browser did not refuse the link");
+  } finally {
+    page.close();
+    await closeAll([opener.id]);
+  }
 });
