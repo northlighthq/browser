@@ -1296,6 +1296,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Scriptlets ignored the 31 resources uBlock Origin still registers the older way (29
+  scriptlets and 2 shared functions), so every rule naming one of those scriptlets did
+  nothing: on YouTube the rules that rewrite the player's ad data in its network
+  responses (`trusted-replace-xhr-response`, `trusted-rpfr`), stop the page from taking
+  an untouched `fetch` from a new frame (`trusted-prevent-dom-bypass`) and speed up a
+  17-second timer (`nano-stb`). They are now loaded; 7 of them need an isolated world
+  and are still left out.
 - The shield and lock cards opened up to a pixel to one side of their usual place when
   the icon was held down a moment, which could leave the shield's card edge less than
   its margin from the icon's centre.
