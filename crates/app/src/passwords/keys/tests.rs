@@ -2680,6 +2680,14 @@ fn joining_takes_the_right_code_only_and_keeps_the_group() {
     };
     let other = RecoveryCode::generate(&mut OsRandom).unwrap().to_display();
     assert_eq!(join(&mut h, &other), Err(Failure::Wrong { wait: None }));
+    assert_eq!(join(&mut h, &other), Err(Failure::Wrong { wait: None }));
+    match join(&mut h, &other) {
+        Err(Failure::Wrong { wait: Some(wait) }) => assert!(wait <= Duration::from_secs(1)),
+        other => panic!("expected a delay, got {other:?}"),
+    }
+    // Guessing codes is slowed down like unlocking: even the right one waits.
+    assert!(matches!(join(&mut h, &code), Err(Failure::Throttled(_))));
+    std::thread::sleep(Duration::from_millis(1050));
     // A storage copy someone replaced with a keyring of other slots is refused.
     let refused = h.run(Job::Sync(SyncJob::Join {
         op: 6,
