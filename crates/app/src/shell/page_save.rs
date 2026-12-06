@@ -51,7 +51,7 @@ pub(super) fn save_page(browser: &Browser) -> Result<(), String> {
             message: n,
             name: saved_page::file_name(&title),
             hidden,
-            dir: download_folder(s, Some(tab)),
+            dir: download_folder(s, s.entries.get(&tab).map(|e| e.session)),
             _observer: observer,
         });
         (n, replaced)

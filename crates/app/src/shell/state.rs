@@ -125,6 +125,10 @@ pub(super) struct Shell {
     /// Why downloads that are still being named look like programs in disguise (see
     /// `disguise`), until their entry is listed.
     pub(super) download_warnings: HashMap<u32, String>,
+    /// The session of the page each download that is still being named came from,
+    /// decided when it started, until its entry is listed: a pop-up window may close
+    /// before then.
+    pub(super) download_sessions: HashMap<u32, Session>,
     /// File choosers waiting for the portal's answer, by request id (see
     /// `handlers::file_dialog`), and the last id given.
     pub(super) file_dialogs: HashMap<u32, FileDialogCallback>,

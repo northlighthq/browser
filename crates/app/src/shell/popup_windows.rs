@@ -7,10 +7,11 @@
 //! CEF creates the pop-up's browser in the opener's request context, so a private tab's
 //! pop-up stays in its private session. The pop-up is no tab: the tab list, the
 //! governor, session saving and the password manager never see it. Its client keeps
-//! content blocking and tracking-parameter removal, denies permission requests and
-//! downloads (no prompt can be shown for a window that is not a tab), chooses files
-//! through the desktop portal as tabs do (the portal draws the chooser), and opens its
-//! own pop-ups and links as tabs of the opener's session.
+//! content blocking and tracking-parameter removal, denies permission requests (no
+//! prompt can be shown for a window that is not a tab), downloads as its opener tab
+//! would (the opener's session decides the folder and whether plugins learn of the
+//! file), chooses files through the desktop portal as tabs do (the portal draws the
+//! chooser), and opens its own pop-ups and links as tabs of the opener's session.
 //!
 //! A window without an address bar would let any page pose as another site's sign-in
 //! page, so the browser draws the pop-up's host above the page, where the page cannot
@@ -246,6 +247,12 @@ fn popup_of(browser: &Browser) -> Option<u32> {
     })
 }
 
+/// The session of the pop-up window holding `browser`: its opener tab's.
+pub(super) fn popup_session(browser: &Browser) -> Option<Session> {
+    let key = popup_of(browser)?;
+    with_shell(|s| s.popups.get(&key).map(|p| p.session))
+}
+
 /// Shows where pop-up `key` is now.
 fn show_origin(key: u32, url: &str) {
     let origin = with_shell(|s| s.popups.get(&key).and_then(|p| p.origin.clone()));
@@ -398,6 +405,12 @@ wrap_client! {
             // Plugins' lists and rules apply to tabs only: a pop-up's session (private
             // or not) is its opener's, which is not known here.
             Some(TabRequestHandler::new(shield::plugin_lists::Reach::Off))
+        }
+
+        // Saved as its opener tab's downloads are (`popup_session`); the cef crate's
+        // default answer would cancel every download.
+        fn download_handler(&self) -> Option<DownloadHandler> {
+            Some(SaveDownloadHandler::new())
         }
 
         // The portal draws file choosers, so a pop-up chooses files as a tab does.

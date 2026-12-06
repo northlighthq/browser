@@ -1253,6 +1253,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Downloads started in a pop-up window (a sign-in or "export" window) are saved;
+  before, every one was cancelled. They go where a download of the tab that opened
+  the pop-up would: its container's own folder, the browser's folder otherwise, with
+  the same safe file names, and they are listed in the downloads sheet.
 - File choosers work on desktops whose portal checks which program asks
   (such as xdg-desktop-portal 1.22); before, every chooser failed with "Portal
   operation not allowed: Unable to open /proc/<pid>/root" and nothing was chosen. The

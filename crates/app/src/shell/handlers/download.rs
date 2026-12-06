@@ -455,18 +455,27 @@ fn copy_to_new_file(
     Ok((path, size))
 }
 
-/// The folder a download from `tab` goes to: its container's own folder, else the
-/// browser's (`session::Containers::download_folder`); the browser's for a page that is
-/// no tab. `None` while the browser's folder is still unknown.
+/// The folder a download from a page of `session` goes to: its container's own folder,
+/// else the browser's (`session::Containers::download_folder`); the browser's for a
+/// page the browser cannot place. `None` while the browser's folder is still unknown.
 pub(in crate::shell) fn download_folder(
     s: &Shell,
-    tab: Option<TabId>,
+    session: Option<Session>,
 ) -> Option<std::path::PathBuf> {
-    match tab.and_then(|tab| s.entries.get(&tab)) {
-        Some(entry) => s
+    match session {
+        Some(session) => s
             .containers
-            .download_folder(entry.session, s.download_dir.as_deref()),
+            .download_folder(session, s.download_dir.as_deref()),
         None => s.download_dir.clone(),
+    }
+}
+
+/// The session of the page `browser` shows: its tab's, or for a pop-up window its
+/// opener tab's (`popup_session`); `None` for a page the browser cannot place.
+fn session_of_page(browser: &Browser) -> Option<Session> {
+    match tab_of(browser) {
+        Some(tab) => with_shell(|s| s.entries.get(&tab).map(|e| e.session)),
+        None => popup_session(browser),
     }
 }
 
@@ -575,7 +584,8 @@ pub(in crate::shell) fn save_print_job(
         if hidden {
             s.hidden_saves.insert(id);
         }
-        (id, download_folder(s, tab))
+        let session = tab.and_then(|tab| s.entries.get(&tab)).map(|e| e.session);
+        (id, download_folder(s, session))
     });
     if let Err(e) = queue_file_job(FileJob::SavePrint {
         id,
@@ -780,7 +790,7 @@ fn disguised_download(browser: Option<&Browser>, url: &str, name: &str) -> Optio
 }
 
 wrap_download_handler! {
-    pub(super) struct SaveDownloadHandler;
+    pub(in crate::shell) struct SaveDownloadHandler;
 
     impl DownloadHandler {
         // The cef crate's default answer cancels every download.
@@ -810,19 +820,23 @@ wrap_download_handler! {
             {
                 leave_fullscreen(w);
             }
-            let tab = browser.as_deref().and_then(tab_of);
+            let session = browser.as_deref().and_then(session_of_page);
             let dir = with_shell(|s| {
                 s.naming.insert(id, callback.clone());
                 if let Some(warning) = warning {
                     s.download_warnings.insert(id, warning);
                 }
-                download_folder(s, tab)
+                if let Some(session) = session {
+                    s.download_sessions.insert(id, session);
+                }
+                download_folder(s, session)
             });
             if let Err(e) = queue_file_job(FileJob::Name { id, dir, name }) {
                 // Dropping the callback without continuing cancels the download.
                 with_shell(|s| {
                     s.naming.remove(&id);
                     s.download_warnings.remove(&id);
+                    s.download_sessions.remove(&id);
                 });
                 eprintln!("error: download cancelled: {e}");
             }
@@ -871,8 +885,9 @@ wrap_download_handler! {
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);
             let started = entry.name.clone();
-            // Decided when the download is first seen, while its tab is surely known.
-            let tab = browser.as_deref().and_then(tab_of);
+            // Decided when the download started (`on_before_download`), or else when it
+            // is first seen: a pop-up window may be gone by then.
+            let page = browser.as_deref().and_then(session_of_page);
             let (previous, hidden) = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
                 Some(existing) => {
                     entry.warning = existing.warning.take();
@@ -883,8 +898,9 @@ wrap_download_handler! {
                 }
                 None => {
                     entry.warning = s.download_warnings.remove(&entry.id);
-                    entry.hidden = tab.is_none_or(|tab| s.entries.get(&tab).is_none_or(|e| e.session.private_id().is_some()));
-                    entry.session = tab.and_then(|tab| s.entries.get(&tab)).map(|e| e.session);
+                    let session = s.download_sessions.remove(&entry.id).or(page);
+                    entry.hidden = session.is_none_or(|session| session.private_id().is_some());
+                    entry.session = session;
                     let hidden = entry.hidden;
                     s.downloads.push(entry);
                     (None, hidden)

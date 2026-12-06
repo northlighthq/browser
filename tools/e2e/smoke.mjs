@@ -266,6 +266,7 @@ await runSuite([
   sites.containersApart,
   sessions.protectedContainerRefused,
   sessions.containerDownloads,
+  sessions.popupDownloads,
   notices.placements,
   notices.questionBeforeMessage,
   sessions.deleteContainer,

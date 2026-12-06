@@ -387,6 +387,58 @@ export const containerDownloads = check("a container's downloads go to the folde
   }
 });
 
+// A pop-up window (`shell::popup_windows`) downloads as its opener tab would: into the
+// opener's container's folder, the browser's otherwise, listed in the downloads sheet.
+// Relies on `work` from "containers keep separate cookies"; puts its folder back and
+// closes every tab and pop-up it opens.
+export const popupDownloads = check("a pop-up window's downloads are saved like its opener tab's: a container's folder, the browser's otherwise", async () => {
+  if (!work) throw new Error("needs the container from the earlier check");
+  const own = mkdtempSync(join(tmpdir(), "browser-e2e-popup-dl-"));
+  /** Opens a tab with `open` (a command), downloads `name` from a pop-up of its page, closes both; returns the file's folder. */
+  const download = async (open, name) => {
+    const before = (await uiState()).active;
+    await command(open);
+    await waitFor("the new tab", async () => (await uiState()).active !== before);
+    const page = `${origin}/two.html?popup-download-${encodeURIComponent(name)}`;
+    await command({ cmd: "navigate", input: page });
+    const target = await waitFor("the opener's page", async () => (await targets()).find((t) => t.url === page));
+    const opener = new Session(target.webSocketDebuggerUrl);
+    const popupUrl = `${origin}/one.html?popup-of-${encodeURIComponent(name)}`;
+    try {
+      await waitFor("the opener loaded", () => opener.eval("document.readyState === 'complete'"));
+      // A pop-up needs a user gesture (Blink opens nothing without one).
+      await opener.eval(`window.dlPop = window.open(${JSON.stringify(popupUrl)}, "dl", "width=420,height=420"); true`, true);
+      const popup = await waitFor("the pop-up's page", async () => (await targets()).find((t) => t.url === popupUrl));
+      const p = new Session(popup.webSocketDebuggerUrl);
+      try {
+        await waitFor("the pop-up loaded", () => p.eval("document.readyState === 'complete'"));
+        await p.eval(`location.href = ${JSON.stringify(`/attachment?name=${encodeURIComponent(name)}`)}; true`);
+        await waitFor(`${name} downloaded from the pop-up`, async () => (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
+      } finally {
+        p.close();
+      }
+      await opener.eval("window.dlPop.close(); true");
+      await waitFor("the pop-up closed", async () => !(await targets()).some((t) => t.url.startsWith(popupUrl)));
+    } finally {
+      opener.close();
+      await closeAndWait((await activeTab()).id);
+    }
+    if (existsSync(join(own, name))) return own;
+    if (existsSync(join(downloads, name))) return downloads;
+    throw new Error(`${name} is in neither folder`);
+  };
+  try {
+    await command({ cmd: "set_container_download_dir", id: work.id, path: own });
+    await waitFor("the container's folder set", async () => (await uiState()).containers.find((c) => c.id === work.id)?.download_dir === own);
+    if ((await download({ cmd: "new_container_tab", container: work.id }, "popup-work.txt")) !== own) throw new Error("a container's pop-up did not download into its folder");
+    if ((await download({ cmd: "new_tab" }, "popup-default.txt")) !== downloads) throw new Error("a default tab's pop-up did not download into the browser's folder");
+    if ((await download({ cmd: "new_private_tab" }, "popup-private.txt")) !== downloads) throw new Error("a private tab's pop-up did not download into the browser's folder");
+  } finally {
+    await command({ cmd: "set_container_download_dir", id: work.id, path: null });
+    rmSync(own, { recursive: true, force: true });
+  }
+});
+
 export const deleteContainer = check("deleting a container closes its tabs and forgets it", async () => {
   if (!work) throw new Error("needs the container from the earlier check");
   await command({ cmd: "new_container_tab", container: work.id });
