@@ -265,6 +265,12 @@ wrap_client! {
             Some(UiContextMenuHandler::new())
         }
 
+        // The settings' choosers (`run_file_dialog`: a backup, a plugin package, the
+        // sync folder) ask through it; without one CEF's Alloy style cancels them.
+        fn dialog_handler(&self) -> Option<DialogHandler> {
+            Some(PortalDialogHandler::new())
+        }
+
         fn on_process_message_received(
             &self,
             browser: Option<&mut Browser>,

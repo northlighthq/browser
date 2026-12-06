@@ -80,7 +80,11 @@ pub(super) fn place_tab(
     match with_shell(|s| move_tab(s, w, id, before, workspace, group)) {
         Ok(left_screen) => {
             if let Some(to) = with_shell(|s| s.entries.get(&id).map(|e| e.workspace)) {
-                emit(EventKind::TabMoved, || Event::TabMoved {
+                let about = plugins::events::About {
+                    split: None,
+                    public_before: Some(with_shell(|s| s.public_before(w, before))),
+                };
+                emit_about(EventKind::TabMoved, about, || Event::TabMoved {
                     tab: id,
                     before,
                     workspace: to,
@@ -147,7 +151,12 @@ pub(super) fn split_with(w: WindowId, id: TabId) -> Result<(), String> {
 /// Moves the split to the pointer (see `drag_split`) and reports the new ratio.
 pub(super) fn resize_split(w: WindowId, screen_x: Option<i32>) -> Result<(), String> {
     drag_split(w, screen_x).map(|()| {
-        emit(EventKind::SplitResized, || Event::SplitResized {
+        let split = with_shell(|s| s.split_tabs(w));
+        let about = plugins::events::About {
+            split: Some(split),
+            public_before: None,
+        };
+        emit_about(EventKind::SplitResized, about, || Event::SplitResized {
             // The ratio is clamped to [MIN_SPLIT, 1 - MIN_SPLIT].
             percent: (with_shell(|s| s.win(w).split_ratio).unwrap_or(0.5) * 100.0).round() as u32,
         })
@@ -157,13 +166,25 @@ pub(super) fn resize_split(w: WindowId, screen_x: Option<i32>) -> Result<(), Str
 /// Ends split view, keeping the active tab on screen.
 pub(super) fn close_split(w: WindowId) -> Result<(), String> {
     leave_fullscreen(w);
-    let (active, was_split) =
-        with_shell(|s| (s.win(w).tabs.active(), s.win_mut(w).split.take().is_some()));
+    let (active, split) = with_shell(|s| {
+        let split = s.split_tabs(w);
+        (
+            s.win(w).tabs.active(),
+            s.win_mut(w).split.take().map(|_| split),
+        )
+    });
     if let Some(active) = active {
         activate(active, true);
     }
-    if was_split {
-        emit(EventKind::SplitClosed, || Event::SplitClosed {});
+    if let Some(split) = split {
+        emit_about(
+            EventKind::SplitClosed,
+            plugins::events::About {
+                split: Some(split),
+                public_before: None,
+            },
+            || Event::SplitClosed {},
+        );
     }
     Ok(())
 }

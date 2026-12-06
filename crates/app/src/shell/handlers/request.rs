@@ -15,9 +15,8 @@ const BLOCKED_REFRESH_MS: i64 = 500;
 
 wrap_request_handler! {
     pub(in crate::shell) struct TabRequestHandler {
-        // Whether plugins' filter lists and request rules apply (not in private tabs
-        // or pop-ups).
-        plugins: bool,
+        // Which plugins' filter lists and request rules apply.
+        plugins: shield::plugin_lists::Reach,
     }
 
     impl RequestHandler {
@@ -118,7 +117,7 @@ wrap_request_handler! {
 wrap_resource_request_handler! {
     struct BlockingResourceHandler {
         initiator: String,
-        plugins: bool,
+        plugins: shield::plugin_lists::Reach,
     }
 
     impl ResourceRequestHandler {
@@ -140,9 +139,15 @@ wrap_resource_request_handler! {
                     shield::reset_blocked(id);
                 }
                 let url = CefString::from(&request.url()).to_string();
-                if self.plugins
-                    && plugin_rules_cancel(request, &url, None, &self.initiator, &url, browser_id)
-                {
+                if plugin_rules_cancel(
+                    request,
+                    &url,
+                    None,
+                    &self.initiator,
+                    &url,
+                    browser_id,
+                    self.plugins,
+                ) {
                     return ReturnValue::CANCEL;
                 }
                 strip_navigation(request, &self.initiator);
@@ -170,9 +175,15 @@ wrap_resource_request_handler! {
             let method = CefString::from(&request.method()).to_string();
             let blocked = shield::should_block(&url, &source, &top, kind, &method, self.plugins);
             let Some(blocked) = blocked else {
-                if self.plugins
-                    && plugin_rules_cancel(request, &url, Some(kind), &source, &top, browser_id)
-                {
+                if plugin_rules_cancel(
+                    request,
+                    &url,
+                    Some(kind),
+                    &source,
+                    &top,
+                    browser_id,
+                    self.plugins,
+                ) {
                     return ReturnValue::CANCEL;
                 }
                 return ReturnValue::CONTINUE;
@@ -226,8 +237,9 @@ wrap_resource_request_handler! {
 /// Applies the plugins' request rules to `request` (at `url`, of adblock type `kind`,
 /// `None` for a top-level navigation, made by `source` in a page at `top`): changes
 /// its headers or address as they say, and returns whether it is to be cancelled.
-/// Addresses without a web host are left alone. The plugins whose rules matched are
-/// counted in the page of `browser` (`shield::record_rule_matches`).
+/// Addresses without a web host are left alone, and so are all when `reach` lets no
+/// plugin in. The plugins whose rules matched are counted in the page of `browser`
+/// (`shield::record_rule_matches`).
 fn plugin_rules_cancel(
     request: &mut Request,
     url: &str,
@@ -235,7 +247,11 @@ fn plugin_rules_cancel(
     source: &str,
     top: &str,
     browser: Option<i32>,
+    reach: shield::plugin_lists::Reach,
 ) -> bool {
+    if reach == shield::plugin_lists::Reach::Off {
+        return false;
+    }
     let Some(host) = shield::site(url) else {
         return false;
     };
@@ -258,7 +274,7 @@ fn plugin_rules_cancel(
         // Typed, pasted or opened from outside: no other party is involved.
         first_party: initiator_host.is_empty() || shield::same_site(url, source),
     };
-    let verdict = shield::plugin_lists::verdict(&rule_request, top);
+    let verdict = shield::plugin_lists::verdict(&rule_request, top, reach);
     if let Some(id) = browser
         && shield::record_rule_matches(id, verdict.matched.iter().map(|(p, _)| p.as_str()))
     {

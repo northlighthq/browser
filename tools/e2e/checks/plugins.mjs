@@ -5,7 +5,8 @@
 // "plugin <id> log info: <delivery>") and acknowledges every batch of events.
 //
 // Order: anywhere after the window is up, as long as no check before it grants the
-// plugin anything. The checks run in the order below and rely on each other: the
+// plugin anything (the private-tab checks open and close private tabs of their own, and the second
+// grants tabs.private and revokes it). The checks run in the order below and rely on each other: the
 // plugin is granted nothing when the first one starts, and the last one revokes what
 // the second one granted and closes the tabs they opened. Linux only (plugin hosts).
 
@@ -135,6 +136,62 @@ export const hostCgroup = check("the plugin host runs in a cgroup of its own, or
   } else if (!placed.endsWith("/plugins/shared")) {
     throw new Error(`the shared host runs in ${placed}`);
   }
+});
+
+/** Opens a private tab at `path`; returns its id. */
+async function openPrivateTab(path) {
+  const before = new Set((await uiState()).tabs.map((t) => t.id));
+  await ok({ cmd: "new_private_tab" });
+  const tab = await waitFor("a private tab", async () =>
+    (await uiState()).tabs.find((t) => !before.has(t.id) && t.session.kind === "private"));
+  await ok({ cmd: "navigate", input: `${origin}${path}` });
+  await waitFor(`${path} loaded in the private tab`, async () =>
+    (await uiState()).tabs.find((t) => t.id === tab.id && !t.loading && t.url.endsWith(path)));
+  return tab.id;
+}
+
+/** Every delivered event that names tab `id`, in any field. */
+const naming = (from, id) => deliveriesSince(from).flatMap((d) => d.events)
+  .filter((e) => Object.entries(e).some(([k, v]) => k !== "kind" && k !== "workspace" && v === id));
+
+export const privateTabsAreNotReported = check("a private tab's opening, loading and closing reach no plugin, not even its id", async () => {
+  // Granted tabs.read and tabs.origins by the checks before, and loaded.
+  mark = stderr.length;
+  const id = await openPrivateTab("/echo?plugin-private");
+  await sleep(1500);
+  await ok({ cmd: "close_tab", id });
+  await waitFor("the private tab closed", async () => !(await uiState()).tabs.some((t) => t.id === id));
+  // An ordinary tab opened after it is reported: the private one's absence is not a
+  // plugin that stopped listening.
+  await openTab("/echo?plugin-after-private");
+  const created = await createdSince(mark);
+  await sleep(1500);
+  const leaked = naming(mark, id);
+  if (leaked.length) throw new Error(`the private tab was reported: ${JSON.stringify(leaked)}`);
+  if (created.some((e) => e.opener === id)) throw new Error("a private tab named as an opener");
+});
+
+export const privateTabsReachAHolder = check("a plugin granted tabs.private is told of private tabs, and no longer once revoked", async () => {
+  mark = stderr.length;
+  await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "tabs.private", granted: true });
+  const id = await openPrivateTab("/echo?plugin-private-held");
+  // tab.created wakes the plugin; tab.closed, which does not, is sent once it runs.
+  await waitFor("the private tab's opening delivered", () =>
+    naming(mark, id).some((e) => e.kind === "tab.created"), 15000);
+  await ok({ cmd: "close_tab", id });
+  await waitFor("the private tab's closing delivered", () =>
+    naming(mark, id).some((e) => e.kind === "tab.closed"), 15000);
+  // Revoked: from then on nothing of a private tab, not even its id.
+  await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "tabs.private", granted: false });
+  mark = stderr.length;
+  const again = await openPrivateTab("/echo?plugin-private-revoked");
+  await ok({ cmd: "close_tab", id: again });
+  await waitFor("the private tab closed", async () => !(await uiState()).tabs.some((t) => t.id === again));
+  await openTab("/echo?plugin-after-revoked");
+  await createdSince(mark);
+  await sleep(1500);
+  const leaked = naming(mark, again);
+  if (leaked.length) throw new Error(`a private tab reported once tabs.private was revoked: ${JSON.stringify(leaked)}`);
 });
 
 export const revokedStopsEvents = check("revoking the grant stops the events", async () => {

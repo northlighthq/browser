@@ -12,6 +12,20 @@ All notable changes to this project are documented in this file. The format is b
   in the settings opens like the browser's own sections: an Overview page with its
   state and permissions, then each category as a heading over its pages. A plugin
   without categories keeps one page.
+- Each container can have a download folder of its own, chosen in Settings, Privacy &
+  security, Containers: downloads, saved pages and PDFs from its tabs go there. By
+  default a container uses the browser's download folder; private tabs always do. A
+  protected container's settings say that its downloaded files are ordinary files, not
+  encrypted.
+- A plugin can ask to work in private tabs (the `tabs.private` permission). It is off
+  until you allow it by holding to confirm, on the install card or in the plugin's
+  settings, where you can take it back at any time. Allowed, the plugin treats
+  private tabs as your other tabs within its other permissions: it is told of them,
+  can act on them, and its scripts, styles, filter lists, rules, menu entries and
+  shortcuts work there; the lock card lists it there without "Pause on this site",
+  which would keep the site in your settings. The confirmation says that what it
+  learns in private tabs can outlast them. Taken back, it hears nothing more of
+  private tabs at once, and its scripts and rules stop from the next page.
 - Plugins that change pages can be paused on a site. A mark next to the address shows
   when plugins change the page in the tab (their scripts or styles apply, or their
   lists or rules acted on its requests); it opens the lock card, whose "Plugins on
@@ -914,6 +928,9 @@ All notable changes to this project are documented in this file. The format is b
   from another browser and restoring a backup show their steps (choose, review or
   unlock, confirm) with what is done and what is in progress, and end with what was
   imported or restored.
+- The download folder is chosen in the system's folder chooser ("Choose…" in
+  Settings, General, Downloads & files) instead of typed. A folder that cannot hold
+  downloads is refused and the settings say why.
 - Tab groups are folders in the sidebar: a folder in the group's colour, its name, and
   its tabs indented along a line in that colour. Over the row the folder turns into a
   chevron and a button opens a new tab in the group; a collapsed folder shows how many
@@ -1226,6 +1243,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- "Choose a file…" in the settings (importing a backup, installing a plugin) opens the
+  system's file chooser; before, nothing happened.
+- "Choose a folder…" in Settings, Sync opens the system's folder chooser; before, it
+  closed the browser.
+- Plugins no longer learn that private tabs exist unless you allow them there: no
+  event about a private tab or a private group reaches them, not even its id, so they cannot tell when private
+  browsing happens or how much. Before, they were told of private tabs' opening,
+  loading, moving and closing, without their addresses.
 - An installed plugin's settings category marks every permission that asks with a
   hold to confirm, including scripts in the pages' own code and scripts on every site;
   before, only the sensitive ones were marked.
@@ -1450,6 +1475,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- A download folder is never the browser's profile or inside it, the root of the file
+  system, a system folder (`/usr`, `/etc`, `/dev` and others) or a folder the browser
+  cannot write to, also when a link leads there; before, any absolute path was taken,
+  so a website's file could be saved among the files the browser reads. A folder in
+  the settings file that is relative, goes up with `..` or names a system folder is
+  dropped with a warning. A folder path sent by the interface is taken only on
+  throwaway profiles; otherwise folders are chosen in the system's chooser.
 - Plugins allowed to read downloads were told of downloads, saved pages and printed
   PDFs from private tabs, by file name. They no longer learn of anything downloaded or
   saved from a private tab, or from a tab the browser could not place.

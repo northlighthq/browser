@@ -116,6 +116,7 @@ export const [ui, setUi] = createStore<UiState>({
     },
     downloadDir: "",
     customDownloadDir: false,
+    folderProblem: null,
     memoryBudgetMb: null,
     addressBar: "sidebar",
     sidebarSide: "left",

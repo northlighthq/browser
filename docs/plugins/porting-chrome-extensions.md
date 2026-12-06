@@ -31,7 +31,7 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 
 | `chrome.*` | Status | Plugin API | Gap |
 |---|---|---|---|
-| `tabs` (query, get, create, update, remove, move) | partial | `tabs_list`, `tab_get`, `tab_open`, `tab_close`, `tab_move`, `tab_pin`, `tab_mute`, `tab_activate` | No `executeScript`; addresses need `tabs.urls`; no private tabs |
+| `tabs` (query, get, create, update, remove, move) | partial | `tabs_list`, `tab_get`, `tab_open`, `tab_close`, `tab_move`, `tab_pin`, `tab_mute`, `tab_activate` | No `executeScript`; addresses need `tabs.urls`; private tabs only with `tabs.private`, which is asked with a hold like "Allow in Incognito" |
 | `tabs.onCreated` and other tab events | same | `tab.*` events | Redacted to grants |
 | `tabGroups` | partial | `workspaces.*`, groups | Groups belong to workspaces |
 | `windows` | none | | One window per browser today |
@@ -42,7 +42,7 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `storage.sync`, `storage.managed` | none | | No sync; policy is the browser's |
 | `alarms` | same | `timer_set` | Minimum 60 s |
 | `notifications` | partial | `notify` | Status-area notices, no system notifications |
-| `contextMenus` | different | Declarative `contributes.menus` with `when` predicates and `receives` (the clicked link, image, selection, page address or tab); `onCommand` in the SDK | Menus are data; no dynamic `create` at run time (open question); `documentUrlPatterns` becomes a `when` predicate; never in private tabs |
+| `contextMenus` | different | Declarative `contributes.menus` with `when` predicates and `receives` (the clicked link, image, selection, page address or tab); `onCommand` in the SDK | Menus are data; no dynamic `create` at run time (open question); `documentUrlPatterns` becomes a `when` predicate; in private tabs only with `tabs.private` |
 | `commands` | same | `contributes.hotkeys` (suggested, confirmed by the user) | Reserved chords |
 | `omnibox` | same | `contributes.omnibox.keyword`, `omnibox.keyword`, the `omnibox_input` delivery, `omnibox_suggestions` (SDK: `onOmniboxInput`, `suggest`) | One keyword per plugin; rows run a declared command or open an `https` address; no `setDefaultSuggestion` or `onInputStarted`/`onInputCancelled` |
 | `action`, `browserAction`, `pageAction` | different | Widgets in `titlebar.*`, `footer`, `omnibox.trailing` | Badges up to 3 characters |

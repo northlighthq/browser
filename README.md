@@ -73,7 +73,9 @@ Chrome's or Google's user interface.
 - Startup hardening: the Chromium sandbox is always on, remote debugging is off, and
   switches that open debugging channels, load extensions or weaken isolation are refused on
   the real profile.
-- Downloads are saved to the XDG download directory under a sanitized, unique name.
+- Downloads are saved to the XDG download directory under a sanitized, unique name,
+  or to a folder chosen in the system's folder chooser, for the browser or for one
+  container; a folder inside the profile or the system's folders is refused.
 - PDFs open in Chromium's built-in viewer (PDFium), drawn in the theme's dark colours.
   Its drawing and text annotations are printed, and saved with the document through
   the file chooser ("With your changes").

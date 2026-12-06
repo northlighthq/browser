@@ -225,6 +225,14 @@ enum FileJob {
         name: String,
         text: String,
     },
+    /// Check that `dir` can be the download folder of `container` (`None`: the
+    /// browser's), with `profile` the profile's root; [`FolderCheckedTask`] gets the
+    /// answer.
+    CheckFolder {
+        container: Option<ContainerId>,
+        dir: std::path::PathBuf,
+        profile: std::path::PathBuf,
+    },
 }
 
 /// The downloads thread's queue, started by the first job.
@@ -303,6 +311,15 @@ fn run_file_job(job: FileJob) {
             let mut task = PageSavedTask::new(id, saved);
             post_task(ThreadId::UI, Some(&mut task))
         }
+        FileJob::CheckFolder {
+            container,
+            dir,
+            profile,
+        } => {
+            let checked = check_folder(&dir, &profile);
+            let mut task = FolderCheckedTask::new(container, dir, checked);
+            post_task(ThreadId::UI, Some(&mut task))
+        }
     };
     if posted != 1 {
         eprintln!("error: cannot post the downloads thread's answer to the UI thread");
@@ -329,6 +346,93 @@ fn write_new_file(
     Ok(path)
 }
 
+/// Whether `dir` can hold downloads, judged where it really is: links resolved in the
+/// part that exists, the result checked again with `downloads::folder_problem` (a link
+/// into the profile or a system folder is refused), the existing part a folder the
+/// browser may write to (to create the rest in, or to save in). Touches the disk: only
+/// for the downloads thread.
+pub(in crate::shell) fn check_folder(
+    dir: &std::path::Path,
+    profile: &std::path::Path,
+) -> Result<(), String> {
+    if let Some(problem) = downloads::folder_problem(dir, profile) {
+        return Err(problem);
+    }
+    let profile = std::fs::canonicalize(profile)
+        .map_err(|e| format!("cannot find the browser's profile: {e}"))?;
+    // The deepest part that exists; the rest is created by the first download.
+    let mut existing = dir;
+    let mut missing = Vec::new();
+    let found = loop {
+        match std::fs::metadata(existing) {
+            Ok(meta) => break meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                missing.extend(existing.file_name());
+                existing = existing
+                    .parent()
+                    .ok_or_else(|| format!("nothing of {} exists", dir.display()))?;
+            }
+            Err(e) => return Err(format!("cannot read {}: {e}", existing.display())),
+        }
+    };
+    if !found.is_dir() {
+        return Err(format!("{} is not a folder", existing.display()));
+    }
+    let mut real = std::fs::canonicalize(existing)
+        .map_err(|e| format!("cannot resolve {}: {e}", existing.display()))?;
+    real.extend(missing.iter().rev());
+    if let Some(problem) = downloads::folder_problem(&real, &profile) {
+        return Err(format!("it leads to {}: {problem}", real.display()));
+    }
+    writable(existing)
+}
+
+/// Whether the browser may create files in the existing folder `dir`.
+#[cfg(unix)]
+fn writable(dir: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes())
+        .map_err(|_| format!("{} holds a NUL byte", dir.display()))?;
+    // SAFETY: `path` is a NUL-terminated string that lives across the call; `access`
+    // only reads it.
+    let allowed = unsafe { libc::access(path.as_ptr(), libc::W_OK | libc::X_OK) } == 0;
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "the browser cannot write to {}: {}",
+            dir.display(),
+            std::io::Error::last_os_error()
+        ))
+    }
+}
+
+/// Whether the browser may create files in the existing folder `dir`: the folder is
+/// not read-only. Windows' access rules are not consulted.
+#[cfg(not(unix))]
+fn writable(dir: &std::path::Path) -> Result<(), String> {
+    let meta = std::fs::metadata(dir).map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    if meta.permissions().readonly() {
+        Err(format!("{} is read-only", dir.display()))
+    } else {
+        Ok(())
+    }
+}
+
+/// Checks folder `dir` on the downloads thread before it becomes the download folder
+/// of `container` (`None`: the browser's); `folder_checked` gets the outcome.
+pub(in crate::shell) fn check_download_folder(
+    container: Option<ContainerId>,
+    dir: std::path::PathBuf,
+) -> Result<(), String> {
+    let profile = with_shell(|s| s.data_dir.clone());
+    queue_file_job(FileJob::CheckFolder {
+        container,
+        dir,
+        profile,
+    })
+}
+
 /// Copies the file at `source` to a file in `dir` named `name`, or `name (1)` and so on
 /// when that exists; never replaces a file, even one created meanwhile. Returns the path
 /// written and its size.
@@ -351,6 +455,21 @@ fn copy_to_new_file(
     Ok((path, size))
 }
 
+/// The folder a download from `tab` goes to: its container's own folder, else the
+/// browser's (`session::Containers::download_folder`); the browser's for a page that is
+/// no tab. `None` while the browser's folder is still unknown.
+pub(in crate::shell) fn download_folder(
+    s: &Shell,
+    tab: Option<TabId>,
+) -> Option<std::path::PathBuf> {
+    match tab.and_then(|tab| s.entries.get(&tab)) {
+        Some(entry) => s
+            .containers
+            .download_folder(entry.session, s.download_dir.as_deref()),
+        None => s.download_dir.clone(),
+    }
+}
+
 /// Download ids of saved print jobs and pages start here, far above the ids CEF gives
 /// downloads (counted from 1 in each run), so that all share the downloads list.
 const FIRST_PRINT_ID: u32 = 1 << 31;
@@ -361,16 +480,22 @@ fn next_saved_id(s: &mut Shell) -> u32 {
     FIRST_PRINT_ID + s.next_print
 }
 
-/// Saves the snapshot `text` of a page as `name` in the download folder, where it
+/// Saves the snapshot `text` of a page as `name` in `dir`, the download folder of its
+/// tab when the save began (`download_folder`; `None`: the default folder), where it
 /// shows as a finished download; the file is written on the downloads thread. A
 /// failure is said in a notice.
-pub(in crate::shell) fn save_page_file(name: String, text: String, hidden: bool) {
-    let (id, dir) = with_shell(|s| {
+pub(in crate::shell) fn save_page_file(
+    name: String,
+    text: String,
+    hidden: bool,
+    dir: Option<std::path::PathBuf>,
+) {
+    let id = with_shell(|s| {
         let id = next_saved_id(s);
         if hidden {
             s.hidden_saves.insert(id);
         }
-        (id, s.download_dir.clone())
+        id
     });
     if let Err(e) = queue_file_job(FileJob::SavePage {
         id,
@@ -434,14 +559,15 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
 }
 
 /// Saves a print job, rendered by CEF into the PDF at `source`, as `name` in the
-/// download folder, where it shows as a finished download. The copy runs on the
-/// downloads thread; `callback` runs once it is done, which lets CEF delete `source`.
-/// A failure is said in a notice.
+/// download folder of the tab it printed (`tab`, see `download_folder`), where it shows
+/// as a finished download. The copy runs on the downloads thread; `callback` runs once
+/// it is done, which lets CEF delete `source`. A failure is said in a notice.
 pub(in crate::shell) fn save_print_job(
     name: String,
     source: std::path::PathBuf,
     callback: PrintJobCallback,
     hidden: bool,
+    tab: Option<TabId>,
 ) {
     let (id, dir) = with_shell(|s| {
         let id = next_saved_id(s);
@@ -449,7 +575,7 @@ pub(in crate::shell) fn save_print_job(
         if hidden {
             s.hidden_saves.insert(id);
         }
-        (id, s.download_dir.clone())
+        (id, download_folder(s, tab))
     });
     if let Err(e) = queue_file_job(FileJob::SavePrint {
         id,
@@ -544,6 +670,20 @@ wrap_task! {
             };
             with_shell(|s| s.theme_exported = Some(outcome));
             push_state();
+        }
+    }
+}
+
+wrap_task! {
+    struct FolderCheckedTask {
+        container: Option<ContainerId>,
+        dir: std::path::PathBuf,
+        checked: Result<(), String>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            folder_checked(self.container, self.dir.clone(), self.checked.clone());
         }
     }
 }
@@ -670,12 +810,13 @@ wrap_download_handler! {
             {
                 leave_fullscreen(w);
             }
+            let tab = browser.as_deref().and_then(tab_of);
             let dir = with_shell(|s| {
                 s.naming.insert(id, callback.clone());
                 if let Some(warning) = warning {
                     s.download_warnings.insert(id, warning);
                 }
-                s.download_dir.clone()
+                download_folder(s, tab)
             });
             if let Err(e) = queue_file_job(FileJob::Name { id, dir, name }) {
                 // Dropping the callback without continuing cancels the download.

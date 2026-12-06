@@ -3,19 +3,23 @@
 // Order: "containers keep separate cookies" expects no container but the seeded "Bank"
 // (7) and the two it makes, so "menus open links in the page's session" must delete
 // the one it made. Its first container is kept in `work` for "a workspace can open its
-// new tabs in a container" and "deleting a container". The private token these checks
+// new tabs in a container", "a container's downloads" (which puts its download folder
+// back) and "deleting a container". The private token these checks
 // load is what shutdown.mjs searches the profile for after exit. "a tab of a private
 // group moved to another window" opens a window and a private group and closes both;
 // the drag check opens and closes its tabs and a container of its own. Both show the
 // tab shown before again.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { origin, privateToken, lockedKeyring, containerToken } from "../lib/fixtures.mjs";
-import { sleep, profile, targets, waitFor, Session, check, ui, uiState, command, noticeMatching, dismissNotices } from "../lib/harness.mjs";
+import { sleep, profile, targets, waitFor, Session, check, ui, uiState, command, noticeMatching, dismissNotices, downloads, Skipped } from "../lib/harness.mjs";
+import { answerWith, startFakePortal } from "../lib/portal.mjs";
 import { centerOf, rightClick } from "../lib/input.mjs";
 import { openMenu, chooseItem } from "../lib/surface.mjs";
 import { uiTargets, newWindowUi, stateOf, closeWindow } from "./windows.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 // Sessions. Cookie jars are read through /echo titles in the UI state, which works
 // whatever DevTools lists for other request contexts.
@@ -310,6 +314,77 @@ export const protectedContainerRefused = check("a protected container is not ope
   if (existsSync(join(profile, "container-7"))) throw new Error("the locked container got a directory");
   await command({ cmd: "dismiss_notice", id: notice.id });
   await waitFor("notice dismissed", async () => (await noticeMatching("Bank")) === null);
+});
+
+export const containerDownloads = check("a container's downloads go to the folder chosen for it; other tabs and private tabs keep the browser's, and a protected container says its files are not encrypted", async () => {
+  if (!work) throw new Error("needs the container from the earlier check");
+  const dir = mkdtempSync(join(tmpdir(), "browser-e2e-container-dl-"));
+  const answers = join(dir, "answer.json");
+  const own = join(dir, "work files");
+  mkdirSync(own);
+  const folderOf = async (id) => (await uiState()).containers.find((c) => c.id === id)?.download_dir ?? null;
+  /** Downloads `name` in a new tab of `open` (a command) and closes it; returns the file's folder. */
+  const download = async (open, name) => {
+    const before = (await uiState()).active;
+    await command(open);
+    await waitFor("the new tab", async () => (await uiState()).active !== before);
+    await command({ cmd: "navigate", input: `${origin}/attachment?name=${encodeURIComponent(name)}` });
+    await waitFor(`${name} downloaded`, async () => (await uiState()).downloads.some((d) => d.name === name && d.state === "done"));
+    await closeAndWait((await activeTab()).id);
+    if (existsSync(join(own, name))) return own;
+    if (existsSync(join(downloads, name))) return downloads;
+    throw new Error(`${name} is in neither folder`);
+  };
+  let fake = null;
+  try {
+    await command({ cmd: "set_settings_open", open: true });
+    await openSettingsPage("containers");
+    await waitFor("the containers' folder rows", () => ui.eval(`!!document.querySelector('.container-setting .folder-choose')`));
+    // Protected: the folder's note says its files are not encrypted.
+    const bank = await ui.eval(`[...document.querySelectorAll(".container-setting")].find((e) => e.textContent.includes("Bank"))?.innerText ?? ""`);
+    if (!bank.includes("Downloaded files are not encrypted")) throw new Error(`the protected container says: ${bank}`);
+    try {
+      fake = await startFakePortal(answers);
+    } catch (e) {
+      if (process.env.BROWSER_E2E_PORTAL) throw new Error(`BROWSER_E2E_PORTAL asks for the fake portal: ${e.message}`);
+    }
+    if (fake) {
+      // Chosen in the system's folder chooser, starting in the browser's folder.
+      answerWith(answers, { response: 0, uris: [`file://${own.split("/").map(encodeURIComponent).join("/")}`] });
+      const asked = fake.requests.length;
+      await ui.eval(`[...document.querySelectorAll(".container-setting")].find((e) => e.textContent.includes("Work")).querySelector(".folder-choose").click(), true`);
+      const request = await waitFor("the chooser asked", () => fake.requests.length > asked && fake.requests[fake.requests.length - 1]);
+      if (request.options.directory !== true || request.title !== "Choose where downloads of Work are saved" || request.options.current_folder !== downloads) {
+        throw new Error(`the folder was asked as ${JSON.stringify(request)}`);
+      }
+    } else {
+      await command({ cmd: "set_container_download_dir", id: work.id, path: own });
+    }
+    await waitFor("the container's folder set", async () => (await folderOf(work.id)) === own);
+    await waitFor("kept in the profile", () =>
+      JSON.parse(readFileSync(join(profile, "settings.json"), "utf8")).containers.find((c) => c.id === work.id)?.download_dir === own);
+    // A folder inside the profile is refused, and the container keeps its own.
+    await command({ cmd: "set_container_download_dir", id: work.id, path: join(profile, "inside") });
+    const problem = await waitFor("the refusal", async () => (await uiState()).settings.folderProblem);
+    if (problem.container !== work.id || !problem.message.includes("profile")) throw new Error(`the refusal: ${JSON.stringify(problem)}`);
+    if ((await folderOf(work.id)) !== own) throw new Error("a refused folder replaced the container's");
+    await command({ cmd: "set_settings_open", open: false });
+
+    if ((await download({ cmd: "new_container_tab", container: work.id }, "container-work.txt")) !== own) throw new Error("the container's download is not in its folder");
+    if ((await download({ cmd: "new_tab" }, "container-default.txt")) !== downloads) throw new Error("a default tab's download went to the container's folder");
+    if ((await download({ cmd: "new_private_tab" }, "container-private.txt")) !== downloads) throw new Error("a private tab's download went to the container's folder");
+
+    // Back to the browser's folder.
+    await command({ cmd: "set_container_download_dir", id: work.id, path: null });
+    await waitFor("the browser's folder again", async () => (await folderOf(work.id)) === null && !(await uiState()).settings.folderProblem);
+    if ((await download({ cmd: "new_container_tab", container: work.id }, "container-again.txt")) !== downloads) throw new Error("the container's download did not go back to the browser's folder");
+    if (!fake && !process.env.BROWSER_E2E_PORTAL) throw new Skipped("the folder chooser was not tried: no fake portal; BROWSER_E2E_PORTAL=1 makes this a failure");
+  } finally {
+    fake?.stop();
+    await command({ cmd: "set_container_download_dir", id: work.id, path: null });
+    await command({ cmd: "set_settings_open", open: false });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 export const deleteContainer = check("deleting a container closes its tabs and forgets it", async () => {

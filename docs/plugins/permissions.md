@@ -26,7 +26,7 @@ events and shield sections.
 | `desktop.tray`, `desktop.notifications`, `desktop.media` | Low | A tray item, system notifications with buttons, an MPRIS player of its own (ADR 0034) | Install card |
 | `system.power`, `system.network`, `system.disk` | Low | Battery and power profile; online, metered and connectivity (never network names or addresses); free space of its granted folders' volumes and the download folder (ADR 0034) | Install card |
 | `tabs.read` | Medium | Tab ids, order, pinned, muted, audible, sleeping, workspace and group membership. No addresses, no titles | Install card |
-| `tabs.write` | Medium | Open `http`/`https` tabs, close, move, pin, mute, activate; rate-limited; never private tabs | Install card |
+| `tabs.write` | Medium | Open `http`/`https` tabs, close, move, pin, mute, activate; rate-limited; private tabs only with `tabs.private`, and never opens one | Install card |
 | `workspaces.read`, `workspaces.write` | Medium | Workspace and group names, icons, colours; create, rename, restyle | Install card |
 | `net:<host>` | Medium | HTTPS to that exact host ([storage-and-network](storage-and-network.md)) | Install card, each host listed |
 | `net:user` | Medium | HTTPS to hosts the user enters in the plugin's `url` settings marked `grants_host` (an LLM endpoint, a self-hosted server), each host confirmed in a prompt when the setting is saved | Install card ("hosts you enter in its settings"), then per host |
@@ -51,11 +51,12 @@ events and shield sections.
 | `ui.html` | High | Draw the ordinary interface pieces it replaces with HTML, in a renderer of its own with an opaque origin and a browser-set CSP; never trust pieces ([ADR 0032](../adr/0032-experience-plugins-replace-interface-pieces.md)) | Install card, emphasised |
 | `page.read` | Critical | A structured snapshot of the tab the user invoked the plugin on, once per gesture | Install card, emphasised; used only after a gesture |
 | `clipboard.read` | Critical | Clipboard text, read by the UI page during a click on the plugin's own control | Install card, emphasised; used only during a gesture |
+| `tabs.private` | Critical | Private tabs and private groups exist for it as other tabs do, within its other grants: their events and requests, its menu entries and shortcuts there, and its scripts, styles, filter lists and request rules in their pages; never the address-bar keyword, downloads, `tab_open`, `credentials.fill`, `automation` or its new tab page there; what it learns can outlast the private session ([ADR 0062](../adr/0062-private-tabs-and-plugins.md)) | Install card, emphasised; always hold-to-confirm, on the card when required and in its settings when optional; revocable there at any time |
 | `files.write` | Critical | Write files in one folder the user granted, within a quota; implies `files.read` there (ADR 0034) | Per folder, in the chooser and a card naming it |
 | `device.hid`, `device.serial` | Critical | One HID device (never keyboards, mice or security keys) or one serial device, through a helper holding only it (ADR 0034) | Per device, in the browser's chooser |
 | `capture.camera`, `capture.microphone` | Critical | Frames or audio from Chromium's own capture, at bounded rates, with an indicator (ADR 0034) | Install card, emphasised; per use a card, then the system's consent if it asks |
-| `page.scripts` | Critical | JavaScript from its package in an isolated world of its own on the pages its content scripts' match patterns name, messages to its logic through the browser (`page_message`, `page_post`); never private tabs or protected containers; a per-tab indicator (not built yet) (ADR 0035) | Install card, emphasised, each pattern listed; patterns that reach all sites ask with hold-to-confirm |
-| `page.scripts.main` | Critical | With `page.scripts`: its entries marked `world: "MAIN"` run in the pages' own world on the pages their patterns name, where the pages see them and can change what they do; no way to its logic there; never private tabs or protected containers (ADR 0035, "Main-world scripts") | Install card, emphasised, each pattern listed; always hold-to-confirm (choosing sites one by one: not built yet) |
+| `page.scripts` | Critical | JavaScript from its package in an isolated world of its own on the pages its content scripts' match patterns name, messages to its logic through the browser (`page_message`, `page_post`); private tabs only with `tabs.private`; never protected containers; a per-tab indicator (not built yet) (ADR 0035) | Install card, emphasised, each pattern listed; patterns that reach all sites ask with hold-to-confirm |
+| `page.scripts.main` | Critical | With `page.scripts`: its entries marked `world: "MAIN"` run in the pages' own world on the pages their patterns name, where the pages see them and can change what they do; no way to its logic there; private tabs only with `tabs.private`; never protected containers (ADR 0035, "Main-world scripts") | Install card, emphasised, each pattern listed; always hold-to-confirm (choosing sites one by one: not built yet) |
 | `automation` | Sensitive | Drive tabs as an agent within a site scope ([automation](automation.md)) | Hold-to-confirm |
 | `credentials.fill` | Sensitive | Ask the browser to fill saved logins through handles ([passwords](passwords.md)) | Hold-to-confirm |
 | `credentials.provide` | Sensitive | Be a credential source in the browser's login dropdown; learns an origin only when the user opens the dropdown there; hands over a secret once per fill (ADR 0034) | Hold-to-confirm |
@@ -82,7 +83,7 @@ text, the vault, other plugins' storage and grants, the keystroke stream, DevToo
 protocol access, process flags and switches, the profile directory, absolute file system
 paths and any file outside a folder or file the user granted (ADR 0034), descriptors and
 sockets inside a plugin host, browser `Command`s, script evaluation in pages outside the
-plugin's own isolated world (ADR 0035), private tabs.
+plugin's own isolated world (ADR 0035), private tabs without `tabs.private` (ADR 0062).
 
 Any High, Critical or sensitive reading capability combined with any `net:` capability is shown
 as one sentence on the install card: "Tab counter can read the addresses of your tabs

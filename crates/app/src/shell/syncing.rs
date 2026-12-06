@@ -1123,11 +1123,14 @@ fn open_folder_chooser(w: WindowId) -> Result<(), String> {
         .and_then(|b| b.host())
         .ok_or("the browser's interface has no host to show a folder chooser")?;
     let mut callback = SyncFolderChosen::new();
+    // An empty list, never none: libcef reads the list without checking for null (its
+    // C++ wrapper always passes one), and a null list crashed the browser.
+    let mut no_filters = CefStringList::new();
     host.run_file_dialog(
         FileDialogMode::OPEN_FOLDER,
         Some(&CefString::from("Choose the folder to sync through")),
         None,
-        None,
+        Some(&mut no_filters),
         Some(&mut callback),
     );
     Ok(())

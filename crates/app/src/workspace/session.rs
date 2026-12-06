@@ -12,6 +12,7 @@
 //! write, so they are validated like external input. A container's data lives in a
 //! directory named only after its numeric id, never after user text.
 
+use crate::navigation::downloads;
 use crate::workspace::spaces::{COLORS, Color};
 use crate::workspace::tabs;
 use serde::{Deserialize, Serialize};
@@ -253,6 +254,12 @@ pub struct Container {
     /// What is sealed under `keyring`; only with a keyring. Absent: `Cookies`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protection: Option<Protection>,
+    /// The folder its tabs' downloads go to, an absolute path; absent: the browser's
+    /// download folder. Text, like every path in `settings.json`, so that a folder the
+    /// user chose is kept as chosen. Downloaded files are ordinary files there, never
+    /// sealed, even for a protected container.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_dir: Option<String>,
 }
 
 impl Container {
@@ -276,8 +283,10 @@ impl Containers {
     /// The containers kept in `settings.json`, validated: ids are positive and unique,
     /// names are cleaned like workspace names and must not be empty, at most
     /// `MAX_CONTAINERS` are kept. `reserved` are ids whose directories exist without a
-    /// definition (they could not be removed); new containers never take them. Returns a
-    /// warning for each entry dropped.
+    /// definition (they could not be removed); new containers never take them. A
+    /// download folder that cannot be one (`downloads::spelling_problem`) is dropped,
+    /// never the container, whose data would lose its definition. Returns a warning for
+    /// each entry or folder dropped.
     pub fn restore(saved: &[Container], reserved: &[ContainerId]) -> (Self, Vec<String>) {
         let mut containers = Self::default();
         let mut warnings = Vec::new();
@@ -303,10 +312,24 @@ impl Containers {
                     "ignoring the container with id {}: its name is empty",
                     entry.id
                 )),
-                (None, Some(name)) => containers.list.push(Container {
-                    name,
-                    ..entry.clone()
-                }),
+                (None, Some(name)) => {
+                    let mut kept = Container {
+                        name,
+                        ..entry.clone()
+                    };
+                    if let Some(problem) = kept
+                        .download_dir
+                        .as_deref()
+                        .and_then(|dir| downloads::spelling_problem(Path::new(dir)))
+                    {
+                        warnings.push(format!(
+                            "ignoring the download folder of the container {:?}: {problem}",
+                            kept.name
+                        ));
+                        kept.download_dir = None;
+                    }
+                    containers.list.push(kept);
+                }
             }
         }
         containers.last_id = containers
@@ -360,6 +383,7 @@ impl Containers {
             color,
             keyring: None,
             protection: None,
+            download_dir: None,
         });
         self.last_id = id;
         Ok(id)
@@ -374,6 +398,33 @@ impl Containers {
     pub fn recolor(&mut self, id: ContainerId, color: Color) -> Result<(), String> {
         self.get_mut(id)?.color = color;
         Ok(())
+    }
+
+    /// Sets the folder container `id`'s downloads go to; `None`: the browser's. The
+    /// caller checked the folder (`downloads::folder_problem`, where it really is).
+    ///
+    /// # Errors
+    /// No such container, or a folder whose spelling cannot be one.
+    pub fn set_download_dir(&mut self, id: ContainerId, dir: Option<String>) -> Result<(), String> {
+        if let Some(problem) = dir
+            .as_deref()
+            .and_then(|d| downloads::spelling_problem(Path::new(d)))
+        {
+            return Err(problem);
+        }
+        self.get_mut(id)?.download_dir = dir;
+        Ok(())
+    }
+
+    /// The folder a download from a tab of `session` goes to: a container's own, else
+    /// `browser`, the browser's download folder (private sessions always use it).
+    pub fn download_folder(&self, session: Session, browser: Option<&Path>) -> Option<PathBuf> {
+        let own = match session {
+            Session::Container { id } => self.get(id).and_then(|c| c.download_dir.as_deref()),
+            Session::Default | Session::Private { .. } => None,
+        };
+        own.map(PathBuf::from)
+            .or_else(|| browser.map(Path::to_path_buf))
     }
 
     /// Forgets a container; its id stays used. The caller closes its tabs; its directory
@@ -797,7 +848,115 @@ mod tests {
             color: Color::Blue,
             keyring: None,
             protection: None,
+            download_dir: None,
         }
+    }
+
+    #[test]
+    fn a_definition_without_a_download_folder_reads_and_writes_as_before() {
+        // As every build before container download folders wrote it.
+        let old = r#"{"id":2,"name":"Work","color":"green","keyring":"0123456789abcdef0123456789abcdef","protection":"everything"}"#;
+        let parsed: Container = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed.download_dir, None);
+        assert_eq!(serde_json::to_string(&parsed).unwrap(), old);
+        let (containers, warnings) = Containers::restore(&[parsed], &[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(serde_json::to_string(&containers.saved()[0]).unwrap(), old);
+        // With a folder, written back as read.
+        let new = r#"{"id":3,"name":"Bank","color":"blue","download_dir":"/home/u/Bank files"}"#;
+        let parsed: Container = serde_json::from_str(new).unwrap();
+        assert_eq!(parsed.download_dir.as_deref(), Some("/home/u/Bank files"));
+        assert_eq!(serde_json::to_string(&parsed).unwrap(), new);
+        assert!(
+            serde_json::from_str::<Container>(
+                r#"{"id":3,"name":"B","color":"blue","download_dir":7}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_container_with_a_bad_download_folder_keeps_everything_but_the_folder() {
+        let folder = |dir: &str| Container {
+            download_dir: Some(dir.to_string()),
+            ..container(4, "Work")
+        };
+        for bad in [
+            "relative/dir",
+            "",
+            "/",
+            "/etc/x",
+            "/home/u/../../usr/bin",
+            "/proc/self/cwd",
+        ] {
+            let (containers, warnings) = Containers::restore(&[folder(bad)], &[]);
+            assert_eq!(containers.list().len(), 1, "{bad:?}");
+            assert_eq!(containers.list()[0].download_dir, None, "{bad:?}");
+            assert_eq!(containers.list()[0].name, "Work");
+            assert_eq!(warnings.len(), 1, "{bad:?}: {warnings:?}");
+            assert!(warnings[0].contains("download folder"), "{warnings:?}");
+        }
+        let (containers, warnings) = Containers::restore(&[folder("/home/u/work")], &[]);
+        assert!(warnings.is_empty());
+        assert_eq!(
+            containers.list()[0].download_dir.as_deref(),
+            Some("/home/u/work")
+        );
+    }
+
+    #[test]
+    fn downloads_go_to_the_containers_own_folder_else_the_browsers() {
+        let (mut containers, _) =
+            Containers::restore(&[container(1, "Work"), container(2, "Home")], &[]);
+        containers
+            .set_download_dir(1, Some("/home/u/work".to_string()))
+            .unwrap();
+        let browser = Some(Path::new("/home/u/Downloads"));
+        let downloads = PathBuf::from("/home/u/Downloads");
+        let work = PathBuf::from("/home/u/work");
+        let folder =
+            |containers: &Containers, session| containers.download_folder(session, browser);
+        assert_eq!(
+            folder(&containers, Session::Container { id: 1 }),
+            Some(work.clone())
+        );
+        assert_eq!(
+            folder(&containers, Session::Container { id: 2 }),
+            Some(downloads.clone())
+        );
+        // A container deleted meanwhile, the profile's session and private tabs.
+        for session in [Session::Container { id: 9 }, Session::Default, private(1)] {
+            assert_eq!(
+                folder(&containers, session),
+                Some(downloads.clone()),
+                "{session:?}"
+            );
+        }
+        // A container's own folder is used even while the browser's is still unknown.
+        assert_eq!(
+            containers.download_folder(Session::Container { id: 1 }, None),
+            Some(work)
+        );
+        assert_eq!(containers.download_folder(Session::Default, None), None);
+        // Back to the browser's folder; a bad folder or container is refused.
+        containers.set_download_dir(1, None).unwrap();
+        assert_eq!(
+            folder(&containers, Session::Container { id: 1 }),
+            Some(downloads)
+        );
+        for bad in ["relative", "/usr/share"] {
+            assert!(
+                containers
+                    .set_download_dir(1, Some(bad.to_string()))
+                    .is_err()
+            );
+        }
+        assert!(
+            containers
+                .set_download_dir(9, Some("/home/u/x".to_string()))
+                .is_err()
+        );
+        assert_eq!(containers.get(1).unwrap().download_dir, None);
     }
 
     #[test]

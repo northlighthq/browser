@@ -179,7 +179,8 @@ pub(super) fn move_tabs_to_window(
     }
     let mut left: Vec<WindowId> = Vec::new();
     let mut moved: Vec<TabId> = Vec::new();
-    let mut split_closed = false;
+    // The tabs of the splits that ended, for the event about it.
+    let mut split_closed: Vec<TabId> = Vec::new();
     // A group goes with its tabs when they all move together, in its own workspace
     // (see `spaces::whole_groups`).
     let whole: Vec<GroupId> = with_shell(|s| {
@@ -218,10 +219,11 @@ pub(super) fn move_tabs_to_window(
         let taken = with_shell(|s| {
             let was_active = s.win(from).tabs.active() == Some(id);
             let (old_workspace, pinned) = s.entries.get(&id).map(|e| (e.workspace, e.pinned))?;
+            let split = s.split_tabs(from);
             let source = s.win_mut(from);
             if source.split == Some(id) || (was_active && source.split.is_some()) {
                 source.split = None;
-                split_closed = true;
+                split_closed.extend(split);
             }
             source.tabs.remove(id);
             source.selection.retain(|t| t != id);
@@ -317,13 +319,22 @@ pub(super) fn move_tabs_to_window(
         }
     }
     for &tab in &moved {
-        if let Some((workspace, before)) = with_shell(|s| {
+        if let Some((workspace, before, public_before)) = with_shell(|s| {
             let ids = s.win(to).tabs.ids();
             let at = ids.iter().position(|t| *t == tab)?;
-            Some((s.entries.get(&tab)?.workspace, ids.get(at + 1).copied()))
+            let before = ids.get(at + 1).copied();
+            Some((
+                s.entries.get(&tab)?.workspace,
+                before,
+                s.public_before(to, before),
+            ))
         }) {
             let group = with_shell(|s| s.entries.get(&tab).and_then(|e| e.group));
-            emit(EventKind::TabMoved, || Event::TabMoved {
+            let about = plugins::events::About {
+                split: None,
+                public_before: Some(public_before),
+            };
+            emit_about(EventKind::TabMoved, about, || Event::TabMoved {
                 tab,
                 before,
                 workspace,
@@ -331,8 +342,16 @@ pub(super) fn move_tabs_to_window(
             });
         }
     }
-    if split_closed {
-        emit(EventKind::SplitClosed, || Event::SplitClosed {});
+    if !split_closed.is_empty() {
+        let split = split_closed;
+        emit_about(
+            EventKind::SplitClosed,
+            plugins::events::About {
+                split: Some(split),
+                public_before: None,
+            },
+            || Event::SplitClosed {},
+        );
     }
     push_state();
     Ok(())
@@ -359,9 +378,7 @@ fn arrival_group(
     if let Some(&group) = arrived.get(&old) {
         return Ok(Some(group));
     }
-    let group = s
-        .spaces
-        .add_group(workspace.unwrap_or(entry.workspace), Some(private))?;
+    let group = s.add_group(workspace.unwrap_or(entry.workspace), Some(private))?;
     arrived.insert(old, group);
     Ok(Some(group))
 }

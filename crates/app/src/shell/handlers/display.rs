@@ -76,10 +76,9 @@ wrap_display_handler! {
                         with_shell(|s| history::record(&mut s.history, &committed, "", unix_seconds()));
                     }
                     if let Some(tab) = tab {
-                        let private = is_private_tab(tab);
                         emit(EventKind::NavigationCommitted, || Event::NavigationCommitted {
                             tab,
-                            location: Location::of_tab(&committed, "", private),
+                            location: Location::of(&committed, ""),
                         });
                         // YouTube changes videos without loading a page.
                         sponsorblock::page_changed(tab);

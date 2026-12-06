@@ -62,7 +62,13 @@ export type SettingItem =
       value: () => string;
       /** Whether the folder was chosen here (else it is the system's). */
       chosen: () => boolean;
-      set: (path: string | null) => void;
+      /** Asks the browser for the system's folder chooser; the browser checks the
+       * folder chosen and sets it, or says why not (`problem`). */
+      choose: () => void;
+      /** Why the folder last chosen was refused. */
+      problem: () => string | undefined;
+      /** Goes back to the default folder; folders are only chosen (`choose`). */
+      set: (path: null) => void;
     })
   | (Base & {
       kind: "string";
