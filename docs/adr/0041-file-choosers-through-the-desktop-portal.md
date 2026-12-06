@@ -77,6 +77,8 @@ stderr and the UI says that xdg-desktop-portal with a file chooser backend is ne
   Chrome does.
 - The chooser is not parented to the browser window (`parent_window` is empty): CEF does
   not give the browser an X11 window id or an exported Wayland surface handle for it.
+  Changed by ADR 0064: on X11 the window's id is named (`x11:<id>`); on Wayland it is
+  still empty.
 - `--portal-bus=<address>` sends the requests to another bus. It is refused on the real
   profile (`guard`), since whoever owns that bus decides which files pages get; the
   end-to-end test uses it to reach a private bus with no portal, and then a fake one,

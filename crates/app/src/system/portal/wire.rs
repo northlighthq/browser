@@ -15,10 +15,10 @@ use std::io::{Read, Write};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use super::{Filter, Kind};
+use super::{Filter, Kind, is_parent_window};
 
 /// The version of [`Ask`] the helper takes; the helper refuses any other.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// Largest frame either side sends or reads: room for the URIs of some ten thousand
 /// chosen files, and a bound on what the browser reads from the helper.
@@ -39,6 +39,9 @@ pub struct Ask {
     pub current_folder: Option<String>,
     /// For saving, the suggested file name.
     pub current_name: Option<String>,
+    /// The window the chooser belongs to, as the portal names it
+    /// (`super::parent_window`); empty for none.
+    pub parent_window: String,
 }
 
 /// What the helper says.
@@ -124,7 +127,8 @@ pub fn decode<T: DeserializeOwned>(frame: &[u8]) -> Result<T, String> {
 /// A frame as the browser's request, of this version.
 ///
 /// # Errors
-/// It is malformed or of another version.
+/// It is malformed, of another version, or names a parent window the browser would
+/// not name.
 pub fn decode_ask(frame: &[u8]) -> Result<Ask, String> {
     let ask: Ask = decode(frame)?;
     if ask.version != VERSION {
@@ -132,6 +136,9 @@ pub fn decode_ask(frame: &[u8]) -> Result<Ask, String> {
             "the request is of version {}, not {VERSION}",
             ask.version
         ));
+    }
+    if !is_parent_window(&ask.parent_window) {
+        return Err("the request names a malformed parent window".to_string());
     }
     Ok(ask)
 }
@@ -155,6 +162,7 @@ mod tests {
             }],
             current_folder: Some("/home/u/Pictures".to_string()),
             current_name: None,
+            parent_window: "x11:2a0003c".to_string(),
         }
     }
 
@@ -206,10 +214,10 @@ mod tests {
         );
         assert_eq!(
             decode_ask(
-                br#"{"version":1,"kind":"save","title":"","filters":[{"name":"All files","patterns":[{"glob":"*"}]}],"current_folder":null,"current_name":"a.txt"}"#
+                br#"{"version":2,"kind":"save","title":"","filters":[{"name":"All files","patterns":[{"glob":"*"}]}],"current_folder":null,"current_name":"a.txt","parent_window":""}"#
             ),
             Ok(Ask {
-                version: 1,
+                version: 2,
                 kind: Kind::Save,
                 title: String::new(),
                 filters: vec![Filter {
@@ -218,6 +226,7 @@ mod tests {
                 }],
                 current_folder: None,
                 current_name: Some("a.txt".to_string()),
+                parent_window: String::new(),
             })
         );
     }
@@ -294,8 +303,12 @@ mod tests {
             v[key] = value;
             serde_json::to_vec(&v).unwrap()
         };
-        assert!(decode_ask(&with("version", 2.into())).is_err());
+        assert!(decode_ask(&with("version", 1.into())).is_err());
+        assert!(decode_ask(&with("version", 3.into())).is_err());
         assert!(decode_ask(&with("version", 0.into())).is_err());
+        assert!(decode_ask(&with("parent_window", "x11:0x2a".into())).is_err());
+        assert!(decode_ask(&with("parent_window", "wayland:abc".into())).is_err());
+        assert!(decode_ask(&with("parent_window", serde_json::Value::Null)).is_err());
         assert!(decode_ask(&with("kind", "delete".into())).is_err());
         assert!(decode_ask(&with("extra", true.into())).is_err());
         assert!(
@@ -305,8 +318,13 @@ mod tests {
             ))
             .is_err()
         );
-        let mut missing = good.clone();
-        missing.as_object_mut().unwrap().remove("title");
-        assert!(decode_ask(&serde_json::to_vec(&missing).unwrap()).is_err());
+        for field in ["title", "parent_window"] {
+            let mut missing = good.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(
+                decode_ask(&serde_json::to_vec(&missing).unwrap()).is_err(),
+                "{field}"
+            );
+        }
     }
 }

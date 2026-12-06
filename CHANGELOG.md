@@ -1262,6 +1262,9 @@ All notable changes to this project are documented in this file. The format is b
 - A file chooser closes when the page that opened it goes: its tab is closed or it
   loads another page. Before, it stayed open until answered, and the answer went
   nowhere.
+- On X11 the system's file chooser belongs to the browser window that asked: the
+  desktop places it above that window and keeps it there. On Wayland it is still not
+  tied to the window (CEF gives no handle the desktop could use).
 - "Choose a file…" in the settings (importing a backup, installing a plugin) opens the
   system's file chooser; before, nothing happened.
 - "Choose a folder…" in Settings, Sync opens the system's folder chooser; before, it

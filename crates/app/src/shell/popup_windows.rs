@@ -246,6 +246,13 @@ fn popup_of(browser: &Browser) -> Option<u32> {
     })
 }
 
+/// The window of the pop-up whose page is `browser`.
+#[cfg(target_os = "linux")]
+pub(super) fn popup_window_of(browser: &Browser) -> Option<Window> {
+    let key = popup_of(browser)?;
+    with_shell(|s| s.popups.get(&key).and_then(|p| p.window.clone()))
+}
+
 /// Shows where pop-up `key` is now.
 fn show_origin(key: u32, url: &str) {
     let origin = with_shell(|s| s.popups.get(&key).and_then(|p| p.origin.clone()));

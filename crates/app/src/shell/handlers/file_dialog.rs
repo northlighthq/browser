@@ -42,9 +42,11 @@ fn lent_strings(list: Option<&mut CefStringList>) -> Vec<String> {
 }
 
 /// Starts the portal request for chooser `id`, asked by the page of `browser`, on a
-/// thread of its own, which posts the outcome to the UI thread.
+/// thread of its own, which posts the outcome to the UI thread. The request is placed
+/// above the window that shows the page.
 #[cfg(target_os = "linux")]
-fn ask_portal(id: u32, browser: &Browser, request: portal::Request) -> Result<(), String> {
+fn ask_portal(id: u32, browser: &Browser, mut request: portal::Request) -> Result<(), String> {
+    request.parent_window = parent_window_of(browser);
     // Announced before the thread starts, so that a withdrawal is never missed.
     portal::expect(id);
     with_shell(|s| s.portal_choosers.insert(id, browser.identifier()));
@@ -67,6 +69,23 @@ fn ask_portal(id: u32, browser: &Browser, request: portal::Request) -> Result<()
             portal::withdraw(id);
             format!("cannot start the file chooser's thread: {e}")
         })
+}
+
+/// The portal's name for the window that shows `browser` (a tab, a pop-up or the UI
+/// page), from the platform Chromium draws through (`portal::parent_window`).
+#[cfg(target_os = "linux")]
+fn parent_window_of(browser: &Browser) -> String {
+    let tab = tab_of(browser);
+    let window = with_shell(|s| {
+        tab.and_then(|t| s.window_of_tab(t))
+            .or_else(|| s.window_of_ui(browser))
+            .and_then(|w| s.win(w).window.clone())
+    })
+    .or_else(|| popup_window_of(browser));
+    let platform = command_line_get_global().map(|line| {
+        CefString::from(&line.switch_value(Some(&CefString::from("ozone-platform")))).to_string()
+    });
+    portal::parent_window(platform.as_deref(), window.map_or(0, |w| w.window_handle()))
 }
 
 /// Withdraws the file choosers the page of `browser` asked the portal for: its browser
@@ -126,6 +145,7 @@ pub(in crate::shell) fn ask_system_chooser(
         title: chooser.title.clone(),
         filters: portal::filters(&chooser.accept, &chooser.extensions, &chooser.descriptions),
         default_path: chooser.default_path.clone(),
+        parent_window: String::new(),
     };
     ask_portal(id, browser, request)
 }
@@ -261,6 +281,7 @@ wrap_dialog_handler! {
                 title,
                 filters: portal::filters(&accept, &extensions, &descriptions),
                 default_path,
+                parent_window: String::new(),
             };
             let id = with_shell(|s| {
                 s.last_file_dialog = s.last_file_dialog.wrapping_add(1).max(1);

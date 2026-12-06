@@ -94,7 +94,15 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
   requests are dropped without an answer or a notice. The portal closes the dialog of
   a caller that left the bus. The helper also watches its stdin and exits when it
   closes, so a browser that crashed leaves no chooser behind.
-- **Parent window.** Unchanged: the request names no parent window (ADR 0041).
+- **Parent window.** The request names the window that shows the page, so that the
+  desktop keeps the chooser above it: `x11:<window id in hex>` when Chromium draws
+  through X11, empty otherwise. Chromium writes the platform it settled on into its
+  command line (`--ozone-platform`, also when it chose one itself; checked with CEF 158
+  on Xvfb and on a headless Weston), and the browser reads it there. On Wayland the
+  portal wants a handle exported through `xdg-foreign`, which CEF does not offer; the
+  window handle CEF returns there is a number of Chromium's own (1 for the first
+  window), so the request names no parent. The value is formatted and checked in pure
+  code, and the helper refuses any other form.
 
 ## Consequences
 
@@ -117,6 +125,8 @@ among other arguments starts the browser as usual, so neither can be mistaken fo
 - Closing a tab, or leaving the page, closes its chooser on the desktop; the end-to-end
   test checks that the helper leaves the bus (against the fake portal; the real
   portal's dialog closing is UNVERIFIED).
+- On Wayland the chooser is still not tied to the browser window: the desktop may
+  place it anywhere and does not keep it above the window.
 - Chromium's own uses of portals from the browser process (screen capture through the
   ScreenCast portal on Wayland) would meet the same refusal; not checked (UNVERIFIED).
 - Revisit if CEF gains a working Linux file dialog for Alloy views, or if the portal

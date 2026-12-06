@@ -118,6 +118,9 @@ pub struct Request {
     pub filters: Vec<Filter>,
     /// CEF's default path: a folder, a file name, or both.
     pub default_path: String,
+    /// The window the chooser belongs to, as the portal names it ([`parent_window`]);
+    /// empty when the browser cannot name it.
+    pub parent_window: String,
 }
 
 /// How a request ended.
@@ -372,6 +375,35 @@ fn outcome_of(kind: Kind, response: u32, uris: Vec<String>) -> Outcome {
     }
 }
 
+/// Longest X11 window id: 32 bits in the X protocol; 64 bits for `cef_window_handle_t`.
+const MAX_XID_DIGITS: usize = 16;
+
+/// The portal's name for the window a chooser belongs to (its `parent_window`
+/// argument), so that the desktop places the chooser above that window and keeps the
+/// two together: `x11:<window id in hex>` when Chromium draws through X11 (`platform`:
+/// the `--ozone-platform` Chromium settled on, which it writes into its command line
+/// when it chose one itself) and the window has a handle; empty otherwise, which the
+/// portal accepts as "no parent". On Wayland the portal wants a handle exported
+/// through `xdg-foreign`, which CEF does not offer, and the handle CEF gives there is a
+/// number of Chromium's own, not a window any other program knows.
+pub fn parent_window(platform: Option<&str>, handle: u64) -> String {
+    match platform {
+        Some("x11") if handle != 0 => format!("x11:{handle:x}"),
+        _ => String::new(),
+    }
+}
+
+/// Whether `text` is a parent window [`parent_window`] can give: empty, or `x11:` and a
+/// window id in lower-case hex without leading zeros.
+pub(crate) fn is_parent_window(text: &str) -> bool {
+    text.is_empty()
+        || text.strip_prefix("x11:").is_some_and(|id| {
+            (1..=MAX_XID_DIGITS).contains(&id.len())
+                && !id.starts_with('0')
+                && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
 /// Whether the command line `args` (the executable first) starts the helper: exactly
 /// the executable and [`HELPER_SWITCH`]. CEF's subprocesses always carry `--type=`, and
 /// a browser started with the switch among other arguments stays the browser.
@@ -514,6 +546,7 @@ pub fn choose(id: u32, request: &Request) -> Option<Outcome> {
         // Made from CEF's text, so the conversion is exact.
         current_folder: folder.map(|f| f.to_string_lossy().into_owned()),
         current_name: name,
+        parent_window: request.parent_window.clone(),
     };
     let mut payload = Vec::new();
     if let Err(e) = wire::write_frame(&mut payload, &ask) {
@@ -1349,6 +1382,48 @@ mod tests {
         assert_eq!(requests.started(3, "three"), Err("three"));
     }
 
+    #[test]
+    fn the_parent_window_is_named_only_on_x11() {
+        assert_eq!(parent_window(Some("x11"), 0x2a0_003c), "x11:2a0003c");
+        assert_eq!(parent_window(Some("x11"), u64::MAX), "x11:ffffffffffffffff");
+        // No window yet, Wayland (whose handle is Chromium's own number), headless, or
+        // a platform Chromium did not name.
+        assert_eq!(parent_window(Some("x11"), 0), "");
+        assert_eq!(parent_window(Some("wayland"), 1), "");
+        assert_eq!(parent_window(Some("headless"), 1), "");
+        assert_eq!(parent_window(Some("X11"), 1), "");
+        assert_eq!(parent_window(None, 0x200_002), "");
+        for handle in [1, 0x200_002, u64::from(u32::MAX), u64::MAX] {
+            assert!(
+                is_parent_window(&parent_window(Some("x11"), handle)),
+                "{handle}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_parent_windows_the_browser_names_are_accepted() {
+        assert!(is_parent_window(""));
+        assert!(is_parent_window("x11:1"));
+        for hostile in [
+            "x11:",
+            "x11:0",
+            "x11:02a",
+            "x11:2A0003C",
+            "x11:0x2a",
+            "x11:-1",
+            "x11: 2a",
+            "x11:2a\n",
+            "x11:12345678901234567",
+            "X11:2a",
+            "wayland:abc",
+            "wayland:",
+            "2a0003c",
+        ] {
+            assert!(!is_parent_window(hostile), "{hostile:?}");
+        }
+    }
+
     /// A shell script standing in for the helper: reads the start of the request, writes
     /// `said` as frames and exits with `status`.
     fn fake_helper(said: &[Said], status: u8) -> Command {
@@ -1369,6 +1444,7 @@ mod tests {
             filters: Vec::new(),
             current_folder: None,
             current_name: None,
+            parent_window: String::new(),
         };
         let mut payload = Vec::new();
         wire::write_frame(&mut payload, &ask).unwrap();

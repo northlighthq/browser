@@ -121,6 +121,11 @@ export const portalChooses = check("files chosen in the portal reach the page; r
     for (const pattern of ['[0,"*.[tT][xX][tT]"]', '[1,"image/png"]', '[0,"*"]']) {
       if (!patterns.includes(pattern)) throw new Error(`the filters lack ${pattern}: ${patterns}`);
     }
+    // Placed above the browser's window: on Xvfb the browser draws through X11 and names
+    // the window by its id (on Wayland it cannot name it and sends nothing).
+    if (display && !/^x11:[1-9a-f][0-9a-f]*$/.test(one.parent_window)) {
+      throw new Error(`the chooser names the parent window ${JSON.stringify(one.parent_window)}`);
+    }
 
     // Several files.
     answerWith(answers, { response: 0, uris: [uri(picked), uri(second)] });

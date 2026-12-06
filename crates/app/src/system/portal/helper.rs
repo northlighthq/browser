@@ -225,15 +225,19 @@ async fn ask_portal(request: &Ask, accepted: &mut impl FnMut() -> Result<(), Str
             "OpenFile"
         }
     };
-    // The portal takes a parent window to place the chooser above it; X11 window ids
-    // and Wayland exported handles are not available to the browser here.
+    // The window the chooser is placed above, as the browser named it (`x11:<id>`, or
+    // empty where it cannot name one: Wayland).
     let handle = connection
         .call_method(
             Some(PORTAL_NAME),
             PORTAL_PATH,
             Some(FILE_CHOOSER),
             method,
-            &("", request.title.as_str(), options),
+            &(
+                request.parent_window.as_str(),
+                request.title.as_str(),
+                options,
+            ),
         )
         .await
         .and_then(|reply| reply.body().deserialize::<zbus::wire::OwnedObjectPath>());

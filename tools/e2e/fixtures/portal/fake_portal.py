@@ -4,7 +4,7 @@ Usage: python3 -I fake_portal.py <bus address> <answer file>
 
 Owns org.freedesktop.portal.Desktop on the private bus at <bus address> and serves
 org.freedesktop.portal.FileChooser (version 4): OpenFile and SaveFile. Each request is
-printed on stdout as one JSON line (method, title, options, sender), and
+printed on stdout as one JSON line (method, parent_window, title, options, sender), and
 answered with the answer file's JSON, {"response": <u>, "uris": [...]}, read at that
 moment; without the file the request is answered as cancelled (response 1). With
 {"hold": true} the request is never answered, as a chooser the user leaves open; when a
@@ -120,13 +120,13 @@ def main():
         return None
 
     def on_call(conn, sender, path, interface, method, params, invocation):
-        _parent, title, options = params.unpack()
+        parent, title, options = params.unpack()
         refused = caller_refused(conn, sender)
         if refused:
             print(json.dumps({"method": method, "refused": refused}), flush=True)
             invocation.return_dbus_error("org.freedesktop.DBus.Error.AccessDenied", refused)
             return
-        print(json.dumps({"method": method, "title": title, "options": plain(options), "sender": sender}), flush=True)
+        print(json.dumps({"method": method, "parent_window": parent, "title": title, "options": plain(options), "sender": sender}), flush=True)
         token = options.get("handle_token", "t")
         handle = f"{PATH}/request/{sender[1:].replace('.', '_')}/{token}"
         given = answer(answer_file)
