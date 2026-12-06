@@ -10,7 +10,7 @@
   contain: strict;
 }
 
-.hint {
+.hints-layer > .hint {
   position: absolute;
   top: 0;
   left: 0;
@@ -36,12 +36,12 @@
   will-change: transform, opacity;
 }
 
-.hint b {
+.hints-layer > .hint b {
   font-weight: inherit;
   opacity: 0.55;
 }
 
-.hint.out {
+.hints-layer > .hint.out {
   opacity: 0;
   scale: 0.9;
 }
@@ -55,11 +55,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hint {
+  .hints-layer > .hint {
     animation-name: hint-fade;
   }
 
-  .hint.out {
+  .hints-layer > .hint.out {
     scale: none;
   }
 }
