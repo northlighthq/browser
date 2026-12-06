@@ -1296,6 +1296,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The shield and lock cards opened up to a pixel to one side of their usual place when
+  the icon was held down a moment, which could leave the shield's card edge less than
+  its margin from the icon's centre.
+
 - An installed plugin was turned off as "added or changed outside the browser" after a
   restart when, in a session in which the saved passwords stayed locked, one of its
   grants was revoked, a protected container was turned off for it or deleted, or it or

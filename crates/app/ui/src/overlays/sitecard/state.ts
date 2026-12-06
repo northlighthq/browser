@@ -46,9 +46,23 @@ export function onSiteCard(message: UiSiteCard) {
 /** A card is open: the address bar marks its icon. */
 export const openCard = () => (shown() && !closing() ? shown()?.card : null);
 
+/**
+ * Where `el` rests, in whole DIP. Its own scale is taken out: a pressed icon shrinks
+ * about its centre (omnibox.css), and a press held over a frame or more gave the card
+ * another anchor than a quick one. Each edge is rounded, so the centre stays within
+ * half a DIP of the element's (`surface::place_card` keeps its margin from all of them).
+ */
 const rect = (el: Element): [number, number, number, number] => {
   const r = el.getBoundingClientRect();
-  return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+  const transform = el.ownerDocument.defaultView?.getComputedStyle(el).transform ?? "none";
+  const scale = new DOMMatrixReadOnly(transform === "none" ? undefined : transform);
+  const width = r.width / (Math.abs(scale.a) || 1);
+  const height = r.height / (Math.abs(scale.d) || 1);
+  const left = r.left + (r.width - width) / 2;
+  const top = r.top + (r.height - height) / 2;
+  const x = Math.round(left);
+  const y = Math.round(top);
+  return [x, y, Math.round(left + width) - x, Math.round(top + height) - y];
 };
 
 /** A press on `kind`'s icon: notes whether its card is on screen (see `pressedOpen`). */
