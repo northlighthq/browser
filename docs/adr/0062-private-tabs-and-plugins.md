@@ -87,6 +87,15 @@ These stay out of private tabs even with `tabs.private`, each for a reason of it
   reported: they are files, not tabs, and their names often say what they are.
 - A plugin's new tab page and grid tiles are not shown in private tabs, which keep the
   browser's own page.
+- `credentials.fill` never fills in a private tab ([passwords](../plugins/passwords.md)):
+  saved logins are not offered there to the browser's own filling either.
+- `automation` never acts on a private tab: agent tabs are tabs of their own, and a
+  private tab cannot become one ([automation](../plugins/automation.md)).
+
+Requests check the tabs and groups they name centrally, so a holder passes that check
+for a private tab; the handlers of `credentials_pick` and of automation (not built yet)
+must refuse private tabs themselves. `page_snapshot` (`page.read`, not built yet) is
+the user's gesture on the tab and follows `tabs.private` like other requests.
 
 ## Consequences
 
