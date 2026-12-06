@@ -21,6 +21,7 @@ import type { LayoutOp } from "../../../crates/ipc/bindings/LayoutOp.ts";
 import type { LayoutTest } from "../../../crates/ipc/bindings/LayoutTest.ts";
 // The protocol messages the logic runtime exchanges with the plugin host.
 import type { CallResult } from "../../../crates/ipc/bindings/CallResult.ts";
+import type { CommandContext } from "../../../crates/ipc/bindings/CommandContext.ts";
 import type { Delivery } from "../../../crates/ipc/bindings/Delivery.ts";
 import type { LogLevel } from "../../../crates/ipc/bindings/LogLevel.ts";
 import type { Method } from "../../../crates/ipc/bindings/Method.ts";
@@ -33,6 +34,7 @@ export type {
   Binding,
   CallResult,
   ChartKind,
+  CommandContext,
   Delivery,
   Format,
   IconName,

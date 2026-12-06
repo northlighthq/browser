@@ -73,9 +73,11 @@ export {
   notify,
   request,
   RequestError,
+  onCommand,
   storage,
   tabs,
   type Answer,
+  type CommandHandler,
   type Host,
   type Plugin,
 } from "./logic.ts";

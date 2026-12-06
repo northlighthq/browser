@@ -273,6 +273,17 @@ test("a request the host refuses at once rejects with its code", async () => {
   assert.deepEqual(h.logs, ["3 widget_patch of widget controls copy K1: RequestError: 429: too many calls are outstanding"]);
 });
 
+test("a command runs its handler with its context and gesture, and an unknown one is logged", () => {
+  const { h, plugin } = started(["controls"]);
+  h.take();
+  const seen = [];
+  cases.onCommand("save-link", (context, gesture) => seen.push([context, gesture]));
+  deliver(plugin, { d: "command", command: "save-link", context: { "link.url": "https://example.org/" }, gesture: GESTURE });
+  assert.deepEqual(seen, [[{ "link.url": "https://example.org/" }, GESTURE]]);
+  deliver(plugin, { d: "command", command: "other", context: {}, gesture: GESTURE });
+  assert.deepEqual(h.logs, ["2 no handler for command other: call onCommand for it"]);
+});
+
 test("hooks called in another order fail the render", () => {
   const { h, plugin } = started(["unordered"]);
   h.take();

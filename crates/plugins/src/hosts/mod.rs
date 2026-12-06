@@ -24,7 +24,7 @@ use crate::supervisor::{
     Severity, State, Supervisor, Timings,
 };
 use ipc::codec::{Decoder, encode};
-use ipc::delivery::{ComponentValue, Delivery, PlacedWidget};
+use ipc::delivery::{CommandContext, ComponentValue, Delivery, PlacedWidget};
 use ipc::events::Event;
 use ipc::json::Json;
 use ipc::limits::PROTOCOL;
@@ -92,10 +92,12 @@ pub enum Command {
         call: CallId,
         result: CallResult,
     },
-    /// The user used one of the plugin's commands (a notice button).
+    /// The user used one of the plugin's commands (a notice button or a menu entry),
+    /// with the gesture-scoped fields its entry receives.
     RunCommand {
         plugin: String,
         command: Key,
+        context: CommandContext,
     },
     /// Whether one of the plugin's widgets is visible.
     SetVisible(String, bool),
@@ -439,8 +441,14 @@ impl Io {
                 call,
                 result,
             }) => self.supervisor.reply(instance, call, result, None, now),
-            Input::Command(Command::RunCommand { plugin, command }) => match gesture_token() {
-                Some(token) => self.supervisor.command(&plugin, command, token, now),
+            Input::Command(Command::RunCommand {
+                plugin,
+                command,
+                context,
+            }) => match gesture_token() {
+                Some(token) => self
+                    .supervisor
+                    .command(&plugin, command, context, token, now),
                 None => vec![Action::Report {
                     plugin: Some(plugin),
                     severity: Severity::Error,

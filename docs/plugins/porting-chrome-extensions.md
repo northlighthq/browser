@@ -39,7 +39,7 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `storage.sync`, `storage.managed` | none | | No sync; policy is the browser's |
 | `alarms` | same | `timer_set` | Minimum 60 s |
 | `notifications` | partial | `notify` | Status-area notices, no system notifications |
-| `contextMenus` | different | Declarative `contributes.menus` with `when` predicates | Menus are data; no dynamic `create` at run time (open question) |
+| `contextMenus` | different | Declarative `contributes.menus` with `when` predicates and `receives` (the clicked link, image, selection, page address or tab); `onCommand` in the SDK | Menus are data; no dynamic `create` at run time (open question); `documentUrlPatterns` becomes a `when` predicate; never in private tabs |
 | `commands` | same | `contributes.hotkeys` (suggested, confirmed by the user) | Reserved chords |
 | `omnibox` | same | `omnibox.keyword`, `omnibox_suggestions` | |
 | `action`, `browserAction`, `pageAction` | different | Widgets in `titlebar.*`, `footer`, `omnibox.trailing` | Badges up to 3 characters |

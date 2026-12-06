@@ -677,7 +677,9 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
         text: Text::new("copied").unwrap(),
         gesture: token,
     };
-    let out = w.sup.command(A, key("open"), gesture(1), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(1), w.now);
     let out = w.run(out);
     assert!(
         deliveries(&out)
@@ -702,14 +704,18 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
         Some(ErrorCode::Denied)
     );
     // Another plugin's token, or one never minted.
-    let out = w.sup.command(B, key("open"), gesture(2), w.now);
+    let out = w
+        .sup
+        .command(B, key("open"), Default::default(), gesture(2), w.now);
     w.run(out);
     assert_eq!(
         code(&ask(&mut w, host, instance, 4, write(gesture(2)))),
         Some(ErrorCode::Denied)
     );
     // Too old.
-    let out = w.sup.command(A, key("open"), gesture(3), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(3), w.now);
     w.run(out);
     w.now += Duration::from_secs(2);
     assert_eq!(
@@ -717,7 +723,9 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
         Some(ErrorCode::Denied)
     );
     // settings_open follows the same rule without a grant.
-    let out = w.sup.command(A, key("open"), gesture(4), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(4), w.now);
     w.run(out);
     let out = ask(
         &mut w,
@@ -748,14 +756,18 @@ fn clipboard_writes_need_the_grant_and_a_fresh_gesture_of_the_plugins_own() {
 #[test]
 fn a_command_the_plugin_does_not_declare_is_never_delivered() {
     let (mut w, _, _) = loaded();
-    let out = w.sup.command(A, key("delete-all"), gesture(1), w.now);
+    let out = w
+        .sup
+        .command(A, key("delete-all"), Default::default(), gesture(1), w.now);
     assert!(deliveries(&out).is_empty());
 }
 
 #[test]
 fn a_command_wakes_an_unloaded_plugin() {
     let mut w = World::new();
-    let out = w.sup.command(A, key("open"), gesture(1), w.now);
+    let out = w
+        .sup
+        .command(A, key("open"), Default::default(), gesture(1), w.now);
     let out = w.run(out);
     assert_eq!(w.sup.state(A), Some(State::Loaded));
     assert!(
@@ -1088,5 +1100,24 @@ fn a_local_store_is_locked_until_the_browser_read_its_file() {
     assert_eq!(
         code(&ask(&mut w, host, instance, 3, get("a"))),
         Some(ErrorCode::NotFound)
+    );
+}
+
+#[test]
+fn a_command_delivers_the_context_the_browser_built_unchanged() {
+    let (mut w, _host, _instance) = loaded();
+    let context = ipc::delivery::CommandContext {
+        link_url: Some(Text::new("https://example.org/a").unwrap()),
+        tab_id: Some(4),
+        ..Default::default()
+    };
+    let out = w
+        .sup
+        .command(A, key("open"), context.clone(), gesture(1), w.now);
+    let out = w.run(out);
+    assert!(
+        deliveries(&out)
+            .iter()
+            .any(|d| matches!(d, Delivery::Command { context: c, .. } if *c == context))
     );
 }

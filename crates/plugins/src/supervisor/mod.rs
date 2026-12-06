@@ -45,7 +45,9 @@ use crate::layout::WidgetNode;
 use crate::placement::HostKind;
 use ipc::InstanceId;
 use ipc::codec::Attachment;
-use ipc::delivery::{Delivery, DeliveryKind, PlacedWidget, Start, Theme, WakeReason};
+use ipc::delivery::{
+    CommandContext, Delivery, DeliveryKind, PlacedWidget, Start, Theme, WakeReason,
+};
 use ipc::events::{Event, EventKind};
 use ipc::json::Json;
 use ipc::limits::PROTOCOL;

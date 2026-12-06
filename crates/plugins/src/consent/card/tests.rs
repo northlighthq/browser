@@ -324,3 +324,35 @@ fn sheets_have_fixed_text_and_the_scope_one_by_one() {
     .sheet("Agent", None);
     assert_eq!(piece.title, "Let Agent draw the address bar?");
 }
+
+#[test]
+fn each_menu_entry_says_what_page_data_it_gets() {
+    let mut value = base("org.example.a", "1.0.0");
+    value["contributes"] = json!({
+        "commands": [{ "id": "save", "title": "Save" }, { "id": "look", "title": "Look" }],
+        "menus": [
+            { "context": "link", "command": "save", "title": "Save for later", "when": "link.web",
+              "receives": ["link.url", "selection.text"] },
+            { "context": "page", "command": "look", "title": "Look up", "when": "always" }
+        ]
+    });
+    value["storage"] = json!({ "mode": "session" });
+    let card = card(&manifest(&value), &facts());
+    let menus = card
+        .adds
+        .iter()
+        .find(|a| a.starts_with("Menu entries"))
+        .unwrap();
+    assert_eq!(
+        menus,
+        "Menu entries: Save for later (gets the link's address and the selected text when \
+         you choose it), Look up"
+    );
+}
+
+#[test]
+fn every_field_a_menu_entry_may_receive_is_described() {
+    for field in package::manifest::MENU_FIELDS {
+        assert_ne!(field_text(field), "data from the page", "{field}");
+    }
+}

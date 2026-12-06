@@ -18,6 +18,12 @@ pub(in crate::shell) struct PageMenu {
     pub(super) page_url: String,
     /// Where the pointer was, in the page (for "Inspect").
     pub(super) point: Point,
+    /// The right-clicked element is an image (`source` is its address).
+    pub(super) image: bool,
+    /// The tab the page belongs to.
+    pub(super) tab: TabId,
+    /// The tab is private: plugins get nothing from its menu.
+    pub(super) private: bool,
 }
 
 /// Opens the menu for a page from CEF's context menu parameters.
@@ -61,11 +67,12 @@ pub(in crate::shell) fn open_page_menu(
             tab.and_then(|(id, e)| Some((*id, e.view.clone()?))),
             tab.map(|(&id, e)| {
                 let active = s.win(w).tabs.active() == Some(id);
-                (e.loading, e.can_go_back, e.can_go_forward, active)
+                let private = e.session.private_id().is_some();
+                (e.loading, e.can_go_back, e.can_go_forward, active, private)
             }),
         )
     });
-    let Some((loading, can_go_back, can_go_forward, active)) = tab else {
+    let Some((loading, can_go_back, can_go_forward, active, private)) = tab else {
         return eprintln!("error: context menu for a browser that is not a tab");
     };
     let mut facts = Facts::default();
@@ -124,6 +131,7 @@ pub(in crate::shell) fn open_page_menu(
             .collect(),
         containers,
         keymap,
+        plugins: plugin_menus(private),
         ..Default::default()
     };
     let mut contexts = menus::page_contexts(&facts, throwaway);
@@ -150,6 +158,9 @@ pub(in crate::shell) fn open_page_menu(
         misspelled,
         page_url,
         point: Point { x, y },
+        image,
+        tab: tab_id,
+        private,
     };
     show_menu(
         w,

@@ -18,6 +18,7 @@ import { diff } from "./patch.ts";
 import { isWidget, type Widget } from "./widget.ts";
 import type {
   CallResult,
+  CommandContext,
   Delivery,
   LogLevel,
   Method,
@@ -213,6 +214,15 @@ class Runtime {
       case "widget":
         this.widgetEvent(delivery);
         break;
+      case "command": {
+        const handler = commands.get(delivery.command);
+        if (handler === undefined) {
+          this.log("warn", `no handler for command ${delivery.command}: call onCommand for it`);
+        } else {
+          handler(delivery.context, delivery.gesture);
+        }
+        break;
+      }
       default:
         this.log("warn", `the logic runtime has no use for a ${delivery.d} delivery`);
     }
@@ -695,6 +705,21 @@ class Runtime {
 }
 
 let runtime: Runtime | undefined;
+
+/** What runs a command: its context fields (only those its menu entry receives) and
+ * the gesture token of the use, which requests that need a gesture take. */
+export type CommandHandler = (context: CommandContext, gesture: string) => void;
+
+const commands = new Map<string, CommandHandler>();
+
+/**
+ * Runs `handler` when the user uses `command`, one of the commands the manifest
+ * declares, from a menu entry, a hotkey or a notice button. A second call for the same
+ * command replaces the handler.
+ */
+export function onCommand(command: string, handler: CommandHandler): void {
+  commands.set(command, handler);
+}
 
 /**
  * The runtime of a plugin's logic widgets; export its `start` and `handle` from the

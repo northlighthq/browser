@@ -1,0 +1,26 @@
+{
+  "manifest_version": 1,
+  "id": "org.example.e2e.capabilities",
+  "name": "Capabilities fixture",
+  "version": "0.1.0",
+  "api": 1,
+  "description": "Adds context menu entries and logs every delivery it receives.",
+  "publisher": { "name": "End-to-end test" },
+  "icon": "icon.png",
+  "logic": { "module": "logic.js" },
+  "contributes": {
+    "commands": [
+      { "id": "save-link", "title": "Save link" },
+      { "id": "quote", "title": "Quote selection" },
+      { "id": "tab-note", "title": "Note this tab" }
+    ],
+    "menus": [
+      { "context": "link", "command": "save-link", "title": "Fixture: save link", "when": "link.web",
+        "receives": ["link.url", "selection.text"] },
+      { "context": "selection", "command": "quote", "title": "Fixture: quote", "when": "selection",
+        "receives": ["selection.text"] },
+      { "context": "tab", "command": "tab-note", "title": "Fixture: note tab", "when": "always",
+        "receives": ["tab.id", "page.url"] }
+    ]
+  }
+}

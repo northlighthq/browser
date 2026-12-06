@@ -261,6 +261,32 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
     }
 }
 
+/// What a context field a menu entry receives is, in plain words.
+pub fn field_text(field: &str) -> &'static str {
+    match field {
+        "link.url" => "the link's address",
+        "selection.text" => "the selected text",
+        "page.url" => "the page's address",
+        "tab.id" => "which tab it is",
+        "image.url" => "the image's address",
+        // The manifest parser accepts only the fields above.
+        _ => "data from the page",
+    }
+}
+
+/// A menu entry on the card: its title, and what it gets when chosen.
+fn menu_entry_text(entry: &package::manifest::MenuContribution) -> String {
+    if entry.receives.is_empty() {
+        return entry.title.clone();
+    }
+    let fields: Vec<&str> = entry.receives.iter().map(|f| field_text(f)).collect();
+    format!(
+        "{} (gets {} when you choose it)",
+        entry.title,
+        join(&fields)
+    )
+}
+
 /// A grade as the card and the settings name it.
 pub fn grade_name(grade: Grade) -> &'static str {
     match grade {
@@ -469,10 +495,10 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
         "Commands",
         c.commands.iter().map(|x| x.title.as_str()).collect(),
     );
-    add(
-        "Menu entries",
-        c.menus.iter().map(|m| m.title.as_str()).collect(),
-    );
+    // Each menu entry with the page data it gets when chosen, which is consented to
+    // here: nothing else of a menu's subject ever reaches the plugin.
+    let entries: Vec<String> = c.menus.iter().map(menu_entry_text).collect();
+    add("Menu entries", entries.iter().map(String::as_str).collect());
     add(
         "Suggested shortcuts",
         c.hotkeys.iter().map(|h| h.suggested.as_str()).collect(),

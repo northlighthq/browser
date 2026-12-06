@@ -49,6 +49,7 @@ import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
 import * as widgets from "./checks/widgets.mjs";
 import * as pluginRequests from "./checks/plugin-requests.mjs";
+import * as pluginCapabilities from "./checks/plugin-capabilities.mjs";
 import * as permissions from "./checks/permissions.mjs";
 import * as privacy from "./checks/privacy.mjs";
 import * as restore from "./checks/restore.mjs";
@@ -291,6 +292,8 @@ await runSuite([
     pluginRequests.settingsCategory,
     pluginRequests.revokedForbidden,
     pluginRequests.timerOutlivesHost,
+    pluginCapabilities.menuEntryDelivers,
+    pluginCapabilities.noMenuEntryInPrivateTabs,
     install.buildAndInstall,
     install.grantsAndRevoke,
     install.sensitiveGrantHolds,

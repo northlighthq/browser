@@ -24,7 +24,7 @@
 use super::*;
 use crate::passwords::logins::store::write_private;
 use crate::ui::manifests::BrowserVocabulary;
-use ipc::delivery::Theme;
+use ipc::delivery::{CommandContext, Theme};
 use ipc::messages::UnloadReason;
 use ipc::names::{Key, Locale};
 use ipc::request::{CallResult, ErrorCode, NotifyAction};
@@ -76,6 +76,8 @@ struct Plugin {
     message: Option<String>,
     /// Where its files are kept.
     directory: PathBuf,
+    /// Its context menu entries, from its manifest.
+    menus: Vec<menus::PluginEntry>,
 }
 
 impl Plugin {
@@ -449,7 +451,89 @@ fn plugin_of(
         state: None,
         message: None,
         directory,
+        menus: menu_entries_of(manifest),
     }
+}
+
+/// The context menu entries `manifest` contributes, their predicates parsed. The
+/// manifest parser checked contexts and predicates with the same catalog, so an entry
+/// left out here means the two disagree, which is reported.
+fn menu_entries_of(manifest: &package::manifest::Manifest) -> Vec<menus::PluginEntry> {
+    manifest
+        .contributes
+        .menus
+        .iter()
+        .filter_map(|m| {
+            let context = Context::ALL.into_iter().find(|c| c.name() == m.context);
+            let when = menus::parse(&m.when);
+            match (context, when) {
+                (Some(context), Ok(when)) => Some(menus::PluginEntry {
+                    context,
+                    command: m.command.clone(),
+                    title: m.title.clone(),
+                    when,
+                    receives: m.receives.clone(),
+                }),
+                (None, _) => {
+                    eprintln!(
+                        "error: plugin {}: menu entry for an unknown context {:?} left out",
+                        manifest.id, m.context
+                    );
+                    None
+                }
+                (_, Err(e)) => {
+                    eprintln!(
+                        "error: plugin {}: menu entry with a refused predicate left out: {e}",
+                        manifest.id
+                    );
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+/// The menu entries of every running plugin, by plugin id.
+pub(super) fn menu_entries() -> Vec<menus::PluginMenu> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| !plugin.menus.is_empty())
+            .map(|(id, plugin)| menus::PluginMenu {
+                plugin: id.clone(),
+                name: plugin.name.clone(),
+                entries: plugin.menus.clone(),
+            })
+            .collect()
+    })
+}
+
+/// The user chose one of `plugin`'s menu entries: its command, with the context fields
+/// the entry receives.
+pub(super) fn run_command(
+    plugin: &str,
+    command: &str,
+    context: CommandContext,
+) -> Result<(), String> {
+    let declared = PLUGINS.with(|p| {
+        p.borrow()
+            .get(plugin)
+            .map(|found| found.menus.iter().any(|m| m.command == command))
+    });
+    match declared {
+        None => return Err(format!("plugin {plugin} is not running")),
+        Some(false) => return Err(format!("plugin {plugin} has no menu entry for {command:?}")),
+        Some(true) => {}
+    }
+    let command = Key::new(command).map_err(|e| format!("not a command: {e}"))?;
+    if !send(HostCommand::RunCommand {
+        plugin: plugin.to_string(),
+        command,
+        context,
+    }) {
+        return Err("the plugin hosts stopped".to_string());
+    }
+    Ok(())
 }
 
 /// Adds `plugin` to the bus and to `plugin-io`, with its settings values and grants,
@@ -796,6 +880,7 @@ pub(super) fn answer_notice(id: u32, command: Option<&str>) -> Result<(), String
     send(HostCommand::RunCommand {
         plugin: notice.plugin,
         command,
+        context: CommandContext::default(),
     });
     Ok(())
 }
@@ -1456,6 +1541,7 @@ mod tests {
             state: None,
             message: None,
             directory: PathBuf::from("/nonexistent"),
+            menus: Vec::new(),
         }
     }
 

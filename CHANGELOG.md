@@ -7,6 +7,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Plugins' context menu entries: an entry a plugin's manifest declares appears in the
+  page, link, image, selection, tab and other menus it names, after the browser's own
+  entries in a section of its own (more than two entries of one plugin go into a
+  submenu named after it). Choosing it runs the plugin's command with only the page
+  data the entry declared it receives, such as the link's address or the selected
+  text, which the install card lists per entry. Private tabs' menus never show plugin
+  entries.
 - Linux packages can be built from a release: a `.deb` (Debian 13, Ubuntu 24.04 and
   later), an `.rpm` (Fedora), an AUR `-bin` package and a tarball, all installing the
   browser with the project's patched libcef into `/opt/northlight-browser`, owned by

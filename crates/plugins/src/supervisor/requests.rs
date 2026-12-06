@@ -488,13 +488,15 @@ impl Supervisor {
         out
     }
 
-    /// The user used one of the plugin's commands (a notice button so far): a `command`
-    /// delivery with a fresh gesture token (`token`, random, from the caller), loading
-    /// the plugin when it is not.
+    /// The user used one of the plugin's commands (a notice button or a menu entry): a
+    /// `command` delivery with the gesture-scoped `context` the browser built from the
+    /// entry's `receives`, and a fresh gesture token (`token`, random, from the caller),
+    /// loading the plugin when it is not.
     pub fn command(
         &mut self,
         plugin: &str,
         command: Key,
+        context: CommandContext,
         token: ipc::names::Token,
         now: Instant,
     ) -> Vec<Action> {
@@ -513,7 +515,7 @@ impl Supervisor {
         p.requests.gestures.mint(token.clone(), now);
         let delivery = Delivery::Command {
             command,
-            context: Default::default(),
+            context,
             gesture: token,
         };
         self.deliver(plugin, delivery, WakeReason::Command, now, &mut out);
