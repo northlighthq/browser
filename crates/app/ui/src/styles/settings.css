@@ -741,3 +741,23 @@ label.setting:hover {
   color: var(--text-2);
   font-weight: 450;
 }
+
+/* Diagnostics: the report's preview, selectable, as it will be copied. */
+.diagnostics {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.diagnostics-report {
+  margin: 0;
+  padding: 9px 11px;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text-2);
+  font: 11.5px/1.45 ui-monospace, monospace;
+  white-space: pre-wrap;
+  user-select: text;
+}

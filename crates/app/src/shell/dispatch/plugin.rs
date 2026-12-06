@@ -7,8 +7,11 @@
 //! Private tabs and private groups do not exist for plugins, nor protected containers'
 //! tabs and downloads: reads leave them out and requests naming one get 404, the same
 //! answer as for an id that never existed. A plugin holding `tabs.private` knows of
-//! private tabs and groups as of other tabs, within its other grants (ADR 0062); no
-//! grant reveals a protected container's (ADR 0065).
+//! private tabs and groups as of other tabs, within its other grants (ADR 0062); one
+//! holding `containers.protected` knows of the tabs and downloads of the protected
+//! containers the user allowed it, and of no other (ADR 0065). What exists for the
+//! plugin (its `Reach`) is read on this thread when its request is carried out, so a
+//! revocation or a container turned off applies from the next request.
 
 use super::*;
 use ipc::events::Location;
@@ -45,23 +48,23 @@ fn done(result: Result<(), String>) -> CallResult {
     }
 }
 
-/// Whether a plugin holding `grants` may know of a tab of `scope`
-/// (`Containers::plugin_scope`): private tabs exist only for plugins holding
-/// `tabs.private`, protected containers' for none.
-fn plugins_see(scope: Scope, grants: &Grants) -> bool {
-    Reach::of(&grants.capabilities).sees(scope)
+/// Whether `group` exists for a plugin of reach `reach`: private groups only for
+/// plugins holding `tabs.private`.
+fn plugins_see_group(group: &Group, reach: &Reach) -> bool {
+    group.private.is_none() || reach.private
 }
 
-/// Whether a plugin holding `grants` may know of `group`: private groups exist only
-/// for plugins holding `tabs.private`.
-fn plugins_see_group(group: &Group, grants: &Grants) -> bool {
-    group.private.is_none() || grants.capabilities.contains(&Capability::TabsPrivate)
-}
-
-/// What a plugin holding `grants` learns of the location of a tab of `scope`: `None`
-/// for a tab that does not exist for it, the fields of its grade otherwise.
-fn location_for(scope: Scope, url: &str, title: &str, grants: &Grants) -> Option<Location> {
-    if !plugins_see(scope, grants) {
+/// What a plugin holding `grants`, of reach `reach`, learns of the location of a tab
+/// of `scope`: `None` for a tab that does not exist for it, the fields of its grade
+/// otherwise.
+fn location_for(
+    scope: Scope,
+    url: &str,
+    title: &str,
+    grants: &Grants,
+    reach: &Reach,
+) -> Option<Location> {
+    if !reach.sees(scope) {
         return None;
     }
     let mut location = Location::of(url, title);
@@ -69,20 +72,20 @@ fn location_for(scope: Scope, url: &str, title: &str, grants: &Grants) -> Option
     Some(location)
 }
 
-/// A tab a plugin holding `grants` may know of: it exists, and it is neither a
-/// protected container's nor private, unless the plugin holds `tabs.private`.
-fn visible_tab(id: TabId, grants: &Grants) -> bool {
+/// A tab a plugin of reach `reach` may know of: it exists, and its scope
+/// (`Containers::plugin_scope`) exists for the plugin.
+fn visible_tab(id: TabId, reach: &Reach) -> bool {
     with_shell(|s| {
         s.entries
             .get(&id)
-            .is_some_and(|e| plugins_see(s.containers.plugin_scope(e.session), grants))
+            .is_some_and(|e| reach.sees(s.containers.plugin_scope(e.session)))
     })
 }
 
-fn visible_group(s: &Shell, id: GroupId, grants: &Grants) -> bool {
+fn visible_group(s: &Shell, id: GroupId, reach: &Reach) -> bool {
     s.spaces
         .group(id)
-        .is_some_and(|g| plugins_see_group(g, grants))
+        .is_some_and(|g| plugins_see_group(g, reach))
 }
 
 /// The tabs and groups `request` names, each of which the plugin must know of before
@@ -151,11 +154,13 @@ pub(in crate::shell) fn carry(
     grants: &Grants,
     request: PluginRequest,
 ) -> CallResult {
+    // A plugin no longer loaded sees only open tabs (the caller answers it 404 anyway).
+    let reach = &super::super::plugin_hosts::reach_of(plugin).unwrap_or_default();
     let (tabs, groups) = named(&request);
-    if !tabs.iter().all(|&tab| visible_tab(tab, grants))
+    if !tabs.iter().all(|&tab| visible_tab(tab, reach))
         || !groups
             .iter()
-            .all(|&g| with_shell(|s| visible_group(s, g, grants)))
+            .all(|&g| with_shell(|s| visible_group(s, g, reach)))
     {
         return refused(ErrorCode::NotFound, "no such tab or group");
     }
@@ -173,7 +178,7 @@ pub(in crate::shell) fn carry(
         }
         PluginRequest::ThemeApply { theme } => apply_theme(plugin, theme.as_str()),
         PluginRequest::PagePost { tab, frame, data } => {
-            if !visible_tab(tab, grants) {
+            if !visible_tab(tab, reach) {
                 return no_tab();
             }
             match super::super::page_scripts::post(
@@ -187,8 +192,7 @@ pub(in crate::shell) fn carry(
             }
         }
         PluginRequest::DownloadsList {} => {
-            let reach = Reach::of(&grants.capabilities);
-            let downloads = with_shell(|s| plugin_downloads(&s.downloads, &reach));
+            let downloads = with_shell(|s| plugin_downloads(&s.downloads, reach));
             match List::new(downloads) {
                 Ok(downloads) => CallResult::Ok(Response::Downloads { downloads }),
                 Err(e) => failed(format!("too many downloads for one answer: {e}")),
@@ -203,8 +207,8 @@ pub(in crate::shell) fn carry(
             super::super::plugin_hosts::show_category(w, plugin);
             CallResult::Ok(Response::Done {})
         }
-        PluginRequest::TabsList { workspace, after } => tabs_list(grants, workspace, after),
-        PluginRequest::TabGet { tab } => match tab_info(grants, tab) {
+        PluginRequest::TabsList { workspace, after } => tabs_list(grants, reach, workspace, after),
+        PluginRequest::TabGet { tab } => match tab_info(grants, reach, tab) {
             Some(tab) => CallResult::Ok(Response::Tab { tab }),
             None => no_tab(),
         },
@@ -213,11 +217,11 @@ pub(in crate::shell) fn carry(
             workspace,
             background,
         } => tab_open(w, url.as_str(), workspace, background),
-        PluginRequest::TabClose { tab } if visible_tab(tab, grants) => {
+        PluginRequest::TabClose { tab } if visible_tab(tab, reach) => {
             close_tab(w, Some(tab));
             CallResult::Ok(Response::Done {})
         }
-        PluginRequest::TabActivate { tab } if visible_tab(tab, grants) => {
+        PluginRequest::TabActivate { tab } if visible_tab(tab, reach) => {
             let workspace = with_shell(|s| s.entries.get(&tab).map(|e| e.workspace));
             if workspace != Some(with_shell(|s| s.win(w).active_workspace)) {
                 return refused(
@@ -233,18 +237,18 @@ pub(in crate::shell) fn carry(
             before,
             workspace,
             group,
-        } if visible_tab(tab, grants) => {
-            if before.is_some_and(|b| !visible_tab(b, grants))
-                || group.is_some_and(|g| !with_shell(|s| visible_group(s, g, grants)))
+        } if visible_tab(tab, reach) => {
+            if before.is_some_and(|b| !visible_tab(b, reach))
+                || group.is_some_and(|g| !with_shell(|s| visible_group(s, g, reach)))
             {
                 return refused(ErrorCode::NotFound, "no such tab or group");
             }
             done(place_tab(w, tab, before, Some(workspace), group))
         }
-        PluginRequest::TabPin { tab, pinned } if visible_tab(tab, grants) => {
+        PluginRequest::TabPin { tab, pinned } if visible_tab(tab, reach) => {
             done(set_pinned(w, tab, pinned))
         }
-        PluginRequest::TabMute { tab, muted } if visible_tab(tab, grants) => {
+        PluginRequest::TabMute { tab, muted } if visible_tab(tab, reach) => {
             done(set_muted(tab, muted))
         }
         PluginRequest::TabClose { .. }
@@ -253,7 +257,7 @@ pub(in crate::shell) fn carry(
         | PluginRequest::TabPin { .. }
         | PluginRequest::TabMute { .. } => no_tab(),
         PluginRequest::WorkspacesList {} => workspaces_list(w),
-        PluginRequest::GroupsList {} => groups_list(grants),
+        PluginRequest::GroupsList {} => groups_list(grants, reach),
         PluginRequest::WorkspaceCreate { name } => workspace_create(name.as_str()),
         PluginRequest::WorkspaceRename { workspace, name } => {
             done(rename_workspace(workspace, name.as_str().to_string()))
@@ -266,7 +270,7 @@ pub(in crate::shell) fn carry(
             (Some(icon), Some(color)) => done(style_workspace(workspace, icon, color)),
             _ => refused(ErrorCode::Invalid, "not an icon or colour of the browser"),
         },
-        PluginRequest::GroupCreate { tab } if visible_tab(tab, grants) => match group_tab(w, tab) {
+        PluginRequest::GroupCreate { tab } if visible_tab(tab, reach) => match group_tab(w, tab) {
             Ok(()) => match with_shell(|s| s.entries.get(&tab).and_then(|e| e.group)) {
                 Some(group) => CallResult::Ok(Response::Created { id: group }),
                 None => failed(format!("tab {tab} has no group after grouping it")),
@@ -275,12 +279,12 @@ pub(in crate::shell) fn carry(
         },
         PluginRequest::GroupCreate { .. } => no_tab(),
         PluginRequest::GroupRename { group, name }
-            if with_shell(|s| visible_group(s, group, grants)) =>
+            if with_shell(|s| visible_group(s, group, reach)) =>
         {
             done(rename_group(group, name.as_str().to_string()))
         }
         PluginRequest::GroupRecolour { group, color }
-            if with_shell(|s| visible_group(s, group, grants)) =>
+            if with_shell(|s| visible_group(s, group, reach)) =>
         {
             match wire_value(color.as_str()) {
                 Some(color) => done(set_group_color(group, color)),
@@ -328,10 +332,10 @@ fn wire_value<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_value(serde_json::Value::String(name.to_string())).ok()
 }
 
-fn info_of(s: &Shell, grants: &Grants, id: TabId) -> Option<TabInfo> {
+fn info_of(s: &Shell, grants: &Grants, reach: &Reach, id: TabId) -> Option<TabInfo> {
     let entry = s.entries.get(&id)?;
     let scope = s.containers.plugin_scope(entry.session);
-    let location = location_for(scope, &entry.url, &entry.title, grants)?;
+    let location = location_for(scope, &entry.url, &entry.title, grants, reach)?;
     Some(TabInfo {
         tab: id,
         workspace: entry.workspace,
@@ -348,11 +352,16 @@ fn info_of(s: &Shell, grants: &Grants, id: TabId) -> Option<TabInfo> {
     })
 }
 
-fn tab_info(grants: &Grants, id: TabId) -> Option<TabInfo> {
-    with_shell(|s| info_of(s, grants, id))
+fn tab_info(grants: &Grants, reach: &Reach, id: TabId) -> Option<TabInfo> {
+    with_shell(|s| info_of(s, grants, reach, id))
 }
 
-fn tabs_list(grants: &Grants, workspace: Option<WorkspaceId>, after: Option<TabId>) -> CallResult {
+fn tabs_list(
+    grants: &Grants,
+    reach: &Reach,
+    workspace: Option<WorkspaceId>,
+    after: Option<TabId>,
+) -> CallResult {
     let (tabs, more) = with_shell(|s| {
         // Every window's tabs, window by window.
         let all = s.all_tabs();
@@ -365,14 +374,14 @@ fn tabs_list(grants: &Grants, workspace: Option<WorkspaceId>, after: Option<TabI
         };
         let mut listed = all[start..]
             .iter()
-            .filter_map(|id| info_of(s, grants, *id))
+            .filter_map(|id| info_of(s, grants, reach, *id))
             .filter(|t| workspace.is_none_or(|w| t.workspace == w));
         let tabs: Vec<TabInfo> = listed.by_ref().take(TABS_PER_ANSWER).collect();
         let more = listed.next().is_some();
         Ok((tabs, more))
     })
     .unwrap_or_default();
-    if after.is_some_and(|a| !visible_tab(a, grants)) {
+    if after.is_some_and(|a| !visible_tab(a, reach)) {
         return no_tab();
     }
     match List::new(tabs) {
@@ -441,14 +450,14 @@ fn workspaces_list(w: WindowId) -> CallResult {
 /// The groups plugins may know of. A group named after the site of one of its tabs (a
 /// group a link formed, see `spaces::site_group_name`) is listed as "Group" to a plugin
 /// that may not see tabs' origins: its name would tell the plugin a tab's site.
-fn groups_list(grants: &Grants) -> CallResult {
+fn groups_list(grants: &Grants, reach: &Reach) -> CallResult {
     let sees_origins = grants.capabilities.contains(&Capability::TabsOrigins)
         || grants.capabilities.contains(&Capability::TabsUrls);
     let groups: Vec<GroupInfo> = with_shell(|s| {
         s.spaces
             .groups()
             .iter()
-            .filter(|g| plugins_see_group(g, grants))
+            .filter(|g| plugins_see_group(g, reach))
             .map(|g| {
                 let urls = s
                     .entries
@@ -528,13 +537,22 @@ mod tests {
         ])
     }
 
+    /// The reach of a plugin holding `grants`, allowed protected container 2.
+    fn reach(grants: &Grants) -> Reach {
+        Reach::of(&grants.capabilities, &[2].into())
+    }
+
+    /// The location a plugin holding `grants`, allowed protected container 2, learns
+    /// of a tab of `scope`.
+    fn seen(scope: Scope, grants: &Grants) -> Option<Location> {
+        location_for(scope, URL, TITLE, grants, &reach(grants))
+    }
+
     #[test]
     fn private_tabs_do_not_exist_for_plugins_whatever_they_were_granted() {
         let private = Scope::Private;
-        assert!(!plugins_see(private, &everything()));
-        assert_eq!(location_for(private, URL, TITLE, &everything()), None);
-        assert!(plugins_see(Scope::Open, &everything()));
-        assert!(location_for(Scope::Open, URL, TITLE, &everything()).is_some());
+        assert_eq!(seen(private, &everything()), None);
+        assert!(seen(Scope::Open, &everything()).is_some());
     }
 
     #[test]
@@ -542,9 +560,34 @@ mod tests {
         let mut holder = everything();
         holder.capabilities.insert(Capability::TabsPrivate);
         for grants in [everything(), holder] {
-            assert!(!plugins_see(Scope::Protected(2), &grants));
-            assert_eq!(location_for(Scope::Protected(2), URL, TITLE, &grants), None);
+            assert_eq!(seen(Scope::Protected(2), &grants), None);
         }
+    }
+
+    #[test]
+    fn an_allowed_protected_containers_tabs_exist_within_the_plugins_grade() {
+        let mut holder = everything();
+        holder.capabilities.insert(Capability::ContainersProtected);
+        let location = seen(Scope::Protected(2), &holder).unwrap();
+        assert_eq!(location.url.as_deref(), Some(URL));
+        // Another protected container, or one no container has: nothing.
+        for other in [3, 99] {
+            assert_eq!(seen(Scope::Protected(other), &holder), None);
+        }
+        // Within its grade: no origin without tabs.origins.
+        let mut reader = grants(&[Capability::TabsRead]);
+        reader.capabilities.insert(Capability::ContainersProtected);
+        assert_eq!(
+            seen(Scope::Protected(2), &reader),
+            Some(Location::default())
+        );
+        // Allowed, the grant revoked: nothing.
+        let allowed: std::collections::BTreeSet<_> = [2].into();
+        let revoked = Reach::of(&everything().capabilities, &allowed);
+        assert_eq!(
+            location_for(Scope::Protected(2), URL, TITLE, &everything(), &revoked),
+            None
+        );
     }
 
     #[test]
@@ -555,13 +598,11 @@ mod tests {
             g.capabilities.insert(Capability::TabsPrivate);
             g
         };
-        assert!(plugins_see(private, &with(&[])));
-        let location = location_for(private, URL, TITLE, &with(&[Capability::TabsRead]));
+        assert!(reach(&with(&[])).sees(private));
+        let location = seen(private, &with(&[Capability::TabsRead]));
         assert_eq!(location, Some(Location::default()));
-        let location = location_for(
+        let location = seen(
             private,
-            URL,
-            TITLE,
             &with(&[Capability::TabsRead, Capability::TabsOrigins]),
         )
         .unwrap();
@@ -597,7 +638,7 @@ mod tests {
     #[test]
     fn a_tabs_location_has_the_fields_of_the_plugins_grade() {
         let seen = |list: &[Capability]| {
-            let location = location_for(Scope::Open, URL, TITLE, &grants(list)).unwrap();
+            let location = seen(Scope::Open, &grants(list)).unwrap();
             let text = |t: Option<&str>| t.map(str::to_string);
             (
                 text(location.origin.as_ref().map(|t| t.as_str())),
@@ -630,10 +671,10 @@ mod tests {
             collapsed: false,
             private,
         };
-        assert!(plugins_see_group(&group(None), &everything()));
-        assert!(!plugins_see_group(&group(Some(4)), &everything()));
+        assert!(plugins_see_group(&group(None), &reach(&everything())));
+        assert!(!plugins_see_group(&group(Some(4)), &reach(&everything())));
         let mut holder = everything();
         holder.capabilities.insert(Capability::TabsPrivate);
-        assert!(plugins_see_group(&group(Some(4)), &holder));
+        assert!(plugins_see_group(&group(Some(4)), &reach(&holder)));
     }
 }

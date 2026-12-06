@@ -201,11 +201,14 @@ of the profile, and inherits no descriptor but its standard streams.
 
 Source: `docs/adr/0065-protected-containers-and-plugins.md`. A plugin the user installed
 can keep whatever it learns, in its storage or at the hosts it was granted, and it
-outlives a container's lock. Protected containers therefore do not exist for plugins.
+outlives a container's lock. Protected containers therefore do not exist for plugins,
+except the ones the user allowed, one by one, for a plugin granted `containers.protected`.
 
 | Adversary | Gets | Does not get |
 |---|---|---|
-| A hostile or compromised plugin, whatever it was granted (`tabs.private`, `downloads.read` and every tab grade included) | What it gets elsewhere: ordinary tabs within its grants, and private tabs only with `tabs.private`. | Anything about a protected container's tabs or files at any protection level: no event names them, not even by id, so their number and timing are not visible either; requests naming them get 404 and lists leave them out, the download list included; its menu entries, shortcuts, address-bar keyword, filter lists, request rules, style sheets and content scripts do not act there (`docs/security/claims.md`, "Plugin host" and "Plugins and downloads"). A tab, group or download the browser did not record, or a container it does not know, counts as hidden. |
+| A hostile or compromised plugin, whatever it was granted (`tabs.private`, `downloads.read` and every tab grade included) but `containers.protected` | What it gets elsewhere: ordinary tabs within its grants, and private tabs only with `tabs.private`. | Anything about a protected container's tabs or files at any protection level: no event names them, not even by id, so their number and timing are not visible either; requests naming them get 404 and lists leave them out, the download list included; its menu entries, shortcuts, address-bar keyword, filter lists, request rules, style sheets and content scripts do not act there (`docs/security/claims.md`, "Plugin host" and "Plugins and downloads"). A tab, group or download the browser did not record, or a container it does not know, counts as hidden. |
+| A hostile or compromised plugin granted `containers.protected` (always with hold-to-confirm) | In each protected container the user allowed for it, what it gets in ordinary tabs within its other grants, which it can keep after the container locks (the sheet says so). | The protected containers the user did not allow for it, as above; the address-bar keyword and `tab_open` in allowed ones. Once the user turns a container off, revokes the grant or deletes the container: events already queued about it, requests from the next one, lists and rules from the next request, scripts and styles from the next document; revoking forgets every allowed container (`docs/security/claims.md`, "Plugin host"). Code already running in a document keeps running until the document goes. |
+| Resident as the user, able to write the profile | Can add a container to an installed plugin's record, which takes effect until the Passwords keyring is unlocked and the plugin-set seal is checked, and for good when there is no Passwords keyring, as an added grant does. | Nothing more once the seal is checked: a changed record disables the plugin. |
 
 ## Not covered
 

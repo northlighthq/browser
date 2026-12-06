@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "plugins": [
+    {
+      "id": "org.example.e2e.upgrade",
+      "version": "0.1.0",
+      "key": "1f1e3ad9bee96ae7f0e4c8ab6a58a1b370b7c33aad4bb4f1077793d833e889c4",
+      "package_sha256": "26af58008519ba6efd8e48611569c665e16ed2695725097ab6e5430d92aac49c",
+      "source": {
+        "file": true
+      },
+      "installed": 1796083200000,
+      "updated": 1796083200000,
+      "enabled": true,
+      "auto_update": false,
+      "grants": [
+        "tabs.read"
+      ],
+      "event_switches": {
+        "tab.closed": false
+      },
+      "previous": null
+    }
+  ]
+}

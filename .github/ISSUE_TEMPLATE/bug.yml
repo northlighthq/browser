@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in the browser does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. Before you write, check `docs/known-issues.md`: the
+        problem may already be recorded there.
+
+        Do not report security issues here; see `SECURITY.md`.
+
+        Leave out anything private: addresses of pages you were signed in to, user
+        names, passwords, file paths that contain your name.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Settings › Advanced › Diagnostics, "Show report", then "Copy". Read it before
+        you paste it: it names this build and what the browser found on your system, and
+        lists plugin ids only if you ticked "Include plugin ids".
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, one step per line, from a state someone else can reach.
+      placeholder: |
+        1. Open a new tab
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include the exact text of any error or notice the browser showed.
+    validations:
+      required: true
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Profile
+      description: Did it happen on a new, empty profile (`--user-data-dir`) too?
+      options:
+        - Not tried
+        - Yes, also on a new profile
+        - No, only on my usual profile
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot or recording
+      description: Optional. Drop an image here; crop out anything private.

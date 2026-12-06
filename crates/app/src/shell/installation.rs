@@ -112,6 +112,11 @@ pub(super) struct UiRestart {
 }
 
 impl Installation {
+    /// How this copy was installed, as detected at start; `None` before [`start`].
+    pub(super) fn kind(&self) -> Option<InstallKind> {
+        self.kind
+    }
+
     pub(super) fn offer_ui(&self) -> Option<UiInstallOffer> {
         let step = self.offer.as_ref()?;
         let (step, error) = match step {

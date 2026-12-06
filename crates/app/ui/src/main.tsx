@@ -23,6 +23,7 @@ import { UploadLayer } from "./overlays/upload/layer";
 import { onUploadMenu } from "./overlays/upload/state";
 import { onRevealed } from "./overlays/passwords/reveal";
 import { onBackupCode } from "./settings/backups";
+import { onDiagnostics } from "./settings/diagnostics";
 import "./overlays/passwords/settings";
 import { onPasswordCard } from "./overlays/passwords/state";
 import "./settings/builtin";
@@ -119,6 +120,8 @@ subscribe((message) => {
     onRevealed(message);
   } else if (message.type === "backup_code") {
     onBackupCode(message);
+  } else if (message.type === "diagnostics") {
+    onDiagnostics(message);
   } else if (message.type === "plugins") {
     onPlugins(message);
   } else if (message.type === "import") {

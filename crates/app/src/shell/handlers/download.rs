@@ -1044,12 +1044,40 @@ mod tests {
             entry(3, DownloadState::Done, true),
             unplaced,
         ];
-        // Whatever the plugin holds, `tabs.private` included.
+        // Whatever the plugin holds, `tabs.private` included, and with another
+        // protected container allowed.
         for private in [false, true] {
-            let listed = plugin_downloads(&downloads, &Reach { private });
+            let containers = [6].into();
+            let listed = plugin_downloads(
+                &downloads,
+                &Reach {
+                    private,
+                    containers,
+                },
+            );
             let ids: Vec<u32> = listed.iter().map(|d| d.download).collect();
             assert_eq!(ids, [1], "tabs.private: {private}");
         }
+    }
+
+    #[test]
+    fn an_allowed_protected_containers_downloads_are_listed_and_private_ones_still_not() {
+        let mut protected = entry(2, DownloadState::Done, false);
+        protected.scope = Some(Scope::Protected(5));
+        let downloads = [
+            entry(1, DownloadState::Done, false),
+            protected,
+            entry(3, DownloadState::Done, true),
+        ];
+        let reach = Reach {
+            private: true,
+            containers: [5].into(),
+        };
+        let ids: Vec<u32> = plugin_downloads(&downloads, &reach)
+            .iter()
+            .map(|d| d.download)
+            .collect();
+        assert_eq!(ids, [1, 2]);
     }
 
     #[test]

@@ -52,6 +52,10 @@ pub(super) fn delete_container(id: ContainerId) -> Result<(), String> {
         Ok((tabs, context)) => {
             drop(context);
             passwords::forget_sealed(id);
+            // Before its tabs close: deleting a container turns it off for every plugin,
+            // so nothing about it is queued, as for a switch turned off.
+            #[cfg(target_os = "linux")]
+            plugin_hosts::container_deleted(id);
             for tab in tabs {
                 close_tab_id(tab);
             }

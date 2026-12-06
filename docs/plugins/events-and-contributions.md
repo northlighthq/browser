@@ -33,7 +33,7 @@ are listed.
 | workspace | `created`, `switched`, `renamed`, `moved`, `deleted`, `styled` | `workspaces.read` | - |
 | group | `created`, `renamed`, `recoloured`, `collapsed`, `dissolved`, `closed` | `workspaces.read` | - |
 | split | `opened`, `closed`, `resized` | `tabs.read` | - |
-| download | `started`, `progressed` (coalesced), `completed`, `canceled`, `failed`; never for downloads, saved pages or prints from private tabs or protected containers' tabs | `downloads.read` | - |
+| download | `started`, `progressed` (coalesced), `completed`, `canceled`, `failed`; never for downloads, saved pages or prints from private tabs, nor from protected containers' tabs the plugin was not allowed | `downloads.read` | - |
 | window | `focused`, `blurred`, `theme_changed`, `compact_changed` | `browser.events` | - |
 | settings | `opened`, `closed`, `changed` (which preference, never its value) | `browser.events` | - |
 | gesture | `sidebar_empty_middle_click`, `sidebar_empty_double_click`, `tab_middle_click`, ... | `browser.events` | target tab address (`tabs.urls`) |
@@ -157,8 +157,10 @@ needs events so far.
   kind). A plugin holding `tabs.private` gets these events whole, redacted by its other
   grants as any event, and nothing more once the grant is revoked. Protected
   containers' tabs, and every download, saved page or print from them, do not exist
-  for any plugin, whatever it holds ([ADR 0065](../adr/0065-protected-containers-and-plugins.md));
-  private tabs' downloads reach none either. A move
+  for a plugin, whatever it holds, unless it holds `containers.protected` and the
+  user allowed it that container ([ADR 0065](../adr/0065-protected-containers-and-plugins.md));
+  turning the container off or revoking the grant drops what was queued about it.
+  Private tabs' downloads reach none. A move
   just before a hidden tab names the first tab after it the plugin sees (or the
   end of the list); a split with a hidden half reports nothing; a hidden opener is
   left out. A plugin's view of the active tab therefore stays on the last tab it knew
@@ -267,8 +269,9 @@ The contexts are `menus::Context`; their names are the contribution points:
   offered fields it lists in `receives`.
 - Private tabs: their page menus and tab menus show only the entries of plugins
   holding `tabs.private`, and choosing another plugin's entry for a private tab is
-  refused again where the command is sent. Protected containers' tabs show no plugin
-  entry, whatever the plugin holds (ADR 0065).
+  refused again where the command is sent. Protected containers' tabs show only the
+  entries of plugins holding `containers.protected` that the user allowed that
+  container (ADR 0065).
 - The install card lists every entry with what it receives ("Save for later (gets the
   link's address when you choose it)"); that line is the consent for the fields. No
   capability is needed: the data is gesture-scoped (permissions, section 5).
@@ -316,8 +319,8 @@ bindings. Rules:
   suggests another chord later binds nothing until asked again; stopping a plugin
   withdraws its suggestions. A pressed hotkey runs the plugin's command as a `command`
   delivery with an empty context, and never while a private tab is shown unless the
-  plugin holds `tabs.private`, nor while a protected container's tab is shown (the key
-  then goes to the page). A suggestion never replaces a built-in default or a user binding;
+  plugin holds `tabs.private`, nor while a protected container's tab is shown unless
+  the user allowed the plugin that container (the key then goes to the page). A suggestion never replaces a built-in default or a user binding;
   one whose chord is reserved or taken shows why and cannot be turned on. Not
   implemented: asking on the consent sheet, and assigning the command another chord.
 - Matching happens before the page sees the key, so a plugin binding could take a key

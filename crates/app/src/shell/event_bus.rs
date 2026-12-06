@@ -48,6 +48,12 @@ impl Scopes for Known {
     }
 }
 
+/// Whether `event`, as a plugin received it, names a tab, group or download of a
+/// protected container (`events::names_protected`), for the audit counts.
+pub(super) fn names_protected(event: &Event) -> bool {
+    KNOWN.with(|k| plugins::events::names_protected(event, &*k.borrow()))
+}
+
 /// Records where tab `id` lives; `Shell::insert_tab` calls it for every tab.
 pub(super) fn note_tab(id: TabId, scope: Scope) {
     KNOWN.with(|k| k.borrow_mut().tabs.insert(id, scope));
@@ -171,6 +177,7 @@ pub(super) fn log_subscription() -> Subscription {
         .into(),
         events: EventKind::ALL.iter().copied().collect(),
         switches: Default::default(),
+        containers: Default::default(),
     }
 }
 

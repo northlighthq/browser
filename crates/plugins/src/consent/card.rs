@@ -210,6 +210,21 @@ fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -
              closed."
                 .to_string(),
         ),
+        Some(Capability::ContainersProtected) => (
+            format!("Let {plugin} ask to see your protected containers?"),
+            format!(
+                "{plugin} sees no protected container until you turn it on for one, in the \
+                 container's settings or in {plugin}'s. In a container you turn on, it \
+                 treats the tabs as it treats your other tabs, with the other permissions \
+                 you give it: it learns when they open, load and close, its scripts, styles \
+                 and rules work in their pages, and it sees their downloads if it may see \
+                 downloads."
+            ),
+            "What it learns in a protected container can outlast the container's lock: it \
+             can keep it in its own storage or send it to the hosts it may reach, after the \
+             container is locked."
+                .to_string(),
+        ),
         Some(Capability::CredentialsFill) => (
             format!("Let {plugin} sign you in with your saved passwords?"),
             "Ask the browser to sign you in with your saved passwords. It never sees the \
@@ -292,6 +307,10 @@ pub fn text(capability: Capability) -> &'static str {
             "See and change your private tabs as it does your other tabs, with its other \
              permissions"
         }
+        Capability::ContainersProtected => {
+            "See and change the tabs of the protected containers you turn on for it, as it \
+             does your other tabs, with its other permissions"
+        }
         Capability::Automation => "Control your browser as an agent on the sites it lists",
         Capability::CredentialsFill => "Sign you in with your saved passwords, without seeing them",
     }
@@ -312,6 +331,7 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
         }
         Capability::ClipboardRead => Some("your clipboard"),
         Capability::TabsPrivate => Some("your private tabs"),
+        Capability::ContainersProtected => Some("the protected containers you turn on for it"),
         Capability::Automation => Some("the pages it acts on"),
         Capability::BrowserEvents
         | Capability::Notify
@@ -451,7 +471,9 @@ fn join(items: &[&str]) -> String {
 /// scripts reach every site (ADR 0035, "Sites").
 pub fn asks_with_hold(capability: Capability, manifest: &Manifest) -> bool {
     match capability {
-        Capability::PageScriptsMain | Capability::TabsPrivate => true,
+        Capability::PageScriptsMain | Capability::TabsPrivate | Capability::ContainersProtected => {
+            true
+        }
         Capability::PageScripts => patterns_text(
             manifest
                 .contributes

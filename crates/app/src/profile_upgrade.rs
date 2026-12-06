@@ -1,0 +1,561 @@
+//! A profile written by an older build opens in this one without loss, refusal or a
+//! reset (`tests/fixtures/README.md`).
+//!
+//! Testers move between builds, and every state file of the profile has a strict
+//! parser: `settings.json` refuses unknown fields, install records and the plugin-set
+//! seal are checked against each other, and keyrings, saved logins, protected
+//! containers' states, the session of open tabs and sync's files are sealed formats
+//! with versions. The fixture was written by the pinned commit's own writers
+//! (`tools/upgrade-fixture/generator.rs`); these tests run this build's start-up steps
+//! and readers on a copy of it and check that every value the generator wrote comes
+//! back. The values are repeated here by hand from the generator.
+//!
+//! The reverse, a newer profile in an older build, is refused by design (unknown
+//! fields); `a_settings_file_from_a_newer_build_is_set_aside_and_restored` records what
+//! happens then.
+
+use crate::backup::snapshots;
+use crate::installed::{self, Store};
+use crate::passwords::keys::{
+    Event, Hardware, Job, Keys, LoginJob, Method, Paths, PluginFile, Secret, StoreRef, SyncJob,
+};
+use crate::passwords::logins::origin::Origin;
+use crate::passwords::logins::store::Scope;
+use crate::settings::{self, Settings};
+use crate::syncing::records;
+use crate::workspace::saved_session::files::{self, RestoreMode};
+use crate::workspace::session::{Container, Containers, migrate_legacy, remove_leftovers};
+use crate::workspace::spaces::{Color, Spaces};
+use plugins::install::seal::Seal;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use vault::{
+    DirStore, Enrollment, Kek, KeyringId, MethodError, MethodKind, OsRandom, Prompter, Random,
+    SlotContext, UnlockMethod, Vault,
+};
+
+/// The fixture: a profile and the folder its sync group writes to.
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/profile-8ca9e486"
+);
+
+const PASSWORDS_PASSWORD: &str = "upgrade fixture passwords";
+const CONTAINER_PASSWORD: &str = "upgrade fixture container";
+const SYNC_PASSWORD: &str = "upgrade fixture sync";
+const LOGIN_ORIGIN: &str = "https://login.example.test";
+const LOGIN_USER: &str = "alpha-tester";
+const LOGIN_PASSWORD: &str = "fixture login password";
+const PLUGIN: &str = "org.example.e2e.upgrade";
+const PROTECTED_CONTAINER: u32 = 2;
+/// A time after the fixture was written, in seconds.
+const NOW: u64 = 1_796_100_000;
+
+/// A copy of the fixture, removed on drop: start-up steps may write to the profile.
+struct Copy(PathBuf);
+
+impl Copy {
+    fn new(name: &str) -> Copy {
+        let dir = std::env::temp_dir().join(format!(
+            "profile-upgrade-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        copy_private(Path::new(FIXTURE), &dir);
+        Copy(dir)
+    }
+
+    fn profile(&self) -> PathBuf {
+        self.0.join("profile")
+    }
+
+    fn storage(&self) -> PathBuf {
+        self.0.join("storage")
+    }
+}
+
+impl Drop for Copy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Copies `from` to `to`, private to the user as the browser writes its profile: git
+/// keeps no permissions, and the sealed files' readers refuse files others can read.
+fn copy_private(from: &Path, to: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(to).unwrap();
+    std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_private(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).unwrap();
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    }
+}
+
+/// No hardware: the fixture's keyrings have passwords and recovery codes only.
+struct NoHardware;
+
+struct Missing(MethodKind);
+
+impl UnlockMethod for Missing {
+    fn kind(&self) -> MethodKind {
+        self.0
+    }
+    fn enroll(&mut self, _: &SlotContext, _: &mut dyn Random) -> Result<Enrollment, MethodError> {
+        Err(MethodError::NoDevice("no hardware in this test".into()))
+    }
+    fn derive(&mut self, _: &SlotContext, _: &[u8]) -> Result<Kek, MethodError> {
+        Err(MethodError::NoDevice("no hardware in this test".into()))
+    }
+}
+
+impl Hardware for NoHardware {
+    fn security_key<'a>(&self, _: &'a mut dyn Prompter) -> Box<dyn UnlockMethod + 'a> {
+        Box::new(Missing(MethodKind::FIDO2))
+    }
+    fn tpm<'a>(&self, _: &'a mut dyn Prompter) -> Box<dyn UnlockMethod + 'a> {
+        Box::new(Missing(MethodKind::TPM))
+    }
+}
+
+/// The vault's logic on the copy, run directly, as the browser's vault thread runs it.
+struct Vaults {
+    keys: Keys,
+    answers: Receiver<(u32, Option<Secret>)>,
+    _answer: Sender<(u32, Option<Secret>)>,
+}
+
+impl Vaults {
+    fn open(root: &Path) -> Vaults {
+        let paths = Paths::of_profile(root);
+        let store = DirStore::open(&paths.vault).unwrap();
+        let (answer, answers) = mpsc::channel();
+        Vaults {
+            keys: Keys::new(Vault::new(store, OsRandom), paths, Box::new(NoHardware)),
+            answers,
+            _answer: answer,
+        }
+    }
+
+    /// Runs `job`; returns its events, or the failure its end reported.
+    fn run(&mut self, job: Job) -> Result<Vec<Event>, String> {
+        let events = std::cell::RefCell::new(Vec::new());
+        self.keys
+            .run(job, &|e| events.borrow_mut().push(e), &self.answers);
+        let events = events.into_inner();
+        for event in &events {
+            if let Event::Done { result: Err(e), .. } = event {
+                return Err(e.to_string());
+            }
+        }
+        Ok(events)
+    }
+
+    fn unlock(&mut self, keyring: KeyringId, password: &str) {
+        self.run(Job::Unlock {
+            op: 1,
+            keyring,
+            method: Method::Password,
+            secret: Some(Secret::new(password.into())),
+        })
+        .unwrap_or_else(|e| panic!("keyring {keyring} does not unlock: {e}"));
+    }
+
+    /// The Passwords keyring, every keyring and the sync keyring, as the settings see
+    /// them at start.
+    fn keyrings(&mut self) -> (Option<KeyringId>, Vec<KeyringId>, Option<KeyringId>) {
+        let events = std::cell::RefCell::new(Vec::new());
+        self.keys.describe(&|e| events.borrow_mut().push(e));
+        let mut found = (None, Vec::new(), None);
+        for event in events.into_inner() {
+            match event {
+                Event::Keyrings {
+                    passwords,
+                    keyrings,
+                } => {
+                    found.0 = passwords;
+                    found.1 = keyrings.iter().map(|k| k.id).collect();
+                }
+                Event::SyncKeyring(sync) => found.2 = sync,
+                Event::Warning(w) => panic!("warning: {w}"),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// Asks a sync job with a reply and returns the answer.
+    fn ask<T>(&mut self, job: impl FnOnce(Sender<T>) -> SyncJob) -> T {
+        let (reply, answer) = mpsc::channel();
+        self.run(Job::Sync(job(reply))).unwrap();
+        answer.try_recv().expect("the job answered")
+    }
+}
+
+/// The keyring of a protected container.
+fn keyring_of(container: &Container) -> KeyringId {
+    let text = String::from(container.keyring.clone().expect("a protected container"));
+    KeyringId::from_hex(&text).unwrap()
+}
+
+/// The settings as the browser reads them at start: snapshots restored first, then the
+/// file parsed and checked.
+fn start_settings(root: &Path) -> Settings {
+    let broken = snapshots::restore_broken(root, NOW);
+    assert!(
+        broken.is_empty(),
+        "{:?}",
+        broken.iter().map(|b| b.message()).collect::<Vec<_>>()
+    );
+    let (settings, warnings) = settings::load(&settings::path(root)).unwrap().sanitized();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    settings
+}
+
+#[test]
+fn settings_of_an_older_build_keep_containers_workspaces_and_bookmarks() {
+    let copy = Copy::new("settings");
+    let root = copy.profile();
+    let settings = start_settings(&root);
+    assert!(settings.onboarded);
+    assert_eq!(settings.auto_lock_minutes, 30);
+    assert_eq!(settings.restore_session, RestoreMode::EveryStart);
+    let bookmarks: Vec<_> = settings
+        .bookmarks
+        .iter()
+        .map(|b| (b.url.as_str(), b.title.as_str()))
+        .collect();
+    assert_eq!(
+        bookmarks,
+        [
+            ("https://docs.example.test/guide", "Guide"),
+            ("https://news.example.test/", "News")
+        ]
+    );
+    // The containers, validated as the window takes them; the protected one keeps its
+    // keyring, which the vault has.
+    let (containers, warnings) = Containers::restore(&settings.containers, &[]);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let listed: Vec<_> = containers
+        .list()
+        .iter()
+        .map(|c| {
+            (
+                c.id,
+                c.name.as_str(),
+                c.keyring.is_some(),
+                c.download_dir.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(listed, [(1, "Work", false, None), (2, "Bank", true, None)]);
+    let protected = containers.get(PROTECTED_CONTAINER).unwrap();
+    let keyring = keyring_of(protected);
+    let (_, keyrings, _) = Vaults::open(&root).keyrings();
+    assert!(keyrings.contains(&keyring));
+    // The workspaces, with the plain container as the second one's default.
+    let spaces = Spaces::restore(&settings.workspaces);
+    let workspaces: Vec<_> = spaces
+        .workspaces()
+        .iter()
+        .map(|w| (w.name.as_str(), w.color, w.container))
+        .collect();
+    assert_eq!(
+        workspaces,
+        [
+            ("Personal", Color::Blue, None),
+            ("Work", Color::Green, Some(1))
+        ]
+    );
+    // Nothing of the containers' data is moved or deleted at start.
+    let protected_ids = [PROTECTED_CONTAINER];
+    assert_eq!(
+        migrate_legacy(&root, &protected_ids, &settings.deleted_containers),
+        Vec::<String>::new()
+    );
+    let cleanup = remove_leftovers(&root, &[1, 2], &settings.deleted_containers);
+    assert!(cleanup.warnings.is_empty(), "{:?}", cleanup.warnings);
+    assert!(cleanup.pending.is_empty() && cleanup.reserved.is_empty());
+    // Saved again by this build, the settings read back the same.
+    settings::save(&settings::path(&root), &settings).unwrap();
+    let (again, warnings) = settings::load(&settings::path(&root)).unwrap().sanitized();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(again, settings);
+}
+
+#[test]
+fn keyrings_and_the_saved_login_of_an_older_build_unlock() {
+    let copy = Copy::new("logins");
+    let root = copy.profile();
+    let settings = start_settings(&root);
+    let mut vaults = Vaults::open(&root);
+    let (passwords, keyrings, sync) = vaults.keyrings();
+    let passwords = passwords.expect("the Passwords keyring is recorded");
+    assert_eq!(keyrings.len(), 3, "Passwords, the container's and sync's");
+    assert!(sync.is_some());
+    vaults.unlock(passwords, PASSWORDS_PASSWORD);
+    let store = StoreRef {
+        keyring: passwords,
+        scope: Scope::Main,
+    };
+    let origin = Origin::from_url(LOGIN_ORIGIN).unwrap();
+    let events = vaults
+        .run(Job::Logins {
+            op: 2,
+            store,
+            job: LoginJob::Usernames { origin },
+        })
+        .unwrap();
+    let logins = events
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Usernames { logins, .. } => Some(logins),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(logins.len(), 1);
+    assert_eq!(logins[0].1, LOGIN_USER);
+    let events = vaults
+        .run(Job::Logins {
+            op: 3,
+            store,
+            job: LoginJob::Password {
+                id: logins[0].0,
+                filled: None,
+                origin: Some(Origin::from_url(LOGIN_ORIGIN).unwrap()),
+            },
+        })
+        .unwrap();
+    let password = events
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Password { password, .. } => Some(password.as_str().to_string()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(password, LOGIN_PASSWORD);
+    // The protected container's state opens with its own keyring.
+    let (containers, _) = Containers::restore(&settings.containers, &[]);
+    let keyring = keyring_of(containers.get(PROTECTED_CONTAINER).unwrap());
+    vaults.unlock(keyring, CONTAINER_PASSWORD);
+    let events = vaults
+        .run(Job::OpenContainer {
+            op: 4,
+            keyring,
+            container: PROTECTED_CONTAINER,
+        })
+        .unwrap();
+    let state = events
+        .into_iter()
+        .find_map(|e| match e {
+            Event::ContainerState { state, .. } => state,
+            _ => None,
+        })
+        .expect("the container's sealed state");
+    assert_eq!(state.tabs.len(), 1);
+    assert_eq!(state.tabs[0].url, "https://bank.example.test/statements");
+    assert_eq!(state.cookies.len(), 1);
+    assert_eq!(state.cookies[0].domain, "bank.example.test");
+}
+
+#[test]
+fn the_session_of_an_older_build_is_offered_with_its_groups() {
+    let copy = Copy::new("session");
+    let root = copy.profile();
+    let settings = start_settings(&root);
+    let prepared = files::prepare(&root, settings.restore_session, false);
+    assert!(prepared.warnings.is_empty(), "{:?}", prepared.warnings);
+    assert_eq!((prepared.waiting, prepared.dropped), (1, 0));
+    let mut vaults = Vaults::open(&root);
+    let (passwords, _, _) = vaults.keyrings();
+    let passwords = passwords.unwrap();
+    vaults.unlock(passwords, PASSWORDS_PASSWORD);
+    let events = vaults
+        .run(Job::OpenSessions {
+            op: 2,
+            keyring: passwords,
+        })
+        .unwrap();
+    let (opened, failed) = events
+        .into_iter()
+        .find_map(|e| match e {
+            Event::Sessions { opened, failed, .. } => Some((opened, failed)),
+            _ => None,
+        })
+        .unwrap();
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(opened.len(), 1);
+    let session = &opened[0].1;
+    assert_eq!(session.workspaces, ["Personal", "Work"]);
+    let groups: Vec<_> = session
+        .groups
+        .iter()
+        .map(|g| (g.workspace, g.name.as_str(), g.color, g.collapsed))
+        .collect();
+    assert_eq!(groups, [(1, "Research", Color::Purple, false)]);
+    let tabs: Vec<_> = session
+        .tabs
+        .iter()
+        .map(|t| (t.workspace, t.container, t.url.as_str(), t.pinned, t.group))
+        .collect();
+    assert_eq!(
+        tabs,
+        [
+            (0, None, "https://news.example.test/", true, None),
+            (
+                1,
+                Some(1),
+                "https://docs.example.test/guide",
+                false,
+                Some(0)
+            )
+        ]
+    );
+    assert_eq!(session.active, Some(1));
+    assert_eq!(session.windows.len(), 1);
+    assert_eq!(session.windows[0].bounds, Some((10, 20, 1200, 800)));
+}
+
+#[test]
+fn a_plugin_installed_by_an_older_build_loads_and_its_seal_matches() {
+    let copy = Copy::new("plugin");
+    let root = copy.profile();
+    start_settings(&root);
+    let loaded = installed::load(&Store::of_profile(&root));
+    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    assert_eq!(loaded.entries.len(), 1);
+    let entry = &loaded.entries[0];
+    assert_eq!(entry.installed.record.id, PLUGIN);
+    assert_eq!(entry.state, installed::State::On);
+    assert!(
+        entry.installed.dropped.is_empty(),
+        "{:?}",
+        entry.installed.dropped
+    );
+    assert_eq!(
+        entry.installed.record.grants.iter().collect::<Vec<_>>(),
+        ["tabs.read"]
+    );
+    assert_eq!(
+        entry.installed.record.event_switches.get("tab.closed"),
+        Some(&false)
+    );
+    assert!(entry.spec.is_some(), "its logic is ready to run");
+    // The first unlock compares the seal with the records read at start: nothing may
+    // count as changed, or the plugin would be turned off.
+    let mut vaults = Vaults::open(&root);
+    let passwords = vaults.keyrings().0.unwrap();
+    vaults.unlock(passwords, PASSWORDS_PASSWORD);
+    let events = vaults
+        .run(Job::OpenPluginFile {
+            op: 2,
+            file: PluginFile::Set,
+        })
+        .unwrap();
+    let plain = events
+        .into_iter()
+        .find_map(|e| match e {
+            Event::PluginFile { plain, .. } => plain,
+            _ => None,
+        })
+        .expect("the plugin-set seal");
+    let records: Vec<_> = loaded.entries.iter().map(|e| &e.installed.record).collect();
+    let changed = Seal::decode(&plain.0)
+        .and_then(|seal| seal.changed(&loaded.file, &records))
+        .unwrap();
+    assert!(changed.is_empty(), "{changed:?}");
+}
+
+#[test]
+fn sync_of_an_older_build_opens_its_state_and_files() {
+    let copy = Copy::new("sync");
+    let root = copy.profile();
+    let settings = start_settings(&root);
+    let mut vaults = Vaults::open(&root);
+    let sync = vaults.keyrings().2.expect("sync is set up");
+    vaults.unlock(sync, SYNC_PASSWORD);
+    let session = vaults.ask(|reply| SyncJob::Session { reply }).unwrap();
+    assert_eq!(session.name, "fixture laptop");
+    assert_eq!(session.group, sync);
+    let plain = vaults
+        .ask(|reply| SyncJob::LoadState { reply })
+        .unwrap()
+        .expect("the merge state");
+    let state = ::sync::State::decode(&plain.0).unwrap();
+    assert_eq!(
+        (state.device, state.public, state.group),
+        (session.device, session.public, session.group)
+    );
+    // The storage's files: the group's keyring copy and this device's change file,
+    // which the state records as already read.
+    let dir = copy.storage().join("northlight-sync");
+    let copy_bytes = std::fs::read(dir.join(::sync::group::KEYRING_FILE)).unwrap();
+    assert_eq!(
+        ::sync::group::read_storage_copy(&copy_bytes).unwrap().id(),
+        sync
+    );
+    let files: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .map(|e| e.file_name().into_string().unwrap())
+        .filter(|name| ::sync::is_file_name(name))
+        .map(|name| {
+            let bytes = std::fs::read(dir.join(&name)).unwrap();
+            (name, bytes)
+        })
+        .collect();
+    assert_eq!(files.len(), 1);
+    assert!(state.seen.contains_key(&files[0].0));
+    let opened = vaults.ask(|reply| SyncJob::Open { files, reply }).unwrap();
+    let file = opened[0].1.as_ref().unwrap();
+    assert_eq!(file.header.device, session.device);
+    ::sync::payload::decode_changes(file.header.device, &file.payload).unwrap();
+    // The merged records give back the settings' synced values.
+    let kinds = settings.sync.kinds();
+    let empty = Settings {
+        bookmarks: Vec::new(),
+        ..settings.clone()
+    };
+    let (applied, warnings) = records::apply(&empty, &state.projection(&kinds), &kinds);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(applied.bookmarks, settings.bookmarks);
+}
+
+#[test]
+fn a_settings_file_from_a_newer_build_is_set_aside_and_restored() {
+    // What an older build does with a newer build's settings: a field it does not know
+    // makes the whole file fail its parser (`deny_unknown_fields`). At start the file
+    // is moved to `backups/broken/` and replaced by its newest snapshot that parses;
+    // without one it stays, the browser runs with the defaults, and the next save of a
+    // setting replaces it. Shown here with this build's parser and a field it does not
+    // know, as a newer build would write it.
+    let copy = Copy::new("newer");
+    let root = copy.profile();
+    let file = settings::path(&root);
+    let older = std::fs::read_to_string(&file).unwrap();
+    // A snapshot taken by this build, then a file from a "newer" one.
+    assert!(snapshots::take(&root, NOW).unwrap().is_some());
+    let mut newer: serde_json::Value = serde_json::from_str(&older).unwrap();
+    newer["containers"][0]["added_by_a_newer_build"] = true.into();
+    std::fs::write(&file, newer.to_string()).unwrap();
+    let error = settings::parse(&newer.to_string()).unwrap_err();
+    assert!(
+        error.contains("unknown field `added_by_a_newer_build`"),
+        "{error}"
+    );
+    let broken = snapshots::restore_broken(&root, NOW + 60);
+    assert_eq!(broken.len(), 1);
+    assert_eq!(broken[0].restored_from, Some(NOW));
+    let kept = broken[0].kept.as_ref().unwrap();
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), newer.to_string());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), older);
+}

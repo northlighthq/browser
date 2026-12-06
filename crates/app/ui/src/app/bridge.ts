@@ -3,6 +3,7 @@
 
 import type { Command } from "../bindings/Command";
 import type { UiBackupCode } from "../bindings/UiBackupCode";
+import type { UiDiagnostics } from "../bindings/UiDiagnostics";
 import type { UiCopy } from "../bindings/UiCopy";
 import type { UiHistory } from "../bindings/UiHistory";
 import type { UiRemoteTabs } from "../bindings/UiRemoteTabs";
@@ -24,7 +25,7 @@ import type { UiSites } from "../bindings/UiSites";
 import type { UiSurface } from "../bindings/UiSurface";
 
 /** Messages the browser pushes through the subscription. */
-export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiHistory | UiRemoteTabs | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | { type: "foreign_drag"; ids: number[] | null } | UiPasswordCard | UiUploadMenu | UiRevealed | UiBackupCode | UiPlugins | UiImport | UiSites | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" } | { type: "regions"; forward: boolean; interface: boolean } | { type: "focus-region"; region: Region } | { type: "caret-ask" } | { type: "hints-collect" } | { type: "hints-show"; labels: string[]; total: number; newTab: boolean } | { type: "hints-filter"; typed: string; left: number } | { type: "hints-activate"; index: number } | { type: "hints-end" } | { type: "hints-none" } | { type: "vim-insert"; on: boolean };
+export type UiMessage = UiState | UiFavicons | UiStatus | UiSurface | UiPerform | UiCopy | UiHistory | UiRemoteTabs | UiSiteCard | UiPluginTree | UiPluginModal | UiPluginMenu | { type: "plugin_modal_closed"; token: number } | { type: "foreign_drag"; ids: number[] | null } | UiPasswordCard | UiUploadMenu | UiRevealed | UiBackupCode | UiDiagnostics | UiPlugins | UiImport | UiSites | { type: "settingsCategory"; id: string } | { type: "focus-address-bar" } | { type: "focus-find" } | { type: "escape" } | { type: "regions"; forward: boolean; interface: boolean } | { type: "focus-region"; region: Region } | { type: "caret-ask" } | { type: "hints-collect" } | { type: "hints-show"; labels: string[]; total: number; newTab: boolean } | { type: "hints-filter"; typed: string; left: number } | { type: "hints-activate"; index: number } | { type: "hints-end" } | { type: "hints-none" } | { type: "vim-insert"; on: boolean };
 
 interface QueryOptions {
   request: string;

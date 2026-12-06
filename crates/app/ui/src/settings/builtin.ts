@@ -14,5 +14,6 @@ import "./sponsorblock";
 import "./security";
 import "./containers";
 import "./chromium";
+import "./diagnostics";
 import "./backups";
 import "./sync";

@@ -46,10 +46,13 @@ out="$repo/target/packaging/build"
 mkdir -p "$out"
 # The sources are mounted read-only; cargo writes only below /out. RUSTUP_TOOLCHAIN
 # selects the image's toolchain without installing rust-toolchain.toml's components.
+# BROWSER_COMMIT is the commit the diagnostics report names: git cannot always read
+# the mounted sources (a worktree's .git names a directory outside them).
 podman run --rm \
   -v "$repo:/src:ro" -v "$out:/out" -v "$cef_cache:/cef:ro" \
   -e CEF_PATH=/cef -e CARGO_HOME=/out/cargo-home -e CARGO_TARGET_DIR=/out/target \
   -e RUSTUP_TOOLCHAIN="$toolchain" -e IMAGE="$IMAGE" -e TEST_UPDATER="$test_updater" \
+  -e BROWSER_COMMIT="$(git -C "$repo" rev-parse HEAD)" \
   -w /src "$IMAGE" sh -euc '
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends cmake ninja-build g++ make pkg-config libtss2-dev >/dev/null

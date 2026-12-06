@@ -579,6 +579,85 @@ export const privateTabsOnlyWithTabsPrivate = check("a plugin granted tabs.priva
   }
 });
 
+// Makes two protected containers and deletes them; grants page.scripts, page.styles and
+// containers.protected and revokes them.
+export const protectedContainerPagesOnlyWhereAllowed = check("a plugin granted containers.protected runs its scripts and styles in the protected container allowed for it, never in another, and stops once the container is turned off", async () => {
+  const stamp = Date.now();
+  const startTab = (await uiState()).active;
+  const a = await newProtectedContainer(`plugin-pages-a-${stamp}`);
+  const b = await newProtectedContainer(`plugin-pages-b-${stamp}`);
+  const allow = (container, allowed) => ok({ cmd: "plugin_container", plugin: capabilitiesPluginId, container, allowed });
+  const active = async () => { const s = await uiState(); return s.tabs.find((t) => t.id === s.active); };
+  /** Opens `url` in a new tab of `container` and its DevTools session. */
+  const inContainer = async (container, url) => {
+    const known = new Set((await targets()).map((x) => x.id));
+    await ok({ cmd: "new_container_tab", container });
+    await waitFor("the container's tab active", async () => {
+      const t = await active();
+      return t?.session.kind === "container" && t.session.id === container && t.url !== url;
+    });
+    await ok({ cmd: "navigate", input: url });
+    const tab = await waitFor(`${url} shown`, async () => { const t = await active(); return t?.url === url && t; });
+    const target = await waitFor(`${url} target`, async () =>
+      (await targets()).find((x) => x.url === url && !known.has(x.id)));
+    const page = new Session(target.webSocketDebuggerUrl);
+    await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
+    return { tab, page };
+  };
+  const opened = [];
+  try {
+    for (const capability of ["page.scripts", "page.styles", "containers.protected"]) await grant(capability, true);
+    await allow(a.id, true);
+    await waitFor("container a allowed", async () =>
+      (await uiState()).plugins.find((p) => p.id === capabilitiesPluginId)?.containers.includes(a.id));
+    // Container a: the style applies and the script runs and is answered.
+    const stylesA = await inContainer(a.id, `${origin}/plugin-lists.html`);
+    opened.push(stylesA);
+    await waitFor("styled in the allowed container", async () => {
+      await reload(stylesA.page);
+      return (await styledColour(stylesA.page)) === STYLED;
+    }, 15000);
+    const scriptsA = await inContainer(a.id, `${origin}/plugin-script.html`);
+    opened.push(scriptsA);
+    const view = await waitFor("the script ran in the allowed container and the logic answered", async () => {
+      await reloadScriptPage(scriptsA.page);
+      return waitFor("an answer or a timeout", async () => {
+        const seen = await scriptView(scriptsA.page);
+        return seen.reply !== null && seen;
+      }, 3000).catch(() => null);
+    }, 20000);
+    if (view.ran !== "ran" || view.reply !== "pong:/plugin-script.html") throw new Error(`in the allowed container: ${JSON.stringify(view)}`);
+    // Container b, protected and not allowed: neither.
+    const stylesB = await inContainer(b.id, `${origin}/plugin-lists.html`);
+    opened.push(stylesB);
+    const scriptsB = await inContainer(b.id, `${origin}/plugin-script.html`);
+    opened.push(scriptsB);
+    await sleep(1500);
+    if ((await styledColour(stylesB.page)) === STYLED) throw new Error("styled in a protected container not allowed");
+    if ((await scriptView(scriptsB.page)).ran !== null) throw new Error("ran in a protected container not allowed");
+    // Container a turned off: its next documents get neither.
+    await allow(a.id, false);
+    await waitFor("container a turned off", async () =>
+      !(await uiState()).plugins.find((p) => p.id === capabilitiesPluginId)?.containers.includes(a.id));
+    await sleep(500);
+    await reload(stylesA.page);
+    if ((await styledColour(stylesA.page)) === STYLED) throw new Error("still styled once the container was turned off");
+    await reloadScriptPage(scriptsA.page);
+    await sleep(1500);
+    if ((await scriptView(scriptsA.page)).ran !== null) throw new Error("still runs once the container was turned off");
+  } finally {
+    for (const { page } of opened) page.close();
+    for (const container of [a, b]) {
+      for (const tab of (await uiState()).tabs.filter((t) => t.session.kind === "container" && t.session.id === container.id)) {
+        await ok({ cmd: "close_tab", id: tab.id });
+      }
+      await ok({ cmd: "delete_container", id: container.id });
+    }
+    await ok({ cmd: "activate", id: startTab, focus: true });
+    for (const capability of ["containers.protected", "page.styles", "page.scripts"]) await grant(capability, false).catch(() => {});
+  }
+});
+
 export const pluginScriptsMakeFillsAsk = check("a login filled where a plugin's content script runs says so and fills only when chosen twice", async () => {
   // Relies on the saved login of passwords.mjs ("a submitted login offers to save") and
   // its unlocked keyring.

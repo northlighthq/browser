@@ -1,0 +1,134 @@
+{
+  "light": false,
+  "follow_system": false,
+  "reduced_motion": false,
+  "system_contrast": false,
+  "follow_system_contrast": true,
+  "compact": false,
+  "search": "duck_duck_go",
+  "custom_engines": [],
+  "bookmarks": [
+    {
+      "url": "https://docs.example.test/guide",
+      "title": "Guide"
+    },
+    {
+      "url": "https://news.example.test/",
+      "title": "News"
+    }
+  ],
+  "remote_suggestions": false,
+  "ad_blocking": true,
+  "filter_lists": [
+    "easy_list",
+    "easy_privacy",
+    "phishing_filter"
+  ],
+  "scriptlets": false,
+  "download_dir": null,
+  "memory_budget_mb": null,
+  "workspaces": [
+    {
+      "name": "Personal",
+      "icon": "home",
+      "color": "blue"
+    },
+    {
+      "name": "Work",
+      "icon": "briefcase",
+      "color": "green",
+      "container": 1
+    }
+  ],
+  "shortcuts": {},
+  "gestures": {},
+  "caret_browsing": false,
+  "caret_browsing_ask": true,
+  "vim_mode": false,
+  "vim_keys": {},
+  "sync": {
+    "bookmarks": true,
+    "settings": true,
+    "themes": true,
+    "shortcuts": true,
+    "tabs": false
+  },
+  "containers": [
+    {
+      "id": 1,
+      "name": "Work",
+      "color": "green"
+    },
+    {
+      "id": 2,
+      "name": "Bank",
+      "color": "red",
+      "keyring": "64f87a1bcab037a98a50cd3fa54cf794"
+    }
+  ],
+  "deleted_containers": [],
+  "address_bar": "sidebar",
+  "sidebar_side": "left",
+  "new_tab_position": "bottom",
+  "link_tabs": "in_group",
+  "file_chooser": "menu",
+  "address_colours": true,
+  "theme": "builtin.default",
+  "theme_overrides": {
+    "dark": {},
+    "light": {}
+  },
+  "auto_lock_minutes": 30,
+  "restore_session": "every_start",
+  "onboarded": true,
+  "dock_side": "right",
+  "dock_width": 400,
+  "dock_height": 350,
+  "privacy": {
+    "gpc": true,
+    "do_not_track": false,
+    "block_third_party_cookies": true,
+    "webrtc": "public_interface_only",
+    "component_updates": false,
+    "spellcheck": false,
+    "strip_tracking": true,
+    "strip_campaign": true
+  },
+  "scam": {
+    "password_reuse": true,
+    "clipboard_commands": true,
+    "lookalikes": true,
+    "dialog_floods": true,
+    "disguised_downloads": true
+  },
+  "sponsorblock": {
+    "enabled": false,
+    "categories": {
+      "sponsor": "skip",
+      "selfpromo": "button",
+      "exclusive_access": "bar",
+      "interaction": "button",
+      "intro": "bar",
+      "outro": "bar",
+      "preview": "bar",
+      "hook": "bar",
+      "filler": "bar",
+      "music_offtopic": "bar",
+      "poi_highlight": "button"
+    },
+    "min_duration": 0
+  },
+  "sponsorblock_stats": {
+    "skipped": 0,
+    "saved": 0.0
+  },
+  "update_check": true,
+  "blocked_permissions": [],
+  "chromium": {},
+  "replacements": true,
+  "replaced_pieces": {},
+  "plugin_widgets": [],
+  "plugin_lists": {},
+  "plugin_paused": {},
+  "plugin_hotkeys": {}
+}

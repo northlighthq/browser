@@ -305,6 +305,19 @@ pub fn report_blocked_popups(report: fn(BlockedPopup)) -> bool {
     }
 }
 
+/// Whether blocked pop-ups are reported: the libcef has the pop-up patch and
+/// [`report_blocked_popups`] handed it the report.
+pub fn reports_blocked_popups() -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        BLOCKED_POPUP_REPORT.get().is_some()
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        false
+    }
+}
+
 /// Whether `is_audible` can answer (the patched libcef is loaded).
 pub fn can_tell_audible() -> bool {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

@@ -105,6 +105,13 @@ pub enum Capability {
     /// (ADR 0062).
     #[serde(rename = "tabs.private")]
     TabsPrivate,
+    /// The protected containers the user allowed for it, and only those, exist for it
+    /// as other tabs do, within its other grants: their tabs' events and requests, its
+    /// menu entries, shortcuts, scripts, styles, lists and rules there, and their files
+    /// with `downloads.read`. Holding it allows no container by itself; without it no
+    /// protected container exists for the plugin at all (ADR 0065).
+    #[serde(rename = "containers.protected")]
+    ContainersProtected,
     /// Driving tabs as an agent within a site scope.
     #[serde(rename = "automation")]
     Automation,
@@ -128,7 +135,7 @@ pub enum Grade {
 
 impl Capability {
     /// The whole catalog, so that rules over capabilities can be checked for each.
-    pub const ALL: [Capability; 27] = [
+    pub const ALL: [Capability; 28] = [
         Capability::BrowserEvents,
         Capability::Notify,
         Capability::ClipboardWrite,
@@ -154,6 +161,7 @@ impl Capability {
         Capability::PageScriptsMain,
         Capability::ClipboardRead,
         Capability::TabsPrivate,
+        Capability::ContainersProtected,
         Capability::Automation,
         Capability::CredentialsFill,
     ];
@@ -184,7 +192,8 @@ impl Capability {
             | Capability::PageScripts
             | Capability::PageScriptsMain
             | Capability::ClipboardRead
-            | Capability::TabsPrivate => Grade::Critical,
+            | Capability::TabsPrivate
+            | Capability::ContainersProtected => Grade::Critical,
             Capability::Automation | Capability::CredentialsFill => Grade::Sensitive,
         }
     }
@@ -233,6 +242,7 @@ impl Capability {
             Capability::PageScriptsMain => "page.scripts.main",
             Capability::ClipboardRead => "clipboard.read",
             Capability::TabsPrivate => "tabs.private",
+            Capability::ContainersProtected => "containers.protected",
             Capability::Automation => "automation",
             Capability::CredentialsFill => "credentials.fill",
         }
@@ -297,6 +307,7 @@ mod tests {
         assert_eq!(Capability::PageRead.grade(), Grade::Critical);
         assert_eq!(Capability::ClipboardRead.grade(), Grade::Critical);
         assert_eq!(Capability::TabsPrivate.grade(), Grade::Critical);
+        assert_eq!(Capability::ContainersProtected.grade(), Grade::Critical);
         assert_eq!(Capability::TabsUrls.grade(), Grade::High);
         assert_eq!(Capability::NetUser.grade(), Grade::Medium);
         assert_eq!(Capability::Notify.grade(), Grade::Low);

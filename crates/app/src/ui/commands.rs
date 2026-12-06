@@ -668,6 +668,16 @@ pub enum Command {
         kind: String,
         on: bool,
     },
+    /// Lets a plugin holding `containers.protected` see the protected container
+    /// `container` (`allowed`), or stops it (ADR 0065). An installed plugin's switch is
+    /// kept in its install record; allowing asks to unlock the Passwords keyring so the
+    /// plugin-set seal stays current, and is refused without the grant or for a
+    /// container that is not protected. Turning one off is never refused.
+    PluginContainer {
+        plugin: String,
+        container: ContainerId,
+        allowed: bool,
+    },
     /// Turns one of a plugin's filter lists (`lists/<id>`) or request rule files
     /// (`rules/<id>`) on or off; the switch is kept in the settings.
     PluginList {
@@ -998,6 +1008,11 @@ pub enum Command {
     /// through `pkexec`, which asks for the administrator's password.
     Installation {
         action: InstallAction,
+    },
+    /// Settings, Advanced, Diagnostics: the report for a bug report, shown before it
+    /// is copied (`crate::diagnostics`); with the plugins' ids only when `plugin_ids`.
+    CollectDiagnostics {
+        plugin_ids: bool,
     },
 }
 
@@ -1724,6 +1739,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::Installation { .. } => Silent(
             "installing and updating the browser change the system, not the window; nothing of it is in the event catalog",
         ),
+        Command::CollectDiagnostics { .. } => Silent(
+            "a report for the user to copy into a bug report; what it says about the system and the plugins is not passed on",
+        ),
         Command::PlacePluginWidget { .. }
         | Command::ChangePluginWidget { .. }
         | Command::RemovePluginWidget { .. } => Silent(
@@ -1747,6 +1765,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::PluginNotice { .. } => {
             Silent("a plugin's notice; a button runs the plugin's command, delivered to the plugin")
         }
+        Command::PluginContainer { .. } => Silent(
+            "which protected containers a plugin sees; plugins are not told, and an allowed container's tabs reach the plugin through their own events",
+        ),
         Command::PluginList { .. } => Silent(
             "what a plugin's lists and rules block; plugins are not told, and read nothing of it",
         ),
@@ -2723,6 +2744,11 @@ mod tests {
             Command::Plugins {
                 action: PluginAction::Refresh,
             },
+            Command::PluginContainer {
+                plugin: "org.example.a".into(),
+                container: 3,
+                allowed: true,
+            },
             Command::CancelDownload { id: 1 },
             Command::PauseDownload { id: 1, pause: true },
             Command::ShowDownloads,
@@ -2760,6 +2786,7 @@ mod tests {
             Command::Installation {
                 action: InstallAction::UpdateNow,
             },
+            Command::CollectDiagnostics { plugin_ids: false },
             Command::ResetSponsorBlockStats,
             Command::RunAction {
                 action: Action::Reload,

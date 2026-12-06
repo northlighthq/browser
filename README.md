@@ -7,6 +7,9 @@ Chrome's or Google's user interface.
 
 **Status:** early development. Not ready for daily use.
 
+To try it and report what you find, see `docs/testing-guide.md`; recorded limitations
+are in `docs/known-issues.md`.
+
 ## Goals
 
 - Low memory use with many open tabs, reloading as few of them as possible when the user
@@ -244,7 +247,7 @@ spreads. See `results/README.md`.
 
 ## Security
 
-Please report security issues privately to the maintainers rather than in a public issue.
+Report security issues privately as [SECURITY.md](SECURITY.md) describes, never in a public issue.
 
 ## License
 

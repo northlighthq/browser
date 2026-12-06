@@ -35,6 +35,7 @@ fn installed_for(bytes: &[u8], pinned: u8, version: &str) -> Installed {
         grants: BTreeSet::new(),
         event_switches: BTreeMap::new(),
         previous: None,
+        containers: Default::default(),
     })
     .unwrap()
 }

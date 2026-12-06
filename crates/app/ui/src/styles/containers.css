@@ -253,3 +253,17 @@ body.light .level-limits .level-warn {
   padding: 4px 0 8px 34px;
   animation: tab-in 180ms var(--spring);
 }
+
+/* The plugins that may see a protected container, each with its switch. */
+.container-plugins {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 22px;
+}
+
+.container-plugins > .setting-label {
+  color: var(--text-2);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 550;
+}

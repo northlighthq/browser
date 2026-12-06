@@ -114,6 +114,13 @@ impl UiSessionRestore {
 
 /// Takes what the start learnt and, unless restoring is off, starts the session's
 /// thread for the profile at `root`.
+impl SessionRestore {
+    /// How the last runs ended, as found at start.
+    pub(super) fn last_run(&self) -> LastRun {
+        self.last_run
+    }
+}
+
 pub(super) fn start(root: &std::path::Path, mode: RestoreMode, last_run: LastRun) {
     if let Some(failures) = last_run.crash_loop {
         eprintln!(
