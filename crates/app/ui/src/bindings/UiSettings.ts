@@ -13,6 +13,7 @@ import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
 import type { SponsorBlockStats } from "./SponsorBlockStats";
+import type { UiInstallation } from "./UiInstallation";
 import type { UiUpdates } from "./UiUpdates";
 
 /**
@@ -35,6 +36,11 @@ sponsorblockStats: SponsorBlockStats,
  * The update check: the setting, whether it can run, and its last result.
  */
 updates: UiUpdates, 
+/**
+ * The installation: its update mode, the root-owned updater's last check, and
+ * what Settings can do about it (`installation`).
+ */
+installation: UiInstallation, 
 /**
  * The filter lists and their state.
  */

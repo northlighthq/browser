@@ -16,7 +16,7 @@ use crate::workspace::spaces::{Color, GroupId, Icon, WorkspaceId};
 use crate::workspace::tabs::{SelectMode, TabId};
 #[cfg(test)]
 use plugins::events::EventKind;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The answer to the offer of the tabs of earlier runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -830,6 +830,78 @@ pub enum Command {
     Backups {
         action: BackupAction,
     },
+    /// Installing the browser from its AppImage, and the installation's updates
+    /// (`updates::install`, ADR 0058): every change runs the root-owned updater
+    /// through `pkexec`, which asks for the administrator's password.
+    Installation {
+        action: InstallAction,
+    },
+}
+
+/// How releases reach an installation made from the AppImage, as the user chooses it
+/// at install time and in Settings (`package::installation::Mode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateMode {
+    /// Installed without asking, by a daily system timer (the default).
+    Silent,
+    /// The browser tells the user, who installs with one click and the administrator's
+    /// password.
+    Ask,
+    /// The browser only tells the user.
+    Notify,
+}
+
+impl UpdateMode {
+    /// The mode in the installation's own words.
+    pub fn mode(self) -> package::installation::Mode {
+        use package::installation::Mode;
+        match self {
+            UpdateMode::Silent => Mode::Silent,
+            UpdateMode::Ask => Mode::Ask,
+            UpdateMode::Notify => Mode::Notify,
+        }
+    }
+
+    /// The UI's word for an installation's mode.
+    pub fn of(mode: package::installation::Mode) -> UpdateMode {
+        use package::installation::Mode;
+        match mode {
+            Mode::Silent => UpdateMode::Silent,
+            Mode::Ask => UpdateMode::Ask,
+            Mode::Notify => UpdateMode::Notify,
+        }
+    }
+}
+
+/// What the user asks of the installation (the install card, Settings, the update and
+/// restart sheets).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InstallAction {
+    /// Installs this AppImage with update `mode` (the install card).
+    Install { mode: UpdateMode },
+    /// Runs this copy without installing it; `remember` keeps the install card from
+    /// showing again in this copy's profile.
+    RunPortable { remember: bool },
+    /// Starts the installed copy and quits this one (after installing).
+    OpenInstalled,
+    /// Changes the installation's update mode.
+    SetMode { mode: UpdateMode },
+    /// Installs the newest release now.
+    UpdateNow,
+    /// Removes the installation (users' profiles stay).
+    Uninstall,
+    /// Quits and starts the installed copy again, now a newer version.
+    Restart,
+    /// Hides the notice asking for that restart until the next start.
+    RestartLater,
+    /// Checks for a newer release now (the browser's own update check).
+    CheckNow,
+    /// Hides the result of the last action.
+    Dismiss,
 }
 
 /// A step of importing from another browser, each one the user's own action in the
@@ -1347,6 +1419,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::Backups { .. } => Silent(
             "backups hold the keyrings and saved logins; typed passphrases never produce events, and an import changes nothing until the next start",
         ),
+        Command::Installation { .. } => Silent(
+            "installing and updating the browser change the system, not the window; nothing of it is in the event catalog",
+        ),
         Command::PlacePluginWidget { .. }
         | Command::ChangePluginWidget { .. }
         | Command::RemovePluginWidget { .. } => Silent(
@@ -1602,6 +1677,46 @@ mod tests {
         assert!(parse(r#"{"cmd":"open_menu","target":{"kind":"page"},"x":0,"y":0}"#).is_err());
         assert!(parse(r#"{"cmd":"choose_menu_item","menu":3,"item":-1}"#).is_err());
         assert!(parse(r#"{"cmd":"open_menu","x":0,"y":0}"#).is_err());
+    }
+
+    #[test]
+    fn installation_actions_take_fixed_words_only() {
+        assert_eq!(
+            parse(r#"{"cmd":"installation","action":{"do":"install","mode":"silent"}}"#),
+            Ok(Command::Installation {
+                action: InstallAction::Install {
+                    mode: UpdateMode::Silent
+                }
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"installation","action":{"do":"set_mode","mode":"notify"}}"#),
+            Ok(Command::Installation {
+                action: InstallAction::SetMode {
+                    mode: UpdateMode::Notify
+                }
+            })
+        );
+        assert_eq!(
+            parse(r#"{"cmd":"installation","action":{"do":"restart_later"}}"#),
+            Ok(Command::Installation {
+                action: InstallAction::RestartLater
+            })
+        );
+        for mode in [UpdateMode::Silent, UpdateMode::Ask, UpdateMode::Notify] {
+            assert_eq!(UpdateMode::of(mode.mode()), mode);
+        }
+        // No path, program or argument of the page's choosing is accepted. (serde ignores
+        // extra fields of an internally tagged unit variant such as `update_now`; none
+        // is ever read.)
+        for malformed in [
+            r#"{"cmd":"installation","action":{"do":"install","mode":"Silent"}}"#,
+            r#"{"cmd":"installation","action":{"do":"install"}}"#,
+            r#"{"cmd":"installation","action":{"do":"install","mode":"silent","path":"/tmp/x"}}"#,
+            r#"{"cmd":"installation","action":{"do":"run"}}"#,
+        ] {
+            assert!(parse(malformed).is_err(), "{malformed}");
+        }
     }
 
     #[test]
@@ -2188,6 +2303,9 @@ mod tests {
             Command::DismissUpdateNotice,
             Command::ClearTabs,
             Command::UndoClear { notice: 1 },
+            Command::Installation {
+                action: InstallAction::UpdateNow,
+            },
             Command::ResetSponsorBlockStats,
             Command::RunAction {
                 action: Action::Reload,

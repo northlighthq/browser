@@ -87,9 +87,11 @@ wrap_render_process_handler! {
                 && let Some(context) = context.as_deref()
                 && is_main_world(frame, context)
             {
-                // Web content: the login script and the clipboard guard first, before
-                // any page script, then the site's scriptlets if the browser sent them
-                // ahead, then ask for the cosmetic rules of the new document.
+                // Web content: the Chrome Web Store kept from Chromium's installer,
+                // the login script and the clipboard guard, all before any page
+                // script, then the site's scriptlets if the browser sent them ahead,
+                // then ask for the cosmetic rules of the new document.
+                crate::security::web_store::block_install_bindings(context);
                 crate::passwords::logins::inject::install(frame, context);
                 crate::security::clickfix::inject::install(context);
                 let settled = browser.as_deref().is_some_and(|b| inject::run_scriptlets(b, frame, context));

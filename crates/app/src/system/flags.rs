@@ -162,7 +162,7 @@ pub const REFUSED: &[Refused] = &[
     },
     Refused {
         title: "Startup guard",
-        reason: "Debugging channels, code loading, isolation, certificate and logging switches. Refused on your profile when the browser starts; allowed only on a throwaway profile for development",
+        reason: "Debugging channels, code loading, isolation, certificate, traffic redirection and logging switches. Refused on your profile when the browser starts; allowed only on a throwaway profile for development",
         names: guard::DANGEROUS_SWITCHES,
     },
     Refused {

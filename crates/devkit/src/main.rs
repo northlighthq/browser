@@ -63,6 +63,7 @@ usage:
                      --notes <https-url> --minimum <version> --key <key-file>
                      [--arch x86_64|aarch64] [--days <n>] [--passphrase-file <file>]
   devkit release sign <dir> --key <key-file> [--days <n>] [--passphrase-file <file>]
+  devkit release embed <dir> <AppImage> --out <file>
 
 `build` writes <dir>/dist, the directory to check, pack and sign; it replaces an
 earlier build there. A passphrase file holds the passphrase, optionally followed by one line break. Without
@@ -79,7 +80,9 @@ release key (--to; only its public half is read) sign the release manifest in <d
 release manifest in <dir> (one per architecture; --arch for a new one); copies older
 than --minimum are told they must update. `release add` and `release sign` (which signs
 it again with a new serial and expiry) sign with the release key, carrying the
-delegation in <dir>; a manifest is valid for --days days (default 7, at most 14).";
+delegation in <dir>; a manifest is valid for --days days (default 7, at most 14).
+`release embed` writes --out: the AppImage given, which the manifest in <dir> must list,
+followed by that signed manifest, which the installer checks before anything else.";
 
 /// How a command failed.
 enum Failure {
@@ -303,6 +306,15 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 arch: None,
                 passphrase_file: args.path("--passphrase-file"),
             })
+        }
+        ["release", "embed", rest @ ..] => {
+            let args = Args::parse(rest, &["--out"], 2)?;
+            let out = args.required("--out")?;
+            release::embed(
+                Path::new(&args.positional[0]),
+                Path::new(&args.positional[1]),
+                &out,
+            )
         }
         [] => Err(Failure::Usage("no command".to_string())),
         [command, ..] => Err(Failure::Usage(format!("unknown command {command:?}"))),

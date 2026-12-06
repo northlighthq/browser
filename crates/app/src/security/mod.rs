@@ -16,3 +16,4 @@ pub(crate) mod scam;
 pub(crate) mod shield;
 pub(crate) mod sitecard;
 pub(crate) mod sites;
+pub(crate) mod web_store;

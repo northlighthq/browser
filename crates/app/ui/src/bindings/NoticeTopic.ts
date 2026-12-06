@@ -3,4 +3,4 @@
 /**
  * What a browser message is about: its title and symbol in the window, and its place.
  */
-export type NoticeTopic = "address" | "files" | "downloads" | "containers" | "passwords" | "dev_tools" | "backups" | "session" | "protection";
+export type NoticeTopic = "address" | "files" | "downloads" | "containers" | "passwords" | "dev_tools" | "backups" | "session" | "protection" | "installation" | "extensions";

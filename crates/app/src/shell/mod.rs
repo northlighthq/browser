@@ -44,6 +44,7 @@ use crate::security::sitecard::{
     self, CardKind, CardSession, CertFacts, LockCard, Pending, PermissionAnswer, ShieldCard,
     SiteAddress, SslFacts, StorageUse,
 };
+use crate::security::web_store;
 use crate::settings::{self, AddressBar, NewTabPosition, Settings, SidebarSide};
 use crate::system::contents;
 #[cfg(target_os = "linux")]
@@ -158,6 +159,7 @@ mod chromium;
 #[cfg(target_os = "linux")]
 mod importer;
 mod inspector;
+mod installation;
 mod page_zoom;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
@@ -174,6 +176,7 @@ pub(crate) use sponsorblock::renderer_switch as sponsorblock_renderer_switch;
 mod suggestions;
 mod update_check;
 use chromium::*;
+pub use installation::InstallLaunch;
 // Snapshots, export and import of the profile's state.
 mod backups;
 pub use backups::finish_backups;
@@ -213,6 +216,8 @@ pub struct Launch {
     /// How this copy was installed (`updates::install_kind`), which decides what an
     /// update notice says and whether the update check runs at all.
     pub install_kind: crate::updates::InstallKind,
+    /// What the start found about installing this copy (`installation`).
+    pub install: InstallLaunch,
     /// How the last runs ended and which of their sessions wait (`session_restore`).
     pub last_run: LastRun,
     /// What the check of the profile's state found before CEF started, and the import
@@ -247,6 +252,7 @@ pub fn open(
         import_home,
         sponsorblock: sponsorblock_endpoint,
         install_kind,
+        install,
         last_run,
         profile_notices,
         injection,
@@ -374,6 +380,7 @@ pub fn open(
     }
     report_keyboard_lock();
     update_check::start(data_dir.to_path_buf(), prefs.update_check, install_kind);
+    installation::start(data_dir.to_path_buf(), install_kind, install);
     // Before any unlock can be asked for: whether saved logins get tags.
     passwords::reuse_tags_changed();
     refresh_look();

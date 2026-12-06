@@ -195,9 +195,11 @@ cargo run -p app -- --user-data-dir="$(mktemp -d)" https://example.org
 
 `packaging/` builds Linux packages (`.deb`, `.rpm`, an AUR `-bin` PKGBUILD and a tarball)
 from one install tree in `/opt/northlight-browser`, with the project's patched libcef and
-a root-owned setuid `chrome-sandbox`; see `packaging/README.md` and ADR 0056. The
-release build, the packaging and the package tests run in podman containers. No
-packages are published yet.
+a root-owned setuid `chrome-sandbox`; see `packaging/README.md` and ADR 0056. It also
+builds an AppImage that installs itself through a root-owned updater, which then keeps
+it updated in the mode the user chose (ADR 0058). The release build, the packaging and
+the package tests run in podman containers. No packages are published yet, and
+installing or updating from the AppImage stays off until the project has a release key.
 
 ## Tests
 

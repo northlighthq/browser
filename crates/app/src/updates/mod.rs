@@ -27,6 +27,8 @@
 //! in the user's profile, which programs running as the user can write: they can hide
 //! the notices; checks that such programs cannot undo need a root-owned installer.
 
+pub mod install;
+
 use package::key::PublicKey;
 use package::releases::{Advice, Arch, MAX_MANIFEST, Manifest, Seen};
 use package::version::Version;
