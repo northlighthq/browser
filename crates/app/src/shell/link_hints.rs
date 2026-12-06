@@ -196,28 +196,39 @@ fn show_when_ready(id: u32) {
     );
 }
 
+/// Whether the next character event is taken (`hints::route_key`). Key events of every
+/// browser arrive on the UI thread, one after another.
+static TAKE_NEXT_CHAR: AtomicBool = AtomicBool::new(false);
+
 /// Takes a key event in window `w` while labels are shown there: every key goes to the
-/// session, none to the page or the interface (`true`). Modifier keys alone pass.
+/// session, none to the page or the interface (`true`). Modifier keys alone pass. The
+/// character of a key the session took is taken even if that key ended the session.
 pub(super) fn hint_key_event(w: WindowId, event: &KeyEvent) -> bool {
+    let kind = match event.type_ {
+        KeyEventType::RAWKEYDOWN => hints::KeyKind::Down,
+        KeyEventType::CHAR => hints::KeyKind::Char,
+        _ => hints::KeyKind::Other,
+    };
     let shown = with_shell(|s| {
         s.link_hints
             .as_ref()
             .is_some_and(|h| h.window == w && h.session.is_some())
     });
-    if !shown {
-        return false;
-    }
     let chord = Chord::new(event.windows_key_code, event.modifiers);
-    if chord.is_modifier_key() && event.type_ != KeyEventType::CHAR {
-        return false;
-    }
-    if event.type_ == KeyEventType::RAWKEYDOWN {
+    let route = hints::route_key(
+        kind,
+        shown,
+        chord.is_modifier_key(),
+        TAKE_NEXT_CHAR.load(Ordering::Relaxed),
+    );
+    TAKE_NEXT_CHAR.store(route.take_next_char, Ordering::Relaxed);
+    if route.to_session {
         let mut task = HintKeyTask::new(w, event.windows_key_code, event.modifiers);
         if post_task(ThreadId::UI, Some(&mut task)) != 1 {
             eprintln!("error: cannot post a link hint's key to the UI thread");
         }
     }
-    true
+    route.taken
 }
 
 /// Shift, Control and Alt in a key event's modifiers.

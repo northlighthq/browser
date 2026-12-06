@@ -279,10 +279,123 @@ pub fn choice(result: &Value) -> Result<Choice, String> {
     }
 }
 
+/// The kind of a key event, as far as link hints care.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyKind {
+    /// A key going down (CEF's `RAWKEYDOWN`).
+    Down,
+    /// The character a key typed (CEF's `CHAR`), which follows its key down.
+    Char,
+    /// A key going up, or a key-down report that is not the raw one; neither types.
+    Other,
+}
+
+/// Where a key event goes while link hints may be shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyRoute {
+    /// Link hints take the event: neither the page nor the interface sees it.
+    pub taken: bool,
+    /// The event is a key for the session.
+    pub to_session: bool,
+    /// The next character event is taken whatever happens before it.
+    pub take_next_char: bool,
+}
+
+/// Routes a key event. `shown`: a session is showing labels in the event's window;
+/// `modifier`: the key is Shift, Control, Alt or Meta alone; `take_next_char`: the
+/// state the previous event left.
+///
+/// A key the session takes ends the session when it completes a label, and the page or
+/// interface may get the focus before the key's character event arrives (an input
+/// method can deliver it later), so that character is taken even with no session left.
+pub fn route_key(kind: KeyKind, shown: bool, modifier: bool, take_next_char: bool) -> KeyRoute {
+    match kind {
+        KeyKind::Char if take_next_char => KeyRoute {
+            taken: true,
+            to_session: false,
+            take_next_char: false,
+        },
+        KeyKind::Char => KeyRoute {
+            taken: shown,
+            to_session: false,
+            take_next_char: false,
+        },
+        // A modifier alone types nothing: a pending character stays pending.
+        KeyKind::Down if modifier => KeyRoute {
+            taken: false,
+            to_session: false,
+            take_next_char,
+        },
+        KeyKind::Down if shown => KeyRoute {
+            taken: true,
+            to_session: true,
+            take_next_char: true,
+        },
+        // A key down that hints leave alone starts a new key: its character is its own.
+        KeyKind::Down => KeyRoute {
+            taken: false,
+            to_session: false,
+            take_next_char: false,
+        },
+        KeyKind::Other => KeyRoute {
+            taken: shown && !modifier,
+            to_session: false,
+            take_next_char,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn a_label_key_s_character_is_taken_after_the_session_ended() {
+        let down = route_key(KeyKind::Down, true, false, false);
+        assert!(down.taken && down.to_session && down.take_next_char);
+        // The key completed a label: the session is gone when its character arrives.
+        let char_ = route_key(KeyKind::Char, false, false, down.take_next_char);
+        assert!(char_.taken && !char_.to_session && !char_.take_next_char);
+        // The character after it belongs to the field the label focused.
+        let next = route_key(KeyKind::Char, false, false, char_.take_next_char);
+        assert!(!next.taken);
+    }
+
+    #[test]
+    fn a_key_down_hints_leave_alone_clears_the_pending_character() {
+        let after_escape = route_key(KeyKind::Down, false, false, true);
+        assert!(!after_escape.taken && !after_escape.take_next_char);
+        assert!(!route_key(KeyKind::Char, false, false, after_escape.take_next_char).taken);
+    }
+
+    #[test]
+    fn modifier_keys_alone_pass_while_labels_are_shown() {
+        let shift = route_key(KeyKind::Down, true, true, false);
+        assert!(!shift.taken && !shift.to_session);
+        assert!(!route_key(KeyKind::Other, true, true, false).taken);
+        // A modifier going down or up between a label key and its character does not let
+        // the character through, even once the session ended.
+        let pending = route_key(KeyKind::Down, false, true, true).take_next_char;
+        let pending = route_key(KeyKind::Other, false, true, pending).take_next_char;
+        assert!(route_key(KeyKind::Char, false, false, pending).taken);
+    }
+
+    #[test]
+    fn without_a_session_nothing_is_taken() {
+        for kind in [KeyKind::Down, KeyKind::Char, KeyKind::Other] {
+            for modifier in [false, true] {
+                let route = route_key(kind, false, modifier, false);
+                assert!(!route.taken && !route.to_session, "{kind:?} {modifier}");
+            }
+        }
+    }
+
+    #[test]
+    fn while_shown_every_character_and_key_up_is_taken() {
+        assert!(route_key(KeyKind::Char, true, false, false).taken);
+        assert!(route_key(KeyKind::Other, true, false, false).taken);
+    }
 
     fn prefix_free(labels: &[String]) -> bool {
         labels.iter().enumerate().all(|(i, a)| {
