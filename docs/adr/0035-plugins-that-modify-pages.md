@@ -135,7 +135,8 @@ that modifies the current page, with "Pause on this site".
   `scopes["page.rules"].sites` (all sites allowed) and `scopes["page.redirect"].sites`
   (never all sites); listing `page.redirect` needs `page.rules`. A redirect to a host the
   plugin holds `net:` for applies across sites only on the redirect sites and with
-  `page.redirect` granted, and otherwise only within the request's site. Each plugin's
+  `page.redirect` granted, and otherwise only within the request's site. Redirect
+  targets are `https` only: a redirect to `http` would take a page off TLS. Each plugin's
   rules are decided as Chrome decides one extension's (highest priority; at equal
   priority allow, block, upgrade, redirect); a block of any plugin wins, and one
   plugin's allow never lifts another's. The user switches each rule file on and off in

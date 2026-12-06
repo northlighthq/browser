@@ -201,6 +201,14 @@ fn redirects_go_to_one_fixed_web_address() {
         "https://A.example/",
         "https://bücher.example/",
         "https://a.example/ x",
+        // Never off TLS, whatever the spelling.
+        "http://a.example/",
+        "HTTP://a.example/",
+        "Https://a.example/",
+        "ws://a.example/",
+        "wss://a.example/",
+        "https:/a.example/",
+        "https://a.example@b.example/",
     ] {
         let case = rule(
             json!({ "type": "redirect", "redirect": { "url": url } }),
@@ -208,6 +216,14 @@ fn redirects_go_to_one_fixed_web_address() {
         );
         assert!(rules(case).is_err(), "{url}");
     }
+    // An @ after the host is part of the path, not user information.
+    let set = rules(rule(
+        json!({ "type": "redirect", "redirect": { "url": "https://a.example/p@x" } }),
+        json!({ "urlFilter": "/dirty" }),
+    ))
+    .unwrap();
+    let v = check(&set, "https://a.example/dirty", ResourceType::Script);
+    assert_eq!(v.redirect.as_deref(), Some("https://a.example/p@x"));
 }
 
 #[test]

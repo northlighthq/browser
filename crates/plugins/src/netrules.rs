@@ -547,7 +547,7 @@ fn action(raw: &raw::Action, at: &str, allowance: &Allowance) -> Result<Action, 
     }
 }
 
-/// The lowercase host of a redirect target: an `https` (or `http`) address without user
+/// The lowercase host of a redirect target: an `https` address without user
 /// information, within [`MAX_REDIRECT_URL`].
 fn redirect_host(url: &str) -> Result<String, String> {
     if url.len() > MAX_REDIRECT_URL {
@@ -555,10 +555,11 @@ fn redirect_host(url: &str) -> Result<String, String> {
             "redirect.url is longer than {MAX_REDIRECT_URL} bytes"
         ));
     }
+    // Never `http`: a redirect to it would take a page off TLS (`upgradeScheme` goes
+    // the other way).
     let rest = url
         .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or("redirect.url is not an http or https address")?;
+        .ok_or("redirect.url is not an https address")?;
     if url
         .bytes()
         .any(|b| b.is_ascii_control() || b == b' ' || b == b'\\' || !b.is_ascii())
