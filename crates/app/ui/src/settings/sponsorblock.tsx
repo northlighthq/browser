@@ -9,9 +9,8 @@ import type { SponsorBlockBehaviour } from "../bindings/SponsorBlockBehaviour";
 import type { SponsorBlockCategories } from "../bindings/SponsorBlockCategories";
 import type { SponsorBlockChoices } from "../bindings/SponsorBlockChoices";
 import { send } from "../app/bridge";
-import { FileVideoIcon } from "../components/icons";
 import { ui } from "../app/store";
-import { registerCategory } from "./registry";
+import { registerBrowserPage } from "./registry";
 
 type Key = keyof SponsorBlockCategories;
 
@@ -156,13 +155,8 @@ function About() {
   );
 }
 
-registerCategory({
-  id: "sponsorblock",
-  title: "SponsorBlock",
+registerBrowserPage("sponsorblock", {
   description: "Skip sponsors and other segments of YouTube videos, marked by the SponsorBlock community.",
-  icon: () => <FileVideoIcon size={16} />,
-  // Next to Ad blocking (30), before Security (35).
-  order: 32,
   sections: () => [
     {
       items: [

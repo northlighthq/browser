@@ -116,7 +116,7 @@ const tidy = (body) => async () => {
 export const addBrowseInstall = check("a third-party marketplace is added with its fingerprint, browsed and installed from through the card", tidy(async () => {
   if (!secure) throw new Error(certProblem);
   buildMarketplace();
-  await openPlugins();
+  await openPlugins("add-plugins");
   const start = await waitFor("the official marketplace listed", async () => {
     const d = await drawn();
     return d.rows.some((r) => r.official === "yes") ? d : null;
@@ -169,9 +169,12 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
   if (downloads.length !== 1 || !downloads[0].startsWith(`packages/${ID}/${ID}-`)) throw new Error(`requests while installing: ${JSON.stringify(downloads)}`);
   await waitFor("Install armed", () => ui.eval(`document.querySelector("#plugin-install")?.disabled === false`));
   await ui.eval(`document.querySelector("#plugin-install").click(), 1`);
+  // The installed plugins are on the page next to the marketplaces.
+  await openPlugins();
   const state = () => ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"]')?.dataset.state ?? null`);
   await unlockIfAsked(async () => (await state()) === "on");
   await waitFor("the plugin installed and on", async () => (await state()) === "on", 15000);
+  await openPlugins("add-plugins");
   await waitFor("the listed plugin marked installed", async () => {
     const p = (await drawn()).view?.plugins.find((x) => x.id === ID);
     return p?.button === "Installed" && p.disabled;
@@ -218,6 +221,7 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
   if (leaky(0).length > 0) throw new Error("a marketplace request carried a cookie or referrer");
 
   // Uninstalled again; the marketplace stays for the check after the restart.
+  await openPlugins();
   await ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-uninstall').click(), 1`);
   await waitFor("the confirmation", () => ui.eval(`!!document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-uninstall-confirm')`));
   await ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-uninstall-confirm').click(), 1`);
@@ -228,7 +232,7 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
 
 export const notFetchedAtStart = check("an added marketplace stays listed after a restart and is not fetched at start-up", tidy(async () => {
   if (loggedAtRestart === null) throw new Error("the marketplace checks before the restart did not run");
-  await openPlugins();
+  await openPlugins("add-plugins");
   await waitFor("the marketplace still listed", async () => (await drawn()).rows.some((r) => r.url === base()));
   if (marketplace.log.length !== loggedAtRestart) {
     throw new Error(`requests at start-up: ${JSON.stringify(marketplace.log.slice(loggedAtRestart).map((r) => r.path))}`);

@@ -14,6 +14,7 @@ import { origin, cachedScript } from "../lib/fixtures.mjs";
 import { sleep, profile, display, stderr, waitFor, check, step, ui, uiState, command, atRest, activeTitle, targets, Session } from "../lib/harness.mjs";
 import { fixturePage, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 // ------------------------------------------------------------ events, keymap, gestures
 const loggedEvents = () => stderr.split("\n").filter((l) => l.startsWith("event: ")).map((l) => JSON.parse(l.slice(7)));
@@ -47,7 +48,7 @@ const shortcutOf = async (action) => (await uiState()).shortcuts.find((x) => x.a
 export const shortcuts = check("shortcuts are recorded in the settings, run, conflict, and are saved", async () => {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Shortcuts")).click(), 1`);
+  await openSettingsPage("shortcuts");
   await waitFor("shortcut rows", () => ui.eval("document.querySelectorAll('.shortcut').length >= 20"));
   if (!(await ui.eval(`[...document.querySelectorAll(".shortcut")].some((r) => r.textContent.includes("New tab") && r.querySelector("kbd"))`))) {
     throw new Error("New tab shows no key caps");

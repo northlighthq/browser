@@ -11,6 +11,7 @@ import { origin } from "../lib/fixtures.mjs";
 import { sleep, targets, waitFor, Session, check, ui, surf, uiState, command } from "../lib/harness.mjs";
 import { centerOf, rightClick, press } from "../lib/input.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, drawnMenu, insideWindow, surfaceAway, clickRow, chooseItem } from "../lib/surface.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 export const tabMenuPins = check("a tab's context menu pins it into the tile grid", async () => {
   const id = (await uiState()).active;
@@ -91,9 +92,9 @@ export const settingItemMenus = check("settings items have menus with their choi
 async function settingsMenus() {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Appearance")).click(); true`);
-  await waitFor("theme item", () => ui.eval(`!!document.querySelector('[data-setting="appearance/theme"] > *')`));
-  await rightClick(ui, await centerOf(ui, '[data-setting="appearance/theme"] > *'));
+  await openSettingsPage("themes");
+  await waitFor("theme item", () => ui.eval(`!!document.querySelector('[data-setting="themes/theme"] > *')`));
+  await rightClick(ui, await centerOf(ui, '[data-setting="themes/theme"] > *'));
   const menu = await openMenu("setting");
   const light = findItem(menu.items, "Light");
   if (!light?.radio || menu.native) throw new Error(`theme menu: ${JSON.stringify(labelsOf(menu.items))}`);

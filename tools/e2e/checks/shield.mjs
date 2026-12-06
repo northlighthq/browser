@@ -18,6 +18,7 @@ import { sleep, profile, allTargets, targets, waitFor, Session, check, ui, surf,
 import { clickWarning } from "./passwords.mjs";
 import { centerOf, press, leftClick } from "../lib/input.mjs";
 import { insideWindow, drawnCard, cardClosed } from "../lib/surface.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 // Why the ad engine was not ready yet, for the message of the first blocking check.
 let adDiagnostic = "";
@@ -256,7 +257,7 @@ export const scriptletsRefuseWrongHash = check("a scriptlet file that is not the
   await command({ cmd: "set_settings_open", open: true });
   try {
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.includes("Ad blocking")).click()`);
+    await openSettingsPage("blocking");
     const shown = await waitFor("the scriptlet status", () =>
       ui.eval(`document.querySelector("[data-setting='blocking/scriptlets-status']")?.innerText ?? ""`));
     if (!shown.includes("Not in use") || !shown.includes("does not match the reviewed")) throw new Error(`the settings show ${JSON.stringify(shown)}`);

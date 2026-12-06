@@ -1,14 +1,17 @@
-// Import, the first section of "Import & backups" (backups.tsx): bookmarks, passwords,
-// open tabs, cookies and settings from another browser on this computer. The browser decides everything (`shell::importer`): this page lists
-// what it was sent and reports what the user chose. Nothing is read before the user
-// reviewed what will be read and pressed "Import".
+// Import & backups › Import: bookmarks, passwords, open tabs, cookies and settings from
+// another browser on this computer, in three steps: choose a browser and what to bring,
+// review what will be read, then see what was imported. The browser decides everything
+// (`shell::importer`): this page lists what it was sent and reports what the user chose.
+// Nothing is read before the user reviewed what will be read and pressed "Import".
 
 import { createSignal, For, Show } from "solid-js";
 import type { ImportAction } from "../bindings/ImportAction";
 import type { UiImport } from "../bindings/UiImport";
 import type { UiImportProfile } from "../bindings/UiImportProfile";
 import { ask } from "../app/bridge";
+import { CheckIcon } from "../components/icons";
 import type { SettingsSection } from "./registry";
+import { Steps } from "./steps";
 
 const [state, setState] = createSignal<UiImport | null>(null);
 /** A command the browser could not take; its refusal also comes with the next state. */
@@ -36,21 +39,21 @@ const error = () => state()?.error ?? failed();
 
 /** The kinds of data, in the order they are offered; cookies start off. */
 const KINDS = [
-  { key: "bookmarks", label: "Bookmarks", note: "Added after yours, without their folders." },
+  { key: "bookmarks", label: "Bookmarks", note: "Added after yours, without their folders" },
   {
     key: "passwords",
     label: "Passwords",
-    note: "Saved encrypted in Passwords & keys. A password you already saved here for the same site and user name is kept.",
+    note: "Saved encrypted in Passwords & keys; a password you already saved here for the same site and user name is kept",
   },
-  { key: "tabs", label: "Open tabs", note: "The tabs of its last session, in a new workspace; each loads when you open it." },
-  { key: "settings", label: "Settings", note: "Only the search engine and the download folder, which have an equivalent here." },
+  { key: "tabs", label: "Open tabs", note: "The tabs of its last session, in a new workspace; each loads when you open it" },
+  { key: "settings", label: "Settings", note: "The search engine and the download folder, the only ones with an equivalent here" },
   {
     key: "cookies",
     label: "Cookies",
     note:
-      "Cookies are what keeps you signed in to sites. Importing them can keep some of those sign-ins here, but many will not " +
-      "survive the move: sites that bind a session to the device it started on (Device Bound Session Credentials) ask you to " +
-      "sign in again. They go into your default session, never into private tabs.",
+      "They keep you signed in to sites, but many sign-ins do not survive the move: sites that bind a session to the " +
+      "device it started on (Device Bound Session Credentials) ask you to sign in again. They go into your default " +
+      "session, never into private tabs",
   },
 ] as const;
 
@@ -70,26 +73,41 @@ const [confirming, setConfirming] = createSignal<{ passwords: boolean; cookies: 
 
 const label = (p: UiImportProfile) => `${p.browser}${p.install ? ` (${p.install})` : ""}: ${p.name}`;
 
-function Profiles() {
+const STEPS = ["Choose a browser", "Review", "Import"] as const;
+
+/** Which step the flow is at: choosing, reviewing, or done. */
+const step = () => (state()?.done ? 2 : state()?.review ? 1 : 0);
+
+const SUPPORTED = "Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Firefox, LibreWolf, Zen and Floorp";
+
+/** Step 1: the browsers found, the one chosen and what to bring from it. */
+function Choose() {
+  const profiles = () => state()?.profiles ?? [];
+  const anything = () => Object.values(kinds()).some(Boolean);
   return (
     <>
-      <div class="setting">
+      <div class="flow-head">
         <span class="setting-text">
-          <span class="setting-label">Import from another browser</span>
+          <span class="setting-label">{state()?.scanned ? "Browsers on this computer" : "Look for other browsers"}</span>
           <span class="setting-note">
-            Looks for Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Firefox, LibreWolf, Zen and Floorp profiles of this user.
-            Nothing is read until you review it.
+            {state()?.scanned ? `Profiles of ${SUPPORTED} that this user has` : `Finds profiles of ${SUPPORTED}. Nothing is read until you review it`}
           </span>
         </span>
-        <button class="button" id="import-scan" disabled={state()?.busy} onClick={() => run({ do: "scan" })}>
-          {state()?.scanned ? "Look again" : "Look for browsers"}
+        <button
+          class="button"
+          classList={{ primary: !state()?.scanned }}
+          id="import-scan"
+          disabled={state()?.busy}
+          onClick={() => run({ do: "scan" })}
+        >
+          {state()?.busy && !state()?.scanned ? "Looking…" : state()?.scanned ? "Look again" : "Look for browsers"}
         </button>
       </div>
       <Show when={state()?.scanned}>
-        <div class="import-profiles" role="radiogroup" aria-label="Profile to import from">
-          <For each={state()?.profiles ?? []} fallback={<p class="setting-note">No other browser was found.</p>}>
+        <div class="option-cards" role="radiogroup" aria-label="Profile to import from">
+          <For each={profiles()} fallback={<p class="flow-empty">No other browser was found for this user.</p>}>
             {(p) => (
-              <label class="setting import-profile">
+              <label class="option-card import-profile" classList={{ selected: chosen() === p.key }}>
                 <input
                   type="radio"
                   name="import-profile"
@@ -97,12 +115,19 @@ function Profiles() {
                   checked={chosen() === p.key}
                   onChange={() => setChosen(p.key)}
                 />
-                <span class="setting-label">{label(p)}</span>
+                <span class="setting-text">
+                  <span class="setting-label">{p.browser}</span>
+                  <span class="setting-note">
+                    {p.name}
+                    {p.install ? ` · ${p.install}` : ""}
+                  </span>
+                </span>
               </label>
             )}
           </For>
         </div>
-        <Show when={(state()?.profiles.length ?? 0) > 0}>
+        <Show when={profiles().length > 0}>
+          <p class="flow-label">What to bring</p>
           <div class="import-kinds">
             <For each={KINDS}>
               {(k) => (
@@ -122,12 +147,14 @@ function Profiles() {
               )}
             </For>
           </div>
-          <div class="setting import-actions">
-            <span class="setting-note">Close the other browser before importing.</span>
+          <div class="flow-footer">
+            <span class="setting-note">
+              {!chosen() ? "Choose a profile above." : !anything() ? "Choose something to bring." : "Close the other browser before importing."}
+            </span>
             <button
               class="button primary"
               id="import-review"
-              disabled={!chosen() || state()?.busy}
+              disabled={!chosen() || !anything() || state()?.busy}
               onClick={() => run({ do: "review", profile: chosen() ?? "", ...kinds() })}
             >
               Review…
@@ -139,30 +166,35 @@ function Profiles() {
   );
 }
 
+/** Step 2: what importing will read, and the last word before it does. */
 function Review() {
   const review = () => state()?.review;
   return (
     <Show when={review()}>
       {(r) => (
         <div class="import-review">
-          <p class="setting-label">{label(r().profile)}</p>
-          <p class="setting-note">Importing reads only these files of that profile, on this computer:</p>
-          <ul class="import-plan">
+          <div class="flow-head">
+            <span class="setting-text">
+              <span class="setting-label">{label(r().profile)}</span>
+              <span class="setting-note">Importing reads only these files of that profile, on this computer</span>
+            </span>
+          </div>
+          <ul class="flow-list import-plan">
             <For each={r().plan}>{(line) => <li>{line}</li>}</For>
           </ul>
           <Show when={r().held}>
-            <p class="import-error" role="alert">
+            <p class="flow-problem" role="alert">
               {r().held}
             </p>
           </Show>
           <Show when={r().passwords && !state()?.hasPasswordsKeyring}>
-            <p class="import-error">Set up Passwords & keys first: imported passwords are saved encrypted there.</p>
+            <p class="flow-problem">Set up Passwords & keys first: imported passwords are saved encrypted there.</p>
           </Show>
           <Show when={r().primaryPassword}>
             <label class="setting">
               <span class="setting-text">
                 <span class="setting-label">Primary password</span>
-                <span class="setting-note">This Firefox profile protects its passwords with one.</span>
+                <span class="setting-note">This Firefox profile protects its passwords with one</span>
               </span>
               <input
                 type="password"
@@ -174,7 +206,7 @@ function Review() {
               />
             </label>
           </Show>
-          <div class="setting import-actions">
+          <div class="flow-footer">
             <button
               class="button"
               disabled={state()?.busy}
@@ -196,7 +228,7 @@ function Review() {
                 void run(r().primaryPassword ? { do: "start", primary_password: text } : { do: "start" });
               }}
             >
-              Import
+              {state()?.busy ? "Importing…" : "Import"}
             </button>
           </div>
         </div>
@@ -216,27 +248,42 @@ function syncWarning(browser: string, sync: string | null): string {
   return `If ${browser} syncs with an account, sync may bring back what you remove, or remove it on your other devices too.`;
 }
 
+/** Step 3: what was imported, and the offer to remove secrets from the other browser. */
 function Done() {
   const done = () => state()?.done;
   return (
     <Show when={done()}>
       {(d) => (
         <div class="import-done">
-          <p class="setting-label">Imported from {label(d().profile)}</p>
-          <ul class="import-results">
-            <For each={d().lines}>{(line) => <li>{line}</li>}</For>
+          <div class="flow-head">
+            <span class="setting-text">
+              <span class="setting-label">{d().finishing ? "Finishing…" : `Imported from ${label(d().profile)}`}</span>
+              <Show when={d().finishing}>
+                <span class="setting-note">Saving what was read; this takes a moment for many passwords</span>
+              </Show>
+            </span>
+          </div>
+          <ul class="flow-list done import-results">
+            <For each={d().lines}>
+              {(line) => (
+                <li>
+                  <CheckIcon />
+                  <span>{line}</span>
+                </li>
+              )}
+            </For>
           </ul>
-          <Show when={d().finishing}>
-            <p class="setting-note">Finishing…</p>
-          </Show>
           <Show when={!d().finishing && (d().offerPasswords || d().offerCookies)}>
             <div class="import-clean">
-              <p class="setting-note">
-                {d().profile.browser} still keeps the {d().offerPasswords ? "passwords" : ""}
+              <p class="flow-label">
+                Remove the {d().offerPasswords ? "passwords" : ""}
                 {d().offerPasswords && d().offerCookies ? " and " : ""}
-                {d().offerCookies ? "cookies" : ""} you imported. Programs that steal data from browsers look there first, and
-                they are protected there only by your login. You can remove them from {d().profile.browser} now (it must stay
-                closed); backups of that profile keep them.
+                {d().offerCookies ? "cookies" : ""} from {d().profile.browser}?
+              </p>
+              <p class="setting-note">
+                {d().profile.browser} still keeps what you imported. Programs that steal data from browsers look there first,
+                and it is protected there only by your login. You can remove it from {d().profile.browser} now (it must stay
+                closed); backups of that profile keep it.
               </p>
               <p class="setting-note" id="import-sync-warning">
                 {syncWarning(d().profile.browser, d().sync)}
@@ -247,7 +294,7 @@ function Done() {
                   and signs you out of every site in {d().profile.browser}.
                 </p>
               </Show>
-              <div class="setting import-actions">
+              <div class="flow-actions">
                 <Show when={d().offerPasswords}>
                   <button class="button" id="import-clean-passwords" onClick={() => setConfirming({ passwords: true, cookies: false })}>
                     Remove passwords from {d().profile.browser}…
@@ -261,8 +308,8 @@ function Done() {
               </div>
               <Show when={confirming()}>
                 {(c) => (
-                  <div class="setting import-confirm" role="alert">
-                    <span class="setting-note">
+                  <div class="confirm-row import-confirm" role="alert">
+                    <span class="confirm-text">
                       {c().passwords
                         ? `Remove the saved passwords from this ${d().profile.browser} profile? Every one of them is saved here. This cannot be undone.`
                         : `Remove all cookies from this ${d().profile.browser} profile, not only the imported ones? This signs you out of every site in ${d().profile.browser} and cannot be undone.` +
@@ -270,20 +317,22 @@ function Done() {
                             ? ` ${d().cookiesLeftOut} of its cookies could not be imported and will be lost.`
                             : "")}
                     </span>
-                    <button class="button" onClick={() => setConfirming(null)}>
-                      Keep them
-                    </button>
-                    <button
-                      class="button danger"
-                      id="import-clean-confirm"
-                      disabled={state()?.busy}
-                      onClick={() => {
-                        setConfirming(null);
-                        void run({ do: "clean", ...c() });
-                      }}
-                    >
-                      Remove
-                    </button>
+                    <span class="confirm-actions">
+                      <button class="button" onClick={() => setConfirming(null)}>
+                        Keep them
+                      </button>
+                      <button
+                        class="button danger"
+                        id="import-clean-confirm"
+                        disabled={state()?.busy}
+                        onClick={() => {
+                          setConfirming(null);
+                          void run({ do: "clean", ...c() });
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </span>
                   </div>
                 )}
               </Show>
@@ -292,15 +341,23 @@ function Done() {
           <Show when={d().cleaned}>
             {(files) => (
               <div class="import-cleaned">
-                <p class="setting-note">Removed from {d().profile.browser}:</p>
-                <ul>
-                  <For each={files()}>{(f) => <li>{f}</li>}</For>
+                <p class="flow-label">Removed from {d().profile.browser}</p>
+                <ul class="flow-list done">
+                  <For each={files()}>
+                    {(f) => (
+                      <li>
+                        <CheckIcon />
+                        <span>{f}</span>
+                      </li>
+                    )}
+                  </For>
                 </ul>
               </div>
             )}
           </Show>
-          <div class="setting import-actions">
-            <button class="button" id="import-close" disabled={d().finishing} onClick={() => run({ do: "close" })}>
+          <div class="flow-footer">
+            <span />
+            <button class="button primary" id="import-close" disabled={d().finishing} onClick={() => run({ do: "close" })}>
               Done
             </button>
           </div>
@@ -310,16 +367,17 @@ function Done() {
   );
 }
 
-function ImportCategory() {
+function ImportFlow() {
   return (
-    <div class="import-category">
+    <div class="flow import-category">
+      <Steps label="Importing from another browser" steps={STEPS} at={step()} busy={!!state()?.busy || !!state()?.done?.finishing} />
       <Show when={error()}>
-        <p class="import-error" role="alert">
+        <p class="flow-problem" role="alert">
           {error()}
         </p>
       </Show>
-      <Show when={!state()?.review && !state()?.done}>
-        <Profiles />
+      <Show when={step() === 0}>
+        <Choose />
       </Show>
       <Review />
       <Done />
@@ -327,9 +385,9 @@ function ImportCategory() {
   );
 }
 
-// Read no state: the settings view draws a category's items again whenever what its
+// Read no state: the settings view draws a page's items again whenever what its
 // `sections` read changes, which would lose what is typed.
-/** Importing from another browser, as a section of its own. */
+/** Importing from another browser: the Import page's one section. */
 export const IMPORT_SECTION: SettingsSection = {
   title: "From another browser",
   items: [
@@ -338,7 +396,7 @@ export const IMPORT_SECTION: SettingsSection = {
       id: "import",
       label: "Import from another browser",
       keywords: "chrome chromium brave edge vivaldi opera firefox librewolf zen floorp bookmarks passwords cookies tabs",
-      render: () => <ImportCategory />,
+      render: () => <ImportFlow />,
     },
   ],
 };

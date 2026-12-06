@@ -4,22 +4,17 @@
 
 import type { ScamChoices } from "../bindings/ScamChoices";
 import { send } from "../app/bridge";
-import { WarningIcon } from "../components/icons";
 import { ui } from "../app/store";
 import { listToggle } from "./blocking";
-import { registerCategory } from "./registry";
+import { registerBrowserPage } from "./registry";
 
 /** Changes one scam protection; the browser gets them all at once. */
 const setScam = (change: Partial<ScamChoices>) => send({ cmd: "set_scam_protection", scam: { ...ui.settings.scam, ...change } });
 
 const threatLists = () => ui.settings.filters.lists.filter((entry) => entry.threat);
 
-registerCategory({
-  id: "security",
-  title: "Security",
+registerBrowserPage("security", {
   description: "Malicious sites and scams.",
-  icon: () => <WarningIcon />,
-  order: 35,
   sections: () => [
     {
       title: "Malicious sites",

@@ -81,7 +81,7 @@ domain differs from the package and key rotation domains.
 
 ## 4. In the browser
 
-Settings › Plugins › Marketplaces:
+Settings › Plugins › Install, under Marketplaces:
 
 - **List**: the official marketplace first, then the ones the user added, each with
   its host and key fingerprint, Browse, and Remove for added ones. Removing a

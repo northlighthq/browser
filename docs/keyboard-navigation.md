@@ -1,7 +1,7 @@
 # Keyboard navigation
 
 Everything in the browser can be reached without a pointer. This page lists the keys
-and how they behave. Every key below can be changed in Settings › Shortcuts.
+and how they behave. Every key below can be changed in Settings › Keyboard › Shortcuts.
 
 ## Moving between the parts of the window
 
@@ -70,7 +70,7 @@ How the page side works, and what a page can see:
 
 ## Vim mode
 
-Off by default; Settings › Shortcuts › Vim mode turns it on. Single keys then act in
+Off by default; Settings › Keyboard › Vim mode turns it on. Single keys then act in
 pages, as in Vimium:
 
 | Keys | What they do |

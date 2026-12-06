@@ -898,6 +898,22 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The settings are a tree of sections, each opening into its pages: General (Startup,
+  Tabs & memory, Downloads & files), Appearance (Themes, Layout, Accessibility), Search
+  & address bar, Privacy & security (Privacy, Security, Sites, Ad blocking,
+  SponsorBlock, Passwords & keys, Containers), Keyboard (Shortcuts, Vim mode), Sync,
+  Import & backups, Advanced (Chromium) and Plugins (Installed, Install); each plugin
+  has an entry of its own below a divider. Sections fold open and closed with the mouse
+  or the keyboard as the tab list does (arrow keys, Home and End, Enter and Space), and
+  Alt+Up and Alt+Down step through the pages. The search finds items on every page,
+  counts them per page and opens the first page with results; links into the settings
+  from elsewhere in the browser land on the page that now holds what they named. Caret
+  browsing and the density moved to Accessibility, the address colours to Search &
+  address bar.
+- Import & backups is three pages: Import, Back up & restore, and Snapshots. Importing
+  from another browser and restoring a backup show their steps (choose, review or
+  unlock, confirm) with what is done and what is in progress, and end with what was
+  imported or restored.
 - Tab groups are folders in the sidebar: a folder in the group's colour, its name, and
   its tabs indented along a line in that colour. Over the row the folder turns into a
   chevron and a button opens a new tab in the group; a collapsed folder shows how many

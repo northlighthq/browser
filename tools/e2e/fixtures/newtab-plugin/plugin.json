@@ -4,7 +4,7 @@
   "name": "New tab fixture",
   "version": "0.1.0",
   "api": 1,
-  "description": "Replaces the new tab page with a page its logic draws, offers a widget for the new tab page's grid, and fails on purpose when it hears of a new tab.",
+  "description": "Replaces the new tab page with a page its logic draws, offers a widget for the new tab page's grid, fails on purpose when it hears of a new tab, and spreads its settings over categories and pages.",
   "publisher": { "name": "End-to-end test" },
   "icon": "icon.png",
   "logic": { "module": "logic.js" },
@@ -15,6 +15,7 @@
     "widgets": [
       { "id": "page", "file": "page.json" },
       { "id": "tile", "file": "tile.json" }
-    ]
+    ],
+    "settings": { "schema": "settings.json", "version": 1 }
   }
 }

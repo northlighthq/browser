@@ -13,6 +13,7 @@ import { origin } from "../lib/fixtures.mjs";
 import { sleep, targets, waitFor, Session, check, ui, uiState, command, activeTitle } from "../lib/harness.mjs";
 import { nativeKeyboard } from "../lib/keyboard.mjs";
 import { menuClosed, openMenu, surfaceAway } from "../lib/surface.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 /** Opens `path` of the fixture server in a new tab and returns its page's session. */
 const openPage = async (path, title) => {
@@ -503,7 +504,7 @@ export const vimSettings = check("Vim keys are shown and changed in Settings, Sh
   await command({ cmd: "set_settings_open", open: true });
   try {
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Shortcuts")).click(), 1`);
+    await openSettingsPage("vim");
     await waitFor("the Vim rows", () => ui.eval(`${row("Scroll down")}?.querySelector("kbd.vim-keys")?.textContent === "j"`));
     await add("Scroll down", "e");
     await waitFor("e bound", async () => (await keysOf("scroll_down")).includes("e"));

@@ -5,9 +5,8 @@
 import { Show } from "solid-js";
 import type { FilterList } from "../bindings/FilterList";
 import { send } from "../app/bridge";
-import { ShieldFillIcon } from "../components/icons";
 import { ui } from "../app/store";
-import { registerCategory, type SettingItem } from "./registry";
+import { registerBrowserPage, type SettingItem } from "./registry";
 
 /** What the browser reports about filter list `list`. */
 export const listState = (list: FilterList) => ui.settings.filters.lists.find((l) => l.list === list);
@@ -75,7 +74,7 @@ function ScriptletsStatus() {
     return "Not downloaded yet";
   };
   return (
-    <div class="setting">
+    <div class="setting report">
       <span class="setting-text">
         <span class="setting-label">{state()}</span>
         <Show when={status().error}>{(error) => <span class="setting-error">{error()}</span>}</Show>
@@ -85,12 +84,8 @@ function ScriptletsStatus() {
   );
 }
 
-registerCategory({
-  id: "blocking",
-  title: "Ad blocking",
+registerBrowserPage("blocking", {
   description: "Ads, trackers and the lists that name them.",
-  icon: ShieldFillIcon,
-  order: 30,
   sections: () => [
     {
       items: [

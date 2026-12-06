@@ -5,10 +5,10 @@ import type { Container } from "../bindings/Container";
 import type { Protection } from "../bindings/Protection";
 import { send } from "../app/bridge";
 import { editInline } from "../app/editinline";
-import { BoxIcon, LockIcon } from "../components/icons";
+import { LockIcon } from "../components/icons";
 import { COLOR_NAMES } from "../sidebar/spaces";
 import { ui } from "../app/store";
-import { registerCategory, type SettingItem } from "./registry";
+import { registerBrowserPage, type SettingItem } from "./registry";
 
 /** The container whose delete waits for a second click. */
 const [deleting, setDeleting] = createSignal<number | null>(null);
@@ -256,13 +256,9 @@ function ContainerSetting(props: { container: Container }) {
   );
 }
 
-registerCategory({
-  id: "containers",
-  title: "Containers",
+registerBrowserPage("containers", {
   description:
     "Each keeps its own cookies and site data. Open one with the box next to New tab (Ctrl+Shift+E).",
-  icon: BoxIcon,
-  order: 45,
   sections: () => [
     ...(ui.containers.length
       ? [

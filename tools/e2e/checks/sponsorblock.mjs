@@ -18,6 +18,7 @@
 
 import { check, command, shownTarget, sleep, stderr, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { sha256, sponsorApi, sponsorLog, sponsorVideoHost, sponsorVideos } from "../lib/fixtures.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 const A = "sbVideoAAAA";
 const B = "sbVideoBBBB";
@@ -235,7 +236,7 @@ export const sponsorBlockSettings = check("Settings › SponsorBlock shows each 
   try {
     await command({ cmd: "set_settings_open", open: true });
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.includes("SponsorBlock")).click()`);
+    await openSettingsPage("sponsorblock");
     const rows = await waitFor("eleven category rows", () => ui.eval(`(() => {
       const rows = [...document.querySelectorAll(".sb-category")];
       return rows.length === 11 && rows.map((r) => ({ key: r.dataset.category, colour: getComputedStyle(r.querySelector(".sb-swatch")).backgroundColor }));

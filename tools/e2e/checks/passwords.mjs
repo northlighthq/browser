@@ -22,6 +22,7 @@ import { centerOf, leftClick, click } from "../lib/input.mjs";
 import { emptySpace } from "../lib/sidebar.mjs";
 import { uiTargets, newWindowUi, stateOf, commandIn, closeWindow } from "./windows.mjs";
 import { keyReaches, nativeClickWindow, nativeKeyboard, nativePressAway } from "../lib/keyboard.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 // A file the running browser deletes between listing and reading (Chromium rotates its
 // BrowserMetrics files) is gone from the disk, so a search reads it as empty.
@@ -277,7 +278,7 @@ export const manageFromDropdown = check("Manage passwords in the dropdown opens 
     await waitFor("dropdown", async () => (await drawnPassword())?.text.includes("Manage passwords"));
     await cardClick(".login-manage", "Manage passwords");
     await passwordCardGone();
-    await waitFor("settings on Passwords & keys", () => ui.eval(`document.querySelector(".settings-category.active")?.textContent.includes("Passwords & keys") ?? false`));
+    await waitFor("settings on Passwords & keys", () => ui.eval(`document.querySelector(".settings-row.active")?.dataset.page === "passwords"`));
   } finally {
     page.close();
     await command({ cmd: "set_settings_open", open: false });
@@ -838,7 +839,7 @@ export const savedWhileLocked = check("a login saved while locked is sealed unti
   if (readdirSync(queue).some((f) => f.endsWith(".item"))) throw new Error(`still queued: ${readdirSync(queue)}`);
   await leftClick(ui, await centerOf(ui, ".notice.locked-saves .button.primary"));
   await waitFor("notice gone", async () => (await uiState()).lockedSaves === null);
-  await waitFor("settings on Passwords & keys", () => ui.eval(`document.querySelector(".settings-category.active")?.textContent.includes("Passwords & keys") ?? false`));
+  await waitFor("settings on Passwords & keys", () => ui.eval(`document.querySelector(".settings-row.active")?.dataset.page === "passwords"`));
   const row = await waitFor("listed for review", () => ui.eval(`(() => {
     const row = [...document.querySelectorAll(".review-list .review-item")].find((r) => r.textContent.includes(${JSON.stringify(lockedUser)}));
     return row ? row.innerText : null; })()`));
@@ -1012,7 +1013,7 @@ export const protectedContainerOpens = check("a protected container opens once i
 export const revealAndCopy = check("revealing and copying a saved password ask again, and a copied one leaves the clipboard after 30 s", async () => {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
+  await openSettingsPage("passwords");
   const logins = await waitFor("logins listed", async () => {
     const list = (await uiState()).passwords.logins;
     return list?.length ? list : null;
@@ -1057,7 +1058,7 @@ const secondWindowAtPasswords = async () => {
   const second = await newWindowUi(before);
   await commandIn(second.session, { cmd: "set_settings_open", open: true });
   await waitFor("its settings shown", () => second.session.eval("!!document.querySelector('.settings')"));
-  await second.session.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
+  await openSettingsPage("passwords", second.session);
   const logins = await waitFor("logins listed there", async () => {
     const list = (await stateOf(second.session)).passwords.logins;
     return list?.length ? list : null;
@@ -1126,7 +1127,7 @@ export const clipboardClearedAfterItsWindow = check("a password copied in a wind
 export const settingsCardsInTheirColumn = check("a card from Passwords & keys rises as a sheet in the settings' column, not over the page", async () => {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Passwords")).click(), 1`);
+  await openSettingsPage("passwords");
   await waitFor("keyring shown", () => ui.eval(`!!document.querySelector(".passwords-keyring")`));
   try {
     if (!(await ui.eval(`!!document.querySelector(".ways-toggle.open")`))) await leftClick(ui, await centerOf(ui, ".ways-toggle"));

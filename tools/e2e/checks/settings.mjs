@@ -1,7 +1,8 @@
 // Settings: the settings view, the search engine and download folder, the theme, its
 // editor and the migration of the look from before themes, the keyboard focus when the
-// settings open and close, the search, and the categories that gathered or split items
-// (General, Ad blocking, Security, Import & backups).
+// settings open and close, the sidebar's tree of sections and pages (folding, the
+// keyboard, plugins' categories, links into it), the search, and the pages that gathered
+// or split items (General, Ad blocking, Security, Import & backups).
 //
 // Order: none, except that `oldAppearanceWritten` runs while the browser is stopped and
 // `oldAppearanceMigrated` right after it starts again. The checks put back what they
@@ -10,7 +11,9 @@
 // checks rely on. The focus check needs the isolated display and xdotool
 // (lib/keyboard.mjs); it leaves the active tab on Fixture One. The theme switch samples
 // the screen with ImageMagick on the isolated display, and says so when it cannot. The
-// category checks put back every switch they turn and confirm nothing that removes data.
+// page checks put back every switch they turn and confirm nothing that removes data. The
+// tree's checks leave sections open or closed, which the others do not rely on: they open
+// pages by clicking through the tree whatever is open (lib/settings.mjs).
 // `defaultsOnNewProfile` runs on the first-run checks' second profile, right after
 // "Skip" (checks/onboarding.mjs), where nothing was chosen yet.
 
@@ -18,9 +21,11 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { child, display, findProgram, profile, sleep, stderr, waitFor, check, ui, surf, uiState, command, targets, Session } from "../lib/harness.mjs";
-import { centerOf, fixturePage, rightClick } from "../lib/input.mjs";
+import { capabilitiesPluginId, newTabPluginId, pluginId, requestsPluginId, widgetPluginId } from "../lib/harness.mjs";
+import { centerOf, fixturePage, leftClick, rightClick } from "../lib/input.mjs";
 import { chooseItem, openMenu } from "../lib/surface.mjs";
 import { keyReaches, nativeKeyboard } from "../lib/keyboard.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 export const settingsOverWindow = check("settings open over the window, change the search engine and the download folder", async () => {
   await command({ cmd: "set_settings_open", open: true });
@@ -131,11 +136,11 @@ export const themeSwitch = check("a theme switch changes every surface at once a
   if ((await ui.eval("cspViolations")) !== 0) throw new Error("the theme switch broke the UI page's policy");
 });
 
-// Opens Settings, Appearance and waits for the theme gallery.
+// Opens Settings, Appearance › Themes and waits for the theme gallery.
 const openAppearance = async () => {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.textContent.includes("Appearance")).click(); true`);
+  await openSettingsPage("themes");
   await waitFor("the gallery", () => ui.eval("document.querySelectorAll('.theme-card').length > 0"));
 };
 
@@ -275,13 +280,11 @@ export const settingsTakeFocus = check("the settings take the keyboard focus fro
   }
 });
 
-// Opens the settings on the category titled `title` (its row's first line).
-const openCategory = async (title) => {
+// Opens the settings on page `id`, clicking through the sidebar's tree as a user does.
+const openPage = async (id) => {
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-  await waitFor(`the ${title} category`, () =>
-    ui.eval(`(() => { const b = [...document.querySelectorAll(".settings-category")].find((b) => b.innerText.trim().split("\\n")[0] === ${JSON.stringify(title)}); b?.click(); return !!b; })()`));
-  await waitFor(`the ${title} page`, () => ui.eval(`document.querySelector(".settings-title h1")?.textContent === ${JSON.stringify(title)}`));
+  await openSettingsPage(id);
 };
 
 // The keys of the items the settings page shows now.
@@ -291,37 +294,213 @@ const shownKeys = async () => JSON.parse(await ui.eval(`JSON.stringify([...docum
 const search = (text) =>
   ui.eval(`(() => { const i = document.querySelector(".settings-search input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new InputEvent("input", { bubbles: true })); return true; })()`);
 
-// The titles of the categories listed now.
-const listedCategories = async () =>
-  JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".settings-category")].map((b) => b.innerText.trim().split("\\n")[0]))`));
+// The rows of the sidebar's tree as drawn (rows folding away are left out): what each
+// is, its section, page and title, whether it is open, and its count while searching.
+const treeRows = async () =>
+  JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".settings-tree > [data-key]:not(.row-ghost)")].map((r) => ({
+    kind: r.classList.contains("settings-divider") ? "divider" : r.classList.contains("settings-tree-category") ? "category"
+      : r.classList.contains("settings-section-row") ? "section" : "page",
+    section: r.dataset.section ?? null, page: r.dataset.page ?? null,
+    title: (r.querySelector(".title") ?? r).textContent.trim(),
+    expanded: r.getAttribute("aria-expanded"), count: r.querySelector(".group-count")?.textContent ?? null,
+    deep: r.classList.contains("deep") })))`));
 
-export const settingsSearch = check("the settings search finds items by every word typed, in their notes, options, keywords and small print", async () => {
-  await openCategory("Appearance");
+// The pages the tree lists now: page rows and the rows of sections that are one page.
+const listedPages = async () => (await treeRows()).filter((r) => r.page && (r.kind === "page" || r.expanded === null)).map((r) => r.page);
+
+// The page shown, and the row that stands for it.
+const shownPage = () => ui.eval(`globalThis.settingsTree.shown() ?? null`);
+const activeRow = () => ui.eval(`document.querySelector(".settings-tree .settings-row.active")?.dataset.key ?? null`);
+
+// A key pressed on the element that has the focus in the UI page.
+const KEYS = { Enter: 13, " ": 32, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+const key = async (name, modifiers = 0) => {
+  for (const type of ["keyDown", "keyUp"]) {
+    await ui.send("Input.dispatchKeyEvent", { type, key: name, code: name === " " ? "Space" : name, windowsVirtualKeyCode: KEYS[name], modifiers });
+  }
+};
+const focusedRow = () => ui.eval(`document.activeElement?.closest(".settings-tree [data-key]")?.dataset.key ?? null`);
+const expandedOf = (section) => ui.eval(`document.querySelector('.settings-section-row[data-section="${section}"]')?.getAttribute("aria-expanded") ?? null`);
+
+/** The browser's sections, in the order the sidebar lists them (settings/tree.ts). */
+const SECTIONS = ["General", "Appearance", "Search & address bar", "Privacy & security", "Keyboard", "Sync", "Import & backups", "Advanced", "Plugins"];
+
+export const settingsTree = check("the settings' sidebar lists the browser's sections, a divider and one entry per plugin; sections fold with the mouse and the keyboard", async () => {
+  await openPage("privacy");
+  try {
+    const rows = await treeRows();
+    const browser = rows.filter((r) => r.kind === "section" && !r.section.startsWith("plugin:"));
+    if (browser.map((r) => r.title).join("|") !== SECTIONS.join("|")) throw new Error(`the sections: ${browser.map((r) => r.title).join(", ")}`);
+    // Search and Sync are one page each: their rows open them and do not fold.
+    for (const leaf of ["search", "sync"]) {
+      const row = browser.find((r) => r.section === leaf);
+      if (row.expanded !== null || row.page !== leaf) throw new Error(`${leaf}'s row: ${JSON.stringify(row)}`);
+    }
+    // The divider follows the last of the browser's rows; below it, only the plugins.
+    const divider = rows.findIndex((r) => r.kind === "divider");
+    if (divider < 0 || rows.slice(0, divider).some((r) => r.section?.startsWith("plugin:"))) throw new Error(`the divider at ${divider}: ${JSON.stringify(rows)}`);
+    const below = rows.slice(divider + 1);
+    if (below.some((r) => !r.section?.startsWith("plugin:"))) throw new Error(`below the divider: ${JSON.stringify(below)}`);
+    for (const id of [pluginId, widgetPluginId, requestsPluginId, capabilitiesPluginId, newTabPluginId]) {
+      if (!below.some((r) => r.kind === "section" && r.section === `plugin:${id}`)) throw new Error(`no entry for ${id}: ${JSON.stringify(below)}`);
+    }
+
+    // The mouse: Appearance's row opens it on its first page, and closes it again.
+    if ((await expandedOf("appearance")) === "true") {
+      await leftClick(ui, await centerOf(ui, '.settings-section-row[data-section="appearance"]'));
+      await waitFor("Appearance closed first", async () => (await expandedOf("appearance")) === "false");
+    }
+    await leftClick(ui, await centerOf(ui, '.settings-section-row[data-section="appearance"]'));
+    await waitFor("Appearance open", async () => (await expandedOf("appearance")) === "true");
+    const pages = await waitFor("its pages listed", async () => {
+      const p = (await treeRows()).filter((r) => r.kind === "page" && r.section === "appearance").map((r) => r.page);
+      return p.length ? p : null;
+    });
+    if (pages.join() !== "themes,layout,accessibility") throw new Error(`Appearance's pages: ${pages.join(", ")}`);
+    if ((await shownPage()) !== "themes") throw new Error(`opening Appearance shows ${await shownPage()}`);
+    await leftClick(ui, await centerOf(ui, '.settings-page-row[data-page="layout"]'));
+    await waitFor("Layout shown", async () => (await shownPage()) === "layout" && (await activeRow()) === "p:layout");
+    await leftClick(ui, await centerOf(ui, '.settings-section-row[data-section="appearance"]'));
+    await waitFor("Appearance closed", async () => (await expandedOf("appearance")) === "false");
+    await waitFor("its pages folded away", async () => !(await treeRows()).some((r) => r.kind === "page" && r.section === "appearance"));
+    // Closed, its row stands for the page still shown.
+    if ((await shownPage()) !== "layout" || (await activeRow()) !== "s:appearance") throw new Error(`closed: ${await shownPage()} on ${await activeRow()}`);
+
+    // The keyboard, as in the tab list: one stop in the Tab order, the active row.
+    const stops = await ui.eval(`document.querySelectorAll(".settings-tree [tabindex='0']").length`);
+    if (stops !== 1) throw new Error(`${stops} rows in the Tab order`);
+    if ((await expandedOf("privacy-security")) === "true") {
+      await leftClick(ui, await centerOf(ui, '.settings-section-row[data-section="privacy-security"]'));
+      await waitFor("Privacy & security closed first", async () => (await expandedOf("privacy-security")) === "false");
+    }
+    await ui.eval(`document.querySelector('.settings-section-row[data-section="privacy-security"]').focus(), 1`);
+    await key("ArrowRight");
+    await waitFor("Right opens it", async () => (await expandedOf("privacy-security")) === "true");
+    await key("ArrowRight");
+    await waitFor("Right again goes to its first page", async () => (await focusedRow()) === "p:privacy");
+    await key("ArrowDown");
+    await waitFor("Down goes to the next page", async () => (await focusedRow()) === "p:security");
+    await key(" ");
+    await waitFor("Space shows it", async () => (await shownPage()) === "security");
+    if ((await focusedRow()) !== "p:security") throw new Error("Space took the focus out of the tree");
+    await key("ArrowLeft");
+    await waitFor("Left goes back to the section", async () => (await focusedRow()) === "s:privacy-security");
+    await key("ArrowLeft");
+    await waitFor("Left closes it", async () => (await expandedOf("privacy-security")) === "false");
+    await key("Enter");
+    await waitFor("Enter opens it", async () => (await expandedOf("privacy-security")) === "true");
+    await key(" ");
+    await waitFor("Space closes it", async () => (await expandedOf("privacy-security")) === "false");
+    await key("Home");
+    await waitFor("Home goes to the first row", async () => (await focusedRow()) === "s:general");
+    await key("End");
+    await waitFor("End goes to the last row", async () => /^[sp]:plugin:/.test((await focusedRow()) ?? ""));
+    // Enter on a page moves the focus into it.
+    await ui.eval(`document.querySelector('.settings-section-row[data-section="sync"]').focus(), 1`);
+    await key("Enter");
+    await waitFor("Enter shows Sync and moves into it", async () =>
+      (await shownPage()) === "sync" && (await ui.eval(`!!document.activeElement?.closest(".settings-page")`)));
+    // Alt+Down and Alt+Up step through the pages from anywhere, closed sections too
+    // (from the search field here, which leaves Alt with the arrows to the settings).
+    await ui.eval(`document.querySelector(".settings-search input").focus(), 1`);
+    await key("ArrowDown", 1);
+    await waitFor("Alt+Down", async () => (await shownPage()) === "import");
+    await key("ArrowUp", 1);
+    await waitFor("Alt+Up", async () => (await shownPage()) === "sync");
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const pluginCategories = check("a plugin's categories are headings over its pages; a plugin without them is one page", async () => {
+  const section = `plugin:${newTabPluginId}`;
+  await openPage(section);
+  try {
+    const rows = await waitFor("its categories", async () => {
+      const r = (await treeRows()).filter((x) => x.section === section);
+      return r.some((x) => x.kind === "category") ? r : null;
+    });
+    const drawn = rows.map((r) => `${r.kind}:${r.kind === "page" ? r.page : r.title}${r.deep ? "+" : ""}`);
+    const expected = [
+      "section:New tab fixture",
+      `page:${section}`,
+      "category:The page",
+      `page:${section}:greeting+`,
+      `page:${section}:tiles+`,
+      "category:Opening",
+      `page:${section}:focus+`,
+    ];
+    if (drawn.join("|") !== expected.join("|")) throw new Error(`its rows: ${drawn.join(", ")}`);
+    // The first page is its overview: the browser's area, none of its own settings.
+    if ((await ui.eval(`document.querySelector(".settings-title h1")?.textContent`)) !== "Overview") throw new Error("the first page is not its overview");
+    if (!(await ui.eval(`!!document.querySelector('.plugin-area[data-plugin="${newTabPluginId}"]')`))) throw new Error("no browser area on the overview");
+    const overview = await shownKeys();
+    if (overview.some((k) => /\/(greeting|tiles|focus_search)$/.test(k))) throw new Error(`the overview shows ${overview.join(", ")}`);
+    await leftClick(ui, await centerOf(ui, `.settings-page-row[data-page="${section}:tiles"]`));
+    await waitFor("Tiles shown", async () => (await shownPage()) === `${section}:tiles`);
+    const title = await ui.eval(`[document.querySelector(".settings-crumb")?.textContent, document.querySelector(".settings-title h1")?.textContent].join(" / ")`);
+    if (title !== "New tab fixture › The page / Tiles") throw new Error(`the page's title: ${title}`);
+    const keys = await shownKeys();
+    if (keys.length !== 1 || !keys[0].endsWith("/tiles")) throw new Error(`Tiles shows ${keys.join(", ")}`);
+    // A plugin without categories: its row is its one page, with every setting on it.
+    const flat = `plugin:${requestsPluginId}`;
+    if ((await ui.eval(`document.querySelector('.settings-section-row[data-section="${flat}"]')?.getAttribute("aria-expanded")`)) !== null) {
+      throw new Error("the request fixture's row folds");
+    }
+    await leftClick(ui, await centerOf(ui, `.settings-section-row[data-section="${flat}"]`));
+    await waitFor("the request fixture's page", async () => (await shownPage()) === flat);
+    const own = await shownKeys();
+    for (const k of ["greeting", "loud"]) if (!own.some((x) => x.endsWith(`/${k}`))) throw new Error(`its page lacks ${k}: ${own.join(", ")}`);
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const settingsSearch = check("the settings search finds items by every word typed, in their notes, options, keywords and small print, and opens their page", async () => {
+  await openPage("themes");
   try {
     // Words of a custom item's own text and keywords, typed in another order.
     await search("browsing safe");
-    await waitFor("Security listed", async () => (await listedCategories()).includes("Security"));
-    await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.startsWith("Security")).click(); true`);
+    await waitFor("Security listed", async () => (await listedPages()).includes("security"));
+    await leftClick(ui, await centerOf(ui, '.settings-page-row[data-page="security"]'));
     await waitFor("Safe Browsing shown", async () => (await shownKeys()).includes("security/safe-browsing"));
-    // Words found in no item list no category.
-    const listed = await listedCategories();
-    if (listed.includes("Appearance") || listed.includes("General")) throw new Error(`"browsing safe" lists ${listed.join(", ")}`);
-    // A word only an option's note has.
+    // Words found in no item list no page, and sections without results are not listed.
+    const rows = await treeRows();
+    if (rows.some((r) => ["appearance", "general"].includes(r.section))) throw new Error(`"browsing safe" lists ${JSON.stringify(rows)}`);
+    // A word only an option's note has; the page with the result is shown.
     await search("VPN");
     await waitFor("the WebRTC choice found", async () => (await shownKeys()).join() === "privacy/webrtc");
     // A word only a section's small print has: the items of that section are shown.
     await search("SHA-256");
     await waitFor("the scriptlet items found", async () => (await shownKeys()).includes("blocking/scriptlets"));
     if (!(await ui.eval(`document.querySelector(".settings-footer")?.textContent.includes("SHA-256")`))) throw new Error("the small print is not shown");
+    // Results on a page of a closed section, and on a plugin's category page.
+    await search("opened links");
+    await waitFor("Tabs & memory listed", async () => (await listedPages()).includes("tabs"));
+    await leftClick(ui, await centerOf(ui, '.settings-page-row[data-page="tabs"]'));
+    await waitFor("where links open, on Tabs & memory", async () => (await shownKeys()).includes("tabs/link-tabs"));
+    await search("tiles in a row");
+    const tiles = `plugin:${newTabPluginId}:tiles`;
+    await waitFor("the plugin's setting on its page", async () => (await shownPage()) === tiles && (await listedPages()).includes(tiles));
+    const count = (await treeRows()).find((r) => r.page === tiles)?.count;
+    if (count !== "1") throw new Error(`"tiles in a row" counts ${count} on its page`);
+    // Enter in the field moves into the page found.
+    await ui.eval(`document.querySelector(".settings-search input").focus(), 1`);
+    await key("Enter");
+    await waitFor("the focus in the page", () => ui.eval(`!!document.activeElement?.closest(".settings-page")`));
     await search("qqqzzz");
-    await waitFor("nothing found", () => ui.eval(`document.querySelector(".settings-categories .empty")?.textContent.includes("qqqzzz") ?? false`));
+    await waitFor("nothing found", () => ui.eval(`document.querySelector(".settings-tree .empty")?.textContent.includes("qqqzzz") ?? false`));
+    // Cleared, the search leaves the page it showed last and lists every section again.
+    await search("tiles in a row");
+    await waitFor("found again", async () => (await shownPage()) === `plugin:${newTabPluginId}:tiles`);
     await search("");
-    const all = await waitFor("every category back", async () => { const c = await listedCategories(); return c.length > 8 && c; });
-    for (const title of ["Appearance", "General", "Search", "Ad blocking", "Security", "Privacy", "Passwords & keys", "Containers", "Shortcuts", "Import & backups", "Plugins", "Chromium"]) {
-      if (!all.includes(title)) throw new Error(`no ${title} category: ${all.join(", ")}`);
-    }
-    for (const gone of ["Startup", "Downloads", "Memory", "Import", "Backups"]) {
-      if (all.includes(gone)) throw new Error(`the ${gone} category is still listed`);
+    const back = await waitFor("every section back", async () => {
+      const titles = (await treeRows()).filter((r) => r.kind === "section").map((r) => r.title);
+      return SECTIONS.every((t) => titles.includes(t)) && titles;
+    });
+    if ((await shownPage()) !== `plugin:${newTabPluginId}:tiles`) throw new Error(`cleared, the search shows ${await shownPage()}`);
+    for (const gone of ["Startup", "Downloads", "Memory", "Ad blocking", "Chromium"]) {
+      if (back.includes(gone)) throw new Error(`${gone} is a section: ${back.join(", ")}`);
     }
   } finally {
     await search("");
@@ -329,30 +508,69 @@ export const settingsSearch = check("the settings search finds items by every wo
   }
 });
 
-export const generalCategory = check("Settings › General holds startup, downloads and memory; Never asks before the kept tabs go", async () => {
-  await openCategory("General");
+/** The pages that were categories before the sections, and the page each opens now. */
+const OLD_CATEGORIES = {
+  appearance: "themes", general: "startup", search: "search", privacy: "privacy", sites: "sites", blocking: "blocking",
+  sponsorblock: "sponsorblock", security: "security", passwords: "passwords", containers: "containers",
+  shortcuts: "shortcuts", sync: "sync", backups: "backups", plugins: "plugins", chromium: "chromium",
+  startup: "startup", downloads: "downloads", memory: "tabs", import: "import",
+};
+
+export const deepLinks = check("links into the settings land on their page: old categories, sections, plugins, and Manage sites", async () => {
+  await openPage("startup");
   try {
-    const expected = ["general/restore-session", "general/session-status", "general/download-dir", "general/scam-disguised-downloads"];
-    if ((await uiState()).settings.memoryBudgetMb !== null) expected.push("general/memory-budget");
-    const keys = await shownKeys();
-    if (expected.some((k) => !keys.includes(k))) throw new Error(`General shows ${keys.join(", ")}`);
+    // Every page the browser registers is in the tree, and every item has a key on it.
+    const pages = JSON.parse(await ui.eval(`JSON.stringify(globalThis.settingsTree.pages())`));
+    if (pages.length < 25) throw new Error(`only ${pages.length} pages`);
+    for (const p of pages) if (!p.items.length) throw new Error(`${p.id} has no item`);
+    for (const [old, page] of [...Object.entries(OLD_CATEGORIES), ["privacy-security", "privacy"], ["import-backups", "import"], [`plugin:${requestsPluginId}`, `plugin:${requestsPluginId}`]]) {
+      if (!(await ui.eval(`globalThis.settingsTree.open(${JSON.stringify(old)})`))) throw new Error(`${old} opens nothing`);
+      await waitFor(`${old} on ${page}`, async () => (await shownPage()) === page);
+      // Its section is open, and its row marked.
+      const row = await activeRow();
+      if (row !== `p:${page}` && row !== `s:${page}`) throw new Error(`${old}: the active row is ${row}`);
+    }
+    // Privacy's "Manage sites" opens Sites.
+    await openSettingsPage("privacy");
+    await leftClick(ui, await centerOf(ui, "#privacy-manage-sites"));
+    await waitFor("Sites shown", async () => (await shownPage()) === "sites");
+  } finally {
+    await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const generalCategory = check("Settings › General splits into Startup, Tabs & memory and Downloads & files; Never asks before the kept tabs go", async () => {
+  await openPage("startup");
+  try {
+    const startup = await shownKeys();
+    for (const k of ["startup/restore-session", "startup/session-status"]) if (!startup.includes(k)) throw new Error(`Startup shows ${startup.join(", ")}`);
     // A list of choices says what it chooses.
-    const label = await ui.eval(`document.querySelector("[data-setting='general/restore-session'] .setting-label")?.textContent`);
+    const label = await ui.eval(`document.querySelector("[data-setting='startup/restore-session'] .setting-label")?.textContent`);
     if (label !== "Restore tabs") throw new Error(`the choice is labelled ${label}`);
     // Never removes the kept tabs: it asks, and Cancel keeps the mode.
     const mode = (await uiState()).sessionRestore.mode;
     if (mode === "never") throw new Error("the suite's profile does not keep tabs");
-    await ui.eval(`[...document.querySelectorAll("[data-setting='general/restore-session'] .choice")].find((c) => c.innerText.startsWith("Never")).click(); true`);
-    const question = await waitFor("the question", () => ui.eval(`document.querySelector("[data-setting='general/restore-session'] .confirm-row")?.innerText ?? null`));
+    await ui.eval(`[...document.querySelectorAll("[data-setting='startup/restore-session'] .choice")].find((c) => c.innerText.startsWith("Never")).click(); true`);
+    const question = await waitFor("the question", () => ui.eval(`document.querySelector("[data-setting='startup/restore-session'] .confirm-row")?.innerText ?? null`));
     if (!question.includes("removed")) throw new Error(`the question reads ${question}`);
     if ((await uiState()).sessionRestore.mode !== mode) throw new Error("the mode changed before the answer");
     if (!(await ui.eval(`document.activeElement?.textContent === "Cancel"`))) throw new Error("the question does not start on Cancel");
     await ui.eval(`document.activeElement.click(); true`);
     await waitFor("the question gone", () => ui.eval(`!document.querySelector(".confirm-row")`));
     if ((await uiState()).sessionRestore.mode !== mode) throw new Error("Cancel changed the mode");
+
+    await openSettingsPage("tabs");
+    const tabs = await shownKeys();
+    const expected = ["tabs/link-tabs"];
+    if ((await uiState()).settings.memoryBudgetMb !== null) expected.push("tabs/memory-budget");
+    if (expected.some((k) => !tabs.includes(k))) throw new Error(`Tabs & memory shows ${tabs.join(", ")}`);
+
+    await openSettingsPage("downloads");
+    const downloads = await shownKeys();
+    for (const k of ["downloads/download-dir", "downloads/scam-disguised-downloads"]) if (!downloads.includes(k)) throw new Error(`Downloads & files shows ${downloads.join(", ")}`);
     // A switch works from its row.
     const before = (await uiState()).settings.scam.disguised_downloads;
-    const flip = () => ui.eval(`document.querySelector("[data-setting='general/scam-disguised-downloads'] input").click(); true`);
+    const flip = () => ui.eval(`document.querySelector("[data-setting='downloads/scam-disguised-downloads'] input").click(); true`);
     await flip();
     await waitFor("switched", async () => (await uiState()).settings.scam.disguised_downloads === !before);
     await flip();
@@ -365,7 +583,7 @@ export const generalCategory = check("Settings › General holds startup, downlo
 export const blockingAndSecurity = check("Settings › Ad blocking and Settings › Security hold the lists and protections that were under Privacy, and their switches work", async () => {
   const lists = (await uiState()).settings.filters.lists;
   try {
-    await openCategory("Ad blocking");
+    await openPage("blocking");
     const blocking = await shownKeys();
     for (const key of ["blocking/ad-blocking", "blocking/scriptlets", "blocking/scriptlets-status", "blocking/lists-update", ...lists.filter((l) => !l.threat).map((l) => `blocking/list-${l.list}`)]) {
       if (!blocking.includes(key)) throw new Error(`Ad blocking lacks ${key}: ${blocking.join(", ")}`);
@@ -376,7 +594,7 @@ export const blockingAndSecurity = check("Settings › Ad blocking and Settings 
     await ui.eval(`document.querySelector("[data-setting='blocking/ad-blocking'] input").click(); true`);
     await waitFor("ad blocking on", async () => (await uiState()).settings.adBlocking === true);
 
-    await openCategory("Security");
+    await openSettingsPage("security");
     const security = await shownKeys();
     for (const key of ["security/safe-browsing", "security/scam-clipboard-commands", "security/scam-lookalikes", "security/scam-dialog-floods", ...lists.filter((l) => l.threat).map((l) => `security/list-${l.list}`)]) {
       if (!security.includes(key)) throw new Error(`Security lacks ${key}: ${security.join(", ")}`);
@@ -390,7 +608,7 @@ export const blockingAndSecurity = check("Settings › Ad blocking and Settings 
     await ui.eval(`document.querySelector("[data-setting='security/scam-dialog-floods'] input").click(); true`);
     await waitFor("switched back", async () => (await uiState()).settings.scam.dialog_floods === before);
 
-    await openCategory("Privacy");
+    await openSettingsPage("privacy");
     const privacy = await shownKeys();
     const moved = privacy.filter((k) => /\/(ad-blocking|scriptlets|list-|scam-|safe-browsing)/.test(k));
     if (moved.length) throw new Error(`Privacy still shows ${moved.join(", ")}`);
@@ -399,20 +617,27 @@ export const blockingAndSecurity = check("Settings › Ad blocking and Settings 
   }
 });
 
-export const importAndBackups = check("Settings › Import & backups shows the importer and the backups, an export's protection a choice of two", async () => {
-  await openCategory("Import & backups");
+export const importAndBackups = check("Settings › Import & backups has the importer, backups and snapshots in steps; an export's protection is a choice of two", async () => {
+  await openPage("import");
   try {
-    const keys = await shownKeys();
-    if (keys.join() !== "backups/import,backups/backups") throw new Error(`Import & backups shows ${keys.join(", ")}`);
-    if (!(await ui.eval(`[...document.querySelectorAll("[data-setting='backups/import'] button")].some((b) => b.textContent.includes("Look for browsers"))`))) {
+    if ((await shownKeys()).join() !== "import/import") throw new Error(`Import shows ${(await shownKeys()).join(", ")}`);
+    const steps = await ui.eval(`[...document.querySelectorAll(".import-category .flow-step")].map((s) => s.textContent + (s.classList.contains("current") ? "*" : "")).join("|")`);
+    if (steps !== "1Choose a browser*|2Review|3Import") throw new Error(`the import's steps: ${steps}`);
+    if (!(await ui.eval(`[...document.querySelectorAll("[data-setting='import/import'] button")].some((b) => b.textContent.includes("Look for browsers"))`))) {
       throw new Error("no way to look for browsers");
     }
+    await openSettingsPage("backups");
+    if ((await shownKeys()).join() !== "backups/export,backups/restore") throw new Error(`Back up & restore shows ${(await shownKeys()).join(", ")}`);
     const radios = JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".backups-export [role=radio]")].map((r) => ({ text: r.innerText, checked: r.getAttribute("aria-checked"), dot: r.querySelector(".choice-dot").getBoundingClientRect().width })))`));
     if (radios.length !== 2 || radios[0].checked !== "true" || radios.some((r) => r.dot > 20)) throw new Error(`the protection choice: ${JSON.stringify(radios)}`);
     await ui.eval(`document.querySelectorAll(".backups-export [role=radio]")[1].click(); true`);
     await waitFor("the passphrase fields", () => ui.eval(`!!document.querySelector(".backups-export input[name=backup_passphrase]")`));
     await ui.eval(`document.querySelectorAll(".backups-export [role=radio]")[0].click(); true`);
     await waitFor("the passphrase fields gone", () => ui.eval(`!document.querySelector(".backups-export input[name=backup_passphrase]")`));
+    const restore = await ui.eval(`[...document.querySelectorAll(".backups-import .flow-step")].map((s) => s.textContent).join("|")`);
+    if (restore !== "1Choose a file|2Unlock it|3Confirm") throw new Error(`the restore's steps: ${restore}`);
+    await openSettingsPage("snapshots");
+    if ((await shownKeys()).join() !== "snapshots/snapshots") throw new Error(`Snapshots shows ${(await shownKeys()).join(", ")}`);
   } finally {
     await command({ cmd: "set_settings_open", open: false });
   }
@@ -426,26 +651,26 @@ export const defaultsOnNewProfile = check("on a new profile every setting shows 
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
   await waitFor("the defaults", async () => (await uiState()).defaults !== null);
   try {
-    // Every item of every category, and whether it holds its default (none for custom
+    // Every item of every page, and whether it holds its default (none for custom
     // items, which have no single value).
     const items = [];
-    for (const title of await listedCategories()) {
-      await openCategory(title);
+    for (const page of JSON.parse(await ui.eval(`JSON.stringify(globalThis.settingsTree.pages().map((p) => p.id))`))) {
+      await openSettingsPage(page);
       items.push(...JSON.parse(await ui.eval(`JSON.stringify([...document.querySelectorAll(".settings-page .setting-slot")].map((s) => [s.dataset.setting, s.dataset.default ?? null]))`)));
     }
     if (items.length < 40) throw new Error(`only ${items.length} items: ${items.map(([key]) => key).join(", ")}`);
     const changed = items.filter(([, atDefault]) => atDefault === "false").map(([key]) => key);
     if (changed.length) throw new Error(`not at their default on a new profile: ${changed.join(", ")}`);
     // A few of each kind, from each source of defaults, know theirs.
-    const known = ["general/link-tabs", "general/memory-budget", "blocking/ad-blocking", "privacy/webrtc", "appearance/density", "appearance/glass", "chromium/", "gesture-", "sites/default-"];
+    const known = ["tabs/link-tabs", "tabs/memory-budget", "blocking/ad-blocking", "privacy/webrtc", "accessibility/density", "themes/glass", "chromium/", "gesture-", "sites/default-"];
     for (const key of known) {
       const found = items.filter(([k]) => k.includes(key));
-      if (key === "general/memory-budget" && (await uiState()).settings.memoryBudgetMb === null) continue;
+      if (key === "tabs/memory-budget" && (await uiState()).settings.memoryBudgetMb === null) continue;
       if (!found.some(([, atDefault]) => atDefault === "true")) throw new Error(`${key}: ${JSON.stringify(found)}`);
     }
     // A list of choices marks its default option.
-    await openCategory("General");
-    const slot = `[data-setting='general/link-tabs']`;
+    await openSettingsPage("tabs");
+    const slot = `[data-setting='tabs/link-tabs']`;
     const tagged = await ui.eval(`[...document.querySelectorAll("${slot} .choice")].filter((c) => c.querySelector(".setting-default")).map((c) => c.querySelector(".setting-label").firstChild.textContent).join("|")`);
     if (tagged !== "In a group with it") throw new Error(`the default option is marked on ${tagged || "none"}`);
     // Changed, the item is no longer at its default, and its menu puts it back.
@@ -457,7 +682,7 @@ export const defaultsOnNewProfile = check("on a new profile every setting shows 
     await waitFor("back to the default", async () => (await uiState()).settings.linkTabs === "in_group");
     await waitFor("shown as the default", () => ui.eval(`document.querySelector("${slot}")?.dataset.default === "true"`));
     // A switch changed names its default.
-    await openCategory("Privacy");
+    await openSettingsPage("privacy");
     const toggle = `[data-setting='privacy/do-not-track']`;
     await ui.eval(`document.querySelector("${toggle} input").click(); true`);
     const hint = await waitFor("the default named", () => ui.eval(`document.querySelector("${toggle} .setting-default-hint")?.textContent ?? null`));

@@ -9,8 +9,8 @@ import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { Action } from "../bindings/Action";
 import type { Gesture } from "../bindings/Gesture";
 import { send } from "../app/bridge";
-import { ChevronRightIcon, CloseIcon, KeyboardIcon, PlusIcon } from "../components/icons";
-import { registerCategory, type SettingItem, type SettingsSection } from "./registry";
+import { ChevronRightIcon, CloseIcon, PlusIcon } from "../components/icons";
+import { registerBrowserPage, type SettingItem, type SettingsSection } from "./registry";
 import { ui } from "../app/store";
 
 /** What each action does, in the words the settings use. */
@@ -449,12 +449,32 @@ function foldItem(group: string, fold: { label: string; actions: Action[] }): Se
   };
 }
 
-registerCategory({
-  id: "shortcuts",
-  title: "Shortcuts",
+/** Caret browsing, on the Accessibility page (appearance.tsx). */
+export const readingSection = (): SettingsSection => ({
+  title: "Reading with the keyboard",
+  items: [
+    {
+      kind: "toggle",
+      id: "caret-browsing",
+      label: "Caret browsing",
+      note: "A caret in the text of pages, moved with the arrow keys; Shift with them selects. F7 turns it on or off",
+      value: () => ui.settings.caretBrowsing,
+      default: () => ui.defaults?.caretBrowsing,
+      set: (on) => send({ cmd: "set_caret_browsing", on }),
+    },
+    {
+      kind: "toggle",
+      id: "caret-browsing-ask",
+      label: "Ask before F7 turns caret browsing on",
+      value: () => ui.settings.caretBrowsingAsk,
+      default: () => ui.defaults?.caretBrowsingAsk,
+      set: (ask) => send({ cmd: "set_caret_browsing_ask", ask }),
+    },
+  ],
+});
+
+registerBrowserPage("shortcuts", {
   description: "Keys and sidebar gestures. Keys work in pages too and need Ctrl, Alt or a function key.",
-  icon: KeyboardIcon,
-  order: 60,
   sections: (): SettingsSection[] => [
     ...GROUPS.map((group) => ({
       title: group.title,
@@ -465,60 +485,9 @@ registerCategory({
           : []),
       ],
     })),
-    {
-      title: "Reading with the keyboard",
-      items: [
-        {
-          kind: "toggle",
-          id: "caret-browsing",
-          label: "Caret browsing",
-          note: "A caret in the text of pages, moved with the arrow keys; Shift with them selects",
-          value: () => ui.settings.caretBrowsing,
-          default: () => ui.defaults?.caretBrowsing,
-          set: (on) => send({ cmd: "set_caret_browsing", on }),
-        },
-        {
-          kind: "toggle",
-          id: "caret-browsing-ask",
-          label: "Ask before F7 turns caret browsing on",
-          value: () => ui.settings.caretBrowsingAsk,
-          default: () => ui.defaults?.caretBrowsingAsk,
-          set: (ask) => send({ cmd: "set_caret_browsing_ask", ask }),
-        },
-      ],
-    },
-    {
-      title: "Vim mode",
-      items: [
-        {
-          kind: "toggle",
-          id: "vim-mode",
-          label: "Vim mode",
-          note: "Single keys act in pages, as in Vimium: never while typing in a field, and only keys the page leaves. i sends keys to the page until Escape",
-          value: () => ui.settings.vimMode,
-          default: () => ui.defaults?.vimMode,
-          set: (on) => send({ cmd: "set_vim_mode", on }),
-        },
-        ...ui.vimKeys.map((k) => vimItem(k.action)),
-        {
-          kind: "custom",
-          id: "vim-reset",
-          label: "Restore default Vim keys",
-          render: () => (
-            <div class="setting">
-              <span class="setting-text">
-                <span class="setting-label">Restore default Vim keys</span>
-              </span>
-              <button class="button" disabled={!ui.vimKeys.some((k) => k.customized)} onClick={() => send({ cmd: "reset_vim_keys", action: null })}>
-                Restore all
-              </button>
-            </div>
-          ),
-        },
-      ],
-    },
     { title: "Sidebar gestures", items: GESTURES.map(gestureItem) },
     {
+      title: "Restore",
       items: [
         {
           kind: "custom",
@@ -528,13 +497,54 @@ registerCategory({
             <div class="setting">
               <span class="setting-text">
                 <span class="setting-label">Restore default shortcuts</span>
-                <span class="setting-note">Gestures keep their choice</span>
+                <span class="setting-note">Every key goes back to the browser's; gestures keep their choice</span>
               </span>
               <button
                 class="button"
                 disabled={!ui.shortcuts.some((s) => s.customized)}
                 onClick={() => send({ cmd: "reset_shortcuts", action: null })}
               >
+                Restore all
+              </button>
+            </div>
+          ),
+        },
+      ],
+    },
+  ],
+});
+
+registerBrowserPage("vim", {
+  description: "Single keys that act in pages, as in Vimium: never while typing in a field, and only keys the page leaves.",
+  sections: (): SettingsSection[] => [
+    {
+      items: [
+        {
+          kind: "toggle",
+          id: "vim-mode",
+          label: "Vim mode",
+          note: "i sends keys to the page until Escape",
+          value: () => ui.settings.vimMode,
+          default: () => ui.defaults?.vimMode,
+          set: (on) => send({ cmd: "set_vim_mode", on }),
+        },
+      ],
+    },
+    { title: "Keys", items: ui.vimKeys.map((k) => vimItem(k.action)) },
+    {
+      title: "Restore",
+      items: [
+        {
+          kind: "custom",
+          id: "vim-reset",
+          label: "Restore default Vim keys",
+          render: () => (
+            <div class="setting">
+              <span class="setting-text">
+                <span class="setting-label">Restore default Vim keys</span>
+                <span class="setting-note">Every action gets the keys it had at first</span>
+              </span>
+              <button class="button" disabled={!ui.vimKeys.some((k) => k.customized)} onClick={() => send({ cmd: "reset_vim_keys", action: null })}>
                 Restore all
               </button>
             </div>

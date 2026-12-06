@@ -1,4 +1,5 @@
-// Appearance: the theme, the interface's look and the window's layout.
+// Appearance: Themes (the theme and the interface's look), Layout (the window's
+// layout) and Accessibility (contrast, density and caret browsing, from shortcuts.tsx).
 
 import type { AddressBar } from "../bindings/AddressBar";
 import type { Corners } from "../bindings/Corners";
@@ -6,10 +7,10 @@ import type { Density } from "../bindings/Density";
 import type { NewTabPosition } from "../bindings/NewTabPosition";
 import type { SidebarSide } from "../bindings/SidebarSide";
 import { send } from "../app/bridge";
-import { SunIcon } from "../components/icons";
 import { ui } from "../app/store";
 import { topBarShown } from "../layout/topbar";
-import { registerCategory } from "./registry";
+import { registerBrowserPage } from "./registry";
+import { readingSection } from "./shortcuts";
 import { AccentSwatches, ThemeEditor, ThemeGallery } from "./themes";
 
 /**
@@ -43,11 +44,8 @@ function setLook(change: Partial<{ density: Density; corners: Corners; glass: bo
   send({ cmd: "set_appearance", accent: null, density: null, corners: null, glass: null, ...change });
 }
 
-registerCategory({
-  id: "appearance",
-  title: "Appearance",
-  icon: SunIcon,
-  order: 10,
+registerBrowserPage("themes", {
+  description: "The browser's colours and shapes. Pages keep their own.",
   sections: () => [
     {
       title: "Theme",
@@ -72,20 +70,6 @@ registerCategory({
             send({ cmd: "set_theme", light });
           },
         },
-        {
-          kind: "toggle",
-          id: "high-contrast",
-          label: "High contrast when the system asks",
-          note: () =>
-            ui.settings.systemContrast
-              ? ui.settings.followSystemContrast
-                ? "The system asks for more contrast: the High contrast theme is in use"
-                : "The system asks for more contrast"
-              : "Uses the High contrast theme while the system asks for more contrast or forces its colours",
-          value: () => ui.settings.followSystemContrast,
-          default: () => ui.defaults?.followSystemContrast,
-          set: (follow) => send({ cmd: "set_follow_system_contrast", follow }),
-        },
         { kind: "custom", id: "customize", label: "Customize", render: () => <ThemeEditor /> },
       ],
     },
@@ -93,21 +77,6 @@ registerCategory({
       title: "Look",
       items: [
         { kind: "custom", id: "accent", label: "Accent colour", render: () => <AccentSwatches /> },
-        {
-          kind: "choice",
-          id: "density",
-          label: "Density",
-          note: "Text size and the height of rows",
-          layout: "segmented",
-          options: [
-            { value: "compact", label: "Compact" },
-            { value: "normal", label: "Normal" },
-            { value: "spacious", label: "Spacious" },
-          ],
-          value: () => ui.settings.density,
-          default: () => ui.defaults?.density,
-          set: (density) => setLook({ density: density as Density }),
-        },
         {
           kind: "choice",
           id: "corners",
@@ -132,19 +101,15 @@ registerCategory({
           default: () => ui.defaults?.glass,
           set: (glass) => setLook({ glass }),
         },
-        {
-          kind: "toggle",
-          id: "address-colours",
-          label: "Address colours",
-          note: "The site, path and query take a tint of their own while the pointer is over the address bar",
-          value: () => ui.settings.addressColours,
-          default: () => ui.defaults?.addressColours,
-          set: (on) => send({ cmd: "set_address_colours", on }),
-        },
       ],
     },
+  ],
+});
+
+registerBrowserPage("layout", {
+  description: "Where the sidebar, the address bar and the new tab button sit.",
+  sections: () => [
     {
-      title: "Layout",
       items: [
         { kind: "custom", id: "layout-preview", label: "Layout preview", render: () => <LayoutPreview /> },
         {
@@ -202,5 +167,47 @@ registerCategory({
         },
       ],
     },
+  ],
+});
+
+registerBrowserPage("accessibility", {
+  description: "Contrast, text size and reading pages with the keyboard.",
+  sections: () => [
+    {
+      title: "Seeing",
+      items: [
+        {
+          kind: "toggle",
+          id: "high-contrast",
+          label: "High contrast when the system asks",
+          note: () =>
+            ui.settings.systemContrast
+              ? ui.settings.followSystemContrast
+                ? "The system asks for more contrast: the High contrast theme is in use"
+                : "The system asks for more contrast"
+              : "Uses the High contrast theme while the system asks for more contrast or forces its colours",
+          value: () => ui.settings.followSystemContrast,
+          default: () => ui.defaults?.followSystemContrast,
+          set: (follow) => send({ cmd: "set_follow_system_contrast", follow }),
+        },
+        {
+          kind: "choice",
+          id: "density",
+          label: "Density",
+          note: "Text size and the height of rows",
+          layout: "segmented",
+          options: [
+            { value: "compact", label: "Compact" },
+            { value: "normal", label: "Normal" },
+            { value: "spacious", label: "Spacious" },
+          ],
+          value: () => ui.settings.density,
+          default: () => ui.defaults?.density,
+          set: (density) => setLook({ density: density as Density }),
+        },
+      ],
+      footer: "Animations follow the system's reduced motion setting.",
+    },
+    readingSection(),
   ],
 });

@@ -21,6 +21,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { origin } from "../lib/fixtures.mjs";
 import { binary, check, child, command, exited, profile, relaunch, sleep, step, ui, uiState, waitFor } from "../lib/harness.mjs";
+import { openSettingsPage } from "../lib/settings.mjs";
 
 const NAME = "northlight-browser";
 /** The marker "Run without installing" leaves in the profile (`updates::install::PORTABLE_MARKER`). */
@@ -149,7 +150,7 @@ export const settingsShowInstallation = check("appimage: Settings show the insta
   if ((await uiState()).installOffer) throw new Error("the install card is offered beside an installation");
   await command({ cmd: "set_settings_open", open: true });
   await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
-  await ui.eval(`[...document.querySelectorAll(".settings-category")].find((b) => b.innerText.includes("Privacy")).click()`);
+  await openSettingsPage("privacy");
   const modes = () => ui.eval(`[...document.querySelectorAll(".settings .update-mode input")].map((i) => i.value + (i.checked ? "*" : "")).join()`);
   await waitFor("the update modes", async () => (await modes()) === "silent,ask*,notify");
   const text = await ui.eval(`document.querySelector(".settings .installation-mode")?.innerText ?? ""`);

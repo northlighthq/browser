@@ -1,7 +1,8 @@
-// Backups: the profile's local snapshots and what the check at start found, exporting
-// the profile's state to an encrypted file, and importing one at the next start
-// (docs/adr/0049-profile-backups.md). The browser does the work; this page sends what
-// the user typed and shows what the browser reports in `ui.backups`.
+// Import & backups › Back up & restore and › Snapshots: exporting the profile's state
+// to an encrypted file, restoring one at the next start, and the profile's local
+// snapshots with what the check at start found (docs/adr/0049-profile-backups.md). The
+// browser does the work; these pages send what the user typed and show what the
+// browser reports in `ui.backups`. Import from another browser is import.tsx.
 
 import { createSignal, For, Show } from "solid-js";
 import { send } from "../app/bridge";
@@ -9,12 +10,20 @@ import { ui } from "../app/store";
 import type { BackupAction } from "../bindings/BackupAction";
 import type { BackupSummary } from "../bindings/BackupSummary";
 import type { UiBackupCode } from "../bindings/UiBackupCode";
-import { FileIcon } from "../components/icons";
+import { CheckIcon, RestoreIcon, WarningIcon } from "../components/icons";
 import { IMPORT_SECTION } from "./import";
 import { ChoiceList } from "./items";
-import { registerCategory, type SettingsSection } from "./registry";
+import { registerBrowserPage, type SettingsSection } from "./registry";
+import { Steps } from "./steps";
 
-const run = (action: BackupAction) => send({ cmd: "backups", action });
+/** The flow the user acted in last, where the browser's next error is shown. */
+const [lastFlow, setLastFlow] = createSignal<"export" | "restore">("export");
+
+const run = (action: BackupAction) => {
+  if (action.do === "export" || action.do === "copy_code" || action.do === "dismiss_code") setLastFlow("export");
+  else setLastFlow("restore");
+  send({ cmd: "backups", action });
+};
 const b = () => ui.backups;
 
 // The last export's recovery code: it comes in a message of its own, never in the state.
@@ -25,25 +34,16 @@ export function onBackupCode(message: UiBackupCode) {
   setRecoveryCode(message.code);
 }
 
-function Snapshots() {
+/** The browser's last error, under the flow the user acted in. */
+function FlowError(props: { flow: "export" | "restore" }) {
   return (
-    <div class="backups-snapshots">
-      <div class="setting">
-        <span class="setting-text">
-          <span class="setting-label">Automatic snapshots</span>
-          <span class="setting-note">
-            At each start, a copy of your settings, bookmarks, workspaces, site permissions and plugins' settings if they
-            changed; a damaged file is restored from the newest copy. Saved passwords are not copied.
-          </span>
-        </span>
-      </div>
-      <For each={b()?.atStart ?? []}>{(text) => <p class="setting-error backups-at-start">{text}</p>}</For>
-      <p class="setting-note backups-snapshot-list">
-        <Show when={(b()?.snapshots.length ?? 0) > 0} fallback="No snapshot yet: the first is taken when the browser starts.">
-          Snapshots: {b()?.snapshots.join(", ")}
-        </Show>
-      </p>
-    </div>
+    <Show when={lastFlow() === props.flow && b()?.error}>
+      {(error) => (
+        <p class="flow-problem backups-error" role="alert">
+          {error()}
+        </p>
+      )}
+    </Show>
   );
 }
 
@@ -55,7 +55,7 @@ function ExportForm() {
   const min = () => b()?.minPassphrase ?? 12;
   return (
     <form
-      class="engine-form backups-export"
+      class="flow backups-export"
       aria-label="Export a backup"
       onSubmit={(e) => {
         e.preventDefault();
@@ -69,62 +69,74 @@ function ExportForm() {
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      <p class="setting-label wide">Export a backup</p>
-      <p class="setting-note wide">
-        One encrypted file with your settings, bookmarks, workspaces, containers, site permissions, plugins, keyrings and saved
-        passwords, written to your download folder. History and open tabs are never in it. Saved passwords stay locked by their
-        keyrings' own passwords or recovery codes inside the file.
-      </p>
-      <div class="wide">
-        <ChoiceList
-          label="How the backup is protected"
-          options={[
-            { value: "code", label: "A new recovery code", note: "Shown once; the strongest protection" },
-            { value: "passphrase", label: "A passphrase", note: `At least ${min()} characters` },
-          ]}
-          value={mode()}
-          set={(value) => setMode(value as "code" | "passphrase")}
-        />
+      <div class="flow-head">
+        <span class="setting-text">
+          <span class="setting-label">Export a backup</span>
+          <span class="setting-note">
+            One encrypted file in your download folder with your settings, bookmarks, workspaces, containers, site
+            permissions, plugins, keyrings and saved passwords. History and open tabs are never in it; saved passwords stay
+            locked by their keyrings inside it
+          </span>
+        </span>
       </div>
+      <p class="flow-label">Protect it with</p>
+      <ChoiceList
+        label="How the backup is protected"
+        options={[
+          { value: "code", label: "A new recovery code", note: "Shown once, after the export; the strongest protection" },
+          { value: "passphrase", label: "A passphrase", note: `One you choose, at least ${min()} characters` },
+        ]}
+        value={mode()}
+        set={(value) => setMode(value as "code" | "passphrase")}
+      />
       <Show when={mode() === "passphrase"}>
-        <label class="engine-field wide">
-          <span>Passphrase</span>
-          <input ref={first} name="backup_passphrase" type="password" autocomplete="off" />
-        </label>
-        <label class="engine-field wide">
-          <span>Passphrase again</span>
-          <input ref={second} name="backup_passphrase_again" type="password" autocomplete="off" />
-        </label>
+        <div class="flow-fields">
+          <label class="engine-field">
+            <span>Passphrase</span>
+            <input ref={first} name="backup_passphrase" type="password" autocomplete="off" />
+          </label>
+          <label class="engine-field">
+            <span>Passphrase again</span>
+            <input ref={second} name="backup_passphrase_again" type="password" autocomplete="off" />
+          </label>
+        </div>
       </Show>
       <Show when={problem()}>
-        <p class="setting-error wide" role="alert">
+        <p class="flow-problem" role="alert">
           {problem()}
         </p>
       </Show>
-      <div class="engine-form-actions wide">
+      <FlowError flow="export" />
+      <div class="flow-footer">
+        <span class="setting-note">Old backups keep working with the passphrase or code they were made with.</span>
         <button type="submit" class="button primary" id="backup-export" disabled={!!b()?.busy}>
           {b()?.busy === "export" ? "Exporting…" : "Export"}
         </button>
       </div>
       <Show when={b()?.exported}>
         {(path) => (
-          <p class="setting-note wide backups-exported">
-            Written to <code>{path()}</code>. Old backups keep working with the passphrase or code they were made with: delete the
-            ones you no longer need.
-          </p>
+          <div class="flow-result backups-exported" role="status">
+            <CheckIcon />
+            <span class="setting-text">
+              <span class="setting-label">Backup written</span>
+              <span class="setting-note">
+                <code>{path()}</code>
+              </span>
+            </span>
+          </div>
         )}
       </Show>
-      <For each={b()?.leftOut ?? []}>{(text) => <p class="setting-error wide backups-left-out">Left out: {text}</p>}</For>
+      <For each={b()?.leftOut ?? []}>{(text) => <p class="flow-problem backups-left-out">Left out: {text}</p>}</For>
       <Show when={recoveryCode()}>
         {(code) => (
-          <div class="wide backups-code" role="status">
+          <div class="backups-code" role="status">
             <p class="setting-note">
               The backup's recovery code. Write it down: it is shown only now, and without it the backup cannot be opened.
             </p>
-            <p class="setting-label">
+            <p class="backups-code-text">
               <code>{code()}</code>
             </p>
-            <div class="engine-form-actions">
+            <div class="flow-actions">
               <button type="button" class="button" onClick={() => run({ do: "copy_code" })}>
                 Copy
               </button>
@@ -143,7 +155,7 @@ function SummaryList(props: { summary: BackupSummary }) {
   const s = () => props.summary;
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return (
-    <ul class="setting-note wide backups-summary">
+    <ul class="flow-list backups-summary">
       <li>
         Made {s().created} by version {s().browser}
       </li>
@@ -164,12 +176,17 @@ function SummaryList(props: { summary: BackupSummary }) {
   );
 }
 
-function ImportForm() {
+const RESTORE_STEPS = ["Choose a file", "Unlock it", "Confirm"] as const;
+
+/** Where restoring is: choosing a file, unlocking it, or confirming (and staged). */
+const restoreStep = () => (b()?.checked || b()?.staged ? 2 : b()?.chosen ? 1 : 0);
+
+function RestoreForm() {
   let secret!: HTMLInputElement;
   return (
     <form
-      class="engine-form backups-import"
-      aria-label="Import a backup"
+      class="flow backups-import"
+      aria-label="Restore a backup"
       onSubmit={(e) => {
         e.preventDefault();
         run({ do: "check", secret: secret.value });
@@ -177,36 +194,46 @@ function ImportForm() {
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      <p class="setting-label wide">Import a backup</p>
+      <div class="flow-head">
+        <span class="setting-text">
+          <span class="setting-label">Restore a backup</span>
+          <span class="setting-note">Replaces this profile's data with a backup's when the browser starts again; nothing changes until you confirm</span>
+        </span>
+      </div>
+      <Steps label="Restoring a backup" steps={RESTORE_STEPS} at={restoreStep()} busy={b()?.busy === "check"} />
       <Show
         when={!b()?.staged}
         fallback={
           <>
-            <p class="setting-note wide backups-staged" role="status">
-              The backup is imported when the browser starts again. Quit and start the browser to finish.
-            </p>
-            <div class="engine-form-actions wide">
+            <div class="flow-result backups-staged" role="status">
+              <RestoreIcon />
+              <span class="setting-text">
+                <span class="setting-label">Ready to restore</span>
+                <span class="setting-note">The backup is restored when the browser starts again. Quit and start it to finish</span>
+              </span>
+            </div>
+            <div class="flow-footer">
+              <span />
               <button type="button" class="button" id="backup-cancel" onClick={() => run({ do: "cancel" })}>
-                Cancel the import
+                Cancel the restore
               </button>
             </div>
           </>
         }
       >
-        <div class="setting wide">
-          <span class="setting-text">
-            <span class="setting-note">{b()?.chosen ? `File: ${b()?.chosen}` : "Nothing changes until you confirm."}</span>
-          </span>
-          <button type="button" class="button" id="backup-choose" onClick={() => run({ do: "choose" })}>
-            Choose a file…
+        <div class="flow-file">
+          <span class="setting-note">{b()?.chosen ? b()?.chosen : "No file chosen"}</span>
+          <button type="button" class="button" classList={{ primary: !b()?.chosen }} id="backup-choose" onClick={() => run({ do: "choose" })}>
+            {b()?.chosen ? "Choose another…" : "Choose a file…"}
           </button>
         </div>
         <Show when={b()?.chosen && !b()?.checked}>
-          <label class="engine-field wide">
+          <label class="engine-field">
             <span>Passphrase or recovery code</span>
             <input ref={secret} name="backup_secret" type="password" autocomplete="off" />
           </label>
-          <div class="engine-form-actions wide">
+          <FlowError flow="restore" />
+          <div class="flow-footer">
             <button type="button" class="button" onClick={() => run({ do: "cancel" })}>
               Cancel
             </button>
@@ -215,22 +242,27 @@ function ImportForm() {
             </button>
           </div>
         </Show>
+        <Show when={!b()?.chosen}>
+          <FlowError flow="restore" />
+        </Show>
         <Show when={b()?.checked}>
           {(summary) => (
             <>
+              <p class="flow-label">In this backup</p>
               <SummaryList summary={summary()} />
-              <p class="setting-note wide backups-replaces">
+              <p class="setting-note backups-replaces">
                 It replaces this profile's settings, bookmarks, workspaces, containers, site permissions, plugins, keyrings and
                 saved passwords when the browser starts again. What is there now, and the cookies and site data of this profile's
                 containers, is moved to the backups folder of the profile, not deleted. Keyrings open with their passwords,
                 recovery codes or security keys; a TPM of another computer does not open them here.
               </p>
-              <div class="engine-form-actions wide">
+              <FlowError flow="restore" />
+              <div class="flow-footer">
                 <button type="button" class="button" onClick={() => run({ do: "cancel" })}>
                   Cancel
                 </button>
                 <button type="button" class="button danger" id="backup-confirm" disabled={!!b()?.busy} onClick={() => run({ do: "confirm" })}>
-                  Import at the next start
+                  Restore at the next start
                 </button>
               </div>
             </>
@@ -241,48 +273,96 @@ function ImportForm() {
   );
 }
 
-function BackupsCategory() {
+function Snapshots() {
   return (
-    <div class="backups-category">
-      <Snapshots />
-      <ExportForm />
-      <ImportForm />
-      <Show when={b()?.error}>
-        {(error) => (
-          <p class="setting-error backups-error" role="alert">
-            {error()}
-          </p>
+    <div class="flow backups-snapshots">
+      <For each={b()?.atStart ?? []}>
+        {(text) => (
+          <div class="flow-result warning backups-at-start" role="status">
+            <WarningIcon />
+            <span class="setting-note">{text}</span>
+          </div>
         )}
+      </For>
+      <Show
+        when={(b()?.snapshots.length ?? 0) > 0}
+        fallback={<p class="flow-empty backups-snapshot-list">No snapshot yet: the first is taken when the browser starts.</p>}
+      >
+        <ul class="flow-list snapshots backups-snapshot-list" aria-label="Snapshots, newest first">
+          <For each={b()?.snapshots ?? []}>
+            {(time, i) => (
+              <li>
+                <span>{time}</span>
+                <Show when={i() === 0}>
+                  <span class="setting-default">Newest</span>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
       </Show>
     </div>
   );
 }
 
-// Read no state: the settings view draws a category's items again whenever what its
+// Read no state: the settings view draws a page's items again whenever what its
 // `sections` read changes, which would empty a passphrase being typed.
-const SECTIONS: SettingsSection[] = [
-  IMPORT_SECTION,
+const BACKUP_SECTIONS: SettingsSection[] = [
   {
-    title: "Backups",
+    title: "To a file",
     items: [
       {
         kind: "custom",
-        id: "backups",
-        label: "Backups",
-        keywords: "snapshots export import restore encrypted recovery code passphrase file",
-        render: () => <BackupsCategory />,
+        id: "export",
+        label: "Export a backup",
+        keywords: "backup export encrypted recovery code passphrase file move computer",
+        render: () => <ExportForm />,
+      },
+    ],
+  },
+  {
+    title: "From a file",
+    items: [
+      {
+        kind: "custom",
+        id: "restore",
+        label: "Restore a backup",
+        keywords: "backup import restore open file recovery code passphrase",
+        render: () => <RestoreForm />,
       },
     ],
   },
 ];
 
-// Importing from another browser and backups both move the profile's data in and out:
-// one category, so that neither is a page of one button.
-registerCategory({
-  id: "backups",
-  title: "Import & backups",
-  description: "Bring data from another browser, keep snapshots, and move the profile to another computer.",
-  icon: FileIcon,
-  order: 65,
-  sections: () => SECTIONS,
+const SNAPSHOT_SECTIONS: SettingsSection[] = [
+  {
+    title: "Automatic snapshots",
+    items: [
+      {
+        kind: "custom",
+        id: "snapshots",
+        label: "Automatic snapshots",
+        keywords: "snapshots restore damaged copy backup",
+        render: () => <Snapshots />,
+      },
+    ],
+    footer:
+      "At each start the browser copies your settings, bookmarks, workspaces, site permissions and plugins' settings if they " +
+      "changed, and restores a damaged file from the newest copy. Saved passwords are not copied.",
+  },
+];
+
+registerBrowserPage("import", {
+  description: "Bring bookmarks, passwords, open tabs and cookies from another browser on this computer.",
+  sections: () => [IMPORT_SECTION],
+});
+
+registerBrowserPage("backups", {
+  description: "Move this profile to another computer, or keep a copy of it, in one encrypted file.",
+  sections: () => BACKUP_SECTIONS,
+});
+
+registerBrowserPage("snapshots", {
+  description: "Copies the browser keeps by itself, to repair a damaged profile.",
+  sections: () => SNAPSHOT_SECTIONS,
 });

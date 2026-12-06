@@ -65,6 +65,42 @@ fn the_new_tab_fixture_replaces_the_new_tab_page_with_a_logic_page_and_offers_a_
 }
 
 #[test]
+fn the_new_tab_fixture_spreads_its_settings_over_categories_and_pages() {
+    let unpacked = read("tools/e2e/fixtures/newtab-plugin");
+    let schema = unpacked.settings.unwrap();
+    let categories: Vec<(&str, Vec<&str>)> = schema
+        .categories
+        .iter()
+        .map(|c| {
+            (
+                c.title.as_str(),
+                c.pages.iter().map(|p| p.id.as_str()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        categories,
+        [
+            ("The page", vec!["greeting", "tiles"]),
+            ("Opening", vec!["focus"])
+        ]
+    );
+    let pages: Vec<(&str, Option<&str>)> = schema
+        .settings
+        .iter()
+        .map(|s| (s.key.as_str(), s.page.as_deref()))
+        .collect();
+    assert_eq!(
+        pages,
+        [
+            ("greeting", Some("greeting")),
+            ("tiles", Some("tiles")),
+            ("focus_search", Some("focus"))
+        ]
+    );
+}
+
+#[test]
 fn the_demo_loads_with_its_counter_placed_at_the_top_of_the_sidebar() {
     let unpacked = read("examples/plugins/demo-counter");
     let spec = unpacked.spec.unwrap();

@@ -1,59 +1,349 @@
-/* Settings, Import: the profiles found, the kinds to import, what will be read, and
-   what was imported. */
+/* Flows in the settings (settings/import.tsx, settings/backups.tsx, settings/steps.tsx):
+   the steps over a flow, its head and footer, lists of what will happen or happened,
+   problems and results, and the option cards to choose a profile from. A flow is one
+   item of its card, padded like a row, so its text lines up with the rows above. */
 
-.import-profile {
-  justify-content: flex-start;
-  min-height: 36px;
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
 }
 
-.import-kinds {
-  border-top: 1px solid var(--hairline);
-  margin-top: 8px;
-  padding-top: 8px;
+/* The steps: a number in a circle each, done ones with a check, joined by a line. */
+.flow-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
 }
 
-.import-actions {
-  justify-content: flex-end;
-  min-height: 0;
+.flow-step {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 550;
 }
 
-.import-plan,
-.import-results,
-.import-cleaned ul {
-  margin: 6px 0 10px;
-  padding-left: 20px;
+/* The line to the next step fills the room after the label. */
+.flow-step:not(:last-child)::after {
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background: var(--hairline);
+  content: "";
+}
+
+.flow-step-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+
+.flow-step-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.flow-step.current {
+  color: var(--text);
+}
+
+.flow-step.current .flow-step-mark {
+  background: var(--ui-accent);
+  box-shadow: none;
+  color: var(--on-accent);
+}
+
+.flow-step.done {
   color: var(--text-2);
-  font-size: 12px;
+}
+
+.flow-step.done .flow-step-mark {
+  background: var(--good-wash);
+  box-shadow: none;
+  color: var(--good);
+}
+
+/* Working: the current step's mark breathes (opacity only), never a made-up bar. */
+.flow-step.busy .flow-step-mark {
+  animation: step-busy 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes step-busy {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* A step's title and explanation with its action at the end, like a row. */
+.flow-head,
+.flow-footer,
+.flow-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.flow-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* A footer with only buttons keeps them at the end. */
+.flow-footer > .setting-note {
+  flex: 1 1 240px;
+}
+
+.flow-footer > .button:first-of-type:not(:only-of-type) {
+  margin-left: auto;
+}
+
+.flow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.flow-label {
+  margin: 4px 0 -4px;
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 600;
+}
+
+/* What will be read, or what was done (`.done`: each line with a check). */
+.flow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px 10px 28px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: calc(12px * var(--ui-scale));
   line-height: 1.45;
 }
 
-.import-review > .setting-label,
-.import-done > .setting-label {
-  margin: 4px 12px;
+.flow-list.done,
+.flow-list.snapshots {
+  padding-left: 12px;
+  list-style: none;
 }
 
-.import-review > .setting-note,
-.import-clean > .setting-note,
-.import-cleaned > .setting-note {
-  margin: 4px 12px;
+.flow-list.done li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.import-error {
-  margin: 8px 12px;
+.flow-list.done li > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--good);
+}
+
+.flow-list.snapshots li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-list.snapshots li + li {
+  padding-top: 6px;
+  border-top: 1px solid var(--hairline);
+}
+
+.flow-problem {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bad-wash);
   color: var(--error);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.45;
+}
+
+.flow-empty {
+  margin: 0;
+  padding: 16px 12px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* An outcome: a check on green, or (`.warning`) a warning sign on amber. */
+.flow-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--good-wash);
+}
+
+.flow-result > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--good);
+}
+
+.flow-result.warning {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.flow-result.warning > svg {
+  color: var(--warn);
+}
+
+.flow-result code {
+  overflow-wrap: anywhere;
+}
+
+.flow-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.flow-file > .setting-note {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The profiles to import from: cards in a grid, the chosen one outlined in the accent.
+   The radio stays in the tree for the keyboard and is drawn as the card's outline. */
+.option-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+
+.option-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) ease,
+    box-shadow var(--fast) ease;
+}
+
+.option-card:hover {
+  background: var(--fill-hover);
+}
+
+.option-card.selected {
+  box-shadow: inset 0 0 0 1.5px var(--ui-accent);
+}
+
+.option-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.option-card:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* The kinds to bring: rows of switches in a block of their own. */
+.import-kinds {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.import-kinds > .setting + .setting {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+}
+
+.import-review,
+.import-done,
+.import-clean,
+.import-cleaned {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .import-clean {
+  padding-top: 12px;
   border-top: 1px solid var(--hairline);
-  margin-top: 8px;
-  padding-top: 8px;
 }
 
-.import-confirm {
-  justify-content: flex-end;
+.import-clean > .setting-note {
+  margin: 0;
 }
 
-.import-confirm .setting-note {
+.import-confirm .confirm-text {
   flex: 1 1 240px;
+}
+
+/* The recovery code, shown once: large, monospaced and selectable. */
+.backups-code {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.backups-code > .setting-note {
+  margin: 0;
+}
+
+.backups-code-text {
+  margin: 0;
+  font-size: calc(17px * var(--ui-scale));
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-step.busy .flow-step-mark {
+    animation: none;
+  }
+
+  .flow-step-mark,
+  .option-card {
+    transition: none;
+  }
 }

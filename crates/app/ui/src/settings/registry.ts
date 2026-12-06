@@ -1,8 +1,13 @@
-// The settings' registry. Categories are registered, not hard-coded: `registerCategory`
-// adds one with its sections and items, described as data (toggles, choices, ranges,
-// folders, text, lists of text, or a custom element), so widgets and plugins can add
-// their own. The built-in
-// categories register themselves (builtin.ts).
+// The settings' registry. Pages are registered, not hard-coded: `registerPage` adds one
+// with its sections and items, described as data (toggles, choices, ranges, folders,
+// text, lists of text, or a custom element), so plugins can add their own. The sidebar
+// lists pages under its sections (`registerSidebarSection`): the browser's own sections
+// and pages are laid out in tree.ts and register themselves (builtin.ts); a plugin's
+// entry and pages come from its schema (plugins.tsx).
+//
+// Two kinds of "section": a section of the sidebar (General, Appearance…, one per
+// plugin) opens into pages, and a page's settings are grouped in sections, cards with a
+// title (`SettingsSection`), as a plugin schema's `section` names them.
 //
 // Only interface and browsing preferences belong here. Security settings (sandbox,
 // process flags, the startup guard) are never read from the profile, which other
@@ -10,6 +15,7 @@
 
 import { createSignal, type JSX } from "solid-js";
 import type { MenuTarget } from "../bindings/MenuTarget";
+import { BROWSER_PAGES, currentKey, splitKey, type BrowserPageId, type PageInfo, type SectionInfo } from "./tree";
 
 export interface Base {
   id: string;
@@ -77,6 +83,7 @@ export type SettingItem =
     })
   | (Base & { kind: "custom"; render: () => JSX.Element });
 
+/** A card of settings on a page, with its title. */
 export interface SettingsSection {
   title?: string;
   items: SettingItem[];
@@ -85,50 +92,54 @@ export interface SettingsSection {
   footer?: string;
 }
 
-export interface SettingsCategory {
-  id: string;
-  title: string;
-  description?: string;
+/** A section of the sidebar, with its icon. */
+export interface SidebarSection extends SectionInfo {
   icon: () => JSX.Element;
-  /** Position in the list; built-in categories use multiples of 10. */
-  order: number;
-  /** Read on every render, so items can depend on state; a category without any is hidden. */
+}
+
+/** A page of settings. */
+export interface SettingsPage extends PageInfo {
+  /** One line under the page's title. */
+  description?: string;
+  /** Read on every render, so items can depend on state; a page without any is hidden. */
   sections: () => SettingsSection[];
 }
 
-/** The registered categories, ordered by `order`. */
-export const [registry, setRegistry] = createSignal<SettingsCategory[]>([]);
+/** The registered sections of the sidebar. */
+export const [sidebarSections, setSidebarSections] = createSignal<SidebarSection[]>([]);
+/** The registered pages. */
+export const [pages, setPages] = createSignal<SettingsPage[]>([]);
 
-/** Adds (or replaces, by id) a settings category. Returns a function that removes it. */
-export function registerCategory(category: SettingsCategory): () => void {
-  setRegistry((all) => [...all.filter((c) => c.id !== category.id), category].sort((a, b) => a.order - b.order));
-  return () => setRegistry((all) => all.filter((c) => c.id !== category.id));
+/** Adds (or replaces, by id) a section of the sidebar. Returns a function that removes it. */
+export function registerSidebarSection(section: SidebarSection): () => void {
+  setSidebarSections((all) => [...all.filter((s) => s.id !== section.id), section]);
+  return () => setSidebarSections((all) => all.filter((s) => s !== section));
 }
 
-/**
- * Items that moved to another category, by the key they had before. Other parts of the
- * interface name items by key (the first-run flow shows some of them), and a key that
- * names nothing shows nothing, so the old keys keep finding the items.
- */
-const MOVED: Record<string, string> = {
-  "startup/restore-session": "general/restore-session",
-  "startup/session-status": "general/session-status",
-  "startup/waiting-tabs": "general/waiting-tabs",
-  "downloads/download-dir": "general/download-dir",
-  "downloads/scam-disguised-downloads": "general/scam-disguised-downloads",
-  "memory/memory-budget": "general/memory-budget",
-  "privacy/ad-blocking": "blocking/ad-blocking",
-  "privacy/scriptlets": "blocking/scriptlets",
-  "privacy/scriptlets-status": "blocking/scriptlets-status",
-  "import/import": "backups/import",
-  "privacy/sponsorblock": "sponsorblock/enabled",
-};
+/** Adds (or replaces, by id) a page. Returns a function that removes it. */
+export function registerPage(page: SettingsPage): () => void {
+  setPages((all) => [...all.filter((p) => p.id !== page.id), page]);
+  return () => setPages((all) => all.filter((p) => p !== page));
+}
 
-/** The item registered under `key` (`category/item`, or a key it had before it moved). */
+/** Registers one of the browser's own pages, placed and titled as tree.ts lays it out. */
+export function registerBrowserPage(
+  id: BrowserPageId,
+  page: { description?: string; sections: () => SettingsSection[] },
+): () => void {
+  const at = BROWSER_PAGES.findIndex((p) => p.id === id);
+  const info = BROWSER_PAGES[at];
+  // `id` is a BrowserPageId: the type admits only ids tree.ts lays out.
+  if (!info) throw new Error(`settings page ${id} is not laid out in tree.ts`);
+  return registerPage({ id, section: info.section, title: info.title, order: at, ...page });
+}
+
+/** The item registered under `key` (`page/item`, or a key it had before it moved). */
 export function itemByKey(key: string): SettingItem | undefined {
-  const [category, id] = (MOVED[key] ?? key).split("/");
-  const c = registry().find((c) => c.id === category);
-  return c?.sections().flatMap((s) => s.items).find((i) => i.id === id);
+  const parts = splitKey(currentKey(key));
+  if (!parts) return undefined;
+  const page = pages().find((p) => p.id === parts.page);
+  return page?.sections().flatMap((s) => s.items).find((i) => i.id === parts.item);
 }
 
 /** Whether `item` holds its default; undefined for a custom item, or while the default
