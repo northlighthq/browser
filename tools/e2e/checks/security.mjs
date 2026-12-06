@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { copy, marker } from "../lib/clipboard.mjs";
 import { origin, clickfixInstall, clickfixHidden, secure, certProblem } from "../lib/fixtures.mjs";
-import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle, stderr, noticeMatching } from "../lib/harness.mjs";
+import { sleep, windows, child, launchedAt, allTargets, targets, waitFor, Session, check, ui, uiState, command, activeTitle, stderr, noticeMatching, dismissNotices } from "../lib/harness.mjs";
 import { fixturePage, click, centerOf } from "../lib/input.mjs";
 import { clickWarning, clipboardText } from "./passwords.mjs";
 
@@ -137,8 +137,12 @@ export const webStoreButtonsStayOff = check("the Chrome Web Store's install butt
       await sleep(500);
       const after = (await targets()).map((t) => t.id).sort().join();
       if (after !== before) throw new Error(`store${variant}: a page or dialog opened`);
+      await waitFor("the store's message", () => noticeMatching("Chrome extensions cannot be installed"));
     } finally {
       s.close();
+      // Each load of the store queues its message; one left waiting keeps the compact
+      // sidebar wide for the checks after this one.
+      await dismissNotices("Chrome extensions cannot be installed");
     }
   }
   // The same markup elsewhere is left alone.
