@@ -47,10 +47,12 @@ All notable changes to this project are documented in this file. The format is b
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
   lists name in those sites' pages, for example to remove the ads in YouTube's videos.
   Turning them on also turns on the uBlock filters and Quick fixes lists; turning them
-  off deletes the downloaded code. They run before the page's own scripts when the tab
-  already showed the site, and later, once the page has started, on the first page of a
-  site reached from another site or opened in a new tab. Scriptlets that need an
-  isolated world, and `$redirect` rules' surrogates, are not supported.
+  off deletes the downloaded code. They run before the page's own scripts, also on the
+  first page of a site opened in a new tab or reached from another site. That first page
+  gets them later, once it has started, in tabs opened while a site is allowed ads or
+  has hiding turned off, and in tabs opened before blocking or scriptlets were last
+  turned off or a site's exception last changed. Scriptlets that need an isolated world,
+  and `$redirect` rules' surrogates, are not supported.
 - "uBlock filters – Quick fixes" in the filter lists, off by default.
 - `devkit scriptlets add` signs the manifest of reviewed uBlock Origin releases that the
   browser will accept scriptlet updates from once the project configures a key, and

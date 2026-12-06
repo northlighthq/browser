@@ -7,7 +7,9 @@
 // it needs a second tab. The scriptlet checks run in their listed order: the first
 // needs scriptlets never turned on in this profile, the next ones turn them on from the
 // fixture server (--test-scriptlet-resources), and the last turns them and uBlock
-// Origin's lists off again.
+// Origin's lists off again. "scriptlets run late..." needs its active tab created before
+// scriptlets were turned on (it carries no scriptlet index); the checks after it open
+// tabs of their own, close them, and leave that tab active on the fixture origin.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -281,7 +283,7 @@ const marksRan = (marks) => {
 };
 const currentUrl = () => `${origin}/scriptlet.html?visit=${scriptletVisit}`;
 
-export const scriptletsRunFirst = check("scriptlets run in the page's world, before its first script while its renderer stays and late in a new one, only on the site their rules name", async () => {
+export const scriptletsRunFirst = check("scriptlets run in the page's world, before its first script while its renderer stays and late in a new one of an older tab, only on the site their rules name", async () => {
   scriptletFixture.tampered = false;
   // Off and on again downloads at once.
   await command({ cmd: "set_scriptlets", enabled: false });
@@ -301,18 +303,89 @@ export const scriptletsRunFirst = check("scriptlets run in the page's world, bef
   await expectSeen(cardOrigin, SEEN_NONE, "a site without rules");
   await sleep(1000);
   if ((await marksNow(`${cardOrigin}/scriptlet.html?visit=${scriptletVisit}`)) !== "null") throw new Error("a scriptlet ran on a site without rules");
-  // A document in a renderer of its own (another site's, a new tab's) gets them late,
-  // from the document-start request: CEF delivers nothing to it before its first
-  // script. Its next document, in the same renderer, gets them first again.
+  // This tab was created before scriptlets were on, so it carries no scriptlet index: a
+  // document in a renderer of its own gets them late, from the document-start request
+  // (CEF delivers nothing else to it before its first script). Its next document, in the
+  // same renderer, gets them first again.
   await seenAt(origin);
   await waitFor("late scriptlets after a cross-site navigation", async () => marksRan(await marksNow(currentUrl())));
   await expectSeen(origin, SEEN_RUN, "the next document after a cross-site navigation");
-  await seenAt(origin, true);
+});
+
+/** Expects the page of `base` at the current visit to have no scriptlet mark, late ones included. */
+const expectNoneLate = async (what, base = origin) => {
+  await sleep(1000);
+  const marks = await marksNow(`${base}/scriptlet.html?visit=${scriptletVisit}`);
+  if (marks !== "null") throw new Error(`${what}: scriptlets ran late: ${marks}`);
+};
+
+export const scriptletsFirstLoad = check("a site's first page in a new tab, and after a cross-site navigation in it, runs its scriptlets before its first script, once", async () => {
+  // A tab opened now carries the scriptlet index in its extra_info.
+  await expectSeen(origin, SEEN_RUN, "the first page in a new tab", true);
   try {
-    await waitFor("late scriptlets in a new tab", async () => marksRan(await marksNow(currentUrl())));
+    await sleep(1000);
+    if (!marksRan(await marksNow(currentUrl()))) throw new Error("the scriptlets ran more than once in the new tab");
+    await expectSeen(cardOrigin, SEEN_NONE, "a site without rules");
+    await expectNoneLate("a site without rules", cardOrigin);
+    // Back to the site: a new renderer of the same tab, which gets the tab's index too.
+    await expectSeen(origin, SEEN_RUN, "the first page after a cross-site navigation");
+    await sleep(1000);
+    if (!marksRan(await marksNow(currentUrl()))) throw new Error("the scriptlets ran more than once after the navigation");
   } finally {
     await command({ cmd: "close_tab", id: null });
   }
+});
+
+export const scriptletsFirstLoadFollowsChoices = check("a tab's scriptlet index stops being used when blocking, a site's exception or scriptlets change", async () => {
+  // The tab opened now carries the index of the current gate.
+  await expectSeen(origin, SEEN_RUN, "the first page in a new tab", true);
+  try {
+    // Blocking off: a new renderer of this tab still gets the tab's index, but the gate
+    // on its command line is newer, so it does not use it (and blocking off sends none).
+    await command({ cmd: "set_ad_blocking", enabled: false });
+    await expectSeen(cardOrigin, SEEN_NONE, "a site without rules, blocking off");
+    await expectSeen(origin, SEEN_NONE, "an older tab's new renderer, blocking off");
+    await expectNoneLate("an older tab's new renderer, blocking off");
+    await command({ cmd: "set_ad_blocking", enabled: true });
+    // The same navigation with blocking on again: the index is still of an older gate,
+    // so the scriptlets come late, from the browser.
+    await expectSeen(cardOrigin, SEEN_NONE, "a site without rules, blocking on");
+    await seenAt(origin);
+    await waitFor("late scriptlets in an older tab's new renderer", async () => marksRan(await marksNow(currentUrl())));
+    // A tab opened while a site is allowed gets no index: its first page runs nothing,
+    // early or late; disallowing the site (in that tab, which reloads) runs them again.
+    await command({ cmd: "set_site_allowed", allowed: true });
+    await waitFor("allowed", async () => (await uiState()).shield.allowed);
+    await expectSeen(origin, SEEN_NONE, "a new tab while the site is allowed", true);
+    try {
+      await expectNoneLate("a new tab while the site is allowed");
+      await command({ cmd: "set_site_allowed", allowed: false });
+      await waitFor("blocked again", async () => !(await uiState()).shield.allowed);
+      await waitFor("scriptlets after the reload", async () => marksRan(await marksNow(currentUrl())));
+    } finally {
+      await command({ cmd: "close_tab", id: null });
+    }
+  } finally {
+    await command({ cmd: "close_tab", id: null });
+  }
+  // Scriptlets off: a tab opened while they were on runs none in a new renderer.
+  await expectSeen(origin, SEEN_RUN, "the first page in a new tab", true);
+  try {
+    await command({ cmd: "set_scriptlets", enabled: false });
+    await waitFor("scriptlets off", async () => !(await scriptletState()).enabled);
+    await expectSeen(cardOrigin, SEEN_NONE, "a site without rules, scriptlets off");
+    await expectSeen(origin, SEEN_NONE, "an older tab's new renderer, scriptlets off");
+    await expectNoneLate("an older tab's new renderer, scriptlets off");
+  } finally {
+    await command({ cmd: "close_tab", id: null });
+    await command({ cmd: "set_scriptlets", enabled: true });
+    await waitFor("the code in use again", async () => {
+      const st = await scriptletState();
+      return st.version === "test" && !st.error;
+    });
+  }
+  // The old tab is active again, on the fixture origin, with scriptlets running.
+  await waitFor("the scriptlets running again", async () => JSON.stringify(await seenAt(origin)) === SEEN_RUN, 20000);
 });
 
 export const scriptletsFollowShield = check("allowing a site or turning scriptlets off stops them from the next page", async () => {

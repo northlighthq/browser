@@ -83,6 +83,7 @@ pub(super) fn set_remote_suggestions(enabled: bool) -> Result<(), String> {
 pub(super) fn set_ad_blocking(enabled: bool) -> Result<(), String> {
     with_shell(|s| s.ad_blocking = enabled);
     shield::set_enabled(enabled);
+    send_scriptlet_gate();
     settings_changed(Setting::AdBlocking)
 }
 
@@ -123,6 +124,7 @@ pub(super) fn set_scriptlets(enabled: bool) -> Result<(), String> {
         shield::configure(lists);
     }
     shield::set_scriptlets(enabled);
+    send_scriptlet_gate();
     // Plugins see an ad blocking change; which part changed is not in the event catalog.
     settings_changed(Setting::AdBlocking)
 }
@@ -138,6 +140,7 @@ pub(super) fn set_site_allowed(w: WindowId, allowed: bool) -> Result<(), String>
     match active.and_then(|(url, browser)| Some((shield::site(&url)?, browser))) {
         Some((site, browser)) => {
             shield::set_site_allowed(&site, allowed);
+            send_scriptlet_gate();
             // Rules already applied to the page stay until it loads again.
             if let Some(browser) = browser {
                 browser.reload();
