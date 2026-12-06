@@ -3,7 +3,8 @@
 //
 // Order: "settings items have menus" leaves the settings closed and the dark theme,
 // whatever failed. "pages get the browser's menus" closes every tab that shows
-// /two.html or /menu.html when it ends, not only the ones it opened, so it needs a tab
+// /two.html or /menu.html when it ends, whatever failed, not only the ones it opened, and
+// waits until they are gone, so it needs a tab
 // that shows neither, or closing the last tab ends the browser. "the page's source" closes the
 // tabs it opens, the private one included.
 
@@ -188,8 +189,13 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
     await menuClosed();
   } finally {
     page.close();
+    // Also when a step failed: the link's tab forms a group with the menu page's tab,
+    // and the group checks need none left. Waited for, so the next check counts tabs
+    // without these.
+    const ours = (x) => x.url === url || x.url === `${origin}/two.html`;
+    for (const t of (await uiState()).tabs.filter(ours)) await command({ cmd: "close_tab", id: t.id });
+    await waitFor("its tabs closed", async () => !(await uiState()).tabs.some(ours));
   }
-  for (const t of (await uiState()).tabs.filter((x) => x.url === url || x.url === `${origin}/two.html`)) await command({ cmd: "close_tab", id: t.id });
 });
 
 export const pageSource = check("the page menu shows the page's source in a new tab of the page's session", async () => {
