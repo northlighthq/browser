@@ -603,6 +603,7 @@ fn open_tabs(profile: &Profile, read: &Read<import::Window>) -> String {
             tab: *id,
             workspace,
             location: Location::of_tab(&tab.url, &tab.title, false),
+            opener: None,
         });
     }
     push_state();

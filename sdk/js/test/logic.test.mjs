@@ -284,6 +284,22 @@ test("a command runs its handler with its context and gesture, and an unknown on
   assert.deepEqual(h.logs, ["2 no handler for command other: call onCommand for it"]);
 });
 
+test("keyword input reaches its handler, and suggest answers that input", async () => {
+  const { h, plugin } = started(["controls"]);
+  h.take();
+  deliver(plugin, { d: "omnibox_input", input: 7, text: "before a handler" });
+  assert.deepEqual(h.logs, ["2 the address bar sent keyword input: call onOmniboxInput for it"]);
+  const seen = [];
+  cases.onOmniboxInput((input) => {
+    seen.push(input);
+    cases.suggest(input.input, [{ title: `Find ${input.text}`, key: "find" }]);
+  });
+  deliver(plugin, { d: "omnibox_input", input: 8, text: "otters" });
+  assert.deepEqual(seen, [{ input: 8, text: "otters" }]);
+  const [sent] = h.take();
+  assert.deepEqual(sent.request, { req: "omnibox_suggestions", input: 8, rows: [{ title: "Find otters", key: "find" }] });
+});
+
 test("hooks called in another order fail the render", () => {
   const { h, plugin } = started(["unordered"]);
   h.take();

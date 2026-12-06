@@ -5,6 +5,17 @@ use super::*;
 
 /// Opens or searches what was typed in the address bar, in the active tab.
 pub(super) fn navigate(w: WindowId, input: String) -> Result<(), String> {
+    // A plugin's keyword input is the plugin's: its first row, never the typed text.
+    #[cfg(target_os = "linux")]
+    {
+        let private = with_shell(|s| active_tab_is_private(s, w));
+        if let Some(chosen) = super::super::plugin_omnibox::enter(w, &input, private) {
+            if let Some(url) = chosen? {
+                load_in_active_tab(w, &url);
+            }
+            return Ok(());
+        }
+    }
     with_shell(|s| {
         let engine = default_engine(s);
         let template = Template::parse(engine.search_url)
@@ -140,6 +151,18 @@ pub(super) fn zoom_active_tab(w: WindowId, step: Option<bool>) -> Result<(), Str
 
 /// Suggests open tabs and history for address-bar `input`, then asks the search engine.
 pub(super) fn update_suggestions(w: WindowId, input: String) -> Result<(), String> {
+    // A plugin's keyword mode: only that plugin gets the text, and the search engine
+    // is not asked (the empty input supersedes a pending request).
+    #[cfg(target_os = "linux")]
+    {
+        let private = with_shell(|s| active_tab_is_private(s, w));
+        if super::super::plugin_omnibox::typed(w, &input, private) {
+            with_shell(|s| s.suggestions.clear());
+            ask_for_suggestions(w, "");
+            push_state();
+            return Ok(());
+        }
+    }
     with_shell(|s| {
         let open: Vec<(TabId, &str, &str)> = s
             .win(w)
@@ -166,6 +189,8 @@ pub(super) fn update_suggestions(w: WindowId, input: String) -> Result<(), Strin
                 url: f.url,
                 title: f.title,
                 tab: f.tab,
+                detail: None,
+                from: None,
             })
             .collect();
     });
@@ -259,6 +284,21 @@ pub(super) fn go_home(w: WindowId) -> Result<(), String> {
         }
     })
     .map(|home| load_in_active_tab(w, &home))
+}
+
+/// Chooses row `index` of a plugin's suggestions in window `w`'s keyword mode: the
+/// plugin runs its command, or its `https` address opens in the active tab.
+#[cfg(target_os = "linux")]
+pub(super) fn choose_suggestion(w: WindowId, index: usize) -> Result<(), String> {
+    // The active tab may have become a private one since the input was typed.
+    if with_shell(|s| active_tab_is_private(s, w)) {
+        super::super::plugin_omnibox::end(w);
+        return Err("plugin suggestions are not used in private tabs".to_string());
+    }
+    if let Some(url) = super::super::plugin_omnibox::choose(w, index)? {
+        load_in_active_tab(w, &url);
+    }
+    Ok(())
 }
 
 /// Loads `url` in the active tab and gives the page the keyboard focus.

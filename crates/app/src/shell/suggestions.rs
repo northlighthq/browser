@@ -38,6 +38,10 @@ pub(super) struct UiSuggestion {
     /// The page title, or the suggested query.
     pub(super) title: String,
     pub(super) tab: Option<TabId>,
+    /// A plugin's second line for its row.
+    pub(super) detail: Option<String>,
+    /// The name of the plugin a row comes from.
+    pub(super) from: Option<String>,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +54,9 @@ pub(super) enum SuggestionKind {
     History,
     /// A query suggested by the search engine.
     Search,
+    /// A row a plugin suggested in its keyword mode; `url` is empty when choosing it
+    /// runs the plugin's command.
+    Plugin,
 }
 
 /// The default search engine. Settings are sanitized when loaded and removing the
@@ -69,7 +76,7 @@ pub(super) fn default_engine(s: &Shell) -> search::Engine<'_> {
 /// Whether the active tab belongs to a private session, where nothing typed is ever
 /// sent for remote suggestions. Checked before every remote suggestion request (see
 /// `ask_for_suggestions`); with no active tab, input is treated as private.
-fn active_tab_is_private(s: &Shell, w: WindowId) -> bool {
+pub(super) fn active_tab_is_private(s: &Shell, w: WindowId) -> bool {
     s.win(w)
         .tabs
         .active()
@@ -197,6 +204,8 @@ fn suggestions_arrived(generation: u64, outcome: suggest::Outcome) {
                         url: template.expand(&text),
                         title: text,
                         tab: None,
+                        detail: None,
+                        from: None,
                     }));
             });
             push_state();

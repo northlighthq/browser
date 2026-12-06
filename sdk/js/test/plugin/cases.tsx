@@ -29,7 +29,7 @@ import {
 // What the tests call directly, from the same bundle.
 export { diff } from "../../src/patch.ts";
 export { useState };
-export { storage, onCommand } from "@northlight/widgets";
+export { storage, onCommand, onOmniboxInput, suggest } from "@northlight/widgets";
 
 const placements = { "sidebar.top": { sizes: ["s"] } } as const;
 

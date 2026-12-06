@@ -6,7 +6,7 @@ import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { addressKind, addressParts, shownAddress } from "../app/address";
 import { send } from "../app/bridge";
 import { escapeRequest, focusAddress, focusPage } from "../app/focus";
-import { SearchIcon } from "../components/icons";
+import { PuzzleIcon, SearchIcon } from "../components/icons";
 import { onPerform } from "../overlays/menu/actions";
 import { fieldMenuOpen } from "../overlays/menu/state";
 import { openEscapeCard } from "../overlays/sitecard/state";
@@ -40,9 +40,14 @@ export function Omnibox(props: { bar?: boolean }) {
   const [selected, setSelected] = createSignal(-1);
   const [typed, setTyped] = createSignal("");
   // The first row always says what Enter does with the typed text; history, open tabs
-  // and the engine's suggestions follow.
+  // and the engine's suggestions follow. In a plugin's keyword mode only that plugin's
+  // rows are listed: the typed text is never opened or searched.
   const suggestions = (): Row[] =>
-    editing() && focused() && typed().trim() !== "" ? [{ kind: "typed", text: typed().trim() }, ...ui.suggestions] : [];
+    !editing() || !focused() || typed().trim() === ""
+      ? []
+      : ui.keyword !== null
+        ? ui.suggestions
+        : [{ kind: "typed", text: typed().trim() }, ...ui.suggestions];
 
   const clearSuggestions = () => {
     setSelected(-1);
@@ -50,6 +55,8 @@ export function Omnibox(props: { bar?: boolean }) {
   };
   const choose = (s: Row) => {
     if (s.kind === "typed") send({ cmd: "navigate", input: s.text });
+    // The browser looks the row up in what it listed; the page names only its place.
+    else if (s.kind === "plugin") send({ cmd: "choose_suggestion", index: ui.suggestions.indexOf(s) });
     else if (s.tab !== null) send({ cmd: "activate", id: s.tab, focus: true });
     else send({ cmd: "navigate", input: s.url });
     setEditing(false);
@@ -164,6 +171,14 @@ export function Omnibox(props: { bar?: boolean }) {
         <Show when={addressKind(ui.url, focused()) !== "search"} fallback={<SearchIcon />}>
           <SiteButton bar={!!props.bar} />
         </Show>
+        <Show when={editing() && focused() && ui.keyword}>
+          {(name) => (
+            <span class="keyword-chip" title={`Typed text goes to ${name()} only`}>
+              <PuzzleIcon />
+              {name()}
+            </span>
+          )}
+        </Show>
         <div class="address-field" classList={{ drawn: !focused() && addressParts(ui.url).length > 0 }}>
         <input
           ref={address}
@@ -214,6 +229,12 @@ export function Omnibox(props: { bar?: boolean }) {
             } else if (e.key === "Enter") {
               const pick = list[selected()];
               if (pick) return choose(pick);
+              // Keyword mode: the first row, or nothing while the plugin has not answered.
+              if (ui.keyword !== null) {
+                e.preventDefault();
+                if (list[0]) choose(list[0]);
+                return;
+              }
               // Read the input before `setEditing` lets the effect show the current URL.
               send({ cmd: "navigate", input: address.value });
               setEditing(false);

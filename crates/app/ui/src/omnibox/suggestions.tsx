@@ -6,17 +6,17 @@ import { For, Match, Show, Switch } from "solid-js";
 import { shownAddress } from "../app/address";
 import type { UiSuggestion } from "../bindings/UiSuggestion";
 import { defaultEngine } from "../settings/engines";
-import { GlobeIcon, SearchIcon } from "../components/icons";
+import { GlobeIcon, PuzzleIcon, SearchIcon } from "../components/icons";
 import { faviconOf, ui } from "../app/store";
 
 /** A row of the address bar's list: what Enter does with the typed text, or a suggestion. */
 export type Row = UiSuggestion | { kind: "typed"; text: string };
 
 /** The heading a row of the address bar's list goes under. */
-type Group = "typed" | "tabs" | "history" | "search";
-const GROUP_NAMES: Record<Group, string> = { typed: "", tabs: "Open tabs", history: "History", search: "Search suggestions" };
+type Group = "typed" | "tabs" | "history" | "search" | "plugin";
+const GROUP_NAMES: Record<Group, string> = { typed: "", tabs: "Open tabs", history: "History", search: "Search suggestions", plugin: "" };
 const groupOf = (row: Row): Group =>
-  row.kind === "typed" ? "typed" : row.kind === "search" ? "search" : row.tab !== null ? "tabs" : "history";
+  row.kind === "typed" || row.kind === "search" || row.kind === "plugin" ? row.kind : row.tab !== null ? "tabs" : "history";
 
 /** Mirrors the address bar's rule closely enough to label the first row: no spaces and a dot or scheme. */
 const looksLikeAddress = (text: string) =>
@@ -29,7 +29,7 @@ const looksLikeAddress = (text: string) =>
 function SuggestionIcon(props: { row: Row }) {
   const favicon = () => {
     const row = props.row;
-    if (row.kind === "typed" || row.kind === "search") return undefined;
+    if (row.kind === "typed" || row.kind === "search" || row.kind === "plugin") return undefined;
     const host = (url: string) => url.replace(/^[a-z]+:\/\/(www\.)?/i, "").split(/[/?#:]/)[0];
     const tab = ui.tabs.find((t) => t.id === row.tab) ?? ui.tabs.find((t) => host(t.url) === host(row.url) && faviconOf(t.id));
     return tab && faviconOf(tab.id);
@@ -37,6 +37,9 @@ function SuggestionIcon(props: { row: Row }) {
   const searches = () => props.row.kind === "search" || (props.row.kind === "typed" && !looksLikeAddress(props.row.text));
   return (
     <Switch fallback={<GlobeIcon />}>
+      <Match when={props.row.kind === "plugin"}>
+        <PuzzleIcon />
+      </Match>
       <Match when={searches()}>
         <SearchIcon />
       </Match>
@@ -97,6 +100,17 @@ export function SuggestionList(props: {
                   <Match when={s.kind === "search" && s}>
                     {(q) => <span class="suggestion-title">{q().title}</span>}
                   </Match>
+                  {/* A plugin's row: its title, then its detail or the address it opens. */}
+                  <Match when={s.kind === "plugin" && s}>
+                    {(p) => (
+                      <>
+                        <span class="suggestion-title">{p().title}</span>
+                        <Show when={p().detail ?? (p().url ? p().url.replace(/^https:\/\//, "") : null)}>
+                          {(line) => <span class="suggestion-url">{line()}</span>}
+                        </Show>
+                      </>
+                    )}
+                  </Match>
                   <Match when={s.kind !== "typed" && s}>
                     {(p) => (
                       <>
@@ -109,6 +123,9 @@ export function SuggestionList(props: {
               </span>
               <Show when={s.kind !== "typed" && s.tab !== null}>
                 <span class="suggestion-badge">Open tab</span>
+              </Show>
+              <Show when={s.kind === "plugin" && s.from}>
+                {(from) => <span class="suggestion-badge">{from()}</span>}
               </Show>
             </li>
             </>

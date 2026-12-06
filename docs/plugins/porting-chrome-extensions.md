@@ -44,7 +44,7 @@ Status: **same** (direct equivalent), **partial**, **different** (another mechan
 | `notifications` | partial | `notify` | Status-area notices, no system notifications |
 | `contextMenus` | different | Declarative `contributes.menus` with `when` predicates and `receives` (the clicked link, image, selection, page address or tab); `onCommand` in the SDK | Menus are data; no dynamic `create` at run time (open question); `documentUrlPatterns` becomes a `when` predicate; never in private tabs |
 | `commands` | same | `contributes.hotkeys` (suggested, confirmed by the user) | Reserved chords |
-| `omnibox` | same | `omnibox.keyword`, `omnibox_suggestions` | |
+| `omnibox` | same | `contributes.omnibox.keyword`, `omnibox.keyword`, the `omnibox_input` delivery, `omnibox_suggestions` (SDK: `onOmniboxInput`, `suggest`) | One keyword per plugin; rows run a declared command or open an `https` address; no `setDefaultSuggestion` or `onInputStarted`/`onInputCancelled` |
 | `action`, `browserAction`, `pageAction` | different | Widgets in `titlebar.*`, `footer`, `omnibox.trailing` | Badges up to 3 characters |
 | `sidePanel` | same | `sidebar.panel` | |
 | `downloads` (search, events) | partial | `downloads_list`, `download.*` events | Cannot start, open or erase downloads; agent downloads via automation |

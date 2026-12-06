@@ -34,6 +34,7 @@ export const [ui, setUi] = createStore<UiState>({
   light: false,
   theme: { id: "builtin.default", properties: [], density: "regular", glass: true },
   suggestions: [],
+  keyword: null,
   workspaces: [],
   groups: [],
   settings: {

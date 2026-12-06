@@ -170,10 +170,16 @@ pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Resu
         return Err(e);
     }
     let private = is_private_tab(id);
+    // Plugins may re-place a link's tab after the browser placed it; a private opener
+    // is never named.
+    let opener = place
+        .opener
+        .filter(|&opener| !private && !is_private_tab(opener));
     emit(EventKind::TabCreated, || Event::TabCreated {
         tab: id,
         workspace,
         location: Location::of_tab(url, "", private),
+        opener,
     });
     if place.show {
         activate(id, true);

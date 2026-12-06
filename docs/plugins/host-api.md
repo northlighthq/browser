@@ -140,13 +140,13 @@ no grant needed. Limits are initial values.
 | `tab_close`, `tab_activate`, `tab_move`, `tab_pin`, `tab_mute` | `tabs.write` | 60 per minute; never on private tabs |
 | `workspaces_list`, `groups_list` | `workspaces.read` | A group named after the site of one of its tabs (the name a group formed by a link gets) is listed as "Group" without `tabs.origins` or `tabs.urls` |
 | `workspace_create/rename/style`, `group_create/rename/recolour` | `workspaces.write` | 30 per minute |
-| `downloads_list` | `downloads.read` | Names, sizes, states, source origins; never paths |
+| `downloads_list` | `downloads.read` | This session's downloads, oldest first, at most the newest 100 (`downloads`: `{download, name, state, received, total, origin}`; `state` is `running`, `paused`, `interrupted`, `completed` or `canceled`; `total` is negative without a size; `origin` is `null` for a page or print the browser saved itself and for an address that is not `http(s)`). File names and origins only, never paths or addresses; downloads, saved pages and prints from private tabs, or from a tab the browser could not place, are never listed, and their `download.*` events are never sent |
 | `history_query { text?, limit }` | `history.read` | The session's history (`history.rs`), at most 100 rows per call |
 | `shield_page { tab }` | `shield.read` | Counts per request type; hosts also need `tabs.origins` |
 | `clipboard_write { text, gesture }` | `clipboard.write` | During a gesture on the plugin's own control; at most 64 KiB |
 | `theme_apply { theme }` | `theme.apply` | One of the plugin's own themes by id (403 for any other, 404 when not in the gallery); refused with 400 when the user's overrides do not fit it; at most 10 per minute ([ADR 0031](../adr/0031-theme-layouts-and-part-styles.md)) |
 | `page_snapshot { tab, gesture }` | `page.read` | The structured snapshot of [automation](automation.md), section 4, once per gesture on that tab (a command from the page's menu or a widget control while the tab is active), without an automation grant |
-| `omnibox_suggestions { input, rows }` | `omnibox.keyword` | Answer to an `omnibox.input` event; at most 6 rows, shown below the browser's own, attributed |
+| `omnibox_suggestions { input, rows }` | `omnibox.keyword` | Answer to the `omnibox_input` delivery numbered `input`; at most 6 rows (`{title, detail?, icon?, key? \| url?}`), which replace the list in keyword mode, attributed to the plugin; an answer to older input is dropped. A row's `key` names one of the plugin's commands, delivered with an empty context when chosen; a `url` must be `https` and opens in the active tab. At most 20 a second |
 | `page_post { tab, frame?, data }` | `page.scripts` | Text (at most 16,384 characters) to the plugin's content scripts in a tab: in the frame a `page_message` named, or the top frame; their `nl.onMessage` listeners get it; 404 when its scripts do not run there; never private tabs; at most 50 a second ([ADR 0035](../adr/0035-plugins-that-modify-pages.md)) |
 
 Clipboard reads are not a request: a widget control declared with

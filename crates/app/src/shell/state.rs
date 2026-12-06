@@ -193,6 +193,10 @@ pub(super) struct Shell {
     /// (`Settings::plugin_lists`), kept for plugins that are not loaded too.
     pub(super) plugin_lists:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, bool>>,
+    /// The user's answers to plugins' suggested shortcuts (`Settings::plugin_hotkeys`),
+    /// kept for plugins that are not loaded too.
+    pub(super) plugin_hotkeys:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
     pub(super) filter_lists: Vec<FilterList>,
     /// Scriptlets are on (`Settings::scriptlets`).
     pub(super) scriptlets: bool,
@@ -237,6 +241,9 @@ pub(super) struct Shell {
     pub(super) next_print: u32,
     /// Tabs whose next print job the user asked for, not the page (see `print_page`).
     pub(super) user_prints: HashSet<TabId>,
+    /// Files the browser is saving (pages, print jobs) from private tabs, by download
+    /// id: listed as downloads, never reported to plugins.
+    pub(super) hidden_saves: HashSet<u32>,
     /// Counts the pages' fullscreens, so a hint's timer from an earlier one hides
     /// nothing (see `fullscreen`).
     pub(super) fullscreen_generation: u64,

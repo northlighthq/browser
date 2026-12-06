@@ -92,7 +92,11 @@ restartUpdate: UiRestart | null, light: boolean,
 /**
  * The resolved look of the current variant.
  */
-theme: UiTheme, suggestions: Array<UiSuggestion>, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
+theme: UiTheme, suggestions: Array<UiSuggestion>, 
+/**
+ * The plugin whose keyword mode the address bar is in, by name.
+ */
+keyword: string | null, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, settingsOpen: boolean, 
 /**
  * The settings are open for the first-run flow, which the UI page shows in their
  * place until it is finished or skipped.

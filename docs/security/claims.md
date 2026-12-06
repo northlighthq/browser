@@ -387,6 +387,35 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | A content script cannot send what it reads out of the page. | Not claimed | ADR 0035, "The honest limit" |
 | A page cannot tamper with a plugin's script in its own world. | Not claimed | ADR 0035, "Main-world scripts" |
 
+## Plugins' address-bar keywords (`crates/app/src/navigation/keyword.rs`, `crates/app/src/shell/plugin_omnibox.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| Outside keyword mode no address-bar input reaches any plugin: only input that starts with a granted plugin's keyword and a space enters it, and only the text after the space is sent, to that plugin alone; the user's search-engine keywords take precedence, and the plugin with the lowest id wins between plugins. | Verified | `keyword::tests::only_the_keyword_and_a_space_enter_keyword_mode`, `keyword::tests::search_engines_win_then_the_lowest_plugin_id_whatever_the_order`; end to end: "a plugin's address-bar keyword sends only the text after it, while granted and never from private tabs" |
+| Nothing typed in a private tab, and nothing typed before the grant or after revoking it, reaches a plugin. | Verified | end to end: "a plugin's address-bar keyword sends only the text after it, while granted and never from private tabs"; `supervisor::tests::requests::keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rate` |
+| In keyword mode the typed text is never opened or searched and no search engine is asked for suggestions; Enter chooses the plugin's first row, or does nothing until it answers. A chosen row runs one of the plugin's declared commands with an empty context, or opens an `https` address the protocol checked. | Verified (no engine request: code path only, `update_suggestions`) | end to end: same check (Enter chooses the first row, the page's address is unchanged); `request::tests::suggestion_rows_have_a_key_or_an_https_address` |
+| Plugins with `omnibox.keyword` cannot use local storage, which is kept for plugins that receive no browsing data. | Verified | `ui::manifests::tests::every_capability_name_is_known_and_graded` |
+
+## Plugins' shortcuts (`crates/app/src/input/keymap.rs`, `crates/app/src/shell/plugin_hotkeys.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| A plugin's suggested shortcut binds nothing until the user turns it on, runs only that plugin's command with no page data, never while a private tab is shown, and nothing once turned off. | Verified | end to end: "a plugin's suggested shortcut binds nothing until turned on, then runs its command, never from private tabs"; `keymap::tests::a_withdrawn_plugin_binds_nothing_and_frees_its_chords` |
+| No plugin can bind a reserved chord, a chord that types, or one a built-in or user binding has, even with the user's answer; a kept answer for a chord plugins may not bind is dropped on load. | Verified | `keymap::tests::plugins_can_never_bind_reserved_chords`, `keymap::tests::plugins_cannot_bind_keys_that_type`, `settings::tests::plugin_shortcuts_keep_only_command_ids_with_chords_plugins_may_bind` |
+
+## Plugins and links' tabs (`crates/app/src/shell/tab_views.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| `tab.created` names the tab a link's tab was opened from, never when either tab is private. | Verified (code path only) | the private filter on `place.opener` where `tab.created` is published in `tab_views.rs`; no end-to-end check |
+
+## Plugins and downloads (`crates/app/src/shell/handlers/download.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| `downloads_list` gives file names and origins, never paths or addresses, and never lists a download hidden from plugins. | Verified | `shell::handlers::download::tests::plugins_get_names_states_and_origins_never_paths_or_private_downloads`, `supervisor::tests::requests::the_download_list_needs_downloads_read_and_is_carried_to_the_browser` |
+| Downloads, saved pages and prints from private tabs, or from a tab the browser could not place, are hidden from plugins: neither listed nor reported in `download.*` events. | Verified (code path only) | `DownloadHandler::on_download_updated`, `list_saved_file`; no end-to-end check |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

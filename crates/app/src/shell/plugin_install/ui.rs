@@ -308,6 +308,8 @@ pub(in crate::shell) fn categories_not_loaded(
                     hosts: Vec::new(),
                     // Shown once it runs, with the switches (`plugin_hosts::ui_lists`).
                     lists: Vec::new(),
+                    // Shown once it runs (`plugin_hotkeys::fill`).
+                    hotkeys: Vec::new(),
                 })
             })
             .collect()

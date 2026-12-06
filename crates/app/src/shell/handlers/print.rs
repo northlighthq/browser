@@ -120,7 +120,7 @@ wrap_print_handler! {
 
         fn on_print_job(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             document_name: Option<&CefString>,
             pdf_file_path: Option<&CefString>,
             callback: Option<&mut PrintJobCallback>,
@@ -130,7 +130,10 @@ wrap_print_handler! {
                 return 0;
             };
             let name = printing::file_name(&document_name.map(|n| n.to_string()).unwrap_or_default());
-            save_print_job(name, std::path::PathBuf::from(path.to_string()), callback.clone());
+            // A print of a private tab's page, or of a page the browser cannot place,
+            // is never reported to plugins.
+            let hidden = browser.as_deref().and_then(tab_of).is_none_or(is_private_tab);
+            save_print_job(name, std::path::PathBuf::from(path.to_string()), callback.clone(), hidden);
             1
         }
 

@@ -534,6 +534,12 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                             .filter(|c| !c.css.is_empty()),
                     ),
                     (Capability::PageScripts, None) => script_patterns.clone(),
+                    (Capability::OmniboxKeyword, None) => manifest
+                        .contributes
+                        .omnibox
+                        .iter()
+                        .map(|o| o.keyword.clone())
+                        .collect(),
                     (Capability::PageScriptsMain, None) => patterns_text(
                         manifest
                             .contributes

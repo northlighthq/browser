@@ -218,6 +218,34 @@ function BrowserArea(props: { id: string }) {
               )}
             </For>
           </Show>
+          <Show when={p().hotkeys.length > 0}>
+            <h3 class="settings-subtitle">Shortcuts it suggests</h3>
+            <For each={p().hotkeys}>
+              {(hotkey) => (
+                <label class="setting plugin-hotkey" data-hotkey={hotkey.command}>
+                  <span class="setting-text">
+                    <span class="setting-label">{hotkey.title}</span>
+                    <span class="setting-note">
+                      <kbd>{hotkey.chord}</kbd>
+                      {hotkey.problem ? ` · ${hotkey.problem}` : ""}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    class="switch-input"
+                    checked={hotkey.on}
+                    disabled={!hotkey.on && hotkey.problem !== null}
+                    onChange={(e) => {
+                      const on = e.currentTarget.checked;
+                      // The browser's state decides; the switch follows its next message.
+                      e.currentTarget.checked = hotkey.on;
+                      send({ cmd: "plugin_hotkey", plugin: props.id, command: hotkey.command, on });
+                    }}
+                  />
+                </label>
+              )}
+            </For>
+          </Show>
           <Show when={p().hosts.length > 0}>
             <h3 class="settings-subtitle">Servers from its settings</h3>
             <For each={p().hosts}>
