@@ -46,6 +46,7 @@ export const [ui, setUi] = createStore<UiState>({
     caretBrowsing: false,
     caretBrowsingAsk: true,
     vimMode: false,
+    landingMotion: "on_mains",
     followSystem: false,
     followSystemContrast: true,
     systemContrast: false,

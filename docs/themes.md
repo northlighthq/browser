@@ -7,6 +7,10 @@ web pages. The decision and its reasons are in
 [ADR 0029](adr/0029-themes-as-validated-tokens.md); this document describes what is
 built.
 
+The new tab page takes the theme's tokens from the browser (`look.css`) and mixes its
+gradients and animated backgrounds from the theme's ground, surface, accent and tints
+(`ui/src/styles/landing-tokens.css`; see [the new tab page](new-tab-page.md)).
+
 ## Choosing and changing a theme
 
 Settings › Appearance › Themes shows the installed themes: Default (the browser's look before

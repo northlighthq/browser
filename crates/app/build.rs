@@ -18,6 +18,7 @@ const UI_INPUTS: &[&str] = &[
     "package-lock.json",
     "tsconfig.json",
     "vite.config.ts",
+    "vite.landing.config.ts",
 ];
 const BUILD_HINT: &str =
     "build it with: npm --prefix crates/app/ui ci && npm --prefix crates/app/ui run build";
@@ -40,6 +41,8 @@ fn main() {
         "dist/index.html",
         "dist/divider.html",
         "dist/devtools-theme.css",
+        "dist/landing/landing.js",
+        "dist/landing/landing.css",
         "dist/inputs.hash",
     ]) {
         println!("cargo::rerun-if-changed={UI_DIR}/{input}");
@@ -53,7 +56,14 @@ fn main() {
     if !ui.join("dist/index.html").is_file() {
         fail(&format!("ui/dist/index.html is missing; {BUILD_HINT}"));
     }
-    for built_file in ["dist/divider.html", "dist/devtools-theme.css"] {
+    // `vite.config.ts` empties `dist/`, so a failed new tab page build
+    // (`vite.landing.config.ts`) leaves its files missing rather than stale.
+    for built_file in [
+        "dist/divider.html",
+        "dist/devtools-theme.css",
+        "dist/landing/landing.js",
+        "dist/landing/landing.css",
+    ] {
         if !ui.join(built_file).is_file() {
             fail(&format!("ui/{built_file} is missing; {BUILD_HINT}"));
         }

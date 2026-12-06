@@ -57,7 +57,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       corner_masks.rs, startup_cover.rs (the window's cover until the
                       UI page has drawn); ui_page/ (bridge to the UI page; browser.rs its
                       browser), ui_state.rs (`UiState` pushed to the page), renderer.rs;
-                      tab_views.rs (create, activate, close tabs), handlers/ (tab client
+                      tab_views.rs (create, activate, close tabs), landing_page.rs
+                      (the new tab page's calls, notes writer, background image
+                      import), handlers/ (tab client
                       in mod.rs, one file per CEF handler family), workspaces.rs,
                       tab_governor.rs (freeze, compress, discard), lock_probe.rs (asks
                       a page about its locks before freezing); overlay/ (the surface;
@@ -178,6 +180,12 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       and mark); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
+  src/landing/        the new tab page (ADR 0068, docs/new-tab-page.md): grid.rs
+                      (placement, push-down collisions, repair), mod.rs (boards,
+                      widgets and their size limits, presets, backgrounds, changes,
+                      settings), notes.rs (`landing-notes.json`), image.rs (background
+                      image headers; hostile input), page.rs (the `data:` shell, its
+                      policy and token, routes and calls, the page's state); pure, tested
   src/updates/        the update check (ADR 0056): release root key and manifest URL
                       (unset until the maintainers configure them), install kind,
                       timing, the stored manifest and last serials, the notices'
@@ -187,6 +195,12 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   ui/                 the browser UI: SolidJS + TypeScript (TSX), built by Vite into
                       ui/dist/index.html, which is embedded at build time
   ui/devtools-theme.css  DevTools' appearance: overrides of their design tokens (ADR 0013)
+  ui/vite.landing.config.ts  builds the new tab page into ui/dist/landing/ (landing.js,
+                      landing.css), served by the browser from https://new-tab.invalid/
+  ui/src/landing/     the new tab page: page.tsx (board, drag, resize, keyboard
+                      editing), edit.tsx (edit bar), grid.ts (the browser's grid rule,
+                      for previews; test/landing-grid.test.ts), flip.ts (glides),
+                      background.tsx, api.ts (calls with the page's token), widgets/
   ui/src/main.tsx     entry: dispatches what the browser pushes, layout classes, mounting
   ui/src/bindings/    TypeScript types generated from the Rust types by `cargo test`
   ui/src/app/         bridge.ts (messages to the browser), store.ts (UI state, the look
@@ -236,7 +250,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   ui/src/styles/      the page's CSS, one file per area; index.css imports them in
                       cascade order (move a rule only where its order cannot matter);
                       appearance.css holds the accent, density and corner variables;
-                      every colour is a token in tokens.css or appearance.css (the UI
+                      every colour is a token in tokens.css, appearance.css or
+                      landing-tokens.css (the new tab page's; the UI
                       build fails on a colour written in any other style file)
 crates/vault/         keyrings with several unlock methods, sealed data (pure, injected
                       storage and randomness; used by `keys` in the browser): password and

@@ -54,6 +54,7 @@ export const BROWSER_PAGES = [
   { id: "downloads", section: "general", title: "Downloads & files" },
   { id: "themes", section: "appearance", title: "Themes" },
   { id: "layout", section: "appearance", title: "Layout" },
+  { id: "new-tab-page", section: "appearance", title: "New tab page" },
   { id: "accessibility", section: "appearance", title: "Accessibility" },
   { id: "search", section: "search", title: "Search & address bar" },
   { id: "privacy", section: "privacy-security", title: "Privacy" },

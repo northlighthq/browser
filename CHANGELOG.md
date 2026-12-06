@@ -7,6 +7,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- New tab page with widgets. A new tab shows a board of widgets on a grid: clock,
+  search (which searches exactly as the address bar does), favourites, recent and
+  recently closed tabs, workspaces, notes, a to-do list, blocked requests and sleeping
+  tabs, and plugins' widgets. **Customize** enters edit mode: drag widgets to move or
+  resize them, or use the keyboard (arrows move, Shift and the arrows resize, Delete
+  removes); presets Classic, Minimal, Focus and Dashboard; density and alignment. The
+  background can be the theme's colour, a gradient from the theme, a slow animated
+  background (still when the tab is hidden, under reduced motion and by default on
+  battery), the photo, or an image of your own with blur and dim. Each workspace can
+  have a page of its own. Notes and to-do lists stay on this device, unencrypted, and
+  are never synced. Private tabs show only the clock and search. Nothing on the page
+  is fetched from the internet. Settings › Appearance › New tab page. See
+  `docs/new-tab-page.md`.
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer

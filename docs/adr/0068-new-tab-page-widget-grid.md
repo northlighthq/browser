@@ -59,9 +59,9 @@ hostile input.
   executable and served from memory, like the photo. Its style files obey the UI's
   colour rule: every colour is a token, and the tokens are the theme's, served as
   `look.css` from the resolved look (`ui::theme::properties`).
-- **Who may ask.** Static files (code, styles, look, photo) are answered to any frame
-  of a tab whose main frame shows a `data:` document, so the plugins' tile frames get
-  their style. Everything else (the page's data, its changes, search, actions) needs
+- **Who may ask.** Static files (code, styles, look, photo) are answered to the main
+  frame of a tab that shows a `data:` document and to that page's `srcdoc` frames, so
+  the plugins' tile frames get their style. Everything else (the page's data, its changes, search, actions) needs
   the main frame of a tab the browser loaded as its new tab page, the run's token, and
   the profile's own session; a private tab or a container gets only the quiet page
   (below). Request bodies are at most 64 KiB, JSON with unknown fields refused, sent as
@@ -105,11 +105,12 @@ hostile input.
   photo; or a local image.
 - **A local image** is chosen with the system's file chooser (the UI page's
   `run_file_dialog`, which goes through the portal helper, ADR 0064). The browser reads
-  at most 16 MiB from a regular file without following links, checks the magic bytes
-  of PNG, JPEG or WebP and the dimensions in the header (each side 1 to 12 000 pixels),
-  never decodes it, and keeps a copy under `<profile>/landing/` named by its SHA-256.
-  Only the sandboxed renderer decodes it, from `https://new-tab.invalid/bg/<name>` with
-  the type the browser found and `nosniff`. Blur and dim are CSS on the page. Copies no
+  at most 16 MiB, only from a regular file (checked on the opened descriptor), checks
+  the magic bytes of PNG, JPEG or WebP and the dimensions in the header (each side 1 to
+  10 000 pixels, at most 36 megapixels), never decodes it, and keeps a copy under
+  `<profile>/landing/` named by its SHA-256. Only the sandboxed renderer decodes it,
+  from `https://new-tab.invalid/landing/bg/<name>` (with the token), with the type the
+  browser found and `nosniff`. Blur and dim are CSS on the page. Copies no
   board uses are deleted.
 - **Notes and to-dos** are kept in `<profile>/landing-notes.json` (mode 0600, written
   atomically), by widget id, never in `settings.json`, never synced and not in sync's

@@ -224,6 +224,13 @@ pub(super) struct Shell {
     /// The first-run flow was finished or skipped (`Settings::onboarded`). While it is
     /// not, the settings are open and the UI page shows the flow in their place.
     pub(super) onboarded: bool,
+    /// The new tab page's shared board and choices (`Settings::landing`, ADR 0068).
+    pub(super) landing: crate::landing::Landing,
+    /// What the user wrote on new tab pages, kept in `landing-notes.json`
+    /// (`landing_page`); `None` until the file was read, or when it could not be.
+    pub(super) landing_notes: Option<crate::landing::notes::Notes>,
+    /// The tab whose new tab page opens in edit mode (asked for from the settings).
+    pub(super) landing_edit_next: Option<TabId>,
     /// Workspaces and tab groups (see `spaces`), and the workspace on screen.
     pub(super) spaces: Spaces,
     /// Service worker versions, followed through DevTools on the UI browser.

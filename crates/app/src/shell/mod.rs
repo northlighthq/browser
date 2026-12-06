@@ -122,6 +122,7 @@ mod download_drag;
 mod fullscreen;
 mod handlers;
 mod image_copy;
+mod landing_page;
 mod lock_probe;
 mod page_save;
 mod pdf_viewer;
@@ -134,6 +135,7 @@ use download_drag::*;
 use fullscreen::*;
 use handlers::*;
 use image_copy::*;
+use landing_page::*;
 use lock_probe::*;
 use page_save::*;
 use pdf_viewer::*;
@@ -429,7 +431,9 @@ pub fn open(
         }
         s.site_permissions = take_loaded_site_permissions();
         s.onboarded = prefs.onboarded;
+        s.landing = prefs.landing.clone();
     });
+    landing_page::load_notes(data_dir);
     sweep_uploads();
     // The first window, showing the first workspace. The dock's side and sizes are
     // validated by `Settings::sanitized`.

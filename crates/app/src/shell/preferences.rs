@@ -146,6 +146,7 @@ pub(super) fn current_settings(s: &Shell) -> Settings {
         program_links: s.program_links.mode,
         program_links_per_minute: s.program_links.per_minute,
         onboarded: s.onboarded,
+        landing: s.landing.clone(),
     }
 }
 
