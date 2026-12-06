@@ -213,6 +213,12 @@ pub(super) fn run(w: WindowId, command: Command) {
             remember,
         } => answer_prompt(id, accept, &text, remember),
         Command::Suggest { input } => update_suggestions(w, input),
+        #[cfg(target_os = "linux")]
+        Command::ChooseSuggestion { index } => choose_suggestion(w, index as usize),
+        #[cfg(not(target_os = "linux"))]
+        Command::ChooseSuggestion { .. } => {
+            Err("plugins are not supported on this platform".to_string())
+        }
         Command::SetTheme { light } => set_theme(light),
         Command::ChooseTheme { id } => choose_theme(&id),
         Command::SetThemeOverride {
@@ -280,6 +286,12 @@ pub(super) fn run(w: WindowId, command: Command) {
         #[cfg(target_os = "linux")]
         Command::PluginList { plugin, key, on } => plugin_hosts::switch_list(&plugin, &key, on),
         #[cfg(target_os = "linux")]
+        Command::PluginHotkey {
+            plugin,
+            command,
+            on,
+        } => plugin_hotkeys::switch(&plugin, &command, on),
+        #[cfg(target_os = "linux")]
         Command::PluginNotice { id, command } => {
             plugin_hosts::answer_notice(id, command.as_deref())
         }
@@ -289,6 +301,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         | Command::PluginHost { .. }
         | Command::PluginEvent { .. }
         | Command::PluginList { .. }
+        | Command::PluginHotkey { .. }
         | Command::PluginNotice { .. } => Err(format!(
             "plugins are not supported on {}",
             std::env::consts::OS

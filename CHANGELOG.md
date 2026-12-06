@@ -48,6 +48,23 @@ All notable changes to this project are documented in this file. The format is b
 - Plugins allowed to switch themes can switch the browser to one of their own themes,
   at most 10 times a minute; never to a built-in theme or another plugin's. Themes of
   plugins loaded from a folder for development now appear in the theme gallery.
+- Shortcuts that plugins suggest for their commands are listed in each plugin's
+  settings, off until you turn them on. A shortcut the browser or you already use, or
+  one kept for the browser, cannot be turned on and says why. A plugin that later
+  suggests a different key is asked about again, and plugin shortcuts do nothing while
+  a private tab is shown.
+- Plugins that see tabs are told which tab a new tab was opened from as a link, after
+  the browser placed it, so they can move it elsewhere; never when either tab is
+  private.
+- Plugins allowed to read downloads can list this session's downloads: file names,
+  sizes, progress and the site each came from, never where the file is saved, and
+  never downloads from private tabs.
+- Plugins can have an address-bar keyword. Type the keyword and a space and the address
+  bar shows the plugin's name: what you type after it goes to that plugin alone, and
+  its suggestions, marked with its name, replace the usual list. Enter chooses the
+  plugin's first suggestion; the text is never searched or opened. Your own search
+  engines' keywords win over plugins'. Nothing typed in a private tab, or without the
+  keyword, ever reaches a plugin.
 - Links opened from a tab go into its group, and a tab in no group forms a new group
   with its link, named after the tab's site; it can be renamed like any group.
   Settings › General › Tabs offers "In a group with it" (the default), "Next to it"
@@ -1326,6 +1343,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- Plugins allowed to read downloads were told of downloads, saved pages and printed
+  PDFs from private tabs, by file name. They no longer learn of anything downloaded or
+  saved from a private tab, or from a tab the browser could not place.
 - A site that opened a file with the File System Access API shortly before the browser
   exited was still named in Chromium's `Preferences` file afterwards: Chromium wrote
   its record of the site again while shutting down, after the browser had emptied it.

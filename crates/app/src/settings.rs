@@ -145,6 +145,11 @@ pub struct Settings {
     /// switch is as its manifest says: lists off, rule files as `enabled`. Entries of
     /// plugins that are not loaded are kept; malformed ones are dropped alone.
     pub plugin_lists: BTreeMap<String, BTreeMap<String, bool>>,
+    /// The plugins' suggested shortcuts the user turned on, per plugin id, by command
+    /// id, with the chord as it was suggested then: a plugin that suggests another
+    /// chord later is asked about again. Entries of plugins that are not loaded are
+    /// kept; malformed ones and chords no plugin may bind are dropped alone.
+    pub plugin_hotkeys: BTreeMap<String, BTreeMap<String, String>>,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -227,6 +232,7 @@ impl Default for Settings {
             replaced_pieces: BTreeMap::new(),
             plugin_widgets: Vec::new(),
             plugin_lists: BTreeMap::new(),
+            plugin_hotkeys: BTreeMap::new(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -389,6 +395,30 @@ impl Settings {
             });
             !switches.is_empty()
         });
+        self.plugin_hotkeys.retain(|plugin, hotkeys| {
+            if let Err(e) = package::manifest::check_id(plugin) {
+                warnings.push(format!(
+                    "ignoring the shortcuts of plugin {:?}: its id {e}",
+                    plugin.chars().take(64).collect::<String>()
+                ));
+                return false;
+            }
+            hotkeys.retain(|command, chord| {
+                let usable = is_contribution_id(command)
+                    && chord
+                        .parse::<crate::input::keymap::Chord>()
+                        .is_ok_and(|c| crate::input::keymap::plugin_may_bind(c).is_ok());
+                if !usable {
+                    warnings.push(format!(
+                        "ignoring a shortcut of plugin {plugin}: {:?} for {:?} is not a command id and a chord plugins may bind",
+                        chord.chars().take(40).collect::<String>(),
+                        command.chars().take(40).collect::<String>()
+                    ));
+                }
+                usable
+            });
+            !hotkeys.is_empty()
+        });
         let mut seen = Vec::with_capacity(self.filter_lists.len());
         self.filter_lists.retain(|list| {
             let first = !seen.contains(list);
@@ -405,12 +435,16 @@ fn is_list_key(key: &str) -> bool {
     let id = key
         .strip_prefix("lists/")
         .or_else(|| key.strip_prefix("rules/"));
-    id.is_some_and(|id| {
-        (1..=package::manifest::MAX_CONTRIBUTION_ID).contains(&id.len())
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-    })
+    id.is_some_and(is_contribution_id)
+}
+
+/// Whether `id` has the form of a contribution id: `[a-z0-9_-]`, 1 to
+/// `package::manifest::MAX_CONTRIBUTION_ID` bytes.
+fn is_contribution_id(id: &str) -> bool {
+    (1..=package::manifest::MAX_CONTRIBUTION_ID).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
 /// Where the preferences live for a profile rooted at `root`.
@@ -843,6 +877,30 @@ mod tests {
     }
 
     #[test]
+    fn plugin_shortcuts_keep_only_command_ids_with_chords_plugins_may_bind() {
+        let settings = parse(
+            r#"{"plugin_hotkeys":{
+                "org.example.notes":{"save-note":"Ctrl+Alt+N","Bad":"Ctrl+Alt+B",
+                    "typing":"Q","reserved":"Ctrl+Shift+L","nonsense":"Ctrl+Banana"},
+                "Org.Example":{"save":"Ctrl+Alt+S"},
+                "org.example.empty":{"x/y":"Ctrl+Alt+Y"}
+            }}"#,
+        )
+        .unwrap();
+        let (clean, warnings) = settings.sanitized();
+        assert_eq!(
+            clean.plugin_hotkeys,
+            [(
+                "org.example.notes".to_string(),
+                [("save-note".to_string(), "Ctrl+Alt+N".to_string())].into()
+            )]
+            .into()
+        );
+        assert_eq!(warnings.len(), 6, "{warnings:?}");
+        assert!(parse(r#"{"plugin_hotkeys":{"org.example.a":{"save":true}}}"#).is_err());
+    }
+
+    #[test]
     fn unusable_shortcuts_and_gestures_are_dropped_without_losing_the_rest() {
         let text = r#"{"light":true,
             "shortcuts":{"reload":["Ctrl+R","Q"],"launch_missiles":["Ctrl+M"]},
@@ -1089,6 +1147,11 @@ mod tests {
             plugin_lists: [(
                 "org.example.blocker".to_string(),
                 [("lists/ads".to_string(), true)].into(),
+            )]
+            .into(),
+            plugin_hotkeys: [(
+                "org.example.notes".to_string(),
+                [("save-note".to_string(), "Ctrl+Alt+N".to_string())].into(),
             )]
             .into(),
             rejected: Vec::new(),

@@ -170,7 +170,11 @@ mod page_zoom;
 #[cfg(target_os = "linux")]
 mod plugin_hosts;
 #[cfg(target_os = "linux")]
+mod plugin_hotkeys;
+#[cfg(target_os = "linux")]
 mod plugin_install;
+#[cfg(target_os = "linux")]
+mod plugin_omnibox;
 mod plugin_ui;
 mod plugin_widgets;
 mod preferences;
@@ -363,6 +367,7 @@ pub fn open(
         plugin_widgets::restore_placements(&prefs.plugin_widgets);
         // Validated by `Settings::sanitized`.
         s.plugin_lists = prefs.plugin_lists.clone();
+        s.plugin_hotkeys = prefs.plugin_hotkeys.clone();
         s.throwaway = throwaway;
         s.safe_mode = safe_mode;
         // Validated by `Settings::sanitized`; the startup code applied the same features,

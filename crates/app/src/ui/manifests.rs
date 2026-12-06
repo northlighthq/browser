@@ -10,7 +10,7 @@
 use crate::input::keymap::{self, Chord};
 use crate::input::menus::{self, Context};
 use package::manifest::Vocabulary;
-use plugins::capabilities::{Capability, Grade};
+use plugins::capabilities::Capability;
 use plugins::events::{EventKind, KindRules, Requirement};
 use plugins::pieces::Piece;
 use serde::Deserialize;
@@ -42,7 +42,7 @@ impl Vocabulary for BrowserVocabulary {
     }
 
     fn reveals_browsing_data(&self, capability: &str) -> bool {
-        by_name::<Capability>(capability).is_some_and(|c| c.grade() >= Grade::High)
+        by_name::<Capability>(capability).is_some_and(Capability::reveals_browsing_data)
     }
 
     /// Kinds the bus delivers to subscribers. A plugin's own notifications (its hotkey)
@@ -170,6 +170,9 @@ mod tests {
                     manifest["contributes"]["content_scripts"] =
                         json!([{ "matches": ["https://example.org/*"], "js": ["s.js"] }]);
                 }
+                Capability::OmniboxKeyword => {
+                    manifest["contributes"]["omnibox"] = json!({ "keyword": "wiki" });
+                }
                 Capability::PageScriptsMain => {
                     manifest["contributes"]["content_scripts"] = json!([
                         { "matches": ["https://example.org/*"], "js": ["s.js"], "world": "MAIN" }
@@ -205,13 +208,14 @@ mod tests {
     fn every_capability_name_is_known_and_graded() {
         // Browsing data: addresses, history, downloads, blocked hosts, the pages a
         // replaced piece draws, page snapshots, the clipboard, agent sessions and
-        // logins (High and above).
+        // logins (High and above), and what is typed after a keyword.
         for capability in Capability::ALL {
             let name = capability.name();
             assert!(BrowserVocabulary.is_capability(name), "{name}");
             assert_eq!(
                 BrowserVocabulary.reveals_browsing_data(name),
-                capability.grade() >= Grade::High,
+                capability.grade() >= plugins::capabilities::Grade::High
+                    || capability == Capability::OmniboxKeyword,
                 "{name}"
             );
         }

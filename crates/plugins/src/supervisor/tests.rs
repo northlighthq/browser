@@ -46,6 +46,7 @@ fn created(tab: u32) -> Event {
         tab,
         workspace: 1,
         location: Location::default(),
+        opener: None,
     }
 }
 

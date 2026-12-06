@@ -654,9 +654,7 @@ impl Keymap {
     }
 
     /// Records a plugin's suggestion for one of its commands, inactive until confirmed.
-    /// Plugin suggestions come from plugin manifests; until those are loaded only tests
-    /// make them.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Plugin suggestions come from plugin manifests (`contributes.hotkeys`).
     /// A new suggestion for the same command replaces the old one.
     pub fn suggest(&mut self, owner: &str, command: &str, chord: Chord) {
         self.suggestions
@@ -669,7 +667,6 @@ impl Keymap {
         });
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     /// Activates a plugin's suggestion after the user accepted it. Refused for
     /// reserved chords and for chords a built-in, user or other plugin binding has.
     pub fn confirm(&mut self, owner: &str, command: &str) -> Result<(), BindError> {
@@ -694,6 +691,16 @@ impl Keymap {
         }
         self.suggestions[index].confirmed = true;
         Ok(())
+    }
+
+    /// Every plugin's suggestions, confirmed or not.
+    pub fn suggestions(&self) -> &[Suggestion] {
+        &self.suggestions
+    }
+
+    /// Drops every suggestion of plugin `owner` (it was stopped or removed).
+    pub fn withdraw(&mut self, owner: &str) {
+        self.suggestions.retain(|s| s.owner != owner);
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -1251,6 +1258,31 @@ mod tests {
         keymap.suggest("org.example.r", "go", chord("Ctrl+Alt+G"));
         keymap.confirm("org.example.q", "go").unwrap();
         assert!(keymap.confirm("org.example.r", "go").is_err());
+    }
+
+    #[test]
+    fn a_withdrawn_plugin_binds_nothing_and_frees_its_chords() {
+        let mut keymap = Keymap::default();
+        keymap.suggest("org.example.q", "go", chord("Ctrl+Alt+G"));
+        keymap.suggest("org.example.q", "stop", chord("Ctrl+Alt+S"));
+        keymap.suggest("org.example.r", "go", chord("Ctrl+Alt+G"));
+        keymap.confirm("org.example.q", "go").unwrap();
+        keymap.withdraw("org.example.q");
+        assert_eq!(keymap.lookup(chord("Ctrl+Alt+G")), None);
+        assert!(
+            keymap
+                .suggestions()
+                .iter()
+                .all(|s| s.owner == "org.example.r")
+        );
+        keymap.confirm("org.example.r", "go").unwrap();
+        assert_eq!(
+            keymap.lookup(chord("Ctrl+Alt+G")),
+            Some(Target::Plugin {
+                owner: "org.example.r",
+                command: "go"
+            })
+        );
     }
 
     #[test]

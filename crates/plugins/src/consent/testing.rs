@@ -1,6 +1,6 @@
 //! Manifests and packages for the tests of consent and installation.
 
-use crate::capabilities::{Capability, Grade};
+use crate::capabilities::Capability;
 use crate::events::{EventKind, KindRules, Requirement};
 use crate::pieces::Piece;
 use package::container::{sign, write};
@@ -16,7 +16,7 @@ impl Vocabulary for Catalog {
         Capability::from_name(name).is_some()
     }
     fn reveals_browsing_data(&self, name: &str) -> bool {
-        Capability::from_name(name).is_some_and(|c| c.grade() >= Grade::High)
+        Capability::from_name(name).is_some_and(Capability::reveals_browsing_data)
     }
     fn is_event_kind(&self, kind: &str) -> bool {
         EventKind::ALL
@@ -56,7 +56,8 @@ pub fn base(id: &str, version: &str) -> Value {
 /// listed: the scopes of `automation`, `page.rules` and `page.redirect`, a filter list
 /// for `shield.lists`, a rule file for `page.rules`, a content script's style sheet
 /// for `page.styles`, a content script's script for `page.scripts`, one for the page's
-/// own world and `page.scripts` (in the same list) for `page.scripts.main`, and
+/// own world and `page.scripts` (in the same list) for `page.scripts.main`, the keyword
+/// `tr` for `omnibox.keyword`, and
 /// `page.rules` (in the same list) for `page.redirect`.
 pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str]) -> Value {
     let listed = |name: &str| required.contains(&name) || optional.contains(&name);
@@ -112,6 +113,9 @@ pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str])
         content_scripts.push(json!(
             { "matches": ["https://mail.example/*"], "js": ["hook.js"], "world": "MAIN" }
         ));
+    }
+    if listed("omnibox.keyword") {
+        value["contributes"]["omnibox"] = json!({ "keyword": "tr" });
     }
     if !content_scripts.is_empty() {
         value["contributes"]["content_scripts"] = Value::Array(content_scripts);

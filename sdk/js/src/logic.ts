@@ -26,6 +26,7 @@ import type {
   Response,
   SizeClass,
   Start,
+  SuggestionRow,
   WidgetNode,
 } from "./wire.ts";
 
@@ -219,6 +220,13 @@ class Runtime {
           this.log("warn", "a content script sent a message: call onPageMessage for it");
         } else {
           pageHandler({ tab: delivery.tab, frame: delivery.frame, origin: delivery.origin, data: delivery.data });
+        }
+        break;
+      case "omnibox_input":
+        if (omniboxHandler === undefined) {
+          this.log("warn", "the address bar sent keyword input: call onOmniboxInput for it");
+        } else {
+          omniboxHandler({ input: delivery.input, text: delivery.text });
         }
         break;
       case "command": {
@@ -739,6 +747,24 @@ export interface PageMessage {
 
 let pageHandler: ((message: PageMessage) => void) | undefined;
 
+/** What the user typed in the address bar after the plugin's keyword and a space,
+ * numbered: `suggest` names the number of the input it answers. */
+export interface OmniboxInput {
+  input: number;
+  text: string;
+}
+
+let omniboxHandler: ((input: OmniboxInput) => void) | undefined;
+
+/**
+ * Runs `handler` for each address-bar input in the plugin's keyword mode
+ * (`omnibox.keyword`); only the text after the keyword arrives, never input from
+ * private tabs. A second call replaces the handler.
+ */
+export function onOmniboxInput(handler: (input: OmniboxInput) => void): void {
+  omniboxHandler = handler;
+}
+
 /**
  * Runs `handler` for each message of the plugin's content scripts (`page.scripts`). A
  * second call replaces the handler.
@@ -845,6 +871,17 @@ export function applyTheme(theme: string): Promise<void> {
  */
 export function postToPage(tab: number, data: string, frame?: string): Promise<void> {
   return done(request({ req: "page_post", tab, data, ...(frame === undefined ? {} : { frame }) }));
+}
+
+/**
+ * Answers address-bar input `input` with at most 6 rows, which replace the list while
+ * it is the latest input (an answer to older input is dropped). Each row has a `key`,
+ * one of the commands the manifest declares, which runs with an empty context when
+ * chosen, or an `https` `url`, which then opens in the active tab; never both. At most
+ * 20 a second.
+ */
+export function suggest(input: number, rows: SuggestionRow[]): Promise<void> {
+  return done(request({ req: "omnibox_suggestions", input, rows }));
 }
 
 /** Rejects an answer of another kind than the request's. */

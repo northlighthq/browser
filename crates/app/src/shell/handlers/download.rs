@@ -35,6 +35,14 @@ pub(in crate::shell) struct DownloadEntry {
     /// Where the file is on disk, as CEF reports it.
     #[serde(skip)]
     pub(in crate::shell) path: std::path::PathBuf,
+    /// Plugins never learn of it: it came from a private tab, or from a tab the browser
+    /// did not know when it started (fail closed).
+    #[serde(skip)]
+    pub(in crate::shell) hidden: bool,
+    /// The origin of the address it came from, the most plugins learn of it; `None`
+    /// for a file the browser saved itself and for an address that is not `http(s)`.
+    #[serde(skip)]
+    pub(in crate::shell) origin: Option<String>,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +52,45 @@ pub(in crate::shell) enum DownloadState {
     Running,
     Done,
     Canceled,
+}
+
+/// Longest origin a plugin is told of a download; a longer one (no real host name is
+/// that long) is left out, so that `MAX_LISTED_DOWNLOADS` entries fit one message.
+const MAX_LISTED_ORIGIN: usize = 300;
+
+/// The downloads plugins may know of (`downloads_list`), oldest first: the newest
+/// `MAX_LISTED_DOWNLOADS`, without those from private tabs, with the file name and the
+/// origin only.
+pub(in crate::shell) fn plugin_downloads(
+    downloads: &[DownloadEntry],
+) -> Vec<ipc::request::DownloadInfo> {
+    use ipc::request::{DownloadInfo, DownloadStatus};
+    let visible: Vec<&DownloadEntry> = downloads.iter().filter(|d| !d.hidden).collect();
+    let skip = visible
+        .len()
+        .saturating_sub(ipc::limits::MAX_LISTED_DOWNLOADS);
+    visible
+        .into_iter()
+        .skip(skip)
+        .map(|d| DownloadInfo {
+            download: d.id,
+            name: Text::truncated(&d.name),
+            state: match d.state {
+                DownloadState::Done => DownloadStatus::Completed,
+                DownloadState::Canceled => DownloadStatus::Canceled,
+                DownloadState::Running if d.paused => DownloadStatus::Paused,
+                DownloadState::Running if d.interrupted => DownloadStatus::Interrupted,
+                DownloadState::Running => DownloadStatus::Running,
+            },
+            received: d.received,
+            total: d.total,
+            origin: d
+                .origin
+                .as_deref()
+                .filter(|o| o.len() <= MAX_LISTED_ORIGIN)
+                .and_then(|o| Text::new(o).ok()),
+        })
+        .collect()
 }
 
 /// Shows `dir` in the file manager, from a thread of its own: creating the folder and
@@ -296,8 +343,14 @@ fn next_saved_id(s: &mut Shell) -> u32 {
 /// Saves the snapshot `text` of a page as `name` in the download folder, where it
 /// shows as a finished download; the file is written on the downloads thread. A
 /// failure is said in a notice.
-pub(in crate::shell) fn save_page_file(name: String, text: String) {
-    let (id, dir) = with_shell(|s| (next_saved_id(s), s.download_dir.clone()));
+pub(in crate::shell) fn save_page_file(name: String, text: String, hidden: bool) {
+    let (id, dir) = with_shell(|s| {
+        let id = next_saved_id(s);
+        if hidden {
+            s.hidden_saves.insert(id);
+        }
+        (id, s.download_dir.clone())
+    });
     if let Err(e) = queue_file_job(FileJob::SavePage {
         id,
         dir,
@@ -329,6 +382,7 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let size = i64::try_from(size).unwrap_or(i64::MAX);
+    let hidden = with_shell(|s| s.hidden_saves.remove(&id));
     let entry = DownloadEntry {
         id,
         name: name.clone(),
@@ -340,9 +394,14 @@ fn list_saved_file(id: u32, path: &std::path::Path, size: u64) {
         warning: None,
         control: None,
         path: path.to_path_buf(),
+        hidden,
+        origin: None,
     };
     with_shell(|s| s.downloads.push(entry));
     push_state();
+    if hidden {
+        return;
+    }
     emit(EventKind::DownloadStarted, || Event::DownloadStarted {
         download: id,
         name: Text::truncated(&name),
@@ -360,10 +419,14 @@ pub(in crate::shell) fn save_print_job(
     name: String,
     source: std::path::PathBuf,
     callback: PrintJobCallback,
+    hidden: bool,
 ) {
     let (id, dir) = with_shell(|s| {
         let id = next_saved_id(s);
         s.print_jobs.insert(id, callback.clone());
+        if hidden {
+            s.hidden_saves.insert(id);
+        }
         (id, s.download_dir.clone())
     });
     if let Err(e) = queue_file_job(FileJob::SavePrint {
@@ -605,7 +668,7 @@ wrap_download_handler! {
 
         fn on_download_updated(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             download_item: Option<&mut DownloadItem>,
             callback: Option<&mut DownloadItemCallback>,
         ) {
@@ -638,21 +701,33 @@ wrap_download_handler! {
                 warning: None,
                 control: (state == DownloadState::Running).then(|| callback.cloned()).flatten(),
                 path: full,
+                hidden: true,
+                origin: ipc::events::origin_of(&CefString::from(&item.url()).to_string())
+                    .filter(|o| o.starts_with("https://") || o.starts_with("http://")),
             };
             let (id, received, total) = (entry.id, entry.received, entry.total);
             let started = entry.name.clone();
-            let previous = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
+            // Decided when the download is first seen, while its tab is surely known.
+            let tab = browser.as_deref().and_then(tab_of);
+            let (previous, hidden) = with_shell(|s| match s.downloads.iter_mut().find(|d| d.id == entry.id) {
                 Some(existing) => {
                     entry.warning = existing.warning.take();
-                    Some(std::mem::replace(existing, entry).state)
+                    entry.hidden = existing.hidden;
+                    let hidden = entry.hidden;
+                    (Some(std::mem::replace(existing, entry).state), hidden)
                 }
                 None => {
                     entry.warning = s.download_warnings.remove(&entry.id);
+                    entry.hidden = tab.is_none_or(|tab| s.entries.get(&tab).is_none_or(|e| e.session.private_id().is_some()));
+                    let hidden = entry.hidden;
                     s.downloads.push(entry);
-                    None
+                    (None, hidden)
                 }
             });
             push_state();
+            if hidden {
+                return;
+            }
             if previous.is_none() {
                 emit(EventKind::DownloadStarted, || Event::DownloadStarted { download: id, name: Text::truncated(&started) });
             }
@@ -669,5 +744,105 @@ wrap_download_handler! {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ipc::request::DownloadStatus;
+
+    fn entry(id: u32, state: DownloadState, hidden: bool) -> DownloadEntry {
+        DownloadEntry {
+            id,
+            name: format!("file-{id}.zip"),
+            received: 10,
+            total: 20,
+            state,
+            paused: false,
+            interrupted: false,
+            warning: None,
+            control: None,
+            path: std::path::PathBuf::from(format!("/home/someone/Downloads/file-{id}.zip")),
+            hidden,
+            origin: Some("https://files.example.org".to_string()),
+        }
+    }
+
+    #[test]
+    fn plugins_get_names_states_and_origins_never_paths_or_private_downloads() {
+        let mut paused = entry(3, DownloadState::Running, false);
+        paused.paused = true;
+        let mut interrupted = entry(4, DownloadState::Running, false);
+        interrupted.interrupted = true;
+        let mut long = entry(6, DownloadState::Done, false);
+        long.origin = Some(format!("https://{}.example.org", "a".repeat(400)));
+        let downloads = [
+            entry(1, DownloadState::Done, false),
+            entry(2, DownloadState::Running, true),
+            paused,
+            interrupted,
+            entry(5, DownloadState::Canceled, false),
+            long,
+        ];
+        let listed = plugin_downloads(&downloads);
+        let summary: Vec<(u32, DownloadStatus, Option<&str>)> = listed
+            .iter()
+            .map(|d| (d.download, d.state, d.origin.as_ref().map(|o| o.as_str())))
+            .collect();
+        let origin = Some("https://files.example.org");
+        assert_eq!(
+            summary,
+            [
+                (1, DownloadStatus::Completed, origin),
+                (3, DownloadStatus::Paused, origin),
+                (4, DownloadStatus::Interrupted, origin),
+                (5, DownloadStatus::Canceled, origin),
+                (6, DownloadStatus::Completed, None),
+            ]
+        );
+        let wire = serde_json::to_string(&listed).unwrap();
+        assert!(!wire.contains("/home/"), "{wire}");
+        assert!(listed.iter().all(|d| d.name.as_str().starts_with("file-")));
+    }
+
+    #[test]
+    fn a_full_list_of_the_longest_names_and_origins_fits_one_message() {
+        // Control characters are the longest a name can get in JSON (`\u0001`).
+        let longest: Vec<DownloadEntry> = (0..ipc::limits::MAX_LISTED_DOWNLOADS as u32)
+            .map(|id| {
+                let mut d = entry(id, DownloadState::Running, false);
+                d.name = "\u{1}".repeat(ipc::limits::MAX_FILE_NAME + 10);
+                d.origin = Some(format!("https://{}", "a".repeat(MAX_LISTED_ORIGIN - 8)));
+                d.received = (1 << 53) - 1;
+                d.total = (1 << 53) - 1;
+                d
+            })
+            .collect();
+        let listed = plugin_downloads(&longest);
+        assert!(listed.iter().all(|d| d.origin.is_some()));
+        let answer = ipc::request::Response::Downloads {
+            downloads: ipc::text::List::new(listed).unwrap(),
+        };
+        let bytes = serde_json::to_vec(&answer).unwrap().len();
+        // The reply's envelope (instance, call, result tag) takes well under 1 KiB.
+        assert!(
+            bytes + 1024 <= ipc::limits::MAX_MESSAGE_BYTES as usize,
+            "{bytes} bytes"
+        );
+    }
+
+    #[test]
+    fn only_the_newest_downloads_are_listed() {
+        let many: Vec<DownloadEntry> = (0..ipc::limits::MAX_LISTED_DOWNLOADS as u32 + 5)
+            .map(|id| entry(id, DownloadState::Done, false))
+            .collect();
+        let listed = plugin_downloads(&many);
+        assert_eq!(listed.len(), ipc::limits::MAX_LISTED_DOWNLOADS);
+        assert_eq!(listed[0].download, 5);
+        assert_eq!(
+            listed.last().map(|d| d.download),
+            Some(ipc::limits::MAX_LISTED_DOWNLOADS as u32 + 4)
+        );
     }
 }

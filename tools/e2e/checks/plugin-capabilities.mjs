@@ -8,7 +8,7 @@
 // only (plugin hosts).
 
 import { origin, loginUrl, loginUser, loginPassword } from "../lib/fixtures.mjs";
-import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, capabilitiesPluginId } from "../lib/harness.mjs";
+import { targets, waitFor, Session, check, ui, surf, uiState, command, stderr, sleep, capabilitiesPluginId } from "../lib/harness.mjs";
 import { centerOf, rightClick, leftClick } from "../lib/input.mjs";
 import { drawnPassword, clickInPasswordCard, passwordCardGone } from "./passwords.mjs";
 import { findItem, labelsOf, openMenu, menuClosed, surfaceAway, chooseItem } from "../lib/surface.mjs";
@@ -501,6 +501,184 @@ export const pluginScriptsMakeFillsAsk = check("a login filled where a plugin's 
     await passwordCardGone();
   } finally {
     await grant("page.scripts", false).catch(() => {});
+    await closePage(opened);
+  }
+});
+
+/** The `omnibox_input` deliveries since `from`. */
+const inputsSince = (from) => deliveriesSince(from).filter((d) => d.d === "omnibox_input");
+
+/** Types `text` into the address bar as the browser gets it, and waits until it is handled. */
+async function suggest(text) {
+  await ok({ cmd: "suggest", input: text });
+  await new Promise((r) => setTimeout(r, 400));
+}
+
+export const keywordInputReachesOnlyItsPlugin = check("a plugin's address-bar keyword sends only the text after it, while granted and never from private tabs", async () => {
+  const name = "Capabilities fixture";
+  // Not granted: the keyword is ordinary text.
+  let mark = stderr.length;
+  await suggest("fx before the grant");
+  if ((await uiState()).keyword !== null) throw new Error("keyword mode without the grant");
+  if (inputsSince(mark).length) throw new Error(`input without the grant: ${JSON.stringify(inputsSince(mark))}`);
+  await grant("omnibox.keyword", true);
+  try {
+    // The keyword elsewhere, or without the space, is not keyword mode.
+    mark = stderr.length;
+    for (const text of ["hello fx there", "fx", "fxthere", " fx there"]) await suggest(text);
+    if (inputsSince(mark).length) throw new Error(`input outside keyword mode: ${JSON.stringify(inputsSince(mark))}`);
+    if ((await uiState()).keyword !== null) throw new Error("keyword mode outside it");
+
+    // Keyword, space and text: the text alone goes to the plugin, numbered, and its
+    // rows replace the list, attributed to it.
+    mark = stderr.length;
+    await ok({ cmd: "suggest", input: "Fx hello world" });
+    const input = await waitFor("the input delivered", () => inputsSince(mark)[0], 15000);
+    if (input.text !== "hello world" || typeof input.input !== "number") throw new Error(`delivered ${JSON.stringify(input)}`);
+    const state = await waitFor("the plugin's rows", async () => {
+      const s = await uiState();
+      return s.suggestions.length === 2 && s;
+    }, 15000);
+    if (state.keyword !== name) throw new Error(`keyword shown as ${JSON.stringify(state.keyword)}`);
+    if (!state.suggestions.every((s) => s.kind === "plugin" && s.from === name)) throw new Error(`rows ${JSON.stringify(state.suggestions)}`);
+    const [find, open] = state.suggestions;
+    if (find.title !== "Find hello world" || find.detail !== "Fixture detail" || find.url !== "") throw new Error(`first row ${JSON.stringify(find)}`);
+    if (open.url !== "https://example.org/?q=hello%20world") throw new Error(`second row ${JSON.stringify(open)}`);
+
+    // Choosing the key row runs the plugin's command with no page data; keyword mode ends.
+    mark = stderr.length;
+    await ok({ cmd: "choose_suggestion", index: 0 });
+    const delivery = await commandSince(mark, "suggestion");
+    if (Object.keys(delivery.context ?? {}).length) throw new Error(`page data with the command: ${JSON.stringify(delivery)}`);
+    await waitFor("keyword mode over", async () => { const s = await uiState(); return s.keyword === null && s.suggestions.length === 0; });
+
+    // In the field: the chip names the plugin, the rows carry its name, and Enter
+    // chooses the first row instead of opening or searching the typed text.
+    const url = (await uiState()).url;
+    await command({ cmd: "focus_address_bar" });
+    await waitFor("address bar focused", async () => (await ui.eval("document.activeElement?.getAttribute('aria-label')")) === "Address and search bar");
+    mark = stderr.length;
+    await ui.eval(`(() => { const i = document.querySelector(".omnibox input"); i.value = "fx typed words";
+      i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    const drawn = await waitFor("the chip and the rows drawn", () => ui.eval(`(() => {
+      const chip = document.querySelector(".omnibox .keyword-chip")?.textContent;
+      const rows = [...document.querySelectorAll(".suggestion")];
+      return chip && rows.length === 2 && { chip, badges: rows.map((r) => r.querySelector(".suggestion-badge")?.textContent),
+        typed: rows.some((r) => r.classList.contains("typed")) }; })()`), 15000);
+    if (drawn.chip !== name || drawn.badges.some((b) => b !== name) || drawn.typed) throw new Error(`drawn ${JSON.stringify(drawn)}`);
+    await ui.eval(`document.querySelector(".omnibox input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+    await commandSince(mark, "suggestion");
+    await ui.eval(`document.querySelector(".omnibox input").blur()`);
+    await new Promise((r) => setTimeout(r, 500));
+    if ((await uiState()).url !== url) throw new Error("the typed text was opened or searched");
+
+    // A private tab: nothing typed there reaches the plugin.
+    const opened = await openPage(`${origin}/menu.html`, true);
+    try {
+      mark = stderr.length;
+      await suggest("fx private words");
+      if ((await uiState()).keyword !== null) throw new Error("keyword mode in a private tab");
+      if (inputsSince(mark).length) throw new Error("input from a private tab");
+    } finally {
+      await closePage(opened);
+    }
+  } finally {
+    await grant("omnibox.keyword", false);
+    await ok({ cmd: "suggest", input: "" });
+  }
+  // Revoked: ordinary text again.
+  mark = stderr.length;
+  await suggest("fx after revoking");
+  if ((await uiState()).keyword !== null || inputsSince(mark).length) throw new Error("keyword mode after revoking");
+  await ok({ cmd: "suggest", input: "" });
+});
+
+export const pluginListsDownloadsButNoPrivateOnes = check("a plugin lists this session's downloads by name and origin, never a private tab's", async () => {
+  const stamp = Date.now();
+  const visible = `plugin-visible-${stamp}.txt`;
+  const hidden = `plugin-private-${stamp}.txt`;
+  const downloaded = (name) => waitFor(`${name} downloaded`, async () =>
+    (await uiState()).downloads.find((d) => d.name.endsWith(name) && d.state === "done"), 30000);
+  await grant("downloads.read", true);
+  await grant("omnibox.keyword", true);
+  try {
+    for (const [name, privately] of [[visible, false], [hidden, true]]) {
+      const opened = await openPage(`${origin}/menu.html`, privately);
+      try {
+        await ok({ cmd: "navigate", input: `${origin}/attachment?name=${name}` });
+        await downloaded(name);
+      } finally {
+        await closePage(opened);
+      }
+    }
+    // The fixture asks for the list when "list-downloads" follows its keyword.
+    const mark = stderr.length;
+    await ok({ cmd: "suggest", input: "fx list-downloads" });
+    const reply = await waitFor("the download list", () => deliveriesSince(mark)
+      .find((d) => d.d === "reply" && d.result?.ok?.res === "downloads"), 15000);
+    const listed = reply.result.ok.downloads;
+    const mine = listed.find((d) => d.name.endsWith(visible));
+    if (!mine) throw new Error(`${visible} not listed: ${JSON.stringify(listed)}`);
+    if (mine.state !== "completed" || mine.origin !== origin.toLowerCase()) throw new Error(`listed as ${JSON.stringify(mine)}`);
+    if (Object.keys(mine).sort().join() !== "download,name,origin,received,state,total") throw new Error(`fields ${JSON.stringify(mine)}`);
+    if (listed.some((d) => d.name.includes("plugin-private-"))) throw new Error(`a private tab's download listed: ${JSON.stringify(listed)}`);
+    if (JSON.stringify(listed).includes("/attachment")) throw new Error("an address was listed");
+  } finally {
+    await ok({ cmd: "suggest", input: "" });
+    await grant("omnibox.keyword", false);
+    await grant("downloads.read", false);
+  }
+});
+
+/** Presses Ctrl+Alt+Shift+J in `page` (DevTools modifiers: Alt 1, Ctrl 2, Shift 8). */
+async function pressFixtureShortcut(page) {
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await page.send("Input.dispatchKeyEvent", { type, windowsVirtualKeyCode: 0x4a, nativeVirtualKeyCode: 0x4a, modifiers: 11 });
+  }
+}
+
+export const pluginShortcutRunsOnlyOnceTurnedOn = check("a plugin's suggested shortcut binds nothing until turned on, then runs its command, never from private tabs", async () => {
+  const hotkey = async () => (await uiState()).plugins.find((p) => p.id === capabilitiesPluginId)?.hotkeys?.[0];
+  const shown = await hotkey();
+  if (!shown || shown.command !== "suggestion" || shown.title !== "Fixture suggestion" || shown.chord !== "Ctrl+Alt+Shift+J" || shown.on || shown.problem !== null) {
+    throw new Error(`the settings show ${JSON.stringify(shown)}`);
+  }
+  const quiet = async (page, why) => {
+    const mark = stderr.length;
+    await pressFixtureShortcut(page);
+    await sleep(800);
+    if (deliveriesSince(mark).some((d) => d.d === "command" && d.command === "suggestion")) throw new Error(why);
+  };
+  const opened = await openPage(`${origin}/menu.html`);
+  try {
+    await quiet(opened.page, "the shortcut ran before it was turned on");
+    await ok({ cmd: "plugin_hotkey", plugin: capabilitiesPluginId, command: "suggestion", on: true });
+    await waitFor("turned on", async () => (await hotkey())?.on === true);
+    try {
+      const mark = stderr.length;
+      await pressFixtureShortcut(opened.page);
+      const delivery = await commandSince(mark, "suggestion");
+      if (Object.keys(delivery.context ?? {}).length) throw new Error(`page data with the command: ${JSON.stringify(delivery)}`);
+      const priv = await openPage(`${origin}/menu.html`, true);
+      try {
+        await quiet(priv.page, "the shortcut ran in a private tab");
+      } finally {
+        await closePage(priv);
+      }
+      // A binding the user makes later wins, and the plugin's settings say so.
+      await ok({ cmd: "bind_shortcut", action: "reload", chord: "Ctrl+Alt+Shift+J", replace: false });
+      try {
+        await waitFor("shown as doing nothing", async () => (await hotkey())?.problem?.startsWith("does nothing:"));
+      } finally {
+        await ok({ cmd: "reset_shortcuts", action: "reload" });
+      }
+      await waitFor("running again", async () => (await hotkey())?.problem === null);
+    } finally {
+      await ok({ cmd: "plugin_hotkey", plugin: capabilitiesPluginId, command: "suggestion", on: false });
+    }
+    await waitFor("turned off", async () => (await hotkey())?.on === false);
+    await quiet(opened.page, "the shortcut ran after it was turned off");
+  } finally {
     await closePage(opened);
   }
 });

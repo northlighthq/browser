@@ -64,6 +64,7 @@ file. Signature domain strings are product-independent and never change with a r
 | `contributes.filter_lists` | list of `{id, title, file}`, at most 8, each a `.txt` filter list | Needs `shield.lists` and logic; each list is off until the user turns it on; checked line by line (`plugins::blocking`, ADR 0035) |
 | `contributes.content_scripts` | list of `{matches, exclude_matches?, css?, js?, run_at?, world?, all_frames?}`, at most 16, as Chrome's `content_scripts` | `matches`: 1 to 64 match patterns (`http`, `https` or `*` schemes; host `*`, a DNS name or `*.` before one; a path), `exclude_matches` the same; `css`: up to 8 `.css` files, needs `page.styles`; `js`: up to 8 `.js` files of at most 1 MiB, needs `page.scripts`, run in the plugin's isolated world (a `.js` file is the logic module or a content script, never both); `run_at` (`document_start`, `document_end`, `document_idle`) and `world` (`ISOLATED`, `MAIN`, the latter needing `page.scripts.main`) only with `js`; needs logic in this version (ADR 0035) |
 | `contributes.rule_resources` | list of `{id, title, file, enabled}`, at most 8, each a `.json` rule file in a subset of Chrome's `declarativeNetRequest` shape, at most 5,000 rules | Needs `page.rules` (and its scope) and logic; on as `enabled` says until the user switches it (ADR 0035, tier 2) |
+| `contributes.omnibox` | `{keyword}` | The address-bar keyword: 1 to 32 lowercase ASCII letters, digits and `-`, starting and ending with a letter or digit (no `.`, so that it never reads as a host name); needs `omnibox.keyword`, and `omnibox.keyword` needs it. A keyword one of the user's search engines has is not used, and between plugins the lowest id keeps it; the plugin that loses it is told once with a notice |
 | `contributes.themes` | list of `{id, file}`, at most 8, each a `theme.json` (ADR 0029) | A package that contributes only themes needs no capability and never loads in a plugin host (a theme package); plugins may contribute themes too, and apply them at run time with `theme.apply` (ADR 0031) |
 | `kind` | optional: `"plugin"` (default) or `"library"` | A library carries data only (section 1.2) |
 | `programs` | list of program declarations, at most 16 | Programs the plugin may run, each needing `program:<id>` (section 1.2, ADR 0034) |
@@ -143,8 +144,8 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
 - **`storage`** ([storage-and-network](storage-and-network.md), section 1.2, not in the
   table above): `{ "mode": "session" | "local" | "sealed", "quota_mib": 1..=16 }`, default
   `session` and 1 MiB. `local` is refused with any capability the vocabulary says
-  reveals browsing data (the browser's: High grade and above; `omnibox.keyword` must be
-  added when the catalog gets it) or a menu entry that `receives` fields. Gestures, controls and
+  reveals browsing data (the browser's: High grade and above, and `omnibox.keyword`,
+  which receives what is typed after its keyword) or a menu entry that `receives` fields. Gestures, controls and
   `page_snapshot` cannot be declared in a manifest yet, so they are not checked.
 - **`replaces`**: a top-level list, not a contribution: it takes something away from
   the browser rather than adding to it. It needs `logic` (a replaced piece shows the
@@ -241,9 +242,8 @@ Not implemented here:
   `package::container::Package::check_manifest` (section 2.1). The contents of widget
   files, data source files and settings schemas are checked by their own validators
   (U3, U6, U8), which installing a package must call before it is accepted.
-- No field declares the `omnibox.keyword` keyword, gesture binding suggestions or shield
-  card sections yet; until one is specified, a manifest containing them is refused for an
-  unknown field.
+- No field declares gesture binding suggestions or shield card sections yet; until one
+  is specified, a manifest containing them is refused for an unknown field.
 
 ## 2. Package format
 

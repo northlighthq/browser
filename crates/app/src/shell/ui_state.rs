@@ -60,6 +60,8 @@ struct UiState<'a> {
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
     suggestions: &'a [UiSuggestion],
+    /// The plugin whose keyword mode the address bar is in, by name.
+    keyword: Option<String>,
     workspaces: &'a [Workspace],
     groups: &'a [Group],
     settings: UiSettings<'a>,
@@ -534,6 +536,17 @@ pub(super) fn send_pending_state() {
     }
 }
 
+/// The plugin whose keyword mode window `w`'s address bar is in.
+fn keyword_mode(w: WindowId) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return super::plugin_omnibox::keyword_name(w);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = w;
+        None
+    }
+}
+
 /// Sends window `w`'s state if it changed since the last one sent.
 fn send_state(w: WindowId) {
     let message = with_shell(|s| {
@@ -544,7 +557,10 @@ fn send_state(w: WindowId) {
         let appearance = s
             .theme_overrides
             .appearance(&looks::theme_look(&s.themes, &s.theme, variant), variant);
-        let (plugins, plugin_notices) = plugins_for_ui();
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+        let (mut plugins, plugin_notices) = plugins_for_ui();
+        #[cfg(target_os = "linux")]
+        super::plugin_hotkeys::fill(s, &mut plugins);
         let mut state = UiState {
             kind: "state",
             plugins,
@@ -597,6 +613,7 @@ fn send_state(w: WindowId) {
                 glass: s.look.as_ref().is_none_or(|l| l.glass_blur() > 0.0),
             },
             suggestions: &s.suggestions,
+            keyword: keyword_mode(w),
             workspaces: s.spaces.workspaces(),
             groups: s.spaces.groups(),
             settings: UiSettings {

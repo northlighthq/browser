@@ -4,13 +4,14 @@
   "name": "Capabilities fixture",
   "version": "0.1.0",
   "api": 1,
-  "description": "Adds context menu entries, a filter list, request rules, a style sheet, a content script it answers, a script in the page's own world and a theme it applies, and logs every delivery it receives.",
+  "description": "Adds context menu entries, a filter list, request rules, a style sheet, a content script it answers, a script in the page's own world, a theme it applies and an address-bar keyword it answers, and logs every delivery it receives.",
   "publisher": { "name": "End-to-end test" },
   "icon": "icon.png",
   "logic": { "module": "logic.js" },
-  "capabilities": { "optional": ["shield.lists", "page.rules", "page.styles", "page.scripts", "page.scripts.main", "theme.apply"] },
+  "capabilities": { "optional": ["shield.lists", "page.rules", "page.styles", "page.scripts", "page.scripts.main", "theme.apply", "omnibox.keyword", "downloads.read"] },
   "scopes": { "page.rules": { "sites": ["*"] } },
   "contributes": {
+    "omnibox": { "keyword": "fx" },
     "filter_lists": [
       { "id": "e2e", "title": "Fixture list", "file": "lists/e2e.txt" }
     ],
@@ -29,7 +30,11 @@
       { "id": "save-link", "title": "Save link" },
       { "id": "quote", "title": "Quote selection" },
       { "id": "tab-note", "title": "Note this tab" },
-      { "id": "apply-theme", "title": "Apply the selected theme" }
+      { "id": "apply-theme", "title": "Apply the selected theme" },
+      { "id": "suggestion", "title": "Fixture suggestion" }
+    ],
+    "hotkeys": [
+      { "command": "suggestion", "suggested": "Ctrl+Alt+Shift+J" }
     ],
     "menus": [
       { "context": "link", "command": "save-link", "title": "Fixture: save link", "when": "link.web",
