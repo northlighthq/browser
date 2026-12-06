@@ -1386,7 +1386,7 @@ pub(super) fn pieces_changed() {
 
 /// The user installed or updated `manifest`'s plugin through its card, which listed
 /// every piece it replaces that the installed version (declaring `before`) did not:
-/// those are accepted (the new tab page taken from any other plugin), pieces declared
+/// those are accepted (each taken from any other plugin), pieces declared
 /// before keep the user's choice, and pieces this version no longer declares are
 /// forgotten. Who draws what is decided again once the plugin loads.
 pub(super) fn accept_pieces(manifest: &package::manifest::Manifest, before: &[String]) {
@@ -1403,12 +1403,6 @@ pub(super) fn accept_pieces(manifest: &package::manifest::Manifest, before: &[St
     let id = manifest.id.clone();
     let accepted = with_shell(|s| {
         s.consent.keep_declared(&id, &declared);
-        if new.contains(&Piece::NewTabPage) {
-            let others: Vec<String> = s.consent.saved().into_keys().collect();
-            for other in others.iter().filter(|o| **o != id) {
-                s.consent.revoke(other, Piece::NewTabPage);
-            }
-        }
         new.iter()
             .try_for_each(|piece| s.consent.accept(&id, *piece))
     });
@@ -1420,8 +1414,8 @@ pub(super) fn accept_pieces(manifest: &package::manifest::Manifest, before: &[St
 
 /// The user accepts (`accepted`) or takes back the piece `piece` for `plugin`, in its
 /// settings category. Only pieces its manifest declares and the browser lets plugins
-/// draw can be accepted; any can be taken back. Accepting the new tab page for one
-/// plugin takes it from every other.
+/// draw can be accepted; any can be taken back. Accepting a piece for one plugin takes
+/// it from every other (`Consent::accept`).
 pub(super) fn set_piece(plugin: &str, piece: &str, accepted: bool) -> Result<(), String> {
     let found = Piece::from_name(piece)
         .ok_or_else(|| format!("{piece:?} is not a piece of the interface"))?;
@@ -1437,15 +1431,9 @@ pub(super) fn set_piece(plugin: &str, piece: &str, accepted: bool) -> Result<(),
             plugins::consent::card::piece_label(found)
         ));
     }
-    let others: Vec<String> = PLUGINS.with(|p| p.borrow().keys().cloned().collect());
     with_shell(|s| {
         if accepted {
             s.consent.accept(plugin, found)?;
-            if found == Piece::NewTabPage {
-                for other in others.iter().filter(|o| *o != plugin) {
-                    s.consent.revoke(other, found);
-                }
-            }
         } else {
             s.consent.revoke(plugin, found);
         }

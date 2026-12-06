@@ -259,13 +259,23 @@ impl Consent {
         pieces
     }
 
-    /// Records that the user accepted `piece` for `plugin`. Refused past
-    /// [`MAX_PLUGINS`] plugins.
+    /// Records that the user accepted `piece` for `plugin`, and takes it from any other
+    /// plugin it was accepted for: one piece of the interface has one drawer. Refused
+    /// past [`MAX_PLUGINS`] plugins.
     pub fn accept(&mut self, plugin: &str, piece: Piece) -> Result<(), String> {
         if !self.accepted.contains_key(plugin) && self.accepted.len() >= MAX_PLUGINS {
             return Err(format!(
                 "cannot accept a replacement: consent is kept for {MAX_PLUGINS} plugins at most"
             ));
+        }
+        let others: Vec<String> = self
+            .accepted
+            .iter()
+            .filter(|(other, pieces)| *other != plugin && pieces.contains(&piece))
+            .map(|(other, _)| other.clone())
+            .collect();
+        for other in others {
+            self.revoke(&other, piece);
         }
         let pieces = self.accepted.entry(plugin.to_string()).or_default();
         if !pieces.contains(&piece) {
