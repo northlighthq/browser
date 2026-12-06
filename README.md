@@ -247,7 +247,7 @@ spreads. See `results/README.md`.
 
 ## Security
 
-Please report security issues privately to the maintainers rather than in a public issue.
+Report security issues privately as [SECURITY.md](SECURITY.md) describes, never in a public issue.
 
 ## License
 
