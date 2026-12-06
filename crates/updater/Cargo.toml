@@ -1,0 +1,37 @@
+[package]
+name = "updater"
+version = "0.0.1"
+edition.workspace = true
+publish.workspace = true
+license = "GPL-3.0-or-later"
+
+[lints]
+workspace = true
+
+# The root-owned installer and updater of AppImage installs (`src/lib.rs`, ADR 0056):
+# never linked into the browser.
+[[bin]]
+name = "updater"
+path = "src/main.rs"
+
+[features]
+# Only for the packaging tests in containers: reads the release root key and the
+# manifest's address from a root-owned file (`test_source`). Release builds never
+# have it, so they cannot be pointed at another key.
+test-source = []
+
+[dependencies]
+# The release manifest, its signatures and versions (`package::releases`).
+package = { path = "../package" }
+serde.workspace = true
+serde_json.workspace = true
+# SHA-256 of release files and of every installed file.
+sha2.workspace = true
+# gzip (zlib) blocks of the AppImage's squashfs image; already built into the
+# workspace through flate2.
+miniz_oxide.workspace = true
+# The release manifest and files over HTTPS, as the browser's own check fetches the
+# manifest.
+ureq.workspace = true
+# renameat2(RENAME_EXCHANGE), which swaps the installed tree for the new one at once.
+libc.workspace = true

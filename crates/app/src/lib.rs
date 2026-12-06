@@ -55,9 +55,24 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         system::heap::check_free_hook();
     }
 
+    // Before the profile is resolved: a copy started from an AppImage keeps a profile
+    // of its own (`updates::install::portable_profile`). Only an update notice's wording
+    // and the install offer depend on the kind, so environment variables the user can
+    // set are good enough (`updates::install_kind`). `--test-appimage` is refused on
+    // the real profile by the preflight's switch check.
+    let test_appimage = is_browser_process && switches.iter().any(|s| s.name == "test-appimage");
+    let install_kind = if !is_browser_process {
+        updates::InstallKind::Other
+    } else if test_appimage {
+        updates::InstallKind::AppImage
+    } else {
+        updates::detect_install_kind()
+    };
+    let from_appimage = install_kind == updates::InstallKind::AppImage;
+
     // Resolve the profile and run startup checks before CEF touches anything.
     let (paths, throwaway, injection) = if is_browser_process {
-        match browser_process_preflight(&switches) {
+        match browser_process_preflight(&switches, from_appimage) {
             Ok((paths, throwaway, injection)) => (Some(paths), throwaway, injection),
             Err(message) => {
                 eprintln!("{message}");
@@ -151,12 +166,21 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
             return FAILURE;
         }
     }
-    // Before CEF starts, in the browser process: how this copy was installed decides
-    // what an update notice says (`updates::install_kind`).
-    let install_kind = if is_browser_process {
-        updates::detect_install_kind()
+    // A copy started from an AppImage runs from a file the user owns, so it gets
+    // Chromium's sandbox only where unprivileged user namespaces work. Where they do
+    // not, CEF cannot start at all (and the browser never runs without its sandbox):
+    // the copy installs itself or starts the installed copy instead, before CEF.
+    #[cfg(target_os = "linux")]
+    if is_browser_process
+        && from_appimage
+        && let Some(status) = unsandboxed_appimage(&switches, &raw_args, test_appimage)
+    {
+        return status;
+    }
+    let install = if is_browser_process {
+        install_launch(&switches, install_kind, test_appimage, paths.as_ref())
     } else {
-        updates::InstallKind::Other
+        shell::InstallLaunch::default()
     };
     // Refused on the real profile by `security::guard::check_switches`.
     #[cfg(target_os = "linux")]
@@ -350,6 +374,7 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         import_home,
         sponsorblock,
         install_kind,
+        install,
         last_run,
         profile_notices,
         injection,
@@ -613,6 +638,189 @@ pub(crate) fn seed_preferences(
     std::fs::write(&file, text).map_err(|e| format!("cannot write {}: {e}", file.display()))
 }
 
+/// What the window learns about installing this copy, read before CEF starts.
+fn install_launch(
+    switches: &[security::guard::Switch],
+    kind: updates::InstallKind,
+    test_appimage: bool,
+    paths: Option<&system::profile::ProfilePaths>,
+) -> shell::InstallLaunch {
+    use updates::install::{self as inst, Layout};
+    // Refused on the real profile by `security::guard::check_switches`.
+    let test_root = switches
+        .iter()
+        .rev()
+        .find(|s| s.name == "test-installation")
+        .and_then(|s| s.value.as_deref())
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from);
+    if let Some(root) = &test_root {
+        eprintln!(
+            "warning: --test-installation: the installation's files are read from {}",
+            root.display()
+        );
+    }
+    let layout = match test_root {
+        Some(root) => Layout { root, test: true },
+        None => Layout::system(),
+    };
+    let from_appimage = kind == updates::InstallKind::AppImage;
+    let appimage = (from_appimage && !test_appimage)
+        .then(|| {
+            let file = std::env::var_os("APPIMAGE")?;
+            let dir = std::env::var_os("APPDIR")?;
+            Some((
+                std::path::PathBuf::from(file),
+                std::path::PathBuf::from(dir),
+            ))
+        })
+        .flatten();
+    let portable = switches.iter().any(|s| s.name == "portable");
+    let chose_portable = paths.is_some_and(|p| p.root.join(inst::PORTABLE_MARKER).exists());
+    let installed = layout.state().exists();
+    shell::InstallLaunch {
+        appimage,
+        from_appimage,
+        offer: from_appimage && inst::offers_install(portable, chose_portable, installed),
+        layout: Some(layout),
+        start_exe: std::fs::read_link("/proc/self/exe").ok(),
+    }
+}
+
+/// A copy started from an AppImage whose sandbox cannot start (`updates::install`):
+/// starts the installed copy, or installs this one through `pkexec` and starts it, or
+/// says why it cannot run. `None` when the sandbox is available. A desktop
+/// notification says what happens, since an AppImage is usually started without a
+/// terminal. Test runs (`--test-appimage`, `--simulate-no-userns`) only report.
+#[cfg(target_os = "linux")]
+fn unsandboxed_appimage(
+    switches: &[security::guard::Switch],
+    raw_args: &[String],
+    test: bool,
+) -> Option<u8> {
+    use updates::install::{self as inst, Layout, NoSandbox, Unsandboxed};
+    // Refused on the real profile by `security::guard::check_switches`.
+    let simulated = switches.iter().any(|s| s.name == "simulate-no-userns");
+    let sandbox = if simulated {
+        Err(NoSandbox::Simulated)
+    } else {
+        inst::namespace_sandbox(inst::read_sysctl, inst::probe_user_namespaces)
+    };
+    let why = sandbox.err()?;
+    let portable = switches.iter().any(|s| s.name == "portable");
+    let layout = Layout::system();
+    let decision = inst::unsandboxed(why, portable, layout.state().exists());
+    let start_installed = || -> u8 {
+        use std::os::unix::process::CommandExt;
+        let error = std::process::Command::new(layout.browser())
+            .args(raw_args.iter().skip(1))
+            .exec();
+        eprintln!(
+            "error: cannot start {}: {error}",
+            layout.browser().display()
+        );
+        FAILURE
+    };
+    match decision {
+        Unsandboxed::Refuse(message) => {
+            eprintln!("error: {message}");
+            if !test {
+                desktop_notification("Cannot run without installing", &message);
+            }
+            Some(FAILURE)
+        }
+        _ if test || simulated => {
+            eprintln!(
+                "error: this copy cannot run without installing: {}; a test run installs and starts nothing",
+                why.reason()
+            );
+            Some(FAILURE)
+        }
+        Unsandboxed::RunInstalled => {
+            eprintln!(
+                "warning: this copy cannot run sandboxed ({}); starting the installed copy",
+                why.reason()
+            );
+            Some(start_installed())
+        }
+        Unsandboxed::Install => {
+            let (Some(file), Some(dir)) =
+                (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR"))
+            else {
+                eprintln!(
+                    "error: this copy cannot run without installing ({}), and the AppImage's file is unknown",
+                    why.reason()
+                );
+                return Some(FAILURE);
+            };
+            let message = format!(
+                "{}. The browser never runs without its sandbox, so it has to be installed: enter the administrator's password to install it. It checks this file's signature with the key it carries, so it is only as trustworthy as where you downloaded it.",
+                capitalized(why.reason())
+            );
+            eprintln!("warning: {message}");
+            desktop_notification("Installing the browser", &message);
+            match inst::install_appimage(
+                std::path::Path::new(&file),
+                std::path::Path::new(&dir),
+                package::installation::Mode::Silent,
+            ) {
+                Ok(done) => {
+                    eprintln!("warning: {done}; starting the installed copy");
+                    Some(start_installed())
+                }
+                Err(e) => {
+                    eprintln!("error: cannot install: {e}");
+                    desktop_notification("The browser was not installed", &e);
+                    Some(FAILURE)
+                }
+            }
+        }
+    }
+}
+
+/// `text` with its first letter in upper case.
+#[cfg(target_os = "linux")]
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// Shows a desktop notification (`org.freedesktop.Notifications` on the session bus),
+/// before CEF starts; a failure is printed, since the same text went to stderr.
+#[cfg(target_os = "linux")]
+fn desktop_notification(summary: &str, body: &str) {
+    let result: zbus::Result<()> = zbus::block_on(async {
+        let connection = zbus::Connection::session().await?;
+        let hints: std::collections::HashMap<&str, zbus::wire::Variant<'_>> =
+            std::collections::HashMap::new();
+        connection
+            .call_method(
+                Some("org.freedesktop.Notifications"),
+                "/org/freedesktop/Notifications",
+                Some("org.freedesktop.Notifications"),
+                "Notify",
+                &(
+                    updates::install::NAME,
+                    0u32,
+                    updates::install::NAME,
+                    summary,
+                    body,
+                    Vec::<&str>::new(),
+                    hints,
+                    -1i32,
+                ),
+            )
+            .await?;
+        Ok(())
+    });
+    if let Err(e) = result {
+        eprintln!("warning: cannot show a desktop notification: {e}");
+    }
+}
+
 /// The absolute directories of the unpacked plugins to load (`--load-plugin`).
 fn unpacked_plugin_dirs(
     switches: &[security::guard::Switch],
@@ -637,11 +845,19 @@ fn unpacked_plugin_dirs(
 /// profile the warning about code another program may inject, for the window.
 fn browser_process_preflight(
     switches: &[security::guard::Switch],
+    from_appimage: bool,
 ) -> Result<(system::profile::ProfilePaths, bool, Option<String>), String> {
     let env = |k: &str| std::env::var(k).ok();
-    let real = system::profile::resolve(env).map_err(|e| format!("error: {e}"))?;
-    security::guard::check_switches(switches, &real.root).map_err(|e| format!("error: {e}"))?;
-    let throwaway = security::guard::is_throwaway(switches, &real.root);
+    let installed = system::profile::resolve(env).map_err(|e| format!("error: {e}"))?;
+    let portable = updates::install::portable_profile(&installed);
+    // Both real profiles are protected whichever this copy uses: a `--user-data-dir`
+    // naming either is not a throwaway one.
+    for root in [&installed.root, &portable.root] {
+        security::guard::check_switches(switches, root).map_err(|e| format!("error: {e}"))?;
+    }
+    let throwaway = security::guard::is_throwaway(switches, &installed.root)
+        && security::guard::is_throwaway(switches, &portable.root);
+    let real = if from_appimage { portable } else { installed };
 
     // CEF takes its profile location from Settings, not from --user-data-dir, so a
     // throwaway directory must be applied explicitly; otherwise switches allowed for

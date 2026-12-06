@@ -11,6 +11,7 @@ import type { UiCardRef } from "./UiCardRef";
 import type { UiChromium } from "./UiChromium";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
+import type { UiInstallOffer } from "./UiInstallOffer";
 import type { UiLockedSaves } from "./UiLockedSaves";
 import type { UiMenu } from "./UiMenu";
 import type { UiPasswords } from "./UiPasswords";
@@ -18,6 +19,7 @@ import type { UiPlugin } from "./UiPlugin";
 import type { UiPluginNotice } from "./UiPluginNotice";
 import type { UiPluginWidgets } from "./UiPluginWidgets";
 import type { UiPrompt } from "./UiPrompt";
+import type { UiRestart } from "./UiRestart";
 import type { UiRestoreOffer } from "./UiRestoreOffer";
 import type { UiSessionRestore } from "./UiSessionRestore";
 import type { UiSettings } from "./UiSettings";
@@ -73,7 +75,15 @@ update: UiUpdateNotice | null,
 /**
  * No current release manifest could be had for too long (see `update_check`).
  */
-updateStale: UiUpdateStale | null, light: boolean, 
+updateStale: UiUpdateStale | null, 
+/**
+ * The card offering to install a copy started from an AppImage (`installation`).
+ */
+installOffer: UiInstallOffer | null, 
+/**
+ * A newer version was installed under the running one: restart to use it.
+ */
+restartUpdate: UiRestart | null, light: boolean, 
 /**
  * The resolved look of the current variant.
  */

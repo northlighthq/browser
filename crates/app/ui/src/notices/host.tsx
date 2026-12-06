@@ -30,6 +30,7 @@ import {
   WarningNotice,
 } from "./bodies";
 import { leaveWithGhost } from "./card";
+import { InstallSheet, RestartSheet } from "../sheets/install";
 
 /** A slot's identity: a new prompt, warning or message is a new card, which enters anew. */
 function keyOf(slot: NoticeSlot): string {
@@ -74,6 +75,10 @@ function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
       return <Show when={ui.update}>{(u) => <UpdateNotice update={u()} more={props.more} />}</Show>;
     case "update_stale":
       return <Show when={ui.updateStale}>{(s) => <UpdateStaleNotice stale={s()} more={props.more} />}</Show>;
+    case "install_offer":
+      return <Show when={ui.installOffer}>{(o) => <InstallSheet offer={o()} more={props.more} />}</Show>;
+    case "restart_update":
+      return <Show when={ui.restartUpdate}>{(r) => <RestartSheet restart={r()} more={props.more} />}</Show>;
     case "plugin_notice":
       return <Show when={plugin()}>{(n) => <PluginNotice notice={n()} more={props.more} />}</Show>;
   }

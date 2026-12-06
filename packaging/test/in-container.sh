@@ -64,7 +64,7 @@ fi
 bad=$(find "$dir" | while read -r f; do
   case "${f#"$dir"/}" in
     chrome-sandbox) want=4755 ;;
-    "$NAME"|plugin-host|plugin-host-js|sealer|libcef.so|libvk_swiftshader.so|libvulkan.so.1) want=755 ;;
+    "$NAME"|plugin-host|plugin-host-js|sealer|updater|libcef.so|libvk_swiftshader.so|libvulkan.so.1) want=755 ;;
     *) if [ -d "$f" ]; then want=755; else want=644; fi ;;
   esac
   if [ -L "$f" ]; then echo "$f is a symlink"; continue; fi

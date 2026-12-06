@@ -93,7 +93,7 @@ pub(super) struct UiUpdateNotice {
     /// This copy has a security problem the release fixes.
     required: bool,
     /// What the user does to update this copy.
-    how: &'static str,
+    pub(super) how: &'static str,
 }
 
 impl UiUpdateNotice {
@@ -437,6 +437,28 @@ pub(super) fn set_update_check(enabled: bool) -> Result<(), String> {
         schedule_first();
     }
     settings_changed(Setting::Privacy)
+}
+
+/// Checks now (Settings, "Check now"), whatever the schedule said; the next check is
+/// scheduled from this one. A check scheduled before does nothing (its generation is
+/// old).
+pub(super) fn check_now() -> Result<(), String> {
+    let generation = with_shell(|s| {
+        let u = &mut s.updates;
+        if !u.enabled {
+            return Err("the update check is off (Settings, Privacy)".to_string());
+        }
+        if u.source.is_none() {
+            return Err(u
+                .off
+                .clone()
+                .unwrap_or_else(|| "the update check cannot run".to_string()));
+        }
+        u.generation = u.generation.wrapping_add(1);
+        Ok(u.generation)
+    })?;
+    run_check(generation);
+    Ok(())
 }
 
 /// Hides the update notice (or the sheet saying no manifest could be had) until the

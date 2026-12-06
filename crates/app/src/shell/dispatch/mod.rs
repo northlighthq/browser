@@ -12,7 +12,9 @@ mod shortcut;
 mod space;
 mod tab;
 use appearance::*;
-pub(super) use appearance::{PeekMotion, SidebarMotion, overridden, sidebar_width, theme_refusal};
+pub(super) use appearance::{
+    PeekMotion, SidebarMotion, overridden, quit, sidebar_width, theme_refusal,
+};
 pub(super) use navigation::reload_page;
 use navigation::*;
 use options::*;
@@ -406,6 +408,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             std::env::consts::OS
         )),
         Command::Backups { action } => backups::run(w, action),
+        Command::Installation { action } => installation::run(w, action),
     };
     if let Err(e) = result {
         eprintln!("error: {e}");
