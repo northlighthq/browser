@@ -121,6 +121,10 @@ body {
   --scrollbar-thumb: rgba(255, 255, 255, 0.12);
   --scrollbar-thumb-card: rgba(255, 255, 255, 0.14);
   --grabber: rgba(255, 255, 255, 0.16);
+  /* The guide along the pages of an open section of the settings, and its mark beside
+     the page shown: the strongest text colour (settings.css). */
+  --tree-guide: color-mix(in srgb, var(--text) 22%, transparent);
+  --tree-guide-mark: var(--text);
   /* Floating surfaces: the suggestions' frosted glass (the surface lightened, at the
      theme's opacity), its edges, and shadows. */
   --glass: color-mix(in srgb, color-mix(in srgb, var(--surface), #fff 9%) calc(var(--glass-opacity) * 100%), transparent);

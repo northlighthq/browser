@@ -147,6 +147,9 @@ test("an open section lists its pages in order; a plugin's categories head their
   ]);
   const levels = rows.flatMap((r) => (r.kind === "page" ? [`${r.id}:${r.level}`] : []));
   assert.deepEqual(levels, ["b1:2", "b2:2", "plugin:x:2", "plugin:x:p:3", "plugin:x:q:3", "plugin:x:r:3"]);
+  // The guide along an open section's rows ends at its last page.
+  const last = rows.flatMap((r) => (r.kind === "page" && r.last ? [r.id] : []));
+  assert.deepEqual(last, ["b2", "plugin:x:r"]);
 });
 
 test("no divider without plugins, and none above plugins when nothing of the browser's is shown", () => {
@@ -159,6 +162,8 @@ test("a search shows only pages with results, opens their sections and counts th
   assert.deepEqual(keys(rows), ["s:a", "s:b", "p:b2", "divider", "s:plugin:x", "c:plugin:x:One", "p:plugin:x:q"]);
   const counts = rows.map((r) => (r.kind === "section" || r.kind === "page" ? r.count : null));
   assert.deepEqual(counts, [1, 3, 3, null, 2, null, 2]);
+  // The last page found in a section ends its guide, whatever is not shown after it.
+  assert.deepEqual(rows.flatMap((r) => (r.kind === "page" && r.last ? [r.id] : [])), ["b2", "plugin:x:q"]);
   assert.deepEqual(keys(treeRows(S, P, new Set(), new Map())), []);
 });
 

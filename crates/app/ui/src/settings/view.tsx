@@ -5,14 +5,16 @@
 //
 // The tree is the browser's own sections, then a divider and one entry per plugin
 // (tree.ts). A section opens and closes with its pages folding out from under its row
-// (fold.ts). With the keyboard it works as the tab list does: the open page's row is
-// the tree's one stop in the Tab order, Up and Down move between the rows shown, Home
+// (fold.ts). The sliding highlight sits on the section that holds the open page; the
+// pages of an open section hang from a guide, which swells beside the open page. With
+// the keyboard it works as the tab list does: the open page's row is the tree's one
+// stop in the Tab order, Up and Down move between the rows shown, Home
 // and End go to either end, Right opens a section or goes to its first page, Left
 // closes it or goes back to its row, Enter or Space opens and closes a section; on a
 // page Enter opens it and moves the focus into it, Space opens it and keeps the focus
 // in the tree. Alt+Up and Alt+Down open the previous or next page from anywhere.
 
-import { createEffect, createMemo, createRoot, createSignal, For, Match, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, For, Match, on, onMount, Show, Switch } from "solid-js";
 import { send } from "../app/bridge";
 import { moveHighlight } from "../app/highlight";
 import { BackIcon, ChevronRightIcon, SearchIcon } from "../components/icons";
@@ -22,7 +24,7 @@ import { Item, noteOf } from "./items";
 import { atDefault, pages, sidebarSections, type SettingItem, type SettingsPage, type SettingsSection, type SidebarSection } from "./registry";
 import { ui } from "../app/store";
 import { onPerform } from "../overlays/menu/actions";
-import { captureFold } from "./fold";
+import { captureFold, slideMark } from "./fold";
 import { focusable, matchesAll, resolvePage, rowOfPage, searchWords, treeRows, type Row } from "./tree";
 
 const [query, setQuery] = createSignal("");
@@ -97,14 +99,22 @@ const activeKey = createRoot(() =>
   createMemo(() => rowOfPage(current()?.page.id, rows(), pages())?.key),
 );
 
+/** The row of the section that holds the page shown, which the highlight sits on. */
+const currentKey = createRoot(() =>
+  createMemo(() => {
+    const section = pages().find((p) => p.id === current()?.page.id)?.section;
+    return section === undefined ? undefined : `s:${section}`;
+  }),
+);
+
 let list: HTMLDivElement | undefined;
 let pageBox: HTMLElement | undefined;
 
-/** Places the sliding highlight on the active row once the rows are drawn. */
+/** Places the sliding highlight on the current section's row once the rows are drawn. */
 const place = () =>
   queueMicrotask(() => {
     const highlight = list?.querySelector<HTMLElement>(":scope > .highlight");
-    if (highlight) moveHighlight(highlight, list?.querySelector<HTMLElement>(".settings-row.active"));
+    if (highlight) moveHighlight(highlight, list?.querySelector<HTMLElement>(".settings-row.current"));
   });
 
 /** Changes the sidebar's rows with `change`, folding them from where they were seen. */
@@ -312,6 +322,7 @@ function step(delta: number) {
 function TreeRow(props: { rowKey: string }) {
   const row = () => rowByKey().get(props.rowKey);
   const active = () => activeKey() === props.rowKey;
+  const holdsCurrent = () => currentKey() === props.rowKey;
   return (
     <Show when={row()}>
       {(r) => (
@@ -322,7 +333,7 @@ function TreeRow(props: { rowKey: string }) {
           <Match when={r().kind === "category" && (r() as Extract<Row, { kind: "category" }>)}>
             {(c) => (
               <div class="settings-tree-category" role="presentation" data-key={props.rowKey} data-section={c().section}>
-                {c().title}
+                <span class="title">{c().title}</span>
               </div>
             )}
           </Match>
@@ -333,7 +344,7 @@ function TreeRow(props: { rowKey: string }) {
                 <button
                   type="button"
                   class="row settings-row settings-section-row"
-                  classList={{ active: active(), open: s().expanded, plugin: s().plugin }}
+                  classList={{ active: active(), current: holdsCurrent(), open: s().expanded, plugin: s().plugin }}
                   data-key={props.rowKey}
                   data-section={s().id}
                   data-page={s().page}
@@ -363,7 +374,7 @@ function TreeRow(props: { rowKey: string }) {
               <button
                 type="button"
                 class="row settings-row settings-page-row"
-                classList={{ active: active(), deep: p().level === 3 }}
+                classList={{ active: active(), deep: p().level === 3, last: p().last }}
                 data-key={props.rowKey}
                 data-page={p().id}
                 data-section={p().section}
@@ -398,10 +409,18 @@ export function SettingsView() {
   // The density changes the rows' height, and rows come and go: the background follows.
   createEffect(() => {
     void ui.settings.density;
-    void activeKey();
+    void currentKey();
     void rows();
     place();
   });
+  // The mark beside the page shown slides along its section's guide to the next one.
+  createEffect(
+    on(
+      activeKey,
+      (now, before) => queueMicrotask(() => list && slideMark(list, before, now)),
+      { defer: true },
+    ),
+  );
   return (
     <div
       class="settings"

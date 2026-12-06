@@ -193,13 +193,14 @@ export const matchesAll = (words: readonly string[], text: string): boolean => w
 export type Row =
   | { kind: "section"; key: string; id: string; title: string; plugin: boolean; leaf: boolean; expanded: boolean; page: string | undefined; count: number | undefined }
   | { kind: "category"; key: string; section: string; title: string }
-  | { kind: "page"; key: string; id: string; section: string; title: string; level: 2 | 3; count: number | undefined }
+  | { kind: "page"; key: string; id: string; section: string; title: string; level: 2 | 3; count: number | undefined; last: boolean }
   | { kind: "divider"; key: string };
 
 /**
  * The rows the sidebar shows, in order: the browser's sections, then a divider and the
  * plugins' sections (when there are any). A section shows its pages while expanded; a
- * plugin's pages after the first are listed under their category headings.
+ * plugin's pages after the first are listed under their category headings. The last
+ * row of an open section is marked `last` (where its guide ends).
  *
  * With `found` (a search), only pages in it are shown, with their counts, and every
  * section with one of them is open whatever `expanded` says.
@@ -226,7 +227,7 @@ export function treeRows(
     rows.push({ kind: "section", key: `s:${s.id}`, id: s.id, title: s.title, plugin: s.plugin, leaf, expanded: open, page: leaf ? s.id : undefined, count: total });
     if (!open) continue;
     let category: string | undefined;
-    for (const p of own) {
+    for (const [at, p] of own.entries()) {
       if (p.category !== undefined && p.category !== category) {
         category = p.category;
         rows.push({ kind: "category", key: `c:${s.id}:${category}`, section: s.id, title: category });
@@ -239,6 +240,7 @@ export function treeRows(
         title: p.title,
         level: p.category === undefined ? 2 : 3,
         count: found ? found.get(p.id) : undefined,
+        last: at === own.length - 1,
       });
     }
   }

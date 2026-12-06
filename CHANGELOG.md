@@ -927,6 +927,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- In the settings' sidebar, the highlight stays on the section that holds the page
+  shown, and the pages of an open section (a plugin's too, through its category
+  headings) hang from a thin guide line. Beside the page shown the line swells into
+  a short bar in the strongest text colour, which slides along the line to the next
+  page of the section (at once with reduced motion); the other pages' names are
+  greyer.
 - The settings are a tree of sections, each opening into its pages: General (Startup,
   Tabs & memory, Downloads & files), Appearance (Themes, Layout, Accessibility), Search
   & address bar, Privacy & security (Privacy, Security, Sites, Ad blocking,

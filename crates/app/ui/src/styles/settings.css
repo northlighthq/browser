@@ -96,7 +96,9 @@ body.right .settings-nav {
 
 /* The tree (settings/tree.ts): sections, the pages of open sections, a plugin's
    category headings, and the divider above the plugins. Rows are siblings, so the
-   highlight and the fold (settings/fold.ts) place them by their offsets. */
+   highlight and the fold (settings/fold.ts) place them by their offsets. The highlight
+   sits on the section that holds the page shown (`current`); its row is `active` only
+   while the section is closed. */
 .settings-tree .settings-row {
   position: relative;
   border: 0;
@@ -114,7 +116,66 @@ body.right .settings-nav {
   height: 30px;
   /* The page's title starts where its section's does, after the icon. */
   padding-left: 38px;
+  color: var(--text-3);
   font-size: calc(12.5px * var(--ui-scale));
+}
+
+.settings-tree .settings-page-row:hover {
+  color: var(--text-2);
+}
+
+.settings-tree .settings-page-row.active,
+.settings-tree .settings-section-row.current {
+  color: var(--text);
+}
+
+/* The guide: a thin line under the section's icon, along the pages of an open section
+   and a plugin's category headings, that marks them as the section's. Each row draws
+   its piece, across the gap above it, so the line is whole, and unfolds and folds with
+   the rows (settings/fold.ts). It ends a little above the bottom of the section's last
+   page. */
+.settings-tree :is(.settings-page-row, .settings-tree-category)::before {
+  position: absolute;
+  top: -2px;
+  bottom: 0;
+  left: 18px;
+  width: 1px;
+  background: var(--tree-guide);
+  content: "";
+  pointer-events: none;
+}
+
+.settings-tree .settings-page-row.last::before {
+  bottom: 8px;
+}
+
+/* The mark beside the page shown: the guide swells there, three times as wide around
+   the same centre and with rounded ends, so it reads as one line. It grows from its
+   middle; moving to another page of the section, it slides along the guide
+   (`slideMark` in settings/fold.ts). */
+.settings-tree .settings-page-row::after {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 17px;
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--tree-guide-mark);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleY(0);
+  /* Leaving a page, its mark goes at once, also under base.css's reduced motion, which
+     shortens every transition but would still draw this one for a frame. */
+  transition: none;
+}
+
+.settings-tree .settings-page-row.active::after {
+  opacity: 1;
+  transform: none;
+  transition:
+    transform 240ms var(--spring),
+    opacity 160ms ease;
 }
 
 /* A plugin's page under one of its category headings. */
@@ -140,6 +201,7 @@ body.right .settings-nav {
 }
 
 .settings-row.active .settings-row-icon,
+.settings-row.current .settings-row-icon,
 .settings-row:hover .settings-row-icon {
   color: var(--text);
 }
@@ -165,16 +227,19 @@ body.right .settings-nav {
 }
 
 .settings-tree-category {
+  position: relative;
   flex: none;
   padding: 8px 10px 2px 38px;
-  overflow: hidden;
   color: var(--text-3);
   font-size: calc(10.5px * var(--ui-scale));
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+}
+
+/* The heading is cut here, not by its row, which would cut its piece of the guide. */
+.settings-tree-category .title {
+  display: block;
 }
 
 .settings-divider {
@@ -281,7 +346,8 @@ body.light .settings-card {
     animation: none;
   }
 
-  .settings-chevron {
+  .settings-chevron,
+  .settings-tree .settings-page-row.active::after {
     transition: none;
   }
 }
