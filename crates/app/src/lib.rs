@@ -14,6 +14,11 @@ mod media;
 mod memory;
 mod navigation;
 mod passwords;
+// Two attributes, not `all(test, ...)`: Clippy treats only a plain `cfg(test)` as test
+// code, where unwrapping is allowed (clippy.toml).
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod profile_upgrade;
 mod security;
 mod settings;
 mod shell;
