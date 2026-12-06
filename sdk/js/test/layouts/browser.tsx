@@ -1,6 +1,6 @@
 // The browser's own layout (crates/theme/layouts/default.json) written in JSX: the top
 // bar with the navigation and, when the settings put it there, the address field; the
-// sidebar on either side, 248 DIP wide or 52 compact; the dock beside or below the page.
+// sidebar on either side, 272 DIP wide or 52 compact; the dock beside or below the page.
 
 import {
   Column,
@@ -36,7 +36,7 @@ function Side({ settings }: LayoutContext) {
     </>
   );
   return (
-    <Show when={settings.compact} fallback={<Sidebar width={248}>{pieces}</Sidebar>}>
+    <Show when={settings.compact} fallback={<Sidebar width={272}>{pieces}</Sidebar>}>
       <Sidebar width={52}>{pieces}</Sidebar>
     </Show>
   );
