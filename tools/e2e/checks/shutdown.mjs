@@ -62,8 +62,9 @@ export const secondBrowser = check("a second browser started on the profile asks
     const first = await waitFor("the question about the first link", async () => (await uiState()).programLink);
     if (first.site !== "127.0.0.1" || first.url !== `${origin}/one.html?asked` || first.more !== 1) throw new Error(`the question is ${JSON.stringify(first)}`);
     await nothingOpened(before, tabs);
-    const slot = (await uiState()).noticeOrder.find((s) => s.kind === "program_link");
-    if (slot?.placement !== "tray") throw new Error(`the question is placed in ${slot?.placement}`);
+    // In front of the tray, ahead of the standing message about the browser's protection.
+    const slot = (await uiState()).noticeOrder.find((s) => s.placement === "tray");
+    if (slot?.kind !== "program_link") throw new Error(`the tray shows ${JSON.stringify(slot)} in front of the question`);
     await command({ cmd: "answer_program_link", id: first.id, open: true });
     const second = await waitFor("the question about the second link", async () => {
       const link = (await uiState()).programLink;

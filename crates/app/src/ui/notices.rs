@@ -282,9 +282,11 @@ pub(crate) struct Waiting<'a> {
 ///
 /// - Page: a warning about the page before its question (a lookalike site asking for the
 ///   camera is warned about first), then messages about what the user just did there.
-/// - Tray: security first (a message about the browser's protection), then a link
-///   another program handed over, which the user is waiting to see right now, then a
-///   security update, then what the start offers (safe mode, tabs to restore), then failures,
+/// - Tray: a link another program handed over first, since the user just asked that
+///   program to open it and is waiting to answer (a standing message about the
+///   browser's protection would otherwise hide every question; the questions are few,
+///   one at a time, and the message comes back as soon as they are answered), then
+///   security (a message about the browser's protection), then a security update, then what the start offers (safe mode, tabs to restore), then failures,
 ///   then information, and plugins' notices last, after the browser's own.
 /// - Toast: the notice that "Clear" closed tabs.
 pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
@@ -311,10 +313,10 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
         out.extend(notices(Placement::Page, level));
     }
     // Tray.
-    out.extend(notices(Placement::Tray, Level::Security));
     if w.program_link {
         out.push(slot(Kind::ProgramLink, Placement::Tray, None));
     }
+    out.extend(notices(Placement::Tray, Level::Security));
     if w.update == Some(true) {
         out.push(slot(Kind::Update, Placement::Tray, None));
     }
@@ -522,7 +524,7 @@ mod tests {
     }
 
     #[test]
-    fn the_tray_orders_security_offers_failures_information_then_plugins() {
+    fn the_tray_orders_a_program_link_security_offers_failures_information_then_plugins() {
         let mut q = Queue::default();
         let info = q.push(
             Level::Info,
@@ -552,8 +554,8 @@ mod tests {
         assert_eq!(
             kinds(&arrange(&w), Placement::Tray),
             [
-                (Kind::Notice, Some(security)),
                 (Kind::ProgramLink, None),
+                (Kind::Notice, Some(security)),
                 (Kind::Update, None),
                 (Kind::RestartUpdate, None),
                 (Kind::CrashLoop, None),

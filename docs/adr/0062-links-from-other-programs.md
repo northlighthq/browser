@@ -54,7 +54,9 @@ apply. Details (`security::relaunch`, pure and tested; `shell::program_links`):
    are ignored; those the browser's own start would not add are named, cleaned, in one
    warning on stderr. Addresses are never logged.
 2. **The setting** (Settings, General, Tabs): "Ask before opening" (default), "Open" or
-   "Refuse". Ask shows a card in the window's tray naming the site (the registrable
+   "Refuse". Ask shows a card in front of the window's tray (ahead of the standing
+   message about the browser's protection, which would otherwise hide every question)
+   naming the site (the registrable
    domain in ASCII, so an internationalized lookalike shows its `xn--` form) with the
    whole address on request, and "Don't open" / "Open". The card takes the keyboard on
    "Don't open", and Open ignores input for 600 ms, so a key or click meant for
