@@ -403,6 +403,12 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | A plugin's suggested shortcut binds nothing until the user turns it on, runs only that plugin's command with no page data, never while a private tab is shown, and nothing once turned off. | Verified | end to end: "a plugin's suggested shortcut binds nothing until turned on, then runs its command, never from private tabs"; `keymap::tests::a_withdrawn_plugin_binds_nothing_and_frees_its_chords` |
 | No plugin can bind a reserved chord, a chord that types, or one a built-in or user binding has, even with the user's answer; a kept answer for a chord plugins may not bind is dropped on load. | Verified | `keymap::tests::plugins_can_never_bind_reserved_chords`, `keymap::tests::plugins_cannot_bind_keys_that_type`, `settings::tests::plugin_shortcuts_keep_only_command_ids_with_chords_plugins_may_bind` |
 
+## Plugins and links' tabs (`crates/app/src/shell/tab_views.rs`)
+
+| Claim | Status | Test |
+| --- | --- | --- |
+| `tab.created` names the tab a link's tab was opened from, never when either tab is private. | Verified (code path only) | the private filter on `place.opener` where `tab.created` is published in `tab_views.rs`; no end-to-end check |
+
 ## Plugins and downloads (`crates/app/src/shell/handlers/download.rs`)
 
 | Claim | Status | Test |
