@@ -44,7 +44,7 @@ are listed.
 
 `tab.created` names the `opener` when the tab is a link opened from another tab, after
 the browser placed it by the "Links opened from a tab" setting (`spaces::link_landing`),
-and never when either tab is private. Where links open is that one decision: a plugin
+and, when either tab is private, only to plugins holding `tabs.private`. Where links open is that one decision: a plugin
 that wants another place moves the tab afterwards (`tab_move`, `group_create`, under
 `tabs.write`); no plugin is asked while the tab is being created, which would hold up
 the browser's UI thread.
@@ -151,8 +151,11 @@ needs events so far.
   tests create until plugins exist.
 - `find.started` is emitted once per search, not per typed letter, so the event does
   not reveal typing.
-- Private tabs and private groups do not exist for plugins: no event about one is
-  delivered, not even its id (`events::public_view`, decided for every kind). A move
+- Private tabs and private groups do not exist for plugins that do not hold
+  `tabs.private` ([ADR 0062](../adr/0062-private-tabs-and-plugins.md)): no event about
+  one is delivered to them, not even its id (`events::public_view`, decided for every
+  kind). A plugin holding `tabs.private` gets these events whole, redacted by its other
+  grants as any event, and nothing more once the grant is revoked. A move
   just before a private tab names the first tab after it that is not private (or the
   end of the list); a split with a private half reports nothing; a private opener is
   left out. A plugin's view of the active tab therefore stays on the last tab it knew
@@ -258,8 +261,9 @@ The contexts are `menus::Context`; their names are the contribution points:
   other menus offer nothing. Addresses are given only when they are `http` or `https`
   and fit the protocol's limit; nothing is cut from an address. An entry gets only the
   offered fields it lists in `receives`.
-- Private tabs: their page menus and tab menus show no plugin entry, and choosing one
-  for a private tab is refused again where the command is sent.
+- Private tabs: their page menus and tab menus show only the entries of plugins
+  holding `tabs.private`, and choosing another plugin's entry for a private tab is
+  refused again where the command is sent.
 - The install card lists every entry with what it receives ("Save for later (gets the
   link's address when you choose it)"); that line is the consent for the fields. No
   capability is needed: the data is gesture-scoped (permissions, section 5).
@@ -306,8 +310,8 @@ bindings. Rules:
   `settings.json` (`plugin_hotkeys`) with the chord it was given for, so a plugin that
   suggests another chord later binds nothing until asked again; stopping a plugin
   withdraws its suggestions. A pressed hotkey runs the plugin's command as a `command`
-  delivery with an empty context, and never while a private tab is shown (the key then
-  goes to the page). A suggestion never replaces a built-in default or a user binding;
+  delivery with an empty context, and never while a private tab is shown unless the
+  plugin holds `tabs.private` (the key then goes to the page). A suggestion never replaces a built-in default or a user binding;
   one whose chord is reserved or taken shows why and cannot be turned on. Not
   implemented: asking on the consent sheet, and assigning the command another chord.
 - Matching happens before the page sees the key, so a plugin binding could take a key

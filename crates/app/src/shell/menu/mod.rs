@@ -95,15 +95,16 @@ pub(super) fn is_web(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
-/// Plugins' context menu entries, or none when the menu's subject is a private tab:
-/// nothing about a private tab is ever available to plugins (permissions, section 2).
+/// Plugins' context menu entries; when the menu's subject is a private tab, only those
+/// of plugins holding `tabs.private`, for which private tabs exist (ADR 0062).
 pub(super) fn plugin_menus(private: bool) -> Vec<menus::PluginMenu> {
     #[cfg(target_os = "linux")]
-    if !private {
-        return plugin_hosts::menu_entries();
+    return plugin_hosts::menu_entries(private);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = private;
+        Vec::new()
     }
-    let _ = private;
-    Vec::new()
 }
 
 /// Longest selection shown in a menu label, in characters.
@@ -140,7 +141,8 @@ fn ui_menu_parts(
         ..MenuData::default()
     };
     let contexts = target.describe(&mut facts, &mut data);
-    // A tab's menu replaces these with none when the tab is private.
+    // A tab's menu replaces these with those of plugins holding `tabs.private` when
+    // the tab is private.
     data.plugins = plugin_menus(false);
     facts.set("containers", !data.containers.is_empty());
     facts.set("widgets", plugin_widgets::offers_widgets());

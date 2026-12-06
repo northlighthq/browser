@@ -169,17 +169,14 @@ pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Resu
         remove_tab(id);
         return Err(e);
     }
-    let private = is_private_tab(id);
-    // Plugins may re-place a link's tab after the browser placed it; a private opener
-    // is never named.
-    let opener = place
-        .opener
-        .filter(|&opener| !private && !is_private_tab(opener));
+    // Plugins may re-place a link's tab after the browser placed it. A private tab's
+    // event, or its opener, reaches only plugins holding `tabs.private`, with the
+    // fields of their other grants (`events::public_view`).
     emit(EventKind::TabCreated, || Event::TabCreated {
         tab: id,
         workspace,
-        location: Location::of_tab(url, "", private),
-        opener,
+        location: Location::of(url, ""),
+        opener: place.opener,
     });
     if place.show {
         activate(id, true);
@@ -310,7 +307,10 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
             return Ok(());
         }
     };
-    let mut client = TabClient::new(session.private_id().is_none());
+    let mut client = TabClient::new(match session.private_id() {
+        None => shield::plugin_lists::Reach::All,
+        Some(_) => shield::plugin_lists::Reach::Private,
+    });
     let mut delegate = TabViewDelegate::new(id);
     // A blank tab shows the new tab page. It is a data: URL, which `on_address_change`
     // never records, so the tab keeps `about:blank` as its address and the bar stays empty.

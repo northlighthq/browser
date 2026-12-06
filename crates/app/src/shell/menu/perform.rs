@@ -51,13 +51,18 @@ fn edit_frame(w: WindowId, target: &MenuSubject) -> Option<Frame> {
     }
 }
 
-/// Runs a plugin's command for its menu entry.
+/// Runs a plugin's command for its menu entry, about a private tab when `private`:
+/// refused unless the plugin holds `tabs.private`.
 #[cfg(target_os = "linux")]
 fn run_plugin_command(
     plugin: &str,
     command: &str,
     context: ipc::delivery::CommandContext,
+    private: bool,
 ) -> Result<(), String> {
+    if private && !plugin_hosts::sees_private(plugin) {
+        return Err("plugins get nothing from a private tab".to_string());
+    }
     plugin_hosts::run_command(plugin, command, context)
 }
 
@@ -66,6 +71,7 @@ fn run_plugin_command(
     _plugin: &str,
     _command: &str,
     _context: ipc::delivery::CommandContext,
+    _private: bool,
 ) -> Result<(), String> {
     Err(format!(
         "plugins are not supported on {}",
@@ -138,8 +144,9 @@ pub(super) fn perform(
                 return Err("a plugin's menu entry without its plugin".to_string());
             };
             let tab_url = |id: TabId| with_shell(|s| s.entries.get(&id).map(|e| e.url.clone()));
-            // Tabs' own menus: the tab and its address. Nothing of a private tab, whose
-            // menus never show plugin entries; checked again here.
+            // Tabs' own menus: the tab and its address. Nothing of a private tab but to
+            // a plugin holding `tabs.private`, whose entries alone its menus show;
+            // checked again here.
             let (offered_tab, offered_url, private) = match (page, tab) {
                 (Some(p), _) => (Some(p.tab), Some(p.page_url.clone()), p.private),
                 (None, Some(id)) => (
@@ -153,9 +160,6 @@ pub(super) fn perform(
                 ),
                 _ => (None, None, false),
             };
-            if private {
-                return Err("plugins get nothing from a private tab".to_string());
-            }
             let offered = menus::Offered {
                 link_url: page.map(|p| p.link.as_str()).filter(|l| !l.is_empty()),
                 selection_text: page.map(|p| p.selection.as_str()),
@@ -164,7 +168,7 @@ pub(super) fn perform(
                 image_url: page.filter(|p| p.image).map(|p| p.source.as_str()),
             };
             let context = menus::command_context(&choice.receives, &offered);
-            run_plugin_command(&choice.plugin, &choice.command, context)?;
+            run_plugin_command(&choice.plugin, &choice.command, context, private)?;
         }
         MenuAction::PluginItem => {
             let (

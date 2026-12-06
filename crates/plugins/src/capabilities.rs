@@ -99,6 +99,12 @@ pub enum Capability {
     /// Clipboard text, read during a click on the plugin's own control.
     #[serde(rename = "clipboard.read")]
     ClipboardRead,
+    /// Private tabs and private groups exist for it as other tabs do, within its other
+    /// grants: their events, lists and requests, and its scripts, styles, lists and
+    /// rules in their pages. Without it they do not exist for the plugin at all
+    /// (ADR 0062).
+    #[serde(rename = "tabs.private")]
+    TabsPrivate,
     /// Driving tabs as an agent within a site scope.
     #[serde(rename = "automation")]
     Automation,
@@ -122,7 +128,7 @@ pub enum Grade {
 
 impl Capability {
     /// The whole catalog, so that rules over capabilities can be checked for each.
-    pub const ALL: [Capability; 26] = [
+    pub const ALL: [Capability; 27] = [
         Capability::BrowserEvents,
         Capability::Notify,
         Capability::ClipboardWrite,
@@ -147,6 +153,7 @@ impl Capability {
         Capability::PageScripts,
         Capability::PageScriptsMain,
         Capability::ClipboardRead,
+        Capability::TabsPrivate,
         Capability::Automation,
         Capability::CredentialsFill,
     ];
@@ -176,7 +183,8 @@ impl Capability {
             Capability::PageRead
             | Capability::PageScripts
             | Capability::PageScriptsMain
-            | Capability::ClipboardRead => Grade::Critical,
+            | Capability::ClipboardRead
+            | Capability::TabsPrivate => Grade::Critical,
             Capability::Automation | Capability::CredentialsFill => Grade::Sensitive,
         }
     }
@@ -224,6 +232,7 @@ impl Capability {
             Capability::PageScripts => "page.scripts",
             Capability::PageScriptsMain => "page.scripts.main",
             Capability::ClipboardRead => "clipboard.read",
+            Capability::TabsPrivate => "tabs.private",
             Capability::Automation => "automation",
             Capability::CredentialsFill => "credentials.fill",
         }
@@ -287,6 +296,7 @@ mod tests {
         );
         assert_eq!(Capability::PageRead.grade(), Grade::Critical);
         assert_eq!(Capability::ClipboardRead.grade(), Grade::Critical);
+        assert_eq!(Capability::TabsPrivate.grade(), Grade::Critical);
         assert_eq!(Capability::TabsUrls.grade(), Grade::High);
         assert_eq!(Capability::NetUser.grade(), Grade::Medium);
         assert_eq!(Capability::Notify.grade(), Grade::Low);

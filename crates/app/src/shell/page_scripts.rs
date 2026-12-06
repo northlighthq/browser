@@ -3,9 +3,10 @@
 //! plugins' logic.
 //!
 //! A tab gets a session of its own (`Target.attachToTarget` with `flatten`) while a
-//! plugin holding `page.scripts` has scripts, and only when plugins may see it: never
-//! in private tabs or in protected containers (turning them on there is not built), and
-//! never in pop-up windows, which are not tabs. Out-of-process frames attach paused and
+//! plugin holding `page.scripts` has scripts, and only when plugins may see it: in a
+//! private tab only the scripts of plugins granted `tabs.private` (ADR 0062), never in
+//! protected containers (turning them on there is not built), and never in pop-up
+//! windows, which are not tabs. Out-of-process frames attach paused and
 //! get the same setup before they run; any other target that attaches is let go at once.
 //! What the sessions send is `plugins::scripts::METHODS`, refused otherwise; the
 //! decisions about events (which contexts are whose, which messages pass) are
@@ -159,21 +160,32 @@ pub(super) fn post(
     Ok(())
 }
 
-/// Whether plugins' scripts may run in tab `tab`: it exists with a browser, is not
-/// private and not in a protected container.
-fn eligible(s: &Shell, tab: TabId) -> Option<Browser> {
+/// Whether plugins' scripts may run in tab `tab`: it exists with a browser and is not
+/// in a protected container. With its browser, whether the tab is private (only the
+/// scripts of plugins granted `tabs.private` run there).
+fn eligible(s: &Shell, tab: TabId) -> Option<(Browser, bool)> {
     let entry = s.entries.get(&tab)?;
     if entry.discarding {
         return None;
     }
     let allowed = match entry.session {
-        Session::Default => true,
-        Session::Private { .. } => false,
+        Session::Default | Session::Private { .. } => true,
         // A protected container keeps plugins' scripts out until the user turns them
         // on for it, which is not built yet; a container that is gone counts as one.
         Session::Container { id } => s.containers.get(id).is_some_and(|c| c.keyring.is_none()),
     };
-    allowed.then(|| entry.browser.clone()).flatten()
+    let private = entry.session.private_id().is_some();
+    allowed
+        .then(|| entry.browser.clone().map(|b| (b, private)))
+        .flatten()
+}
+
+/// The scripts of `all` that run in a tab, `private` or not.
+fn scripts_for(
+    all: &[plugin_hosts::PluginScripts],
+    private: bool,
+) -> Vec<&plugin_hosts::PluginScripts> {
+    all.iter().filter(|p| !private || p.private).collect()
 }
 
 /// Brings tab `tab` in line with the scripts plugins have now, or every tab.
@@ -194,21 +206,22 @@ fn refresh(only: Option<TabId>) {
     }
 }
 
-fn refresh_tab(tab: TabId, wanted: &[(String, Vec<scripts::ScriptSet>, Vec<String>)]) {
-    let browser = with_shell(|s| eligible(s, tab));
-    let wanted: &[(String, Vec<scripts::ScriptSet>, Vec<String>)] =
-        if browser.is_some() { wanted } else { &[] };
+fn refresh_tab(tab: TabId, wanted: &[plugin_hosts::PluginScripts]) {
+    let eligible = with_shell(|s| eligible(s, tab));
+    let wanted = match &eligible {
+        Some((_, private)) => scripts_for(wanted, *private),
+        None => Vec::new(),
+    };
+    let browser = eligible.map(|(browser, _)| browser);
     let same =
         TABS.with(|t| {
             t.borrow().get(&tab).is_some_and(|state| {
                 browser.as_ref().map(Browser::identifier) == Some(state.browser)
                     && state.tracker.root().is_some()
                     && state.tracker.worlds().len() == wanted.len()
-                    && state.tracker.worlds().iter().zip(wanted).all(
-                        |(w, (plugin, sets, paused))| {
-                            w.plugin == *plugin && w.sets == *sets && w.paused == *paused
-                        },
-                    )
+                    && state.tracker.worlds().iter().zip(&wanted).all(|(w, p)| {
+                        w.plugin == p.plugin && w.sets == p.sets && w.paused == p.paused
+                    })
             })
         });
     if same {
@@ -237,7 +250,7 @@ fn refresh_tab(tab: TabId, wanted: &[(String, Vec<scripts::ScriptSet>, Vec<Strin
         return;
     }
     let mut worlds = Vec::new();
-    for (plugin, sets, paused) in wanted {
+    for scripts in wanted {
         let random = match random_name() {
             Ok(random) => random,
             Err(e) => {
@@ -245,13 +258,13 @@ fn refresh_tab(tab: TabId, wanted: &[(String, Vec<scripts::ScriptSet>, Vec<Strin
                 return;
             }
         };
-        let (world, binding) = scripts::world_names(plugin, &random);
+        let (world, binding) = scripts::world_names(&scripts.plugin, &random);
         worlds.push(WorldSpec {
-            plugin: plugin.clone(),
+            plugin: scripts.plugin.clone(),
             world,
             binding,
-            sets: sets.clone(),
-            paused: paused.clone(),
+            sets: scripts.sets.clone(),
+            paused: scripts.paused.clone(),
         });
     }
     let Some(host) = browser.host() else { return };

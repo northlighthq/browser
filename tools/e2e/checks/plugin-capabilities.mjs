@@ -519,6 +519,53 @@ export const pluginMainWorldScriptsNeedTheirOwnGrant = check("a plugin's script 
   }
 });
 
+export const privateTabsOnlyWithTabsPrivate = check("a plugin granted tabs.private runs its scripts and styles in private tabs, is listed there without a pause, and stops once revoked", async () => {
+  let scripts;
+  let styles;
+  try {
+    for (const capability of ["page.scripts", "page.styles", "tabs.private"]) await grant(capability, true);
+    scripts = await openPage(`${origin}/plugin-script.html`, true);
+    const view = await waitFor("the script ran in the private tab and the logic answered", async () => {
+      await reloadScriptPage(scripts.page);
+      return waitFor("an answer or a timeout", async () => {
+        const seen = await scriptView(scripts.page);
+        return seen.reply !== null && seen;
+      }, 3000).catch(() => null);
+    }, 20000);
+    if (view.ran !== "ran" || view.reply !== "pong:/plugin-script.html") throw new Error(`in the private tab: ${JSON.stringify(view)}`);
+    // The lock card lists it without a pause button: a pause would keep the site in the
+    // settings.
+    await waitFor("the address bar's mark", async () => (await uiState()).pagePlugins >= 1);
+    await openPluginsCard();
+    const row = await waitFor("the fixture listed", lockRow);
+    const lock = JSON.parse(await ui.eval("JSON.stringify(globalThis.siteCard?.lock ?? null)"));
+    if (!row.scripts || lock?.pausable !== false) throw new Error(`the card: ${JSON.stringify(lock)}`);
+    await atRest(surf);
+    const buttons = await surf.call((plugin) =>
+      document.querySelectorAll(`.site-card .card-plugin[data-plugin="${plugin}"] button`).length, capabilitiesPluginId);
+    if (buttons) throw new Error("a pause button in a private tab's lock card");
+    await leftClick(surf, { x: 2, y: 2 });
+    await cardClosed();
+    styles = await openPage(`${origin}/plugin-lists.html`, true);
+    await waitFor("the style applied in the private tab", async () => {
+      await reload(styles.page);
+      return (await styledColour(styles.page)) === STYLED;
+    }, 15000);
+    // Revoked: the next documents get neither.
+    await grant("tabs.private", false);
+    await sleep(500);
+    await reload(styles.page);
+    if ((await styledColour(styles.page)) === STYLED) throw new Error("still styled in a private tab once revoked");
+    await reloadScriptPage(scripts.page);
+    await sleep(1500);
+    if ((await scriptView(scripts.page)).ran !== null) throw new Error("still runs in a private tab once revoked");
+  } finally {
+    for (const capability of ["tabs.private", "page.styles", "page.scripts"]) await grant(capability, false).catch(() => {});
+    if (styles) await closePage(styles);
+    if (scripts) await closePage(scripts);
+  }
+});
+
 export const pluginScriptsMakeFillsAsk = check("a login filled where a plugin's content script runs says so and fills only when chosen twice", async () => {
   // Relies on the saved login of passwords.mjs ("a submitted login offers to save") and
   // its unlocked keyring.

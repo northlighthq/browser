@@ -7,6 +7,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A plugin can ask to work in private tabs (the `tabs.private` permission). It is off
+  until you allow it by holding to confirm, on the install card or in the plugin's
+  settings, where you can take it back at any time. Allowed, the plugin treats
+  private tabs as your other tabs within its other permissions: it is told of them,
+  can act on them, and its scripts, styles, filter lists, rules, menu entries and
+  shortcuts work there; the lock card lists it there without "Pause on this site",
+  which would keep the site in your settings. The confirmation says that what it
+  learns in private tabs can outlast them. Taken back, it hears nothing more of
+  private tabs at once, and its scripts and rules stop from the next page.
 - Plugins that change pages can be paused on a site. A mark next to the address shows
   when plugins change the page in the tab (their scripts or styles apply, or their
   lists or rules acted on its requests); it opens the lock card, whose "Plugins on

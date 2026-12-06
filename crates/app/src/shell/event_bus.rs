@@ -4,7 +4,8 @@
 //! into the bus and are delivered later by a posted task, never from inside the code that
 //! emitted them.
 //!
-//! Private tabs and private groups do not exist for plugins (`events::public_view`).
+//! Private tabs and private groups do not exist for plugins that do not hold
+//! `tabs.private` (`events::public_view`, ADR 0062).
 //! Whether an id is private is read from a record kept beside the bus, not from the
 //! shell state, which may be borrowed while an event is emitted; an id missing from
 //! it counts as private, so a tab created past `Shell::insert_tab` reaches no plugin.

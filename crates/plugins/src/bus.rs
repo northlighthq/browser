@@ -190,8 +190,8 @@ impl Bus {
 
     /// As [`Bus::emit`], with `payload` building the event and what a receiver that
     /// may not know of private tabs and groups learns of it
-    /// ([`events::public_view`]; `None`: nothing). No receiver may know of them, so
-    /// every receiver gets that view.
+    /// ([`events::public_view`]; `None`: nothing). A receiver holding `tabs.private`
+    /// gets the event itself; every other receiver gets that view.
     pub fn emit_views(
         &mut self,
         kind: EventKind,
@@ -200,12 +200,12 @@ impl Bus {
         if !self.is_listening(kind) {
             return false;
         }
-        let (_event, public) = payload();
-        let Some(event) = public else {
-            return false;
-        };
-        if event.kind() != kind || kind.requirement() == Requirement::Internal {
-            debug_assert!(false, "emitted {event:?} as {kind:?}");
+        let (full, public) = payload();
+        if full.kind() != kind
+            || public.as_ref().is_some_and(|p| p.kind() != kind)
+            || kind.requirement() == Requirement::Internal
+        {
+            debug_assert!(false, "emitted {full:?} as {kind:?}");
             return false;
         }
         let mut changed = false;
@@ -214,7 +214,15 @@ impl Bus {
             if !subscription.receives(kind) {
                 continue;
             }
-            let Some(event) = events::redact(&event, &subscription.receiver, &subscription.grants)
+            let seen = if subscription.grants.contains(&Capability::TabsPrivate) {
+                &full
+            } else {
+                match &public {
+                    Some(public) => public,
+                    None => continue,
+                }
+            };
+            let Some(event) = events::redact(seen, &subscription.receiver, &subscription.grants)
             else {
                 continue;
             };
@@ -341,9 +349,53 @@ mod tests {
     }
 
     #[test]
+    fn a_receiver_holding_tabs_private_gets_a_withheld_event_with_its_grades_fields() {
+        let mut bus = Bus::new();
+        let start = Instant::now();
+        let private = Event::NavigationCommitted {
+            tab: 7,
+            location: Location::of("https://bank.test/account?id=7", ""),
+        };
+        let grants = [
+            Capability::TabsRead,
+            Capability::TabsOrigins,
+            Capability::TabsPrivate,
+        ];
+        bus.subscribe(subscription(
+            "p",
+            &grants,
+            &[EventKind::NavigationCommitted],
+        ));
+        assert!(bus.emit_views(EventKind::NavigationCommitted, || (private.clone(), None)));
+        let batches = deliver(&mut bus, start);
+        assert_eq!(batches.len(), 1);
+        let Event::NavigationCommitted { tab, location } = &batches[0].events[0] else {
+            panic!("{batches:?}");
+        };
+        assert_eq!(*tab, 7);
+        assert_eq!(location.origin.as_deref(), Some("https://bank.test"));
+        assert_eq!(location.url, None);
+
+        // Revoked: nothing it had queued, and no private event from then on.
+        assert!(bus.emit_views(EventKind::NavigationCommitted, || (private.clone(), None)));
+        bus.subscribe(subscription(
+            "p",
+            &grants[..2],
+            &[EventKind::NavigationCommitted],
+        ));
+        assert!(!bus.emit_views(EventKind::NavigationCommitted, || (private.clone(), None)));
+        assert!(deliver(&mut bus, at(start, 100)).is_empty());
+    }
+
+    #[test]
     fn an_event_withheld_from_plugins_reaches_no_receiver_whatever_its_grants() {
         let mut bus = Bus::new();
-        bus.subscribe(subscription("a", &Capability::ALL, EventKind::ALL));
+        // Every grant but the one that lets a plugin know of private tabs.
+        let without: Vec<Capability> = Capability::ALL
+            .into_iter()
+            .filter(|c| *c != Capability::TabsPrivate)
+            .collect();
+        bus.subscribe(subscription("a", &without, EventKind::ALL));
         let start = Instant::now();
         for event in sample_events() {
             let kind = event.kind();

@@ -198,6 +198,18 @@ fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -
              can act as the pages, including with what you type there."
                 .to_string(),
         ),
+        Some(Capability::TabsPrivate) => (
+            format!("Let {plugin} see and change your private tabs?"),
+            format!(
+                "{plugin} will treat your private tabs as it treats your other tabs, with the \
+                 other permissions you give it: it learns when they open, load and close, \
+                 and its scripts, styles and rules work in their pages."
+            ),
+            "What it learns in private tabs can outlast them: it can keep it in its own \
+             storage or send it to the hosts it may reach, after the private tabs are \
+             closed."
+                .to_string(),
+        ),
         Some(Capability::CredentialsFill) => (
             format!("Let {plugin} sign you in with your saved passwords?"),
             "Ask the browser to sign you in with your saved passwords. It never sees the \
@@ -276,6 +288,10 @@ pub fn text(capability: Capability) -> &'static str {
              the pages can see and change them"
         }
         Capability::ClipboardRead => "Read the clipboard when you click its controls",
+        Capability::TabsPrivate => {
+            "See and change your private tabs as it does your other tabs, with its other \
+             permissions"
+        }
         Capability::Automation => "Control your browser as an agent on the sites it lists",
         Capability::CredentialsFill => "Sign you in with your saved passwords, without seeing them",
     }
@@ -295,6 +311,7 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
             Some("what you see on the pages its scripts run on")
         }
         Capability::ClipboardRead => Some("your clipboard"),
+        Capability::TabsPrivate => Some("your private tabs"),
         Capability::Automation => Some("the pages it acts on"),
         Capability::BrowserEvents
         | Capability::Notify
@@ -434,7 +451,7 @@ fn join(items: &[&str]) -> String {
 /// scripts reach every site (ADR 0035, "Sites").
 pub fn asks_with_hold(capability: Capability, manifest: &Manifest) -> bool {
     match capability {
-        Capability::PageScriptsMain => true,
+        Capability::PageScriptsMain | Capability::TabsPrivate => true,
         Capability::PageScripts => patterns_text(
             manifest
                 .contributes

@@ -25,6 +25,11 @@ cleared: boolean,
 clearError: string | null, 
 /**
  * The plugins changing the page, then those the user paused on its site
- * ([`plugins_on_page`]); none in private tabs.
+ * ([`plugins_on_page`]); in a private tab only those granted `tabs.private`.
  */
-plugins: Array<PluginOnPage>, };
+plugins: Array<PluginOnPage>, 
+/**
+ * A plugin can be paused on the site or resumed from the card: not in a private
+ * tab, since a pause keeps the site in the settings.
+ */
+pausable: boolean, };

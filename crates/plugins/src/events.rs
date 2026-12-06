@@ -7,9 +7,10 @@
 //! the only way an event leaves the browser: it drops the event for a receiver without
 //! the base capability and removes every field the receiver may not see.
 //!
-//! Private tabs and private groups do not exist for plugins: [`public_view`] decides,
-//! for every kind, what of an event a plugin may learn when it names one, before any
-//! receiver's grants are looked at.
+//! Private tabs and private groups do not exist for plugins that do not hold
+//! `tabs.private` (ADR 0062): [`public_view`] decides, for every kind, what of an event
+//! such a plugin may learn when it names one, before its other grants are looked at.
+//! A plugin holding `tabs.private` gets the event itself (`bus::Bus::emit_views`).
 
 use crate::capabilities::{Capability, Grade};
 pub use ipc::events::{Event, EventKind, Location, Setting, origin_of};

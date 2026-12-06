@@ -50,6 +50,9 @@ pub(super) fn lock_card_now(
         cleared: false,
         clear_error: None,
         plugins: plugins_on_page(browser, &url, session),
+        // A pause is kept in the settings by site, which would record a site visited
+        // in a private tab.
+        pausable: session.private_id().is_none(),
     }
 }
 
@@ -94,8 +97,8 @@ pub(in crate::shell) fn refresh_lock_plugins() {
 }
 
 /// The plugins acting on the page at `url` shown by `browser`, and those paused on its
-/// site, for the lock card; none where plugins never act (private tabs, or other
-/// systems than Linux).
+/// site, for the lock card; in a private tab only those granted `tabs.private`, and
+/// none on other systems than Linux.
 pub(in crate::shell) fn plugins_on_page(
     browser: &Browser,
     url: &str,
@@ -103,9 +106,6 @@ pub(in crate::shell) fn plugins_on_page(
 ) -> Vec<sitecard::PluginOnPage> {
     #[cfg(target_os = "linux")]
     {
-        if session.private_id().is_some() {
-            return Vec::new();
-        }
         let counts = shield::plugin_counts(browser.identifier());
         let facts = with_shell(|s| plugin_hosts::facts_on_page(s, url, session, &counts));
         sitecard::plugins_on_page(facts)

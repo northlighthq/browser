@@ -5,7 +5,8 @@
 // "plugin <id> log info: <delivery>") and acknowledges every batch of events.
 //
 // Order: anywhere after the window is up, as long as no check before it grants the
-// plugin anything (the private-tab check opens and closes a private tab of its own). The checks run in the order below and rely on each other: the
+// plugin anything (the private-tab checks open and close private tabs of their own, and the second
+// grants tabs.private and revokes it). The checks run in the order below and rely on each other: the
 // plugin is granted nothing when the first one starts, and the last one revokes what
 // the second one granted and closes the tabs they opened. Linux only (plugin hosts).
 
@@ -168,6 +169,29 @@ export const privateTabsAreNotReported = check("a private tab's opening, loading
   const leaked = naming(mark, id);
   if (leaked.length) throw new Error(`the private tab was reported: ${JSON.stringify(leaked)}`);
   if (created.some((e) => e.opener === id)) throw new Error("a private tab named as an opener");
+});
+
+export const privateTabsReachAHolder = check("a plugin granted tabs.private is told of private tabs, and no longer once revoked", async () => {
+  mark = stderr.length;
+  await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "tabs.private", granted: true });
+  const id = await openPrivateTab("/echo?plugin-private-held");
+  // tab.created wakes the plugin; tab.closed, which does not, is sent once it runs.
+  await waitFor("the private tab's opening delivered", () =>
+    naming(mark, id).some((e) => e.kind === "tab.created"), 15000);
+  await ok({ cmd: "close_tab", id });
+  await waitFor("the private tab's closing delivered", () =>
+    naming(mark, id).some((e) => e.kind === "tab.closed"), 15000);
+  // Revoked: from then on nothing of a private tab, not even its id.
+  await ok({ cmd: "plugin_grant", plugin: pluginId, capability: "tabs.private", granted: false });
+  mark = stderr.length;
+  const again = await openPrivateTab("/echo?plugin-private-revoked");
+  await ok({ cmd: "close_tab", id: again });
+  await waitFor("the private tab closed", async () => !(await uiState()).tabs.some((t) => t.id === again));
+  await openTab("/echo?plugin-after-revoked");
+  await createdSince(mark);
+  await sleep(1500);
+  const leaked = naming(mark, again);
+  if (leaked.length) throw new Error(`a private tab reported once tabs.private was revoked: ${JSON.stringify(leaked)}`);
 });
 
 export const revokedStopsEvents = check("revoking the grant stops the events", async () => {
