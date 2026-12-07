@@ -1,6 +1,6 @@
 //! The browser's own pages: the error page for failed navigations, the page of a tab
 //! whose renderer ended, and a plugin's new tab page (ADR 0032). The browser's own new
-//! tab page is the widget grid of `landing` (ADR 0069).
+//! tab page is the widget grid of `landing` (ADR 0071).
 //!
 //! Alloy-style browsers show a blank page on network errors, so the browser renders
 //! its own. The failed URL and error text come from the network and must be escaped.

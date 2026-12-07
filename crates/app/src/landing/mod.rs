@@ -1,5 +1,5 @@
 //! The new tab page's layout: boards of widgets on a grid, their backgrounds, and the
-//! changes the page asks for (ADR 0069).
+//! changes the page asks for (ADR 0071).
 //!
 //! Everything here is pure: the shell reads the board a tab shows, hands the page's
 //! changes to [`Board::apply`] and saves the result. A change comes from the page,

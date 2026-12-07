@@ -1,4 +1,4 @@
-// Appearance, New tab page (ADR 0069): when animated backgrounds move, and the way to
+// Appearance, New tab page (ADR 0071): when animated backgrounds move, and the way to
 // the page's own edit mode, where its widgets, layout and background are chosen.
 
 import { send } from "../app/bridge";

@@ -1,5 +1,5 @@
 // The grid's rule, for the previews the page shows while the user drags a widget
-// (ADR 0069). The browser applies every change itself (`landing::grid`) and the page
+// (ADR 0071). The browser applies every change itself (`landing::grid`) and the page
 // animates to its answer; this copy only lets the other widgets make way before the
 // pointer is let go. The two must agree: test/landing-grid.test.ts checks this copy
 // against the cases `landing/grid.rs` tests.

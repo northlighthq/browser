@@ -1,4 +1,4 @@
-/* The new tab page (ADR 0069). Its colours are tokens (landing-tokens.css and the
+/* The new tab page (ADR 0071). Its colours are tokens (landing-tokens.css and the
    theme's look). Widgets are placed on the board's 12-column grid by `--x`, `--y`,
    `--w` and `--h`, set by the page; animated backgrounds move only `transform`. */
 

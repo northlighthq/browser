@@ -818,7 +818,7 @@ pub enum Command {
     SetCaretBrowsingAsk {
         ask: bool,
     },
-    /// When animated new tab page backgrounds move (ADR 0069).
+    /// When animated new tab page backgrounds move (ADR 0071).
     SetLandingMotion {
         motion: crate::landing::Motion,
     },

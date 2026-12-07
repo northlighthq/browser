@@ -1,6 +1,6 @@
 //! The new tab page as the browser serves it: the small `data:` document a new tab
 //! loads, the addresses the page asks the browser at, and what the browser answers
-//! with (ADR 0069).
+//! with (ADR 0071).
 //!
 //! The document is only a shell, so that each new tab's address stays a few hundred
 //! bytes (an address of 450 KB cost about 19 MiB of the browser process per new tab,

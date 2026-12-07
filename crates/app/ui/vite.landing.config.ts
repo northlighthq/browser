@@ -1,4 +1,4 @@
-// Builds the new tab page (ADR 0069) into `dist/landing/landing.js` and
+// Builds the new tab page (ADR 0071) into `dist/landing/landing.js` and
 // `dist/landing/landing.css`, which the browser embeds and serves to its own new tab
 // pages from https://new-tab.invalid/. One classic script and one style sheet, with
 // the font inlined, so that the page's policy names exactly two files of code and

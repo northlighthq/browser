@@ -2,7 +2,7 @@
 
 Question: how much CPU does an idle new tab page cost with a static background and with
 an animated one, and does the animated one stop when the page is hidden or the user
-asks for reduced motion (ADR 0069)?
+asks for reduced motion (ADR 0071)?
 
 Result: static backgrounds cost about what the idle browser costs (3.6-3.8 % of one
 core, mostly the browser process). The animated background cost 47.5 % of one core on

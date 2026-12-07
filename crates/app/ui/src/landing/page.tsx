@@ -1,4 +1,4 @@
-// The new tab page (ADR 0069): a board of widgets on a 12-column grid over a
+// The new tab page (ADR 0071): a board of widgets on a 12-column grid over a
 // background. The browser keeps the board and applies every change; the page shows
 // its answers, previews a drag or a resize with the same push-down rule
 // (`grid.ts`), and animates widgets to their places (`flip.ts`).

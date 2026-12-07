@@ -79,7 +79,7 @@ pub struct Workspace {
     pub color: Color,
     /// The container new tabs of this workspace open in; `None`: the default session.
     pub container: Option<ContainerId>,
-    /// The new tab page of this workspace when it has one of its own (ADR 0069);
+    /// The new tab page of this workspace when it has one of its own (ADR 0071);
     /// `None`: the shared one. Not sent to the UI page.
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
@@ -265,7 +265,7 @@ impl Spaces {
         Ok(())
     }
 
-    /// The new tab page `id` has of its own, if any (ADR 0069).
+    /// The new tab page `id` has of its own, if any (ADR 0071).
     pub fn landing_of(&self, id: WorkspaceId) -> Option<&Board> {
         self.workspaces
             .iter()

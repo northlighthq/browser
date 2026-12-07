@@ -1,5 +1,5 @@
 //! Checks a background image the user chose before the browser keeps a copy
-//! (ADR 0069).
+//! (ADR 0071).
 //!
 //! The file is hostile input: it can be anything with any name. The browser process
 //! never decodes it. It reads only the container's header, enough to know the format
