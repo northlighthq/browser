@@ -470,8 +470,10 @@ All notable changes to this project are documented in this file. The format is b
   where it was going, and offers Open (in a new tab) or Keep blocked. Remembering the
   answer allows or blocks the site's pop-ups from then on; the lock card lists and
   forgets it like other permissions. Allowing a site's pop-ups also lets its frames
-  navigate the page without a click, as in Chrome. With a stock libcef pop-ups stay
-  blocked without a notice.
+  navigate the page without a click, as in Chrome. With a stock libcef, or the libcef
+  of the 0.1.0-alpha.1 packages (whose first version of the patch ended the browser at
+  the first such pop-up, so the browser does not use it), pop-ups stay blocked without
+  a notice.
 - Linux: Settings › Import brings bookmarks, saved passwords, the tabs of the last
   session, cookies and the search engine and download folder from Chrome, Chromium,
   Brave, Edge, Vivaldi, Opera, Firefox, LibreWolf, Zen or Floorp on the same computer.

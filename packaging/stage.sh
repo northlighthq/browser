@@ -182,11 +182,15 @@ exports="$(nm -D --defined-only "$libcef/libcef.so")"
 grep -q ' __libc_free' <<<"$imports" || fail "$libcef/libcef.so does not import __libc_free"
 if grep -qE ' T (malloc|free)$' <<<"$exports"; then fail "$libcef/libcef.so defines malloc or free"; fi
 for symbol in cef_browser_host_discard_contents cef_browser_host_load_if_discarded \
-  cef_browser_host_is_currently_audible cef_set_blocked_popup_callback \
-  cef_keyboard_lock_refused; do
+  cef_browser_host_is_currently_audible cef_keyboard_lock_refused; do
   grep -q " T $symbol$" <<<"$exports" ||
     fail "$libcef/libcef.so does not export $symbol: not the patched libcef (patches/cef/)"
 done
+# The pop-up patch in either version. The browser uses only the current one
+# (cef_set_blocked_popup_reporter); with the first, whose call trapped in official
+# builds, pop-ups stay blocked without a notice (docs/known-issues.md).
+grep -qE " T cef_set_blocked_popup_(reporter|callback)$" <<<"$exports" ||
+  fail "$libcef/libcef.so does not export cef_set_blocked_popup_reporter: not the patched libcef (patches/cef/)"
 
 # Every executable and library must run on glibc $GLIBC_FLOOR (weak references too:
 # the dynamic loader checks their versions as well).

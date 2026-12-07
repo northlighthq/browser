@@ -60,7 +60,10 @@ libcef:
 
 - **Pop-ups a page opens without a click are blocked silently**: no notice, no way to
   open them or to allow the site (`README.md`, "What works today";
-  `docs/adr/0040-blocked-popup-notice.md`).
+  `docs/adr/0040-blocked-popup-notice.md`). The same holds for packages whose libcef
+  has the first version of the pop-up patch (0.1.0-alpha.1): its call into the browser
+  trapped in official builds and ended the browser, so the browser does not use it. The
+  diagnostics report then says "blocked pop-up notice no".
 - **A page that was in full screen and locked the keyboard keeps the browser's
   shortcuts**, Ctrl+Shift+L included, until it unlocks or the user leaves it; Esc still
   leaves full screen (`docs/adr/0047-page-fullscreen-takes-the-window.md` and

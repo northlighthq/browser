@@ -18,9 +18,14 @@
 //! says so once on standard error.
 //!
 //! Another patch (`patches/cef/blocked-popups.patch`, ADR 0040) exports
-//! `cef_set_blocked_popup_callback`: Chrome's pop-up blocker refuses a window a page
+//! `cef_set_blocked_popup_reporter`: Chrome's pop-up blocker refuses a window a page
 //! opens without a click before CEF asks the browser, and Alloy style has none of
 //! Chrome's UI for it, so only the patch lets the browser say that one was blocked.
+//! The patch's first version exported `cef_set_blocked_popup_callback` and called the
+//! browser's function through a control-flow-integrity check (CFI) that official
+//! builds trap on, so the first page that opened a pop-up without a click ended the
+//! browser. The browser never looks that export up: on such a libcef pop-ups stay
+//! blocked without a notice.
 //!
 //! A third patch (`patches/cef/keyboard-lock.patch`, ADR 0052) makes libcef refuse
 //! every keyboard lock (`navigator.keyboard.lock()`), which a stock libcef grants
@@ -74,7 +79,7 @@ mod exports {
     /// `WindowOpenDisposition`, and the width and height asked for (0 when not given).
     pub type BlockedPopup = extern "C" fn(i32, *const std::ffi::c_char, i32, i32, i32);
 
-    /// `cef_set_blocked_popup_callback`.
+    /// `cef_set_blocked_popup_reporter`.
     pub type SetBlockedPopup = unsafe extern "C" fn(Option<BlockedPopup>);
 
     /// The export `name` of the libcef the browser runs on. `dlsym` with
@@ -98,9 +103,10 @@ mod exports {
         symbol(c"cef_keyboard_lock_refused").is_some()
     }
 
-    /// `cef_set_blocked_popup_callback`, when the libcef has the pop-up patch.
+    /// `cef_set_blocked_popup_reporter`, when the libcef has the pop-up patch in the
+    /// version that calls the browser outside the CFI check (module docs).
     pub fn set_blocked_popup() -> Option<SetBlockedPopup> {
-        let found = symbol(c"cef_set_blocked_popup_callback")?;
+        let found = symbol(c"cef_set_blocked_popup_reporter")?;
         // SAFETY: the patch defines the symbol as `void name(BlockedPopupCallback)` with
         // C linkage, where the callback is `void (*)(int, const char*, int, int, int)`:
         // the ABI of `SetBlockedPopup` (a nullable function pointer is `Option<fn>`).
