@@ -1,6 +1,6 @@
 # 0039. Marketplaces as signed Git repositories read over HTTPS
 
-Status: Proposed
+Status: Proposed; package layout and package redirects superseded by 0076
 Date: 2026-12-03
 
 Security-sensitive: adds network fetches the user starts, a new signed file format and
