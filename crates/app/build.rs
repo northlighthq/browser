@@ -1,5 +1,6 @@
 //! Refuses to embed a missing or stale UI page, lets the Linux executable find
-//! `libcef.so` beside itself, and records the commit the browser is built from.
+//! `libcef.so` beside itself, and records the commit the browser is built from and the
+//! release channel it follows.
 //!
 //! The UI page is built by Vite from `ui/` into `ui/dist/index.html`, which `shell.rs`
 //! embeds. Vite also writes `ui/dist/inputs.hash`, a fingerprint of the page's sources;
@@ -35,6 +36,7 @@ fn main() {
         println!("cargo::rustc-link-arg-bin=browser=-Wl,--enable-new-dtags,-rpath,$ORIGIN");
     }
     record_commit();
+    record_channel();
     let ui = Path::new(UI_DIR);
     for input in UI_INPUTS.iter().chain(&[
         "src",
@@ -125,6 +127,26 @@ fn git(args: &[&str]) -> Option<String> {
     }
     let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
     (!text.is_empty()).then_some(text)
+}
+
+/// The release channel this build follows (ADR 0077): `NYZURI_CHANNEL`, `stable` when it
+/// is not set, handed to the code as `NYZURI_BUILD_CHANNEL` (`updates::CHANNEL_NAME`).
+/// Any value that is not a channel's name fails the build rather than build a copy that
+/// follows a channel nobody chose.
+fn record_channel() {
+    println!("cargo::rerun-if-env-changed=NYZURI_CHANNEL");
+    let name = match std::env::var("NYZURI_CHANNEL") {
+        Ok(name) => name,
+        Err(std::env::VarError::NotPresent) => "stable".to_string(),
+        Err(std::env::VarError::NotUnicode(_)) => fail("NYZURI_CHANNEL is not valid UTF-8"),
+    };
+    if package::releases::Channel::from_name(&name).is_none() {
+        fail(&format!(
+            "NYZURI_CHANNEL is {name:?}, not one of {}; leave it unset for stable",
+            package::releases::CHANNELS.map(|c| c.name()).join(", ")
+        ));
+    }
+    println!("cargo::rustc-env=NYZURI_BUILD_CHANNEL={name}");
 }
 
 fn fail(message: &str) -> ! {

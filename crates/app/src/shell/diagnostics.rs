@@ -31,6 +31,7 @@ pub(super) fn collect(w: WindowId, plugin_ids: bool) -> Result<(), String> {
     });
     let build = Build {
         version: crate::updates::VERSION.to_string(),
+        channel: crate::updates::CHANNEL_NAME.to_string(),
         commit: option_env!("BROWSER_COMMIT").map(str::to_string),
         cef: std::ffi::CStr::from_bytes_until_nul(cef::sys::CEF_VERSION).map_or_else(
             |_| "unknown".to_string(),

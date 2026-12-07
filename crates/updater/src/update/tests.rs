@@ -483,6 +483,38 @@ fn an_expired_manifest_is_refused() {
 }
 
 #[test]
+fn a_manifest_of_another_channel_is_refused() {
+    let root = installed("1.2.3");
+    let (_, image) = release_appimage("1.3.0");
+    for (channel, name) in [
+        (releases::Channel::Beta, "beta"),
+        (releases::Channel::Nightly, "nightly"),
+    ] {
+        let mut m = manifest(
+            5,
+            NOW - 3600,
+            delegation(1, NOW + 300 * 86_400),
+            &[("1.3.0", &image)],
+        );
+        m.channel = channel;
+        let net = FakeNet::serving(&m, &release_key(), &[]);
+        let err = update_refused(&root, &net, NOW);
+        assert!(
+            err.contains(&format!(
+                "the manifest is for the {name} channel, and this copy follows stable"
+            )),
+            "{err}"
+        );
+        // Nothing was fetched past the manifest and its signature.
+        assert_eq!(net.asked.borrow().len(), 2, "{:?}", net.asked.borrow());
+    }
+    // The same manifest for the channel this updater follows installs.
+    let (net, _) = net_with(5, NOW - 3600, "1.3.0");
+    let (outcome, _) = update(&host(&root), &source(), &net, NOW, false).unwrap();
+    assert!(matches!(outcome, Outcome::Installed { .. }), "{outcome:?}");
+}
+
+#[test]
 fn a_manifest_older_than_the_last_one_accepted_is_refused() {
     let root = installed("1.2.3");
     // Serial 5 lists nothing newer, and is accepted.

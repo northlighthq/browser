@@ -215,7 +215,7 @@ pub fn install_from(
 }
 
 /// Fetches and checks the release manifest: signed under `source.root`, for this
-/// architecture, current at `now`, not older than `last`, and delegated with a serial
+/// architecture and the channel the updater follows, current at `now`, not older than `last`, and delegated with a serial
 /// of at least `delegation_floor` (the highest seen, also in AppImages installed since
 /// `last`, or before any manifest was fetched).
 pub fn fetch_manifest(
@@ -230,13 +230,12 @@ pub fn fetch_manifest(
     let refuse = |e: releases::ManifestError| format!("refusing the release manifest: {e}");
     let manifest = releases::open(&bytes, &signature, &source.root).map_err(refuse)?;
     let seen = Seen::of(&manifest, crate::sha256(&bytes));
-    // Every build follows the stable channel.
     releases::check_fresh(
         &manifest,
         &seen.sha256,
         last,
         source.arch,
-        releases::Channel::Stable,
+        source.channel,
         now,
     )
     .map_err(refuse)?;

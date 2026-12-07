@@ -267,6 +267,7 @@ pub fn source() -> crate::source::Source {
         url: "https://releases.example.org/stable/releases.json".to_string(),
         files: "https://files.example.org/download/v{version}/{file}".to_string(),
         arch: Arch::from_name(std::env::consts::ARCH).unwrap(),
+        channel: Channel::Stable,
         https_only: true,
     }
 }

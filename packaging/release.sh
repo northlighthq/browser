@@ -5,7 +5,8 @@
 # site's files, then prints the commands that publish them.
 #
 # Usage: packaging/release.sh --root-key FILE --release-key FILE --manifest-dir DIR
-#                             --minimum VERSION [--notes URL] [--date YYYY-MM-DD]
+#                             --minimum VERSION [--channel NAME] [--notes URL]
+#                             [--date YYYY-MM-DD]
 #                             [--delegation-days N] [--days N] [--out DIR]
 #                             [--root-passphrase-file FILE] [--release-passphrase-file FILE]
 #   --root-key FILE      the offline release root key (devkit key new): its public half
@@ -18,6 +19,10 @@
 #                        It is copied, never changed: the script prints the command
 #                        that brings the new files back once the release is published.
 #   --minimum VERSION    copies older than this are told they must update
+#   --channel NAME       the release channel (ADR 0077): stable (default), beta or
+#                        nightly. The staged browser and updater must have been built
+#                        for it (NYZURI_CHANNEL when stage.sh ran), and --manifest-dir
+#                        must be that channel's: each channel has a manifest of its own
 #   --notes URL          release notes (default: the GitHub release's page)
 #   --date YYYY-MM-DD    the release's day (default: today, UTC)
 #   --delegation-days N  lifetime of a new delegation (default 365, at most 400)
@@ -38,13 +43,10 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 . "$repo/packaging/name.env"
 fail() { echo "error: $*" >&2; exit 1; }
 
-# Where the browser and the updater fetch the manifest; the site's path below it.
-MANIFEST_URL="https://updates.uqlock.com/stable/x86_64/manifest.json"
-SITE_PATH="stable/x86_64"
 GITHUB_REPO="uqlock/browser"
 ARCH="x86_64"
 
-root_key="" release_key="" manifest_dir="" minimum="" notes="" date=""
+root_key="" release_key="" manifest_dir="" minimum="" notes="" date="" channel="stable"
 delegation_days=365 days=7 out="$repo/target/packaging/out"
 root_pass=() release_pass=()
 while [ $# -gt 0 ]; do
@@ -53,6 +55,7 @@ while [ $# -gt 0 ]; do
     --release-key) release_key="${2:?}"; shift 2 ;;
     --manifest-dir) manifest_dir="${2:?}"; shift 2 ;;
     --minimum) minimum="${2:?}"; shift 2 ;;
+    --channel) channel="${2:?}"; shift 2 ;;
     --notes) notes="${2:?}"; shift 2 ;;
     --date) date="${2:?}"; shift 2 ;;
     --delegation-days) delegation_days="${2:?}"; shift 2 ;;
@@ -68,6 +71,14 @@ done
 [ -n "$manifest_dir" ] || fail "--manifest-dir DIR is required"
 [ -n "$minimum" ] || fail "--minimum VERSION is required"
 [ -n "$date" ] || date="$(date -u +%Y-%m-%d)"
+case "$channel" in
+  stable|beta|nightly) ;;
+  *) fail "--channel must be one of stable, beta, nightly" ;;
+esac
+# Where the browser and the updater of this channel fetch the manifest; the site's path
+# below it.
+SITE_PATH="$channel/$ARCH"
+MANIFEST_URL="https://updates.uqlock.com/$SITE_PATH/manifest.json"
 
 absolute() { (cd "$(dirname "$1")" && echo "$(pwd -P)/$(basename "$1")"); }
 for key in "$root_key" "$release_key"; do
@@ -116,7 +127,8 @@ rpm="$(one "$out/$NAME-$RPM_VERSION"-*.rpm)"
 appimage="$(one "$out/$NAME-$VERSION-$ARCH.AppImage")"
 
 # The release root key and the manifest's address must be compiled into what ships:
-# a build without them installs and checks nothing.
+# a build without them installs and checks nothing, and a build for another channel
+# has another channel's address.
 root_hex="$(public_hex "$root_key")"
 [ ${#root_hex} -eq 64 ] || fail "cannot read the public key of $root_key"
 for exe in "$tree/$NAME" "$tree/updater"; do
@@ -174,7 +186,8 @@ fi
 echo "adding $version to the manifest (release key's passphrase)"
 maintainer release add "$work/manifest" "$github/$base.tar.zst" "$github/$base.deb" \
   "$github/$base.rpm" "$work/plain/$base.AppImage" --version "$version" --date "$date" \
-  --notes "$notes" --minimum "$minimum" --key "$release_key" --arch "$ARCH" --days "$days" \
+  --notes "$notes" --minimum "$minimum" --key "$release_key" --channel "$channel" --arch "$ARCH" \
+  --days "$days" \
   ${release_pass[@]+"${release_pass[@]}"}
 maintainer release embed "$work/manifest" "$work/plain/$base.AppImage" --out "$github/$base.AppImage"
 cp "$work/manifest/releases.json" "$site/$SITE_PATH/manifest.json"
@@ -183,7 +196,7 @@ cp "$work/manifest/releases.json.sig" "$site/$SITE_PATH/manifest.json.sig"
 
 cat <<EOF
 
-Prepared $NAME $version from commit $commit in $release:
+Prepared $NAME $version ($channel channel) from commit $commit in $release:
   github/   the release's files: $(cd "$github" && echo *)
   site/     $SITE_PATH/manifest.json and manifest.json.sig for $MANIFEST_URL
   work/manifest/  the manifest directory after this release

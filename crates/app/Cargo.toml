@@ -60,3 +60,8 @@ ipc = { workspace = true, features = ["test-support"] }
 plugins = { path = "../plugins", features = ["ts"] }
 # ... and of `theme` (the window's arrangement).
 theme = { workspace = true, features = ["ts"] }
+
+[build-dependencies]
+# The release channels (`package::releases::Channel`), so that the build script accepts
+# exactly the channels the update check knows.
+package.workspace = true

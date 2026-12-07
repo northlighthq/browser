@@ -56,8 +56,9 @@ pub(super) struct UiUpdates {
     off: Option<String>,
     /// The host the manifest is fetched from, when the check can run.
     host: Option<String>,
-    /// This copy's version and how it was installed.
+    /// This copy's version, the release channel it follows and how it was installed.
     version: &'static str,
+    channel: &'static str,
     kind: Option<InstallKind>,
     /// The newest release the last accepted manifest lists.
     newest: Option<String>,
@@ -114,6 +115,7 @@ impl UpdateCheck {
                 .as_ref()
                 .map(|s| updates::host_of(&s.url).to_string()),
             version: updates::VERSION,
+            channel: updates::CHANNEL_NAME,
             kind: self.kind,
             newest: self
                 .manifest
@@ -237,16 +239,19 @@ pub(super) fn start(profile: std::path::PathBuf, enabled: bool, detected: Instal
 }
 
 /// UI thread: the stored state and manifest were read. A required update the stored
-/// manifest (still current) names is shown again; then the first check is scheduled.
-/// The stored manifest stands for the last one accepted if the state lost it, expired
-/// or not, so that no older manifest is accepted after it.
+/// manifest (still current, and of this copy's channel) names is shown again; then the
+/// first check is scheduled. The stored manifest stands for the last one accepted if the
+/// state lost it, expired or not, so that no older manifest is accepted after it.
 fn loaded(mut state: State, stored: Option<(Manifest, Seen)>) {
     if state.seen.is_none() {
         state.seen = stored.as_ref().map(|(_, seen)| *seen);
     }
     let show = with_shell(|s| {
         let u = &mut s.updates;
-        let current = stored.filter(|(m, _)| m.expires > now_secs());
+        let current = u
+            .source
+            .as_ref()
+            .and_then(|source| updates::current_stored(stored, source.channel, now_secs()));
         let notice = match (&current, &u.running, u.kind) {
             (Some((m, _)), Some(running), Some(kind)) => {
                 updates::notice(m, running, kind, state.announced.as_deref()).filter(|n| n.required)

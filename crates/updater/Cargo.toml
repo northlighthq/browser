@@ -35,3 +35,8 @@ miniz_oxide.workspace = true
 ureq.workspace = true
 # renameat2(RENAME_EXCHANGE), which swaps the installed tree for the new one at once.
 libc.workspace = true
+
+[build-dependencies]
+# The release channels (`package::releases::Channel`), so that the build script accepts
+# exactly the channels the manifest check knows.
+package.workspace = true

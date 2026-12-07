@@ -30,7 +30,8 @@ usage:
                               [--passphrase-file <file>]
   maintainer release add <dir> <release-file>... --version <version> --date <YYYY-MM-DD>
                          --notes <https-url> --minimum <version> --key <key-file>
-                         [--arch x86_64|aarch64] [--days <n>] [--passphrase-file <file>]
+                         [--channel stable|beta|nightly] [--arch x86_64|aarch64]
+                         [--days <n>] [--passphrase-file <file>]
   maintainer release sign <dir> --key <key-file> [--days <n>] [--passphrase-file <file>]
   maintainer release embed <dir> <AppImage> --out <file>
 
@@ -43,10 +44,11 @@ release key (--to; only its public half is read) sign the release manifest in <d
 --days days (default 365, at most 400); a delegation to a new key revokes the old one.
 `release add` adds a release, made of the built files given (.tar.gz, .tar.xz, .tar.zst,
 .deb, .rpm, .AppImage, .msi; their sizes and SHA-256 are computed), to the browser's
-release manifest in <dir> (one per architecture; --arch for a new one); copies older
-than --minimum are told they must update. `release add` and `release sign` (which signs
-it again with a new serial and expiry) sign with the release key, carrying the
-delegation in <dir>; a manifest is valid for --days days (default 7, at most 14).
+release manifest in <dir> (one per channel and architecture; --channel and --arch for a
+new one, checked against an existing one); copies older than --minimum are told they
+must update. `release add` and `release sign` (which signs it again with a new serial
+and expiry) sign with the release key, carrying the delegation in <dir>; a manifest is
+valid for --days days (default 7, at most 14).
 `release embed` writes --out: the AppImage given, which the manifest in <dir> must list,
 followed by that signed manifest, which the installer checks before anything else.";
 
@@ -137,6 +139,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
                     "--notes",
                     "--minimum",
                     "--key",
+                    "--channel",
                     "--arch",
                     "--days",
                     "--passphrase-file",
@@ -151,6 +154,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
                     key: &key,
                     days: release::days(args.value("--days"))?,
                     arch: release::arch(args.value("--arch"))?,
+                    channel: release::channel(args.value("--channel"))?,
                     passphrase_file: args.path("--passphrase-file"),
                 },
                 args.value("--version")
@@ -182,6 +186,7 @@ fn run(args: &[String]) -> Result<(), Failure> {
                 key: &key,
                 days: release::days(args.value("--days"))?,
                 arch: None,
+                channel: None,
                 passphrase_file: args.path("--passphrase-file"),
             })
         }

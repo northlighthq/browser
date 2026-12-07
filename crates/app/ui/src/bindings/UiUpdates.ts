@@ -23,9 +23,9 @@ off: string | null,
  */
 host: string | null, 
 /**
- * This copy's version and how it was installed.
+ * This copy's version, the release channel it follows and how it was installed.
  */
-version: string, kind: InstallKind | null, 
+version: string, channel: string, kind: InstallKind | null, 
 /**
  * The newest release the last accepted manifest lists.
  */

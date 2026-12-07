@@ -79,7 +79,8 @@ All notable changes to this project are documented in this file. The format is b
   publishing it: it signs the release list (reusing the delegation to the release key
   while it is valid), embeds it in the AppImage, names the files for GitHub, writes the
   GitHub release's files with `SHA256SUMS` and the update site's
-  `stable/x86_64/manifest.json` and `.sig`, and prints the commands that publish them.
+  `<channel>/x86_64/manifest.json` and `.sig`, and prints the commands that publish
+  them.
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer
@@ -1030,6 +1031,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Each build follows one release channel, stable, beta or nightly, chosen when it is
+  built (`NYZURI_CHANNEL`, stable when unset). The update check and the AppImage
+  updater ask for that channel's release list
+  (`updates.uqlock.com/<channel>/x86_64/manifest.json`) and refuse another channel's,
+  and Settings, Privacy and the diagnostics show the channel next to the version. A
+  copy never changes channel by itself; `packaging/release.sh` and
+  `maintainer release add` take `--channel`. See
+  `docs/adr/0077-release-channels-chosen-at-build-time.md`.
 - The official plugin marketplace is available: `uqlock/registry` on GitHub, with its
   key built in (fingerprint `ZTBU-TPCC-L37L-BJUP-SSIR`), so it can be browsed and
   installed from without entering a fingerprint. If you had added it by hand, it is

@@ -774,7 +774,7 @@ export const diagnosticsReport = check("Settings › Diagnostics shows a report 
     if (!(await ui.eval(`document.querySelector(".diagnostics-copy").disabled`))) throw new Error("Copy works before a report is shown");
     await ui.eval(`document.querySelector(".diagnostics-show").click(); true`);
     const report = await waitFor("the report", shown);
-    for (const line of ["Browser: ", "CEF: ", "Installed as: developer build", "Sandbox: on", "Plugin ids: not included"]) {
+    for (const line of ["Browser: ", "Channel: stable", "CEF: ", "Installed as: developer build", "Sandbox: on", "Plugin ids: not included"]) {
       if (!report.includes(line)) throw new Error(`the report lacks ${JSON.stringify(line)}:\n${report}`);
     }
     const user = userInfo().username;

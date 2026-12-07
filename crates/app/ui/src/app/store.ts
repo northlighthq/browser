@@ -92,6 +92,7 @@ export const [ui, setUi] = createStore<UiState>({
       off: null,
       host: null,
       version: "",
+      channel: "",
       kind: null,
       newest: null,
       checked: null,

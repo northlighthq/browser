@@ -30,7 +30,7 @@
 pub mod install;
 
 use package::key::PublicKey;
-use package::releases::{Advice, Arch, MAX_MANIFEST, Manifest, Seen};
+use package::releases::{Advice, Arch, Channel, MAX_MANIFEST, Manifest, Seen};
 use package::version::Version;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -44,10 +44,27 @@ use std::time::Duration;
 /// `docs/adr/0056-*` and `maintainer release delegate`.
 pub const RELEASE_ROOT_KEY: Option<&str> =
     Some("ea5209265885e32febbe807d800e8ee4864e3e93fffd2d2caa8cf7bdf8e197cf");
-/// Where this architecture's signed release manifest is fetched from (its signature at
-/// the same URL with `.sig` added); HTTPS. `None` keeps the update check off.
-pub const RELEASE_MANIFEST_URL: Option<&str> =
-    Some("https://updates.uqlock.com/stable/x86_64/manifest.json");
+/// The release channel this build follows, chosen when it is built (ADR 0077):
+/// `NYZURI_CHANNEL`, `stable` when unset, `beta` or `nightly`; `build.rs` refuses any
+/// other value. A copy never changes channel; another channel is another build.
+pub const CHANNEL_NAME: &str = env!("NYZURI_BUILD_CHANNEL");
+
+/// Where this architecture's signed release manifest for this build's channel is
+/// fetched from (its signature at the same URL with `.sig` added); HTTPS. `None` keeps
+/// the update check off. Written out whole so that the release script can find it in
+/// the executable.
+pub const RELEASE_MANIFEST_URL: Option<&str> = Some(concat!(
+    "https://updates.uqlock.com/",
+    env!("NYZURI_BUILD_CHANNEL"),
+    "/x86_64/manifest.json"
+));
+
+/// The release channel this build follows ([`CHANNEL_NAME`]).
+pub fn channel() -> Result<Channel, String> {
+    Channel::from_name(CHANNEL_NAME).ok_or_else(|| {
+        format!("the update check is off: this build's release channel {CHANNEL_NAME:?} is unknown")
+    })
+}
 
 /// This copy's version, compared with the manifest's releases.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -187,6 +204,8 @@ pub struct Source {
     pub root: PublicKey,
     /// This copy's architecture: manifests for another are refused.
     pub arch: Arch,
+    /// The channel this copy follows ([`CHANNEL_NAME`]): manifests of another are refused.
+    pub channel: Channel,
     /// Refuse anything but HTTPS (always, except for the end-to-end test's source).
     pub https_only: bool,
     pub first_delay: Duration,
@@ -233,6 +252,7 @@ impl Source {
             url: url.to_string(),
             root,
             arch: this_arch()?,
+            channel: channel()?,
             https_only: true,
             first_delay: FIRST_DELAY,
             period: PERIOD,
@@ -282,6 +302,7 @@ impl Source {
             url: url.to_string(),
             root,
             arch: this_arch()?,
+            channel: channel()?,
             https_only: false,
             first_delay: period,
             period,
@@ -439,8 +460,20 @@ pub fn read_stored(profile: &Path, root: &PublicKey) -> Result<Option<(Manifest,
     Ok(Some((manifest, seen)))
 }
 
+/// The stored manifest ([`read_stored`]) that may be shown before the first check:
+/// only while it is current at `now` and for `channel`. A profile last used by a copy
+/// of another channel keeps that channel's manifest, whose releases are not this
+/// copy's to announce.
+pub fn current_stored(
+    stored: Option<(Manifest, Seen)>,
+    channel: Channel,
+    now: i64,
+) -> Option<(Manifest, Seen)> {
+    stored.filter(|(m, _)| m.expires > now && m.channel == channel)
+}
+
 /// Fetches the manifest and its signature through `fetch`, checks them against the
-/// source's root key, its architecture and the `last` manifest accepted at `now`
+/// source's root key, its architecture, its channel and the `last` manifest accepted at `now`
 /// (seconds since the epoch), and stores them in the profile at `profile`. Nothing is
 /// stored when anything is refused.
 pub fn check(
@@ -456,13 +489,12 @@ pub fn check(
         |e: package::releases::ManifestError| format!("refusing the release manifest: {e}");
     let manifest = package::releases::open(&bytes, &signature, &source.root).map_err(refuse)?;
     let seen = Seen::of(&manifest, sha256(&bytes));
-    // Every build follows the stable channel.
     package::releases::check_fresh(
         &manifest,
         &seen.sha256,
         last,
         source.arch,
-        package::releases::Channel::Stable,
+        source.channel,
         now,
     )
     .map_err(refuse)?;

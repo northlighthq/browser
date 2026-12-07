@@ -203,7 +203,7 @@ running systemd, and the AppArmor restriction of Ubuntu 24.04 and later.
 Releases are hosted in two places (ADR 0068): the files (AppImage, `.deb`, `.rpm`,
 tarball) are attached to the GitHub release `v<version>` of `uqlock/browser`, and the
 signed release manifest and its signature are served by the `uqlock/updates`
-repository's site at `https://updates.uqlock.com/stable/x86_64/manifest.json`. The
+repository's site at `https://updates.uqlock.com/<channel>/x86_64/manifest.json`. The
 updater fetches the AppImage from
 `https://github.com/uqlock/browser/releases/download/v<version>/<file>`, following
 GitHub's redirect; the manifest is never fetched through a redirect.
@@ -215,17 +215,27 @@ manifest's address are compiled into the browser (`updates::RELEASE_ROOT_KEY`, `
 and the updater (`source::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`) before the
 release build.
 
+Each build follows one release channel (ADR 0077), chosen when it is built with
+`NYZURI_CHANNEL` (`stable` when unset, `beta` or `nightly`; any other value fails the
+build). The browser and the updater put the channel into the manifest's address, refuse
+another channel's manifest, and the browser shows the channel next to its version. A
+copy never changes channel by itself: another channel is another build. Every channel
+has a manifest directory of its own, and its releases share the GitHub release tags,
+so a version is released on one channel only (`0.3.0-beta.1`, then `0.3.0`).
+
 ```sh
+export NYZURI_CHANNEL=stable   # or beta, nightly
 packaging/build.sh && packaging/stage.sh --libcef <dir> --cef-dist <dir>
 packaging/deb/build.sh && packaging/rpm/build.sh && packaging/appimage/build.sh
 packaging/release.sh --root-key <root key file> --release-key <release key file> \
-  --manifest-dir <manifest dir> --minimum <version>
+  --manifest-dir <that channel's manifest dir> --minimum <version> --channel "$NYZURI_CHANNEL"
 ```
 
 `release.sh` publishes nothing. The root key file must be at hand for every release:
 its public half is read each time, and the key is unsealed only for a new delegation.
 It refuses a staged tree from a dirty working tree, or whose browser or updater lacks
-the root key or the manifest's address, then:
+the root key or the manifest's address of the channel given (`--channel`, `stable` by
+default), then:
 
 - copies the maintainers' manifest directory (`delegation.json`, `releases.json`,
   `releases.json.sig`, kept outside the repository between releases; empty for the
@@ -236,9 +246,9 @@ the root key or the manifest's address, then:
   (`maintainer release delegate`);
 - names the files `<name>-<version>-x86_64.{AppImage,deb,rpm,tar.zst}` (GitHub renames
   assets whose names hold special characters such as the staged names' `+`), adds the
-  release to the manifest and signs it (`maintainer release add`, which raises the
-  serial), and appends the signed manifest to the AppImage (`maintainer release embed`);
-- writes `github/` (the four files and `SHA256SUMS`) and `site/stable/x86_64/`
+  release to the manifest and signs it (`maintainer release add --channel`, which
+  raises the serial and refuses a manifest of another channel), and appends the signed manifest to the AppImage (`maintainer release embed`);
+- writes `github/` (the four files and `SHA256SUMS`) and `site/<channel>/x86_64/`
   (`manifest.json` and `manifest.json.sig`), and prints the commands that publish them:
   the tag and `gh release create … --prerelease` first, then the commit to the updates
   site, then copying `work/manifest/` back into the manifest directory.

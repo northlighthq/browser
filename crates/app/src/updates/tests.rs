@@ -73,6 +73,7 @@ fn source(url: &str) -> Source {
         url: url.to_string(),
         root: root().public_key(),
         arch: Arch::X86_64,
+        channel: Channel::Stable,
         https_only: true,
         first_delay: FIRST_DELAY,
         period: PERIOD,
@@ -225,6 +226,42 @@ fn the_check_is_off_until_both_key_and_url_are_configured() {
 }
 
 #[test]
+fn each_channel_has_a_manifest_address_of_its_own_and_this_build_uses_its_channels() {
+    // Written by hand from the release host's layout (ADR 0068, ADR 0077).
+    for (channel, url) in [
+        (
+            Channel::Stable,
+            "https://updates.uqlock.com/stable/x86_64/manifest.json",
+        ),
+        (
+            Channel::Beta,
+            "https://updates.uqlock.com/beta/x86_64/manifest.json",
+        ),
+        (
+            Channel::Nightly,
+            "https://updates.uqlock.com/nightly/x86_64/manifest.json",
+        ),
+    ] {
+        // The compiled-in address is the one of the channel this build follows.
+        if channel.name() == CHANNEL_NAME {
+            assert_eq!(RELEASE_MANIFEST_URL, Some(url));
+        } else {
+            assert_ne!(RELEASE_MANIFEST_URL, Some(url));
+        }
+    }
+    let channel = channel().unwrap();
+    assert_eq!(channel.name(), CHANNEL_NAME);
+    let hex = root().public_key().to_hex();
+    assert_eq!(
+        Source::from_config(Some(&hex), Some(URL))
+            .unwrap()
+            .unwrap()
+            .channel,
+        channel
+    );
+}
+
+#[test]
 fn the_test_source_needs_every_part() {
     let hex = root().public_key().to_hex();
     let source = Source::test(&format!(
@@ -349,6 +386,23 @@ fn a_valid_manifest_is_stored_and_read_back() {
 }
 
 #[test]
+fn only_a_current_stored_manifest_of_this_channel_is_shown_before_the_first_check() {
+    let m = manifest(5, vec![release("1.3.0", "1.0.0")]);
+    let seen = Seen::of(&m, [7; 32]);
+    let stored = Some((m.clone(), seen));
+    assert_eq!(current_stored(stored.clone(), Channel::Stable, NOW), stored);
+    // Expired, or another channel's: a profile last used by a beta copy.
+    assert_eq!(
+        current_stored(stored.clone(), Channel::Stable, m.expires),
+        None
+    );
+    for channel in [Channel::Beta, Channel::Nightly] {
+        assert_eq!(current_stored(stored.clone(), channel, NOW), None);
+    }
+    assert_eq!(current_stored(None, Channel::Stable, NOW), None);
+}
+
+#[test]
 fn bad_signatures_expired_and_older_manifests_are_refused_and_not_stored() {
     let dir = temp_dir("refused");
     let s = source(URL);
@@ -382,6 +436,21 @@ fn bad_signatures_expired_and_older_manifests_are_refused_and_not_stored() {
     host.serve(&other_arch, &key());
     let error = check(&dir, &s, Some(&last), NOW, &|u| host.fetch(u)).unwrap_err();
     assert!(error.contains("for aarch64"), "{error}");
+    // Of another channel: every channel's manifest is signed by the same keys.
+    for channel in [Channel::Beta, Channel::Nightly] {
+        host.serve(
+            &Manifest {
+                channel,
+                ..newer.clone()
+            },
+            &key(),
+        );
+        let error = check(&dir, &s, Some(&last), NOW, &|u| host.fetch(u)).unwrap_err();
+        assert!(
+            error.contains(&format!("for the {} channel", channel.name())),
+            "{error}"
+        );
+    }
     // Expired.
     host.serve(&newer, &key());
     let error = check(&dir, &s, Some(&last), newer.expires, &|u| host.fetch(u)).unwrap_err();

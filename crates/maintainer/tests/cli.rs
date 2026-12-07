@@ -332,7 +332,8 @@ fn release_delegate(dir: &Scratch, root: &str, to: &str, extra: &[&str]) -> Outp
     maintainer(dir, &args)
 }
 
-/// `maintainer release add out <files> --version <v> --arch x86_64 ...`, signed with `key`.
+/// `maintainer release add out <files> --version <v> --channel stable --arch x86_64 ...`,
+/// signed with `key`.
 fn release_add(dir: &Scratch, key: &str, version: &str, files: &[&str]) -> Output {
     let passphrase = dir.path("passphrase");
     let mut args = vec!["release", "add", "out"];
@@ -346,6 +347,8 @@ fn release_add(dir: &Scratch, key: &str, version: &str, files: &[&str]) -> Outpu
         "https://example.org/releases",
         "--minimum",
         "0.9.0",
+        "--channel",
+        "stable",
         "--arch",
         "x86_64",
         "--key",
@@ -383,6 +386,7 @@ fn release_add_lists_built_files_with_computed_sizes_and_hashes() {
     let manifest = opened_releases(&dir, &root);
     assert_eq!(manifest.serial, 1);
     assert_eq!(manifest.arch, Arch::X86_64);
+    assert_eq!(manifest.channel, package::releases::Channel::Stable);
     assert_eq!(*manifest.key(), public_key(&key));
     assert_eq!(manifest.delegation.serial, 1);
     assert_eq!(manifest.expires - manifest.generated, 7 * 86_400);
@@ -434,7 +438,7 @@ fn release_add_lists_built_files_with_computed_sizes_and_hashes() {
 
     // Refused, leaving the manifest as it was: a version already listed, a file of no
     // known kind, two files of one kind, an empty file, a key not delegated to,
-    // another architecture.
+    // another architecture or channel.
     let tarball = tarball.to_str().unwrap();
     let stray = dir.write("dist/SHA256SUMS", b"sums");
     let empty = dir.write("dist/browser-2.0.0.deb", b"");
@@ -492,7 +496,98 @@ fn release_add_lists_built_files_with_computed_sizes_and_hashes() {
         1,
     );
     assert!(error.contains("is for x86_64, not aarch64"), "{error}");
+    let error = failed(
+        maintainer(
+            &dir,
+            &[
+                "release",
+                "add",
+                "out",
+                tarball,
+                "--version",
+                "2.0.0",
+                "--date",
+                "2026-12-05",
+                "--notes",
+                "https://example.org/releases",
+                "--minimum",
+                "0.9.0",
+                "--channel",
+                "beta",
+                "--key",
+                "release.key",
+                "--passphrase-file",
+                passphrase.to_str().unwrap(),
+            ],
+        ),
+        1,
+    );
+    assert!(
+        error.contains("is for the stable channel, not beta"),
+        "{error}"
+    );
     assert_eq!(opened_releases(&dir, &root).serial, 3);
+}
+
+#[test]
+fn a_new_release_manifest_is_for_the_channel_named_and_needs_one() {
+    let dir = Scratch::new("release-channel");
+    let root = new_key(&dir, "root.key");
+    new_key(&dir, "release.key");
+    ok(release_delegate(&dir, "root.key", "release.key", &[]));
+    let deb = dir.write("dist/browser_1.0.0_amd64.deb", b"deb");
+    let passphrase = dir.path("passphrase");
+    let add = |channel: Option<&str>| {
+        let mut args = vec![
+            "release",
+            "add",
+            "out",
+            deb.to_str().unwrap(),
+            "--version",
+            "1.0.0",
+            "--date",
+            "2026-12-05",
+            "--notes",
+            "https://example.org/releases",
+            "--minimum",
+            "0.9.0",
+            "--arch",
+            "x86_64",
+            "--key",
+            "release.key",
+            "--passphrase-file",
+            passphrase.to_str().unwrap(),
+        ];
+        if let Some(channel) = channel {
+            args.extend_from_slice(&["--channel", channel]);
+        }
+        maintainer(&dir, &args)
+    };
+    let error = failed(add(None), 2);
+    assert!(
+        error.contains("--channel is required for a new manifest"),
+        "{error}"
+    );
+    assert!(!dir.path("out/releases.json").exists());
+    ok(add(Some("beta")));
+    let manifest = opened_releases(&dir, &root);
+    assert_eq!(manifest.channel, package::releases::Channel::Beta);
+    // Signed again, it stays the beta channel's.
+    ok(maintainer(
+        &dir,
+        &[
+            "release",
+            "sign",
+            "out",
+            "--key",
+            "release.key",
+            "--passphrase-file",
+            passphrase.to_str().unwrap(),
+        ],
+    ));
+    let manifest = opened_releases(&dir, &root);
+    assert_eq!(manifest.serial, 2);
+    assert_eq!(manifest.channel, package::releases::Channel::Beta);
 }
 
 #[test]
@@ -645,6 +740,21 @@ fn release_command_line_mistakes_are_usage_errors() {
                 "arm64",
             ],
             "--arch must be one of x86_64, aarch64",
+        ),
+        (
+            vec![
+                "out",
+                file,
+                "--version",
+                "1.0.0",
+                "--minimum",
+                "1.0.0",
+                "--date",
+                "2026-12-05",
+                "--channel",
+                "Stable",
+            ],
+            "--channel must be one of stable, beta, nightly",
         ),
     ] {
         let mut args = vec!["release", "add"];

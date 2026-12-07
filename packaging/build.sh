@@ -9,10 +9,12 @@
 # 24.04 and later, current Fedora and Arch. stage.sh refuses executables that need a
 # newer glibc than GLIBC_FLOOR.
 #
-# Usage: CEF_PATH=~/.cache/cef packaging/build.sh [--test-updater]
+# Usage: CEF_PATH=~/.cache/cef [NYZURI_CHANNEL=<channel>] packaging/build.sh [--test-updater]
 #   CEF_PATH        the stock CEF distribution cache the cef crate builds against
 #                   (mounted read-only; the patched libcef replaces its runtime files in
 #                   stage.sh)
+#   NYZURI_CHANNEL  the release channel the browser and the updater follow (ADR 0077):
+#                   stable (default), beta or nightly; the build fails on any other
 #   --test-updater  also builds the updater with its `test-source` feature, which takes
 #                   the release root key and manifest address from a root-owned file,
 #                   into target/packaging/build/target-test/release/updater; only the
@@ -53,6 +55,7 @@ podman run --rm \
   -e CEF_PATH=/cef -e CARGO_HOME=/out/cargo-home -e CARGO_TARGET_DIR=/out/target \
   -e RUSTUP_TOOLCHAIN="$toolchain" -e IMAGE="$IMAGE" -e TEST_UPDATER="$test_updater" \
   -e BROWSER_COMMIT="$(git -C "$repo" rev-parse HEAD)" \
+  -e NYZURI_CHANNEL="${NYZURI_CHANNEL:-stable}" \
   -w /src "$IMAGE" sh -euc '
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends cmake ninja-build g++ make pkg-config libtss2-dev >/dev/null
@@ -64,6 +67,7 @@ podman run --rm \
     fi
     {
       echo "image=$IMAGE"
+      echo "channel=$NYZURI_CHANNEL"
       echo "rustc=$(rustc -V)"
       echo "glibc=$(ldd --version | head -n1)"
     } > /out/build-env

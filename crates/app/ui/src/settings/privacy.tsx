@@ -46,7 +46,7 @@ function UpdateStatus() {
     <div class="setting report">
       <span class="setting-text">
         <span class="setting-label">
-          This copy: {u().version}
+          This copy: {u().version}, {u().channel} channel
           {kind()}
         </span>
         <Show when={u().error} fallback={<Show when={found()}>{(text) => <span class="setting-note">{text()}</span>}</Show>}>

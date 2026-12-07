@@ -30,6 +30,8 @@ pub struct Facts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Build {
     pub version: String,
+    /// The release channel it follows (`updates::CHANNEL_NAME`).
+    pub channel: String,
     /// The git commit it was built from; `None` when it was built outside a checkout.
     pub commit: Option<String>,
     /// CEF's version, which names Chromium's.
@@ -249,6 +251,7 @@ pub fn report(facts: &Facts) -> String {
     };
     let b = &facts.build;
     line("Browser", &b.version);
+    line("Channel", &b.channel);
     line(
         "Commit",
         b.commit.as_deref().unwrap_or("not recorded in this build"),
@@ -355,6 +358,7 @@ mod tests {
         Facts {
             build: Build {
                 version: "0.0.1".into(),
+                channel: "beta".into(),
                 commit: Some("0123456789ab".into()),
                 cef: "158.0.6+g23f1736+chromium-158.0.8127.89".into(),
                 patches: Patches {
@@ -407,6 +411,7 @@ mod tests {
     fn the_report_says_each_fact_on_its_own_line() {
         let expected = "\
 Browser: 0.0.1
+Channel: beta
 Commit: 0123456789ab
 CEF: 158.0.6+g23f1736+chromium-158.0.8127.89
 libcef patches: discard in place yes, blocked pop-up notice yes, keyboard lock refused no, WebAuthn card yes

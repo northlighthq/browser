@@ -2,7 +2,8 @@
 //! release files' address compiled in, which nothing the user runs can change.
 //!
 //! A build where the key or the manifest's address is `None` refuses every install and
-//! update (ADR 0056). The manifest is fetched
+//! update (ADR 0056). The manifest's address names the release channel the updater was
+//! built for (`NYZURI_CHANNEL`, ADR 0077), and manifests of another channel are refused. The manifest is fetched
 //! from its own host without redirects; the release files come from another host,
 //! which redirects (ADR 0068). Builds with the `test-source` feature, made only for the
 //! packaging tests in containers, read all three instead from `/etc/<name>/test-source`,
@@ -10,7 +11,7 @@
 //! run; release builds do not contain that code.
 
 use package::key::PublicKey;
-use package::releases::Arch;
+use package::releases::{Arch, Channel};
 use package::version::Version;
 
 /// The project's offline release root key (64 hex digits), the same as the browser's
@@ -18,11 +19,27 @@ use package::version::Version;
 pub const RELEASE_ROOT_KEY: Option<&str> =
     Some("ea5209265885e32febbe807d800e8ee4864e3e93fffd2d2caa8cf7bdf8e197cf");
 
-/// Where this architecture's release manifest is (HTTPS; its signature at the same
-/// address with `.sig` added); `None` refuses every install and update.
-/// The same as the browser's (`updates::RELEASE_MANIFEST_URL`).
-pub const RELEASE_MANIFEST_URL: Option<&str> =
-    Some("https://updates.uqlock.com/stable/x86_64/manifest.json");
+/// The release channel this updater follows, chosen when it is built (ADR 0077):
+/// `NYZURI_CHANNEL`, `stable` when unset, `beta` or `nightly`; `build.rs` refuses any
+/// other value. The same as the browser's (`updates::CHANNEL_NAME`) when both are built
+/// together.
+pub const CHANNEL_NAME: &str = env!("NYZURI_BUILD_CHANNEL");
+
+/// Where this architecture's release manifest for this build's channel is (HTTPS; its
+/// signature at the same address with `.sig` added); `None` refuses every install and
+/// update. The same as the browser's (`updates::RELEASE_MANIFEST_URL`). Written out
+/// whole so that the release script can find it in the executable.
+pub const RELEASE_MANIFEST_URL: Option<&str> = Some(concat!(
+    "https://updates.uqlock.com/",
+    env!("NYZURI_BUILD_CHANNEL"),
+    "/x86_64/manifest.json"
+));
+
+/// The release channel this build follows ([`CHANNEL_NAME`]).
+pub fn channel() -> Result<Channel, String> {
+    Channel::from_name(CHANNEL_NAME)
+        .ok_or_else(|| format!("this build's release channel {CHANNEL_NAME:?} is unknown"))
+}
 
 /// Where each release file is: `{version}` stands for the release's version and
 /// `{file}` for the file's name, both as the signed manifest lists them. The project's
@@ -40,6 +57,9 @@ pub struct Source {
     /// The release files' address, with `{version}` and `{file}` ([`check_files`]).
     pub files: String,
     pub arch: Arch,
+    /// The channel this updater follows ([`CHANNEL_NAME`]): manifests of another are
+    /// refused.
+    pub channel: Channel,
     /// Refuse anything but HTTPS (always, except for a test source).
     pub https_only: bool,
 }
@@ -119,6 +139,7 @@ pub fn from_config(key: Option<&str>, url: Option<&str>, files: &str) -> Result<
         url: url.to_string(),
         files: files.to_string(),
         arch: this_arch()?,
+        channel: channel()?,
         https_only: true,
     })
 }
@@ -170,6 +191,7 @@ pub fn parse_test_source(text: &str) -> Result<Source, String> {
         url,
         files,
         arch: this_arch()?,
+        channel: channel()?,
         https_only: false,
     })
 }
@@ -221,6 +243,36 @@ mod tests {
             configured().is_ok(),
             RELEASE_ROOT_KEY.is_some() && RELEASE_MANIFEST_URL.is_some()
         );
+    }
+
+    #[test]
+    fn each_channel_has_a_manifest_address_of_its_own_and_this_build_uses_its_channels() {
+        // Written by hand from the release host's layout (ADR 0068, ADR 0077).
+        for (channel, url) in [
+            (
+                Channel::Stable,
+                "https://updates.uqlock.com/stable/x86_64/manifest.json",
+            ),
+            (
+                Channel::Beta,
+                "https://updates.uqlock.com/beta/x86_64/manifest.json",
+            ),
+            (
+                Channel::Nightly,
+                "https://updates.uqlock.com/nightly/x86_64/manifest.json",
+            ),
+        ] {
+            // The compiled-in address is the one of the channel this build follows.
+            if channel.name() == CHANNEL_NAME {
+                assert_eq!(RELEASE_MANIFEST_URL, Some(url));
+            } else {
+                assert_ne!(RELEASE_MANIFEST_URL, Some(url));
+            }
+        }
+        let channel = channel().unwrap();
+        assert_eq!(channel.name(), CHANNEL_NAME);
+        let source = from_config(Some(KEY), Some("https://example.org/r.json"), FILES).unwrap();
+        assert_eq!(source.channel, channel);
     }
 
     #[test]

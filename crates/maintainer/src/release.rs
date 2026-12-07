@@ -10,6 +10,9 @@
 //! `sign` signs the manifest again unchanged but for a new serial and expiry (before
 //! it expires, which is at most two weeks after signing), carrying the current
 //! delegation. Both raise the serial, so browsers refuse the older copy from then on.
+//! Each release channel (ADR 0077) has a manifest of its own, in a directory of its
+//! own: `add` records the channel a new manifest is for (`--channel`) and refuses to add
+//! to an existing manifest of another.
 //! `embed` appends the signed manifest to an AppImage it lists, which the root-owned
 //! installer reads before anything else of the file (ADR 0058).
 //! Nothing here talks to a network: hosting the two files is the maintainers'.
@@ -18,7 +21,7 @@ use crate::{Failure, open_key, read_bounded, read_key_file, write_replacing};
 use package::key::{PublicKey, SIGNATURE_LEN};
 use package::keyfile;
 use package::releases::{
-    self, ARCHS, Arch, Artifact, Channel, Delegation, KINDS, Kind, MAX_ARTIFACT_SIZE,
+    self, ARCHS, Arch, Artifact, CHANNELS, Channel, Delegation, KINDS, Kind, MAX_ARTIFACT_SIZE,
     MAX_DELEGATION_FILE, MAX_DELEGATION_LIFETIME, MAX_LIFETIME, MAX_MANIFEST, MAX_RELEASES,
     MAX_SERIAL, Manifest, Release,
 };
@@ -83,6 +86,19 @@ pub(crate) fn arch(text: Option<&str>) -> Result<Option<Arch>, Failure> {
     .transpose()
 }
 
+/// Parses `--channel`: one of the release channels (ADR 0077).
+pub(crate) fn channel(text: Option<&str>) -> Result<Option<Channel>, Failure> {
+    text.map(|name| {
+        Channel::from_name(name).ok_or_else(|| {
+            Failure::Usage(format!(
+                "--channel must be one of {}",
+                CHANNELS.map(Channel::name).join(", ")
+            ))
+        })
+    })
+    .transpose()
+}
+
 /// What `add` and `sign` share: where the manifest is and how it is signed.
 pub(crate) struct Signing<'a> {
     pub dir: &'a Path,
@@ -91,6 +107,10 @@ pub(crate) struct Signing<'a> {
     /// The architecture of the manifest's files: required for a new manifest, and
     /// checked against an existing one's.
     pub arch: Option<Arch>,
+    /// The channel the manifest lists releases of: required for a new manifest, and
+    /// checked against an existing one's, so that one channel's manifest directory
+    /// never gets another channel's release.
+    pub channel: Option<Channel>,
     pub passphrase_file: Option<&'a Path>,
 }
 
@@ -209,6 +229,7 @@ fn update(
     let existing = read_existing(signing.dir, &root)?;
     let serial = existing.as_ref().map_or(1, |m| m.serial + 1);
     let existing_arch = existing.as_ref().map(|m| m.arch);
+    let existing_channel = existing.as_ref().map(|m| m.channel);
     let releases = change(existing.map(|m| m.releases))?;
     let arch = match (existing_arch, signing.arch) {
         (Some(existing), Some(arch)) if existing != arch => {
@@ -228,11 +249,29 @@ fn update(
             ));
         }
     };
+    let channel = match (existing_channel, signing.channel) {
+        (Some(existing), Some(channel)) if existing != channel => {
+            return Err(Failure::Failed(format!(
+                "the manifest in {} is for the {} channel, not {}; each channel has a \
+                 manifest (a directory) of its own",
+                signing.dir.display(),
+                existing.name(),
+                channel.name()
+            )));
+        }
+        (Some(existing), _) => existing,
+        (None, Some(channel)) => channel,
+        (None, None) => {
+            return Err(Failure::Usage(
+                "--channel is required for a new manifest".to_string(),
+            ));
+        }
+    };
     let manifest = Manifest {
         serial,
         generated: now,
         expires: now + signing.days * 86_400,
-        channel: Channel::Stable,
+        channel,
         arch,
         delegation,
         releases,

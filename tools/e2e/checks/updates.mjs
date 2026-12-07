@@ -57,8 +57,9 @@ const delegation = (() => {
   };
 })();
 
-/** A manifest listing `version` (minimum `minimum`), signed by `signer`; `expired` dates it in the past. */
-function manifest(name, { serial, version, minimum = "0.0.0", signer = releaseKey, expired = false }) {
+/** A manifest of `channel` listing `version` (minimum `minimum`), signed by `signer`;
+ * `expired` dates it in the past. The suite's build follows the stable channel. */
+function manifest(name, { serial, version, minimum = "0.0.0", signer = releaseKey, expired = false, channel = "stable" }) {
   const now = Date.now();
   const generated = expired ? now - 10 * DAY : now - DAY;
   const text = JSON.stringify({
@@ -66,7 +67,7 @@ function manifest(name, { serial, version, minimum = "0.0.0", signer = releaseKe
     serial,
     generated: time(generated),
     expires: time(expired ? now - DAY : now + 7 * DAY),
-    channel: "stable",
+    channel,
     arch: ARCH,
     delegation,
     releases: [{
@@ -131,9 +132,10 @@ export const upToDateShowsNothing = check("update check: an up-to-date manifest 
   if (!stderr.slice(stderrBefore).includes("--test-update-check")) throw new Error("stderr does not warn about the test switch");
 });
 
-export const refusedManifestsShowNothing = check("update check: lower serial, bad signature and expired manifests are refused with a warning and no notice", async () => {
+export const refusedManifestsShowNothing = check("update check: lower serial, bad signature, expired and other channels' manifests are refused with a warning and no notice", async () => {
   for (const [served, why] of [
     [manifest("rolled back", { serial: 1, version: newer }), "older than serial 2"],
+    [manifest("beta", { serial: 3, version: newer, channel: "beta" }), "for the beta channel, and this copy follows stable"],
     [manifest("stranger", { serial: 3, version: newer, signer: strangerKey }), "signature does not verify"],
     [manifest("expired", { serial: 3, version: newer, expired: true }), "expired on"],
   ]) {
