@@ -208,6 +208,7 @@ export function Sidebar() {
       spaces.hide();
       history.hide();
       tabSearch.hide();
+      bookmarkCard.hide();
       downloads.show();
     });
   const showHistory = () =>
@@ -215,6 +216,7 @@ export function Sidebar() {
       spaces.hide();
       downloads.hide();
       tabSearch.hide();
+      bookmarkCard.hide();
       history.show();
     });
   const showTabSearch = () =>
@@ -222,6 +224,7 @@ export function Sidebar() {
       spaces.hide();
       downloads.hide();
       history.hide();
+      bookmarkCard.hide();
       tabSearch.show();
     });
   // A download the browser warns about opens the sheet, once for each download.
@@ -275,6 +278,8 @@ export function Sidebar() {
     if (!spaces.held()) spaces.hide();
     if (!history.held()) history.hide();
     if (!tabSearch.held()) tabSearch.hide();
+    // The bookmark card stays: it is a form, and Ctrl+D opens it while the page has
+    // the keyboard; it goes with Escape, its close button or a click elsewhere here.
   };
   window.addEventListener("blur", onBlur);
   onCleanup(() => {

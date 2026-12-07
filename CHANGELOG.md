@@ -11,8 +11,8 @@ All notable changes to this project are documented in this file. The format is b
   and the edit button of a bookmark or folder row opens it for that item. A bookmark
   gets its name, folder, colour, icon (one of 24, or the site's), tags, note, a tile
   above the folders and the workspace it shows in; a folder its name, colour, icon and
-  workspace, and a smart folder its tag and site. Nothing changes until Save; Remove
-  removes the item (ADR 0068).
+  workspace, and a tag or site that makes an empty folder a smart folder. Nothing
+  changes until Save; Remove removes the item (ADR 0068).
 - Bookmark files: Settings, Import can import an HTML bookmark file, as every browser
   exports, into a new folder at the end of the bookmarks, and export the bookmarks as
   one. An imported file is read as data, never shown as a page: only web addresses are

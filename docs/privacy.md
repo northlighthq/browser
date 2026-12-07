@@ -513,6 +513,10 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
   other devices' last tabs whenever any device of the group sends them, even on a
   device that has open tabs off; it is removed with the rest of sync's data when sync
   stops.
+- Pages of private tabs and protected containers are never bookmarked, whether by
+  the ribbon, Ctrl+D or a tab dragged onto a bookmark folder (ADR 0068): a bookmark is
+  kept in the settings file and synced. Importing and exporting a bookmark file reads
+  and writes only the file the user chose; nothing is sent anywhere.
 - Snapshots of the profile's settings and remembered site permissions (ADR 0049) keep
   a removed bookmark, a forgotten site permission or a deleted container's name in
   `backups/snapshots/` for up to 30 days after the change, in plain form like the files

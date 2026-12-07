@@ -189,9 +189,12 @@ function FolderForm(props: { folder: BookmarkFolder; close: () => void }) {
   const [workspace, setWorkspace] = createSignal<string | null>(f.workspace ?? null);
   const [tag, setTag] = createSignal(f.rule?.tag ?? "");
   const [site, setSite] = createSignal(f.rule?.site ?? "");
+  // A folder that holds nothing can become a smart folder (the browser refuses one
+  // that holds something, whose contents would be lost); counted over every workspace.
+  const empty = () => !library().bookmarks.some((b) => b.folder === f.id) && !library().folders.some((c) => c.parent === f.id);
   const save = (e: Event) => {
     e.preventDefault();
-    const rule = f.rule ? { tag: tag().trim() || null, site: site().trim() || null } : null;
+    const rule = tag().trim() || site().trim() ? { tag: tag().trim() || null, site: site().trim() || null } : null;
     send({ cmd: "edit_bookmark_folder", id: f.id, name: name(), colour: colour(), icon: icon(), workspace: workspace(), rule });
     props.close();
   };
@@ -201,7 +204,10 @@ function FolderForm(props: { folder: BookmarkFolder; close: () => void }) {
         <span>Name</span>
         <input type="text" id="bookmark-card-title" value={name()} maxLength={100} required onInput={(e) => setName(e.currentTarget.value)} />
       </label>
-      <Show when={f.rule}>
+      <Show when={f.rule || empty()}>
+        <Show when={!f.rule}>
+          <p class="bm-address">Give it a tag or a site to make it a smart folder, which lists those bookmarks.</p>
+        </Show>
         <label class="bm-field">
           <span>Bookmarks tagged</span>
           <input type="text" value={tag()} onInput={(e) => setTag(e.currentTarget.value)} />

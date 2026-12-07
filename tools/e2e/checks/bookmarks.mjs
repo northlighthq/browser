@@ -77,10 +77,21 @@ export const bookmarkFolders = check("bookmark folders take dragged tabs and boo
     await command({ cmd: "set_bookmark_folder_collapsed", id: reading, collapsed: false });
     await waitFor("the reading folder open", async () => (await tree()).find((r) => r.folder === reading)?.open === "true");
 
-    // A smart folder by site lists the bookmark without moving it.
-    await command({ cmd: "new_bookmark_folder", name: "E2E local", parent: null, rule: { tag: null, site: "127.0.0.1" } });
-    const smart = (await waitFor("the smart folder", () => folderNamed("E2E local"))).folder;
+    // An empty folder given a site in its card becomes a smart folder, which lists the
+    // bookmark without moving it.
+    await command({ cmd: "new_bookmark_folder", name: "E2E local", parent: null, rule: null });
+    const smart = (await waitFor("the new folder", () => folderNamed("E2E local"))).folder;
     made.push(smart);
+    await ui.eval(`document.querySelector('.bm-row[data-folder="${smart}"] .bm-edit').click(), true`);
+    await waitFor("the empty folder's card offering a site", () => ui.eval(`!!document.querySelector('.bookmark-sheet:not(.closing) input[placeholder="example.org"]')`));
+    await ui.eval(`(() => {
+      const site = document.querySelector('.bookmark-sheet input[placeholder="example.org"]');
+      site.value = "127.0.0.1";
+      site.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      document.querySelector("#bookmark-card-save").click();
+      return true;
+    })()`);
+    await waitFor("the card gone", () => ui.eval(`!document.querySelector(".bookmark-sheet")`));
     await waitFor("the bookmark listed by the smart folder and still filed", async () => {
       const rows = (await tree()).filter((r) => r.url === url);
       return rows.some((r) => r.inside === smart) && rows.some((r) => r.inside === work);
