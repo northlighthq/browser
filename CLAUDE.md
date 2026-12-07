@@ -60,8 +60,11 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       tab_views.rs (create, activate, close tabs), handlers/ (tab client
                       in mod.rs, one file per CEF handler family), workspaces.rs,
                       tab_governor.rs (freeze, compress, discard), lock_probe.rs (asks
-                      a page about its locks before freezing); overlay/ (the surface;
-                      snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
+                      a page about its locks before freezing); search_skin.rs
+                      (Search's skin in an isolated world through a DevTools
+                      session, the veil), search_card.rs (Search's sources card: a
+                      popup of the UI page beside the pages, its requests);
+                      overlay/ (the surface; snapshots, veil, dropdown), menu/, site_cards/, prompt_queue.rs,
                       program_links.rs (links a second start hands over: the question,
                       the marked tab, the "From other apps" group, refusals),
                       passwords/ (cards, autofill, vault card, settings section, sealed
@@ -161,7 +164,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       tab pages), downloads.rs, printing.rs (paper and file name of
                       print jobs, which are saved as PDFs), uploads.rs (the upload
                       menu's rules: accept lists, recent downloads, links; pure, tested),
-                      keyword.rs (plugins' address-bar keywords)
+                      keyword.rs (plugins' address-bar keywords), search_skin/
+                      (Search, ADR 0068: which pages are its results, the skin's
+                      stylesheet and script for the isolated world, veil.rs the
+                      skeleton veil's image; pure, tested)
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
                       layers, gestures, the escape chord), menus.rs (context menus of
                       every surface, `when` predicates), menu_actions.rs (menu actions
@@ -205,7 +211,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       history (remotetabs.tsx: other devices' open tabs)
   ui/src/layout/      topbar.tsx and dock.tsx (popups of the UI page that it draws into;
                       what the top bar shows is titlebar.tsx and nav.tsx), surface.tsx
-                      (the surface over the window that menus, cards and suggestions use)
+                      (the surface over the window that menus, cards and suggestions use),
+                      searchcard.tsx (Search's sources card, drawn into its popup)
   ui/src/overlays/    drawn on the surface: menu/ (context menus: state, panels, layer;
                       reports right-clicks to the browser; actions.ts runs the page's own
                       actions), sitecard/ (shield and lock cards), passwords/ (vault
@@ -293,6 +300,12 @@ crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, con
                       settings it reads, the arrangement the window's views draw, and the
                       browser's own layout (`layouts/default.json`); pure: no I/O, no CEF;
                       MIT OR Apache-2.0
+crates/metasearch/    search sources without CEF or I/O (ADR 0068): source.rs the sources
+                      (what each receives, terms, requests), adapters/ and html.rs
+                      readers of results pages, link.rs and text.rs cleaning,
+                      merge.rs, card.rs the sources card's requests and readers
+                      (fixtures/card/ hand-written answers, also served by the
+                      end-to-end test); pure, tested; MIT OR Apache-2.0
 crates/sync/          end-to-end encrypted sync (ADR 0057): the files' format, how
                       devices' changes merge, what a device remembers between rounds;
                       pure, tested
@@ -383,7 +396,9 @@ tools/e2e/smoke.mjs   end-to-end test driving the real browser over DevTools: th
                       checks in run order
   lib/                its harness (launch, DevTools sessions, check runner), fixtures
                       (servers, test data, seeded profile), input/menu/clipboard helpers
-                      and portal.mjs (the private D-Bus bus file choosers use)
+                      and portal.mjs (the private D-Bus bus file choosers use);
+                      ddg-fixture.mjs and sources-fixture.mjs stand in for DuckDuckGo
+                      and the sources card's hosts (host resolver rules)
   checks/             the checks, one module per feature area
   fixtures/plugin/    the plugin every launch loads (`--load-plugin`): logic.wat and the
                       committed logic.wasm compiled from it (UPDATE_FIXTURES=1
