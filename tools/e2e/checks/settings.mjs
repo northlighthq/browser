@@ -462,7 +462,7 @@ export const settingsTree = check("the settings' sidebar lists the browser's sec
       const p = (await treeRows()).filter((r) => r.kind === "page" && r.section === "appearance").map((r) => r.page);
       return p.length ? p : null;
     });
-    if (pages.join() !== "themes,layout,accessibility") throw new Error(`Appearance's pages: ${pages.join(", ")}`);
+    if (pages.join() !== "themes,layout,new-tab-page,accessibility") throw new Error(`Appearance's pages: ${pages.join(", ")}`);
     if ((await shownPage()) !== "themes") throw new Error(`opening Appearance shows ${await shownPage()}`);
     await leftClick(ui, await centerOf(ui, '.settings-page-row[data-page="layout"]'));
     await waitFor("Layout shown", async () => (await shownPage()) === "layout" && (await activeRow()) === "p:layout");
