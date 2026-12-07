@@ -13,7 +13,7 @@ use vault::{Keyring, MethodKind, Random, RecoveryCode, UnlockedKeyring};
 
 /// The directory the browser owns in the storage the user connects. Only files inside
 /// it are ever written or deleted. Frozen: it spells the browser's earlier working name,
-/// and every device of a sync group looks for the group there (ADR 0069).
+/// and every device of a sync group looks for the group there (ADR 0071).
 pub const DIR: &str = "northlight-sync";
 /// The storage copy of the sync keyring, inside [`DIR`].
 pub const KEYRING_FILE: &str = "keyring";

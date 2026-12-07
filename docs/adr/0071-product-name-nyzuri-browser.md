@@ -1,4 +1,4 @@
-# 0069. Product name: Nyzuri Browser
+# 0071. Product name: Nyzuri Browser
 
 Status: Accepted
 Date: 2026-12-07

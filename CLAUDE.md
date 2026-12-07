@@ -547,7 +547,7 @@ cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" https:/
   may still change: keep it in the constants that hold it (`packaging/name.env`,
   `system::profile::APP_DIR_NAME`, `updates::install`, `crates/updater/src/lib.rs`,
   `package::names`). A profile in the earlier `northlight-browser` directory is moved
-  at start (ADR 0069); labels that spell "northlight" inside sealed or signed formats
+  at start (ADR 0071); labels that spell "northlight" inside sealed or signed formats
   never change. Tests and automation must never touch the real profile (under either
   name).
 

@@ -1024,7 +1024,7 @@ All notable changes to this project are documented in this file. The format is b
   The desktop file is now `com.uqlock.Nyzuri.desktop`: where the old one was the
   default browser or a pinned launcher, set the browser as default and pin it again,
   or links from other programs stop opening in it. See
-  `docs/adr/0069-product-name-nyzuri-browser.md`.
+  `docs/adr/0071-product-name-nyzuri-browser.md`.
 - Ctrl+D no longer removes a bookmark when pressed again: it opens the bookmark card,
   where the bookmark is filed or removed. The ribbon on a tab row still bookmarks and
   removes in one click.

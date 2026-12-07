@@ -213,7 +213,7 @@ that the binary embeds; rebuild it after changing anything under `crates/app/ui/
 The first build downloads the CEF distribution (about 340 MB). The browser stores its
 profile in `$XDG_DATA_HOME/nyzuri-browser` (default `~/.local/share/nyzuri-browser`).
 A profile from before the rename, in `northlight-browser`, is moved there at the first
-start (`docs/adr/0069-product-name-nyzuri-browser.md`).
+start (`docs/adr/0071-product-name-nyzuri-browser.md`).
 A build does not open a profile that a newer build used: it says so and exits without
 changing it (`docs/adr/0066-profile-format-generation.md`).
 To try it without touching that profile:

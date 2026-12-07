@@ -25,7 +25,7 @@ const SECRETS_FILE: &str = "secrets";
 const STATE_FILE: &str = "state";
 /// Seal contexts, so that one sealed file cannot be passed off as another. Frozen: they
 /// spell the browser's earlier working name, and files sealed with them must stay
-/// readable (ADR 0069).
+/// readable (ADR 0071).
 const SECRETS_CONTEXT: &[u8] = b"northlight sync secrets v1";
 const STATE_CONTEXT: &[u8] = b"northlight sync state v1";
 /// The largest sealed state read; the merged records are bounded by the format's
