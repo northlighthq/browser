@@ -85,6 +85,11 @@ shows answers for plain input only for users who allowed it.
   and re-encoded by the browser process as component icons and favicons are
   ([components](../plugins/components.md)), at most 64 px and 32 KiB before decoding.
   No image travels in the message: the package path is resolved at install.
+- A row with no icon of its own, or one that cannot be shown, shows the plugin's mark:
+  the manifest's `icon`, which the package rules already accept (at most 256 KiB),
+  decoded and re-encoded the same way when its header says at most 256 px a side, and
+  drawn at the row's icon size. The 64-px and 32-KiB limits are for icons a row names.
+  Without a mark that can be shown, the row shows a generic plugin symbol.
 
 ### 4. Where rows go, and Enter
 

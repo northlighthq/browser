@@ -477,7 +477,7 @@ fn add_plugins(mut read: Vec<Read>) {
             continue;
         }
         let plugin = plugin_of(&manifest, settings, blocking, config, directory, false);
-        plugin_omnibox::icons_loaded(&id, icons, left);
+        plugin_omnibox::icons_loaded(&id, icons, left, manifest.icon.as_str());
         if load(&id, spec, plugin, store) {
             eprintln!(
                 "plugin {id}: loaded unpacked from {}, with no capability granted",

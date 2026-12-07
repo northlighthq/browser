@@ -886,9 +886,11 @@ export const liveInputReachesGrantedPlugins = check("live address-bar input reac
       throw new Error(`rows ${JSON.stringify(state.suggestions)}`);
     }
     // A row naming a PNG of its package shows it re-encoded by the browser; one naming
-    // a file the package lacks shows the plugin's mark.
-    if (!state.suggestions[0].icon?.startsWith("data:image/png;base64,") || state.suggestions[1].icon !== null) {
-      throw new Error(`row icons ${JSON.stringify(state.suggestions.slice(0, 2).map((s) => s.icon))}`);
+    // a file the package lacks shows the plugin's mark: its manifest's icon, re-encoded
+    // too, another image.
+    const [named, marked] = state.suggestions.slice(0, 2).map((s) => s.icon);
+    if (!named?.startsWith("data:image/png;base64,") || !marked?.startsWith("data:image/png;base64,") || named === marked) {
+      throw new Error(`row icons ${JSON.stringify([named, marked])}`);
     }
 
     // Choosing a live row runs the plugin's command with no page data.

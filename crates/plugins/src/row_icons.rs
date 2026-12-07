@@ -6,9 +6,12 @@
 //! directory it read), and decodes and re-encodes them itself. What is taken is bounded
 //! here, before anything is decoded: only plugins that contribute to the address bar,
 //! only paths a row could name, at most [`MAX_BYTES`] each and [`MAX_ICONS`] in all.
-//! Pure: the caller passes the files in.
+//! The manifest's own `icon`, the plugin's mark on every row that shows no icon of its
+//! own, is always taken, within the package's limit for it (`MAX_ICON`) rather than a
+//! row icon's. Pure: the caller passes the files in.
 
 use ipc::names::RowIcon;
+use package::container::MAX_ICON;
 use package::manifest::Manifest;
 
 /// Largest row icon file taken, in bytes, before decoding.
@@ -29,29 +32,41 @@ pub fn is_icon_path(path: &str) -> bool {
     RowIcon::new(path).is_ok_and(|icon| icon.package_path().is_some())
 }
 
-/// The row icon candidates among `files` (`(path, size)`), in path order: paths a row
-/// could name, at most [`MAX_BYTES`] each, the first [`MAX_ICONS`]. Also returns why
-/// the others that a row could name were left out, one line each, for the log.
+/// The row icon candidates among `files` (`(path, size)`), in path order: `mark`, the
+/// manifest's icon, at most [`MAX_ICON`] bytes; and paths a row could name, at most
+/// [`MAX_BYTES`] each, the first [`MAX_ICONS`] besides the mark. Also returns why the
+/// others that a row could name were left out, one line each, for the log.
 pub fn select<'a>(
     files: impl IntoIterator<Item = (&'a str, usize)>,
+    mark: &str,
 ) -> (Vec<&'a str>, Vec<String>) {
     let mut paths: Vec<(&str, usize)> = files
         .into_iter()
-        .filter(|(path, _)| is_icon_path(path))
+        .filter(|(path, _)| *path == mark || is_icon_path(path))
         .collect();
     paths.sort();
     let mut taken = Vec::new();
     let mut left = Vec::new();
+    let mut counted = 0;
     for (path, size) in paths {
-        if size > MAX_BYTES {
+        if path == mark {
+            if size > MAX_ICON {
+                left.push(format!(
+                    "{path} is {size} bytes, more than the {MAX_ICON} a plugin's icon may have"
+                ));
+            } else {
+                taken.push(path);
+            }
+        } else if size > MAX_BYTES {
             left.push(format!(
                 "{path} is {size} bytes, more than the {MAX_BYTES} a row icon may have"
             ));
-        } else if taken.len() == MAX_ICONS {
+        } else if counted == MAX_ICONS {
             left.push(format!(
                 "{path} is left out: a package's rows use at most {MAX_ICONS} icons"
             ));
         } else {
+            counted += 1;
             taken.push(path);
         }
     }
@@ -74,7 +89,7 @@ mod tests {
             ("a/b/c/d/e.png", 10),
             ("Icons/x.png", 10),
         ];
-        let (taken, left) = select(files);
+        let (taken, left) = select(files, "logo.png");
         assert_eq!(taken, ["icon.png", "icons/a.png", "icons/b.png"]);
         assert_eq!(left.len(), 1);
         assert!(left[0].starts_with("icons/big.png "), "{left:?}");
@@ -83,9 +98,28 @@ mod tests {
     #[test]
     fn at_most_the_limit_of_icons_is_taken() {
         let names: Vec<String> = (0..MAX_ICONS + 3).map(|i| format!("i{i:03}.png")).collect();
-        let (taken, left) = select(names.iter().map(|n| (n.as_str(), 1)));
+        let (taken, left) = select(names.iter().map(|n| (n.as_str(), 1)), "logo.png");
         assert_eq!(taken.len(), MAX_ICONS);
         assert_eq!(taken[0], "i000.png");
         assert_eq!(left.len(), 3);
+    }
+
+    #[test]
+    fn the_manifest_icon_is_taken_within_the_package_limit_and_beside_the_others() {
+        // Larger than a row icon may be: taken all the same, as the plugin's mark.
+        let mut names: Vec<(String, usize)> = (0..MAX_ICONS)
+            .map(|i| (format!("i{i:03}.png"), 1))
+            .collect();
+        names.push(("img/logo.png".to_string(), MAX_ICON));
+        let (taken, left) = select(names.iter().map(|(n, s)| (n.as_str(), *s)), "img/logo.png");
+        assert_eq!(taken.len(), MAX_ICONS + 1);
+        assert!(taken.contains(&"img/logo.png"));
+        assert!(left.is_empty(), "{left:?}");
+
+        // Over the package's own limit (a package would have been refused): left out.
+        let (taken, left) = select([("logo.png", MAX_ICON + 1)], "logo.png");
+        assert!(taken.is_empty());
+        assert_eq!(left.len(), 1);
+        assert!(left[0].starts_with("logo.png "), "{left:?}");
     }
 }

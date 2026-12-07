@@ -63,6 +63,9 @@ thread_local! {
     /// The icons each plugin's rows may name, by package path, as PNG `data:` URLs
     /// (`icons_loaded`).
     static ICONS: RefCell<BTreeMap<String, BTreeMap<String, String>>> = const { RefCell::new(BTreeMap::new()) };
+    /// Each plugin's mark, its manifest's icon, by its package path and as a PNG `data:`
+    /// URL (`icons_loaded`).
+    static MARKS: RefCell<BTreeMap<String, (String, String)>> = const { RefCell::new(BTreeMap::new()) };
     /// Plugins already told that a row named an icon that is not shown, with the icon.
     static ICON_TOLD: RefCell<BTreeSet<(String, String)>> = const { RefCell::new(BTreeSet::new()) };
 }
@@ -71,18 +74,43 @@ thread_local! {
 /// decoded (ADR 0075).
 const MAX_ICON_SIDE: u32 = 64;
 
+/// Largest side of a plugin's mark, its manifest's icon, in pixels, read from its
+/// header before it is decoded. The package rules bound only the icon's bytes (256
+/// KiB), and a small PNG can say it is thousands of pixels a side; this bounds what is
+/// decoded in the browser process. 256 holds a 128-pixel icon drawn at twice the scale.
+const MAX_MARK_SIDE: u32 = 256;
+
 /// Plugin `plugin` loaded with `icons`, the package files its rows may name as icons
-/// (`plugins::row_icons`), and `left`, why others were left out. Each is checked (a
-/// PNG whose header says at most [`MAX_ICON_SIDE`] pixels a side), then decoded and
-/// re-encoded by CEF in this process, as favicons are, and kept as a `data:` URL; the
-/// UI page never gets the package's bytes. Those refused are reported in the log.
-pub(super) fn icons_loaded(plugin: &str, icons: Vec<(String, Vec<u8>)>, left: Vec<String>) {
+/// (`plugins::row_icons`), `mark` (its manifest's icon, among them when it was taken)
+/// and `left`, why others were left out. Each is checked (a PNG whose header says at
+/// most [`MAX_ICON_SIDE`] pixels a side, [`MAX_MARK_SIDE`] for the mark), then decoded
+/// and re-encoded by CEF in this process, as favicons are, and kept as a `data:` URL;
+/// the UI page never gets the package's bytes. Those refused are reported in the log.
+pub(super) fn icons_loaded(
+    plugin: &str,
+    icons: Vec<(String, Vec<u8>)>,
+    left: Vec<String>,
+    mark: &str,
+) {
     for why in left {
         eprintln!("warning: plugin {plugin}: row icon left out: {why}");
     }
+    // A mark of an earlier version is never kept for this one.
+    MARKS.with(|m| m.borrow_mut().remove(plugin));
     let mut encoded = BTreeMap::new();
     for (path, bytes) in icons {
-        match encode_icon(&bytes) {
+        if path == mark {
+            match encode_icon(&bytes, MAX_MARK_SIDE) {
+                Ok(url) => {
+                    MARKS.with(|m| m.borrow_mut().insert(plugin.to_string(), (path, url)));
+                }
+                Err(e) => eprintln!(
+                    "warning: plugin {plugin}: its icon {path} is not shown as its rows' mark: {e}"
+                ),
+            }
+            continue;
+        }
+        match encode_icon(&bytes, MAX_ICON_SIDE) {
             Ok(url) => {
                 encoded.insert(path, url);
             }
@@ -92,24 +120,32 @@ pub(super) fn icons_loaded(plugin: &str, icons: Vec<(String, Vec<u8>)>, left: Ve
     ICONS.with(|i| i.borrow_mut().insert(plugin.to_string(), encoded));
 }
 
-/// Plugin `plugin` stopped: its icons are dropped.
+/// Plugin `plugin` stopped: its icons and its mark are dropped.
 pub(super) fn icons_unloaded(plugin: &str) {
     ICONS.with(|i| i.borrow_mut().remove(plugin));
+    MARKS.with(|m| m.borrow_mut().remove(plugin));
 }
 
-/// `bytes`, a PNG of at most [`MAX_ICON_SIDE`] pixels a side by its header
-/// (`landing::image::check`), decoded and encoded again by CEF as a PNG `data:` URL.
-fn encode_icon(bytes: &[u8]) -> Result<String, String> {
+/// Refuses `bytes` unless its header (`landing::image::check`) says it is a PNG of at
+/// most `max_side` pixels a side; read before anything is decoded.
+fn check_icon(bytes: &[u8], max_side: u32) -> Result<(), String> {
     let header = crate::landing::image::check(bytes).map_err(|e| e.to_string())?;
     if header.format != crate::landing::image::Format::Png {
         return Err("it is not a PNG".to_string());
     }
-    if header.width > MAX_ICON_SIDE || header.height > MAX_ICON_SIDE {
+    if header.width > max_side || header.height > max_side {
         return Err(format!(
-            "it is {} by {} pixels; row icons are at most {MAX_ICON_SIDE} a side",
+            "it is {} by {} pixels; at most {max_side} a side are shown",
             header.width, header.height
         ));
     }
+    Ok(())
+}
+
+/// `bytes`, a PNG of at most `max_side` pixels a side by its header (`check_icon`),
+/// decoded and encoded again by CEF as a PNG `data:` URL.
+fn encode_icon(bytes: &[u8], max_side: u32) -> Result<String, String> {
+    check_icon(bytes, max_side)?;
     let image = image_create().ok_or("cannot create an image")?;
     if image.add_png(1.0, Some(bytes)) != 1 {
         return Err("it cannot be decoded".to_string());
@@ -126,27 +162,35 @@ fn encode_icon(bytes: &[u8]) -> Result<String, String> {
 }
 
 /// The icon `plugin`'s `row` names, when it names a package file kept for it
-/// (`icons_loaded`). An icon of the browser's set is not drawn: every plugin row shows
-/// the plugin mark instead. A package icon that is not kept is reported once per plugin
-/// and path.
+/// (`icons_loaded`), otherwise the plugin's mark, its manifest's icon, when that was
+/// kept; `None` leaves the UI page's generic plugin mark. An icon of the browser's set
+/// is not drawn: the row shows the mark instead. A package icon that is not kept is
+/// reported once per plugin and path, unless it is the mark's own file.
 fn icon_of(plugin: &str, row: &SuggestionRow) -> Option<String> {
-    let path = row.icon.as_ref()?.package_path()?;
+    let mark = MARKS.with(|m| m.borrow().get(plugin).cloned());
+    let Some(path) = row.icon.as_ref().and_then(|icon| icon.package_path()) else {
+        return mark.map(|(_, url)| url);
+    };
     let found = ICONS.with(|i| {
         i.borrow()
             .get(plugin)
             .and_then(|icons| icons.get(path).cloned())
     });
-    if found.is_none()
-        && ICON_TOLD.with(|told| {
-            told.borrow_mut()
-                .insert((plugin.to_string(), path.to_string()))
-        })
-    {
+    if found.is_some() {
+        return found;
+    }
+    if mark.as_ref().is_some_and(|(file, _)| file == path) {
+        return mark.map(|(_, url)| url);
+    }
+    if ICON_TOLD.with(|told| {
+        told.borrow_mut()
+            .insert((plugin.to_string(), path.to_string()))
+    }) {
         eprintln!(
             "warning: plugin {plugin}: its row names the icon {path}, which is not in its package or was left out; the row shows the plugin mark"
         );
     }
-    found
+    mark.map(|(_, url)| url)
 }
 
 /// The keywords and prefixes in use, those of plugins holding `omnibox.keyword` (a
@@ -609,5 +653,57 @@ fn run_row(plugin: &str, row: &SuggestionRow) -> Result<Option<String>, String> 
             "plugin {plugin} suggested an address that is not https"
         )),
         (None, None) => Err(format!("plugin {plugin}'s suggestion has no action")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png_of(width: u32, height: u32) -> Vec<u8> {
+        let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+        b.extend_from_slice(&13u32.to_be_bytes());
+        b.extend_from_slice(b"IHDR");
+        b.extend_from_slice(&width.to_be_bytes());
+        b.extend_from_slice(&height.to_be_bytes());
+        b.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        b
+    }
+
+    #[test]
+    fn a_plugins_icon_of_128_pixels_is_its_mark_but_not_a_row_icon() {
+        let icon = png_of(128, 128);
+        assert!(check_icon(&icon, MAX_MARK_SIDE).is_ok());
+        assert!(check_icon(&icon, MAX_ICON_SIDE).is_err());
+        assert!(check_icon(&png_of(MAX_MARK_SIDE, 1), MAX_MARK_SIDE).is_ok());
+    }
+
+    #[test]
+    fn hostile_icons_are_refused_before_decoding() {
+        // A few bytes that say the image is huge: never decoded.
+        for (width, height) in [
+            (MAX_MARK_SIDE + 1, 1),
+            (1, MAX_MARK_SIDE + 1),
+            (u32::MAX, u32::MAX),
+            (0, 16),
+        ] {
+            let e = check_icon(&png_of(width, height), MAX_MARK_SIDE).unwrap_err();
+            assert!(!e.is_empty(), "{width}x{height}");
+        }
+        // Not a PNG, whatever the file is called.
+        let mut jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0];
+        jpeg.extend_from_slice(&[0xff, 0xc0, 0x00, 0x11, 0x08, 0, 16, 0, 16, 3, 1, 0x22, 0]);
+        assert_eq!(
+            check_icon(&jpeg, MAX_MARK_SIDE).unwrap_err(),
+            "it is not a PNG"
+        );
+        assert!(check_icon(b"GIF89a\x10\x00\x10\x00", MAX_MARK_SIDE).is_err());
+        // Cut short inside its header.
+        for len in [0, 8, 16, 20, 23] {
+            assert!(
+                check_icon(&png_of(16, 16)[..len], MAX_MARK_SIDE).is_err(),
+                "{len}"
+            );
+        }
     }
 }

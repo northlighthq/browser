@@ -95,7 +95,7 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         }
     };
     let row_icons = if crate::row_icons::wanted(&manifest) {
-        row_icons_of(directory)
+        row_icons_of(directory, manifest.icon.as_str())
     } else {
         (Vec::new(), Vec::new())
     };
@@ -111,10 +111,11 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
     })
 }
 
-/// The row icon candidates of the plugin `directory` (`row_icons::select`), read as
-/// package files are (no links followed), and why others were left out. Directories
-/// and files that cannot be listed or read are left out with the reason.
-fn row_icons_of(directory: &Path) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+/// The row icon candidates of the plugin `directory`, `mark` (its manifest's icon)
+/// among them (`row_icons::select`), read as package files are (no links followed),
+/// and why others were left out. Directories and files that cannot be listed or read
+/// are left out with the reason.
+fn row_icons_of(directory: &Path, mark: &str) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
     let mut found: Vec<(String, usize)> = Vec::new();
     let mut left = Vec::new();
     // Row icon paths have at most four segments (`ipc::names::RowIcon`).
@@ -149,11 +150,16 @@ fn row_icons_of(directory: &Path) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
         }
     }
     let (taken, mut refused) =
-        crate::row_icons::select(found.iter().map(|(p, n)| (p.as_str(), *n)));
+        crate::row_icons::select(found.iter().map(|(p, n)| (p.as_str(), *n)), mark);
     left.append(&mut refused);
     let mut files = Vec::new();
     for path in taken {
-        match read_inside(directory, path, crate::row_icons::MAX_BYTES) {
+        let limit = if path == mark {
+            MAX_ICON
+        } else {
+            crate::row_icons::MAX_BYTES
+        };
+        match read_inside(directory, path, limit) {
             Ok(bytes) => files.push((path.to_string(), bytes)),
             Err(e) => left.push(e),
         }
@@ -518,14 +524,16 @@ mod tests {
     }
 
     #[test]
-    fn an_address_bar_plugin_takes_its_small_pngs_as_row_icons_and_no_link() {
+    fn an_address_bar_plugin_takes_its_small_pngs_and_its_icon_as_row_icons_and_no_link() {
         let dir = Dir::new("row-icons");
         let source = manifest(r#""omnibox.keyword""#).replace(
             r#""events":"#,
             r#""contributes": {"omnibox": {"keyword": "dv"}}, "events":"#,
         );
         dir.write(MANIFEST, source.as_bytes());
-        dir.write("img/icon.png", b"\x89PNG");
+        // The manifest's icon, the rows' mark: taken although larger than a row icon.
+        let mark = vec![7; crate::row_icons::MAX_BYTES + 1];
+        dir.write("img/icon.png", &mark);
         dir.write("logic.wasm", b"\0asm\x01\0\0\0");
         dir.write("icons/row.png", b"row");
         dir.write("icons/big.png", &vec![0; crate::row_icons::MAX_BYTES + 1]);
@@ -538,7 +546,7 @@ mod tests {
             icons,
             [
                 ("icons/row.png".to_string(), b"row".to_vec()),
-                ("img/icon.png".to_string(), b"\x89PNG".to_vec()),
+                ("img/icon.png".to_string(), mark),
             ]
         );
         assert_eq!(left.len(), 1);

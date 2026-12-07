@@ -120,16 +120,18 @@ pub fn blocking(checked: &Checked<'_>) -> Result<crate::blocking::Blocking, Stri
     .map_err(|(path, e)| format!("its list or rule file {path}: {e}"))
 }
 
-/// The PNG files of a checked package its address-bar rows may name as icons
-/// (`row_icons::select`), as `(path, bytes)`, and why others were left out; nothing for
-/// a plugin that does not contribute to the address bar.
+/// The PNG files of a checked package its address-bar rows may name as icons, its
+/// manifest's icon among them (`row_icons::select`), as `(path, bytes)`, and why others
+/// were left out; nothing for a plugin that does not contribute to the address bar.
 pub fn row_icons(checked: &Checked<'_>) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
     if !crate::row_icons::wanted(&checked.manifest) {
         return (Vec::new(), Vec::new());
     }
     let entries = checked.package.entries();
-    let (taken, left) =
-        crate::row_icons::select(entries.iter().map(|e| (e.path(), e.contents().len())));
+    let (taken, left) = crate::row_icons::select(
+        entries.iter().map(|e| (e.path(), e.contents().len())),
+        checked.manifest.icon.as_str(),
+    );
     let files = taken
         .into_iter()
         .filter_map(|path| {

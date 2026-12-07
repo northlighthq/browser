@@ -348,7 +348,7 @@ fn activate(id: &str) {
     };
     if let Some(spec) = spec {
         let (icons, left) = row_icons;
-        plugin_omnibox::icons_loaded(id, icons, left);
+        plugin_omnibox::icons_loaded(id, icons, left, manifest.icon.as_str());
         let (mut capabilities, hosts) = grants_of(&record);
         capabilities.extend(sensitive);
         let switches = record

@@ -29,7 +29,9 @@ All notable changes to this project are documented in this file. The format is b
   same prefix, the one with the lowest id keeps it and the other is told with a notice.
 - A plugin's address-bar rows show their own icon when it is a PNG of the plugin's
   package (at most 64 pixels a side and 32 KiB), decoded and re-encoded by the browser;
-  other rows keep the plugin's mark.
+  other rows show the plugin's own icon from its package (at most 256 pixels a side),
+  re-encoded the same way, or a generic plugin symbol when it has none that can be
+  shown.
 - Security keys and passkeys ask in the browser's own card under the address bar,
   in the browser's theme, instead of Chrome's dialog over the page: choosing a
   security key, passkey or phone, touching the key, entering or setting its PIN,

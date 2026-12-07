@@ -57,10 +57,10 @@ const liveRows = (input, text) => ({
   input,
   rows: [
     { title: `Live low ${text}`, key: "suggestion", score: 10 },
-    // An icon the package does not hold: the row shows the plugin's mark.
+    // An icon the package does not hold: the row shows the plugin's mark, its icon.png.
     { title: `Live ${text}`, detail: "Fixture live", key: "suggestion", score: 70, icon: "icons/missing.png" },
-    // The package's own PNG, decoded and re-encoded by the browser.
-    { title: "Live open", url: `https://example.org/?live=${encodeURIComponent(text)}`, score: 90, icon: "icon.png" },
+    // A PNG of the package, decoded and re-encoded by the browser.
+    { title: "Live open", url: `https://example.org/?live=${encodeURIComponent(text)}`, score: 90, icon: "icons/row.png" },
   ],
 });
 
