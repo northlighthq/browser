@@ -51,6 +51,9 @@ pub struct Unpacked {
     /// unparsed: themes follow the browser's theme rules, which this crate does not
     /// know.
     pub theme_files: Vec<(String, Vec<u8>)>,
+    /// The PNG files its address-bar rows may name as icons, as `(path, bytes)`, not
+    /// decoded (`row_icons`), and why others were left out.
+    pub row_icons: (Vec<(String, Vec<u8>)>, Vec<String>),
 }
 
 /// Reads the plugin in `directory`. Fails with a message naming the directory or the
@@ -91,6 +94,11 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
             )
         }
     };
+    let row_icons = if crate::row_icons::wanted(&manifest) {
+        row_icons_of(directory)
+    } else {
+        (Vec::new(), Vec::new())
+    };
     Ok(Unpacked {
         directory: directory.to_path_buf(),
         manifest,
@@ -99,7 +107,58 @@ pub fn read(directory: &Path, vocabulary: &dyn Vocabulary) -> Result<Unpacked, S
         settings,
         blocking,
         theme_files,
+        row_icons,
     })
+}
+
+/// The row icon candidates of the plugin `directory` (`row_icons::select`), read as
+/// package files are (no links followed), and why others were left out. Directories
+/// and files that cannot be listed or read are left out with the reason.
+fn row_icons_of(directory: &Path) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    let mut left = Vec::new();
+    // Row icon paths have at most four segments (`ipc::names::RowIcon`).
+    let mut pending: Vec<(PathBuf, String, usize)> =
+        vec![(directory.to_path_buf(), String::new(), 1)];
+    while let Some((dir, prefix, depth)) = pending.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                left.push(format!("cannot list {}: {e}", dir.display()));
+                continue;
+            }
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let path = format!("{prefix}{name}");
+            // `file_type` does not follow links: a link is neither a file nor a directory.
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() && depth < 4 => {
+                    pending.push((entry.path(), format!("{path}/"), depth + 1));
+                }
+                Ok(kind) if kind.is_file() && path.ends_with(".png") => {
+                    let size = entry.metadata().map_or(usize::MAX, |m| {
+                        usize::try_from(m.len()).unwrap_or(usize::MAX)
+                    });
+                    found.push((path, size));
+                }
+                _ => {}
+            }
+        }
+    }
+    let (taken, mut refused) =
+        crate::row_icons::select(found.iter().map(|(p, n)| (p.as_str(), *n)));
+    left.append(&mut refused);
+    let mut files = Vec::new();
+    for path in taken {
+        match read_inside(directory, path, crate::row_icons::MAX_BYTES) {
+            Ok(bytes) => files.push((path.to_string(), bytes)),
+            Err(e) => left.push(e),
+        }
+    }
+    (files, left)
 }
 
 /// The settings schema `manifest` declares, read with `read_file(path, limit)` from a
@@ -456,6 +515,39 @@ mod tests {
         .unwrap();
         let error = read(&dir.0, &Catalog).unwrap_err();
         assert!(error.contains("symbolic link"), "{error}");
+    }
+
+    #[test]
+    fn an_address_bar_plugin_takes_its_small_pngs_as_row_icons_and_no_link() {
+        let dir = Dir::new("row-icons");
+        let source = manifest(r#""omnibox.keyword""#).replace(
+            r#""events":"#,
+            r#""contributes": {"omnibox": {"keyword": "dv"}}, "events":"#,
+        );
+        dir.write(MANIFEST, source.as_bytes());
+        dir.write("img/icon.png", b"\x89PNG");
+        dir.write("logic.wasm", b"\0asm\x01\0\0\0");
+        dir.write("icons/row.png", b"row");
+        dir.write("icons/big.png", &vec![0; crate::row_icons::MAX_BYTES + 1]);
+        dir.write("a/b/c/d/deep.png", b"deep");
+        dir.write("notes.txt", b"text");
+        std::os::unix::fs::symlink(dir.0.join("icons/row.png"), dir.0.join("icons/link.png"))
+            .unwrap();
+        let (icons, left) = read(&dir.0, &Catalog).unwrap().row_icons;
+        assert_eq!(
+            icons,
+            [
+                ("icons/row.png".to_string(), b"row".to_vec()),
+                ("img/icon.png".to_string(), b"\x89PNG".to_vec()),
+            ]
+        );
+        assert_eq!(left.len(), 1);
+        assert!(left[0].starts_with("icons/big.png "), "{left:?}");
+
+        let plain = plugin("row-icons-none", r#""tabs.read""#);
+        plain.write("icons/row.png", b"row");
+        let (icons, left) = read(&plain.0, &Catalog).unwrap().row_icons;
+        assert!(icons.is_empty() && left.is_empty());
     }
 
     #[test]

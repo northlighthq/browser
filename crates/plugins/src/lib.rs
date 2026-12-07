@@ -28,6 +28,7 @@ pub mod pieces;
 pub mod placement;
 pub mod rate;
 pub mod resolve;
+pub mod row_icons;
 pub mod scope;
 pub mod scripts;
 pub mod settings;

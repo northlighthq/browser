@@ -196,6 +196,7 @@ pub(super) fn update_suggestions(w: WindowId, input: String) -> Result<(), Strin
                 tab: f.tab,
                 detail: None,
                 from: None,
+                icon: None,
             })
             .collect();
     });

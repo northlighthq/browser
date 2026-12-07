@@ -64,6 +64,9 @@ struct Plugin {
     themes: Vec<theme::Theme>,
     /// Its filter lists and request rule files, checked.
     blocking: Blocking,
+    /// The PNG files its address-bar rows may name as icons, and why others were left
+    /// out, handed to `plugin_omnibox` each time it runs.
+    row_icons: (Vec<(String, Vec<u8>)>, Vec<String>),
     /// Sensitive grants, known once the Passwords keyring was unlocked.
     sensitive: BTreeSet<Capability>,
     /// Sensitive grants revoked while the keyring was locked and not sealed since, kept
@@ -286,6 +289,7 @@ fn loaded_now(loaded: installed::Loaded) {
             widgets: entry.widgets,
             themes: entry.themes,
             blocking: entry.blocking,
+            row_icons: entry.row_icons,
             sensitive: BTreeSet::new(),
             revoked: entry.revoked,
         };
@@ -324,7 +328,7 @@ fn grants_of(record: &Record) -> (BTreeSet<Capability>, BTreeSet<String>) {
 
 /// Runs plugin `id`: its logic in the hosts with its grants, its themes in the gallery.
 fn activate(id: &str) {
-    let Some((spec, settings, widgets, manifest, record, sensitive, themes, blocking)) =
+    let Some((spec, settings, widgets, manifest, record, sensitive, themes, blocking, row_icons)) =
         with_plugins(|p| {
             let plugin = p.list.get(id)?;
             Some((
@@ -336,12 +340,15 @@ fn activate(id: &str) {
                 plugin.sensitive.clone(),
                 plugin.themes.clone(),
                 plugin.blocking.clone(),
+                plugin.row_icons.clone(),
             ))
         })
     else {
         return;
     };
     if let Some(spec) = spec {
+        let (icons, left) = row_icons;
+        plugin_omnibox::icons_loaded(id, icons, left);
         let (mut capabilities, hosts) = grants_of(&record);
         capabilities.extend(sensitive);
         let switches = record
@@ -824,6 +831,7 @@ fn install(candidate: Candidate, kind: Kind) {
         widgets,
         themes,
         blocking,
+        row_icons,
         ..
     } = candidate;
     with_plugins(|p| {
@@ -839,6 +847,7 @@ fn install(candidate: Candidate, kind: Kind) {
                 widgets,
                 themes,
                 blocking,
+                row_icons,
                 revoked: &revoked - &sensitive,
                 sensitive: sensitive.clone(),
             },

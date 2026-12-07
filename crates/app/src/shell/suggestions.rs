@@ -42,6 +42,9 @@ pub(super) struct UiSuggestion {
     pub(super) detail: Option<String>,
     /// The name of the plugin a row comes from.
     pub(super) from: Option<String>,
+    /// A plugin row's own icon: a PNG `data:` URL re-encoded by the browser process
+    /// from the plugin's package.
+    pub(super) icon: Option<String>,
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
@@ -206,6 +209,7 @@ fn suggestions_arrived(generation: u64, outcome: suggest::Outcome) {
                         tab: None,
                         detail: None,
                         from: None,
+                        icon: None,
                     }));
             });
             push_state();

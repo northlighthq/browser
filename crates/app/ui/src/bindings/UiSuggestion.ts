@@ -22,4 +22,9 @@ detail: string | null,
 /**
  * The name of the plugin a row comes from.
  */
-from: string | null, };
+from: string | null, 
+/**
+ * A plugin row's own icon: a PNG `data:` URL re-encoded by the browser process
+ * from the plugin's package.
+ */
+icon: string | null, };

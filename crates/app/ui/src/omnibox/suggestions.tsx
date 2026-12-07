@@ -37,6 +37,8 @@ function SuggestionIcon(props: { row: Row }) {
   const searches = () => props.row.kind === "search" || (props.row.kind === "typed" && !looksLikeAddress(props.row.text));
   return (
     <Switch fallback={<GlobeIcon />}>
+      {/* A plugin row's own icon: a PNG the browser process decoded and re-encoded. */}
+      <Match when={props.row.kind === "plugin" && props.row.icon}>{(src) => <img class="favicon" alt="" src={src()} />}</Match>
       <Match when={props.row.kind === "plugin"}>
         <PuzzleIcon />
       </Match>

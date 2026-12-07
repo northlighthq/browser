@@ -457,6 +457,7 @@ fn add_plugins(mut read: Vec<Read>) {
                     settings,
                     widgets,
                     blocking,
+                    row_icons: (icons, left),
                     ..
                 },
             config,
@@ -476,6 +477,7 @@ fn add_plugins(mut read: Vec<Read>) {
             continue;
         }
         let plugin = plugin_of(&manifest, settings, blocking, config, directory, false);
+        plugin_omnibox::icons_loaded(&id, icons, left);
         if load(&id, spec, plugin, store) {
             eprintln!(
                 "plugin {id}: loaded unpacked from {}, with no capability granted",
@@ -2176,6 +2178,7 @@ pub(super) fn stop(plugin: &str, reason: UnloadReason) {
     });
     if removed {
         BUS.with(|bus| bus.borrow_mut().unsubscribe(plugin));
+        plugin_omnibox::icons_unloaded(plugin);
         send(HostCommand::StopPlugin(plugin.to_string(), reason));
         blocking_changed();
         plugin_hotkeys::sync();

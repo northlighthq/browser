@@ -23,7 +23,7 @@ use crate::navigation::keyword;
 use crate::navigation::live;
 use ipc::delivery::OmniboxMode;
 use ipc::request::SuggestionRow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Most rows of a plugin's answer shown (widgets, section 3.4).
 const MAX_ROWS: usize = 6;
@@ -60,8 +60,93 @@ thread_local! {
     static NEXT_INPUT: Cell<u32> = const { Cell::new(0) };
     /// Plugins already told that their keyword or prefix is taken, with it.
     static TAKEN_TOLD: RefCell<BTreeSet<(String, String)>> = const { RefCell::new(BTreeSet::new()) };
-    /// Plugins already told that their rows' package icons are not shown.
-    static ICON_TOLD: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
+    /// The icons each plugin's rows may name, by package path, as PNG `data:` URLs
+    /// (`icons_loaded`).
+    static ICONS: RefCell<BTreeMap<String, BTreeMap<String, String>>> = const { RefCell::new(BTreeMap::new()) };
+    /// Plugins already told that a row named an icon that is not shown, with the icon.
+    static ICON_TOLD: RefCell<BTreeSet<(String, String)>> = const { RefCell::new(BTreeSet::new()) };
+}
+
+/// Largest side of a row's package icon, in pixels, read from its header before it is
+/// decoded (ADR 0075).
+const MAX_ICON_SIDE: u32 = 64;
+
+/// Plugin `plugin` loaded with `icons`, the package files its rows may name as icons
+/// (`plugins::row_icons`), and `left`, why others were left out. Each is checked (a
+/// PNG whose header says at most [`MAX_ICON_SIDE`] pixels a side), then decoded and
+/// re-encoded by CEF in this process, as favicons are, and kept as a `data:` URL; the
+/// UI page never gets the package's bytes. Those refused are reported in the log.
+pub(super) fn icons_loaded(plugin: &str, icons: Vec<(String, Vec<u8>)>, left: Vec<String>) {
+    for why in left {
+        eprintln!("warning: plugin {plugin}: row icon left out: {why}");
+    }
+    let mut encoded = BTreeMap::new();
+    for (path, bytes) in icons {
+        match encode_icon(&bytes) {
+            Ok(url) => {
+                encoded.insert(path, url);
+            }
+            Err(e) => eprintln!("warning: plugin {plugin}: row icon {path} left out: {e}"),
+        }
+    }
+    ICONS.with(|i| i.borrow_mut().insert(plugin.to_string(), encoded));
+}
+
+/// Plugin `plugin` stopped: its icons are dropped.
+pub(super) fn icons_unloaded(plugin: &str) {
+    ICONS.with(|i| i.borrow_mut().remove(plugin));
+}
+
+/// `bytes`, a PNG of at most [`MAX_ICON_SIDE`] pixels a side by its header
+/// (`landing::image::check`), decoded and encoded again by CEF as a PNG `data:` URL.
+fn encode_icon(bytes: &[u8]) -> Result<String, String> {
+    let header = crate::landing::image::check(bytes).map_err(|e| e.to_string())?;
+    if header.format != crate::landing::image::Format::Png {
+        return Err("it is not a PNG".to_string());
+    }
+    if header.width > MAX_ICON_SIDE || header.height > MAX_ICON_SIDE {
+        return Err(format!(
+            "it is {} by {} pixels; row icons are at most {MAX_ICON_SIDE} a side",
+            header.width, header.height
+        ));
+    }
+    let image = image_create().ok_or("cannot create an image")?;
+    if image.add_png(1.0, Some(bytes)) != 1 {
+        return Err("it cannot be decoded".to_string());
+    }
+    // CEF returns nothing unless both size out-parameters are provided.
+    let (mut width, mut height) = (0, 0);
+    let png = image
+        .as_png(1.0, 1, Some(&mut width), Some(&mut height))
+        .ok_or("it cannot be encoded again")?;
+    let mut encoded = vec![0u8; png.size()];
+    png.data(Some(&mut encoded), 0);
+    let base64 = CefString::from(&base64_encode(Some(&encoded))).to_string();
+    Ok(format!("data:image/png;base64,{base64}"))
+}
+
+/// The icon `plugin`'s `row` names, when it names a package file kept for it
+/// (`icons_loaded`). An icon of the browser's set is not drawn: every plugin row shows
+/// the plugin mark instead. A package icon that is not kept is reported once per plugin
+/// and path.
+fn icon_of(plugin: &str, row: &SuggestionRow) -> Option<String> {
+    let path = row.icon.as_ref()?.package_path()?;
+    let found = ICONS.with(|i| {
+        i.borrow()
+            .get(plugin)
+            .and_then(|icons| icons.get(path).cloned())
+    });
+    if found.is_none()
+        && ICON_TOLD.with(|told| {
+            told.borrow_mut()
+                .insert((plugin.to_string(), path.to_string()))
+        })
+    {
+        eprintln!(
+            "warning: plugin {plugin}: its row names the icon {path}, which is not in its package or was left out; the row shows the plugin mark"
+        );
+    }
+    found
 }
 
 /// The keywords and prefixes in use, those of plugins holding `omnibox.keyword` (a
@@ -337,9 +422,10 @@ pub(super) fn keyword_name(w: WindowId) -> Option<String> {
     })
 }
 
-/// Row `row` of plugin `name` as the list shows it.
-fn ui_row(row: &SuggestionRow, name: &str) -> UiSuggestion {
+/// Row `row` of `plugin`, named `name`, as the list shows it.
+fn ui_row(plugin: &str, row: &SuggestionRow, name: &str) -> UiSuggestion {
     UiSuggestion {
+        icon: icon_of(plugin, row),
         kind: SuggestionKind::Plugin,
         url: row
             .url
@@ -357,18 +443,6 @@ fn ui_row(row: &SuggestionRow, name: &str) -> UiSuggestion {
 /// the list, ordered by score (`keyword::ordered`), when they answer the input last
 /// sent to it. For live input: placed by `live_answer`. Dropped otherwise.
 pub(super) fn answer(plugin: &str, input: u32, mut rows: Vec<SuggestionRow>) {
-    // No row shows its own icon yet; a package icon needs decoding first (ADR 0075),
-    // which is not built. The plugin's author is told once.
-    if rows.iter().any(|row| {
-        row.icon
-            .as_ref()
-            .is_some_and(|i| i.package_path().is_some())
-    }) && ICON_TOLD.with(|told| told.borrow_mut().insert(plugin.to_string()))
-    {
-        eprintln!(
-            "warning: plugin {plugin}: this version does not show package icons in address-bar rows; its rows show the plugin's icon"
-        );
-    }
     let shown = MODE.with(|m| {
         let mut m = m.borrow_mut();
         let mode = m
@@ -378,7 +452,7 @@ pub(super) fn answer(plugin: &str, input: u32, mut rows: Vec<SuggestionRow>) {
         Some(
             mode.rows
                 .iter()
-                .map(|row| ui_row(row, &mode.name))
+                .map(|row| ui_row(plugin, row, &mode.name))
                 .collect::<Vec<_>>(),
         )
     });
@@ -453,7 +527,7 @@ fn live_answer(plugin: &str, input: u32, rows: Vec<SuggestionRow>) {
             .iter()
             .map(|s| {
                 let name = plugin_hosts::plugin_name(&s.plugin).unwrap_or_else(|| s.plugin.clone());
-                ui_row(&s.row, &name)
+                ui_row(&s.plugin, &s.row, &name)
             })
             .collect()
     };

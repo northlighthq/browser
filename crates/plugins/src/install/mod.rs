@@ -120,6 +120,26 @@ pub fn blocking(checked: &Checked<'_>) -> Result<crate::blocking::Blocking, Stri
     .map_err(|(path, e)| format!("its list or rule file {path}: {e}"))
 }
 
+/// The PNG files of a checked package its address-bar rows may name as icons
+/// (`row_icons::select`), as `(path, bytes)`, and why others were left out; nothing for
+/// a plugin that does not contribute to the address bar.
+pub fn row_icons(checked: &Checked<'_>) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+    if !crate::row_icons::wanted(&checked.manifest) {
+        return (Vec::new(), Vec::new());
+    }
+    let entries = checked.package.entries();
+    let (taken, left) =
+        crate::row_icons::select(entries.iter().map(|e| (e.path(), e.contents().len())));
+    let files = taken
+        .into_iter()
+        .filter_map(|path| {
+            let entry = entries.iter().find(|e| e.path() == path)?;
+            Some((path.to_string(), entry.contents().to_vec()))
+        })
+        .collect();
+    (files, left)
+}
+
 /// The bytes of the package's file at `path`, refused over `limit` bytes.
 fn package_file(checked: &Checked<'_>, path: &str, limit: usize) -> Result<Vec<u8>, String> {
     let bytes = checked

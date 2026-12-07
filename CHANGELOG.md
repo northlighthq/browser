@@ -27,6 +27,9 @@ All notable changes to this project are documented in this file. The format is b
   yours that starts with the same character and is followed by a space still goes to
   the engine; never in private tabs or protected containers. When two plugins name the
   same prefix, the one with the lowest id keeps it and the other is told with a notice.
+- A plugin's address-bar rows show their own icon when it is a PNG of the plugin's
+  package (at most 64 pixels a side and 32 KiB), decoded and re-encoded by the browser;
+  other rows keep the plugin's mark.
 - Security keys and passkeys ask in the browser's own card under the address bar,
   in the browser's theme, instead of Chrome's dialog over the page: choosing a
   security key, passkey or phone, touching the key, entering or setting its PIN,
@@ -1075,7 +1078,7 @@ All notable changes to this project are documented in this file. The format is b
   and a package icon, and the permission `omnibox.suggest` (everything typed in the
   address bar) is listed on the install card as critical, asked with hold-to-confirm,
   and runs the plugin in a host of its own; a plugin's rows are shown in order of their
-  score; package icons are not shown.
+  score.
 - The plugin authors' tools moved out of the browser's repository: `devkit`, its
   templates, the JavaScript SDK (`@uqlock/widgets`) and the demo plugin are in
   uqlock/devkit, and the marketplace commands, formerly `devkit marketplace`, are the

@@ -37,6 +37,9 @@ pub struct Entry {
     pub themes: Vec<theme::Theme>,
     /// Its filter lists and request rule files, checked.
     pub blocking: Blocking,
+    /// The PNG files its address-bar rows may name as icons, not decoded, and why
+    /// others were left out (`plugins::install::row_icons`).
+    pub row_icons: (Vec<(String, Vec<u8>)>, Vec<String>),
     /// Sensitive grants revoked while the keyring was locked, to take from its sealed
     /// grants (`plugins::install::seal::decode_revoked`).
     pub revoked: BTreeSet<Capability>,
@@ -125,6 +128,7 @@ pub fn load(store: &Store) -> Loaded {
                 widgets: opened.widgets,
                 themes: opened.themes,
                 blocking: opened.blocking,
+                row_icons: opened.row_icons,
                 revoked,
                 installed,
             },
@@ -139,6 +143,7 @@ pub fn load(store: &Store) -> Loaded {
                 widgets: Vec::new(),
                 themes: Vec::new(),
                 blocking: Blocking::default(),
+                row_icons: (Vec::new(), Vec::new()),
                 revoked,
                 installed,
             },
@@ -170,6 +175,7 @@ struct Opened {
     widgets: Vec<WidgetFile>,
     themes: Vec<theme::Theme>,
     blocking: Blocking,
+    row_icons: (Vec<(String, Vec<u8>)>, Vec<String>),
 }
 
 /// Reads and verifies the package kept for `installed`.
@@ -181,6 +187,7 @@ fn open(store: &Store, installed: &Installed) -> Result<Opened, String> {
     let spec = install::spec(&checked, settings.as_ref(), &widgets)?;
     let themes = themes_of(&checked)?;
     let blocking = install::blocking(&checked)?;
+    let row_icons = install::row_icons(&checked);
     Ok(Opened {
         manifest: checked.manifest,
         spec,
@@ -188,6 +195,7 @@ fn open(store: &Store, installed: &Installed) -> Result<Opened, String> {
         widgets,
         themes,
         blocking,
+        row_icons,
     })
 }
 
@@ -246,6 +254,9 @@ pub struct Candidate {
     pub widgets: Vec<WidgetFile>,
     pub themes: Vec<theme::Theme>,
     pub blocking: Blocking,
+    /// The PNG files its address-bar rows may name as icons, not decoded, and why
+    /// others were left out.
+    pub row_icons: (Vec<(String, Vec<u8>)>, Vec<String>),
     /// When the plugin is installed already: what replacing it means.
     pub update: Option<Decision>,
 }
@@ -298,6 +309,7 @@ pub fn candidate_of(
     let spec = install::spec(&checked, settings.as_ref(), &widgets)?;
     let themes = themes_of(&checked)?;
     let blocking = install::blocking(&checked)?;
+    let row_icons = install::row_icons(&checked);
     let facts = KeyFacts {
         fingerprint: key.fingerprint().to_string(),
         fingerprint_full: key.fingerprint().full(),
@@ -317,6 +329,7 @@ pub fn candidate_of(
         widgets,
         themes,
         blocking,
+        row_icons,
         update,
     })
 }

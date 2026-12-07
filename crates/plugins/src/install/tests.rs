@@ -167,3 +167,26 @@ fn hostile_layouts_are_refused_through_the_reader() {
     trailing.push(0);
     assert!(check(&trailing, &Catalog).is_err());
 }
+
+#[test]
+fn only_a_plugin_with_address_bar_rows_takes_its_row_icons() {
+    let row = [0x89u8, b'P', b'N', b'G'];
+    let extra: [(&str, &[u8]); 2] = [("icons/row.png", &row), ("notes/readme.txt", b"text")];
+    let mut manifest = with_capabilities(base(ID, "1.0.0"), &["omnibox.keyword"], &[]);
+    manifest["contributes"] = json!({ "omnibox": { "keyword": "fx" } });
+    let bytes = package(&manifest, &key(1), &extra);
+    let checked = check(&bytes, &Catalog).unwrap();
+    let (icons, left) = row_icons(&checked);
+    let paths: Vec<&str> = icons.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, ["icon.png", "icons/row.png"]);
+    assert_eq!(icons[1].1, row);
+    assert!(left.is_empty(), "{left:?}");
+
+    let bytes = package(
+        &with_capabilities(base(ID, "1.0.0"), &["tabs.read"], &[]),
+        &key(1),
+        &extra,
+    );
+    let checked = check(&bytes, &Catalog).unwrap();
+    assert_eq!(row_icons(&checked), (Vec::new(), Vec::new()));
+}

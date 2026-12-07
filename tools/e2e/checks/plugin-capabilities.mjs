@@ -885,6 +885,11 @@ export const liveInputReachesGrantedPlugins = check("live address-bar input reac
     if (titles[0] !== "Live open" || !titles[1]?.startsWith("Live hello live") || pluginRows(state).length !== 2) {
       throw new Error(`rows ${JSON.stringify(state.suggestions)}`);
     }
+    // A row naming a PNG of its package shows it re-encoded by the browser; one naming
+    // a file the package lacks shows the plugin's mark.
+    if (!state.suggestions[0].icon?.startsWith("data:image/png;base64,") || state.suggestions[1].icon !== null) {
+      throw new Error(`row icons ${JSON.stringify(state.suggestions.slice(0, 2).map((s) => s.icon))}`);
+    }
 
     // Choosing a live row runs the plugin's command with no page data.
     mark = stderr.length;
@@ -907,6 +912,10 @@ export const liveInputReachesGrantedPlugins = check("live address-bar input reac
       return rows.some((r) => r.querySelector(".suggestion-badge")?.textContent === "Capabilities fixture")
         && rows.map((r) => r.classList.contains("typed")); })()`), 15000);
     if (!drawn[0]) throw new Error(`the typed row is not first: ${JSON.stringify(drawn)}`);
+    const iconDrawn = await ui.eval(`(() => {
+      const img = document.querySelector(".suggestion .suggestion-icon img.favicon");
+      return img?.src.startsWith("data:image/png;base64,") ?? false; })()`);
+    if (!iconDrawn) throw new Error("the row icon is not drawn");
     await ui.eval(`document.querySelector(".omnibox input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
     await waitFor("the typed address opened", async () => (await uiState()).url === target, 15000);
     if (deliveriesSince(mark).some((d) => d.d === "command")) throw new Error("Enter ran a plugin's row");
