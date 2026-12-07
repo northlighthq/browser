@@ -956,6 +956,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The AppImage's updater downloads a new release from the project's GitHub releases
+  (`https://github.com/uqlock/browser/releases/download/v<version>/<file>`), following
+  GitHub's redirect to its download host: at most 5 redirects, each to an HTTPS
+  address. The signed list of releases and its signature come from
+  `updates.uqlock.com` and still follow no redirect. The file is installed only if its
+  size and SHA-256 match the signed list, as before.
 - Releases may be pre-releases such as `0.1.0-alpha.1`: the signed list of releases,
   `devkit release add` and the AppImage's updater accept them, and order them before
   the release they precede (`0.1.0-alpha.1` < `0.1.0-alpha.2` < `0.1.0`).

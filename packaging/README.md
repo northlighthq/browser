@@ -172,12 +172,14 @@ the same capabilities and seccomp profile as above, it:
   the AppImage on standard input (what `pkexec` would run), then checks owners, modes,
   `MANIFEST.sha256`, the symlink, the polkit policy, the systemd units, the mode and
   the state, and that the installed browser loads a page with `chrome-sandbox`;
-- serves releases from a local HTTP server and runs the updater against each: the same
-  version again, a tampered AppImage, a wrong signature, an expired manifest and a
-  lower serial are each refused and leave the installation unchanged; `set-mode
-  notify` makes the timer install nothing; in the silent mode the timer installs 0.0.2
-  while the browser runs, which keeps its old tree (without the setuid bit) and still
-  opens a new tab;
+- serves releases from a local HTTP server (`test/release-server.py`, which redirects
+  release file downloads twice, as GitHub does, and in one case the manifest too) and
+  runs the updater against each: the same version again, a tampered AppImage, a wrong
+  signature, an expired manifest, a lower serial and a redirected manifest are each
+  refused and leave the installation unchanged; `set-mode notify` makes the timer
+  install nothing; in the silent mode the timer installs 0.0.2, downloaded through the
+  redirects, while the browser runs, which keeps its old tree (without the setuid bit)
+  and still opens a new tab;
 - uninstalls and checks that nothing named after the browser is left in `/opt`,
   `/usr`, `/etc` or `/var/lib`.
 

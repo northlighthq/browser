@@ -75,11 +75,13 @@ step "release host and test source"
 mkdir -p /tmp/srv
 cp -a /fixtures/srv/. /tmp/srv/
 ln -s noop /tmp/srv/current
-(cd /tmp/srv && exec python3 -m http.server --bind 127.0.0.1 8000 >/tmp/http.log 2>&1) &
+# Release files come from another address, through two redirects, as from GitHub.
+python3 /packaging/test/release-server.py /tmp/srv 8000 >/tmp/http.log 2>&1 &
 server=$!
 install -d -m 0755 "/etc/$NAME"
-printf 'root = %s\nurl = http://127.0.0.1:8000/current/releases.json\n' "$(cat /fixtures/root.hex)" \
-  >"/etc/$NAME/test-source"
+printf 'root = %s\nurl = %s\nfiles = %s\n' "$(cat /fixtures/root.hex)" \
+  http://127.0.0.1:8000/current/releases.json \
+  'http://127.0.0.1:8000/download/v{version}/{file}' >"/etc/$NAME/test-source"
 chmod 0644 "/etc/$NAME/test-source"
 i=0
 until curl -fs http://127.0.0.1:8000/current/releases.json >/dev/null || [ $i -ge 20 ]; do
@@ -230,7 +232,7 @@ status=0
 [ "$status" -eq 0 ] && [ "$(snapshot)" = "$before" ] &&
   pass "a manifest without a newer release changes nothing: $(tail -n1 /tmp/noop.log)" ||
   { fail "noop: status $status"; cat /tmp/noop.log; }
-for case in tampered badsig expired lower; do
+for case in tampered badsig expired lower moved; do
   serve "$case"
   status=0
   "$updater" update >"/tmp/$case.log" 2>&1 || status=$?
@@ -241,6 +243,10 @@ for case in tampered badsig expired lower; do
     cat "/tmp/$case.log"
   fi
 done
+grep -q "taken only from their own address" /tmp/moved.log &&
+  ! grep -q "GET /good/" /tmp/http.log &&
+  pass "a redirected manifest is refused without fetching its target" ||
+  fail "a redirected manifest: $(grep error: /tmp/moved.log | tail -n1)"
 leftover=$(find /opt -maxdepth 1 -name ".$NAME-staging-*")
 [ -z "$leftover" ] && pass "no staging directory is left after the refusals" || fail "left: $leftover"
 
@@ -257,8 +263,9 @@ step "update to a newer signed release while the browser runs"
 old_sandbox="$dir/chrome-sandbox"
 status=0
 "$updater" timer >/tmp/good.log 2>&1 || status=$?
-if [ "$status" -eq 0 ]; then
-  pass "updated: $(tail -n1 /tmp/good.log)"
+if [ "$status" -eq 0 ] && grep -q "GET /download/v0.0.2/" /tmp/http.log &&
+  grep -q "GET /assets/" /tmp/http.log; then
+  pass "updated through the release files' redirects: $(tail -n1 /tmp/good.log)"
 else
   fail "the update failed (status $status)"
   cat /tmp/good.log
