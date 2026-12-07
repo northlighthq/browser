@@ -148,6 +148,7 @@ await runSuite([
   settings.settingsOverWindow,
   settings.downloadFolderChooser,
   settings.settingsTakeFocus,
+  settings.hiddenPageGivesFocus,
   settings.settingsTree,
   settings.pluginCategories,
   settings.deepLinks,

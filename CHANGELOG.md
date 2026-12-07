@@ -1478,6 +1478,10 @@ All notable changes to this project are documented in this file. The format is b
   edge, instead of stopping at 560 pixels; the shield card cut its last row in half in
   a 900-pixel window. When the window is too short, the card's foot fades out while
   more is below.
+- When the page that had the keyboard focus was hidden without the next page asking for
+  it (a plugin opening a tab in the background, a tab moved to another window), the
+  focus went to the top bar's Home button, which showed a focus ring; the page shown
+  now takes it.
 - Requests the browser makes itself (search suggestions, plugin marketplaces, files the
   upload menu fetches from a link) now send Global Privacy Control (`Sec-GPC: 1`) while
   it is on, as the tabs do; they sent none before.

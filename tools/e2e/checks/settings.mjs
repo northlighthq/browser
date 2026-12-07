@@ -9,8 +9,8 @@
 // `oldAppearanceMigrated` right after it starts again. The checks put back what they
 // change (DuckDuckGo, the default download folder, the dark theme, the built-in theme
 // without overrides, the sidebar address bar, the settings closed), which the search
-// checks rely on. The focus check needs the isolated display and xdotool
-// (lib/keyboard.mjs); it leaves the active tab on Fixture One. The theme switch samples
+// checks rely on. The focus checks need the isolated display and xdotool
+// (lib/keyboard.mjs); they leave the active tab on Fixture One. The theme switch samples
 // the screen with ImageMagick on the isolated display, and says so when it cannot. The
 // page checks put back every switch they turn and confirm nothing that removes data. The
 // tree's checks leave sections open or closed, which the others do not rely on: they open
@@ -364,6 +364,52 @@ export const settingsTakeFocus = check("the settings take the keyboard focus fro
   } finally {
     page.close();
     await command({ cmd: "set_settings_open", open: false });
+  }
+});
+
+export const hiddenPageGivesFocus = check("a page with the keyboard focus that another tab replaces gives it to that tab, never to the top bar's buttons", async () => {
+  const keyboard = nativeKeyboard();
+  // A URL of its own, so the session is this tab's even when earlier checks left other
+  // fixture pages open.
+  await command({ cmd: "navigate", input: `${origin}/echo?shown-page-focus` });
+  const page = new Session((await waitFor("its target", async () => (await targets()).find((t) => t.url.includes("shown-page-focus")))).webSocketDebuggerUrl);
+  const first = (await uiState()).active;
+  const bar = new Session((await waitFor("the top bar", async () => (await targets()).find((t) => t.title === "Browser top bar"))).webSocketDebuggerUrl);
+  // What the top bar's document has focused, and which of its elements show a ring.
+  const barFocus = async () => JSON.parse(await bar.eval(`JSON.stringify({ focused: document.hasFocus(), active: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
+    rings: [...document.querySelectorAll(":focus-visible")].map((e) => e.getAttribute("aria-label") ?? e.tagName) })`));
+  let second = null;
+  let other = null;
+  try {
+    await bar.eval("document.activeElement?.blur(), 1");
+    await command({ cmd: "activate", id: first, focus: true });
+    await waitFor("the page focused", () => page.eval("document.hasFocus()"));
+    // A new tab from the focused page: the focus goes to it, and no button of the top
+    // bar is focused on the way.
+    const before = new Set((await uiState()).tabs.map((t) => t.id));
+    await command({ cmd: "open_tab", url: `${origin}/echo?hidden-page-focus` });
+    second = (await waitFor("the new tab", async () => (await uiState()).tabs.find((t) => !before.has(t.id)))).id;
+    other = new Session((await waitFor("its target", async () => (await targets()).find((t) => t.url.includes("hidden-page-focus")))).webSocketDebuggerUrl);
+    await waitFor("the new tab focused", () => other.eval("document.hasFocus()"));
+    const opened = await barFocus();
+    if (opened.focused || opened.active !== "BODY") throw new Error(`opening a tab focused the top bar: ${JSON.stringify(opened)}`);
+    // The first tab shown without asking for the focus while the new one has it, as
+    // when a plugin opens a tab in the background: the page shown takes it. (Its view
+    // comes before the new tab's, so Chromium's own search for the next view to focus
+    // does not find it.)
+    await command({ cmd: "activate", id: first, focus: false });
+    await waitFor("the first tab shown", async () => (await uiState()).active === first);
+    await sleep(300);
+    const switched = await barFocus();
+    if (switched.focused || switched.rings.length) throw new Error(`the top bar took the focus: ${JSON.stringify(switched)}`);
+    const got = await keyReaches(keyboard, { ui, bar, page });
+    if (got !== "page") throw new Error(`a key reached ${got ?? "no document"}, not the page shown`);
+  } finally {
+    bar.close();
+    other?.close();
+    page.close();
+    if (second !== null) await command({ cmd: "close_tab", id: second });
+    await command({ cmd: "activate", id: first, focus: true });
   }
 });
 

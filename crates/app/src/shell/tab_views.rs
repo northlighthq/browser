@@ -1037,19 +1037,33 @@ pub(super) fn activate(id: TabId, focus: bool) {
             title,
         )
     });
-    for (view, visible) in &views {
-        View::from(view).set_visible(i32::from(*visible));
+    // A page that has the keyboard focus and is hidden passes it on to the next view
+    // that can take it, the top bar's popup, whose first button Chromium then focuses
+    // as if reached with Tab, ring and all. The page shown takes it first instead,
+    // even when the caller did not ask for the focus (a plugin opening a tab in the
+    // background, a tab moved to another window).
+    let hidden_focus = views
+        .iter()
+        .any(|(view, visible)| !*visible && View::from(view).has_focus() == 1);
+    let set_visible = |view: &BrowserView, visible: bool| {
+        View::from(view).set_visible(i32::from(visible));
         if let Some(frame) = page_frame(&View::from(view)) {
-            frame.set_visible(i32::from(*visible));
+            frame.set_visible(i32::from(visible));
         }
+    };
+    for (view, _) in views.iter().filter(|(_, visible)| *visible) {
+        set_visible(view, true);
+    }
+    if let Some(view) = focused.filter(|_| focus || hidden_focus) {
+        View::from(&view).request_focus();
+    }
+    for (view, _) in views.iter().filter(|(_, visible)| !*visible) {
+        set_visible(view, false);
     }
     if content.is_some() {
         sync_divider(w);
         sync_dock(w, false);
         layout_pages(w);
-    }
-    if let Some(view) = focused.filter(|_| focus) {
-        View::from(&view).request_focus();
     }
     if window.is_some() {
         set_window_title(w, &title);
