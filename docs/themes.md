@@ -222,7 +222,7 @@ The JavaScript SDK compiles a layout written in JSX into the same tree:
 
 ```tsx
 import { eq, layout, Dock, Footer, NavButtons, Omnibox, Page, Row, Show, Sidebar,
-  Spacer, TabList, TopBar, Window } from "@northlight/widgets/layout";
+  Spacer, TabList, TopBar, Window } from "@uqlock/widgets/layout";
 
 export const dusk = layout("dusk", ({ settings, window }) => (
   <Window>

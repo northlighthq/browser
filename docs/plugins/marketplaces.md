@@ -163,8 +163,8 @@ and the signed files are committed. A marketplace must be signed again at least 
 
 ## 7. The official marketplace
 
-The GitHub repository `northlighthq/plugins`, read at
-`https://raw.githubusercontent.com/northlighthq/plugins/HEAD/`. Its URL and key are
+The GitHub repository `uqlock/plugins`, read at
+`https://raw.githubusercontent.com/uqlock/plugins/HEAD/`. Its URL and key are
 compiled in (`plugins::install::marketplaces::OFFICIAL_URL`, `OFFICIAL_KEY`), so it
 needs no fingerprint and cannot be removed; its plugins' cards say "From the official
 marketplace". Until its maintainers publish it and its key is set in a release, the

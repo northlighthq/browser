@@ -964,6 +964,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The browser is now called Nyzuri Browser, made by uqLock. Its command and packages
+  are `nyzuri-browser` (AUR `nyzuri-browser-bin`), installed in `/opt/nyzuri-browser`,
+  and its application id is `com.uqlock.Nyzuri`; the new packages replace the
+  `northlight-browser` ones. The profile moves from `~/.local/share/northlight-browser`
+  to `~/.local/share/nyzuri-browser` (under `$XDG_DATA_HOME` when set) at the first
+  start, which the browser prints; while a browser still runs on the old profile it is
+  not moved and the browser does not start. If both exist, the new one is used and the
+  old one is left as it is. Install links use `nyzuri://`, and the plugin SDK is
+  `@uqlock/widgets` (sources importing `@northlight/widgets` still build). Sync keeps
+  its `northlight-sync` folder. The window's Wayland app id and X11 class are now
+  `com.uqlock.Nyzuri`, so window rules written for `northlight-browser` need updating.
+  The desktop file is now `com.uqlock.Nyzuri.desktop`: where the old one was the
+  default browser or a pinned launcher, set the browser as default and pin it again,
+  or links from other programs stop opening in it. See
+  `docs/adr/0069-product-name-nyzuri-browser.md`.
 - The browser's version is `0.1.0-alpha.1`, the first test build's.
 - Packages of a pre-release sort before the release in every package manager: the
   `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as

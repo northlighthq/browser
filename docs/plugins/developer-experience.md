@@ -113,7 +113,7 @@ js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`
   `src/widgets.tsx` to `<id>.json` in the directory of the manifest's widget files
   (`widgets/` when it names none; widget files in several directories are refused),
   and `src/logic.tsx` to the `.js` module the manifest names. The SDK is taken from
-  `node_modules/@northlight/widgets` or `--sdk`;
+  `node_modules/@uqlock/widgets` or `--sdk`;
   nothing is installed by the build. A Rust project (a `Cargo.toml`) is built with the
   author's `cargo` for `wasm32-unknown-unknown` and its module copied under the name
   the manifest gives. The files the manifest names that the build does not make are
@@ -124,7 +124,7 @@ js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`
   kinds, menu contexts, hotkeys, pieces) and widget layouts need code that is not in
   crates `devkit` can link today; `check` lists each name it could not decide, and the
   browser checks them at install. It does not print the install card yet.
-- `@northlight/widgets/testing` (`sdk/js/bin/testing.mjs`) loads a plugin's logic in
+- `@uqlock/widgets/testing` (`sdk/js/bin/testing.mjs`) loads a plugin's logic in
   Node with a recording host: `start`, `deliver`, `take` (the requests sent) and
   `logs`. Node is not the plugin host: no limits or validators apply.
 

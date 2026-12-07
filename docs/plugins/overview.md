@@ -103,12 +103,12 @@ Made by the product owner; the design works within them.
    ([packages](packages.md), section 3.2), no automatic updates unless the user enables
    them per plugin, every permission listed on the install card.
 4. One-click install from any website through the browser's URL scheme
-   (`northlight://install?...`, name provisional and kept in one constant), with an
+   (`nyzuri://install?...`, kept in one constant), with an
    authorization dialog before anything is downloaded, designed against abuse.
 5. Marketplaces without servers: a Git repository whose index, signed offline by the
    marketplace's key, and packages are read over HTTPS; anyone can run one with
    `devkit marketplace`; users add one by address and key fingerprint; the official one
-   (`northlighthq/plugins`) is listed by default (ADR 0039).
+   (`uqlock/plugins`) is listed by default (ADR 0039).
 6. Sensitive permissions are granted after the user reads them and holds to confirm;
    after that the responsibility is the user's. An "agent in control" indicator and a
    stop button are shown.

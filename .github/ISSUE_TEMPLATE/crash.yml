@@ -21,7 +21,7 @@ body:
       description: |
         If the browser still starts: Settings › Advanced › Diagnostics, "Show report",
         then "Copy". If it does not start: the `version` and `commit` lines of
-        `/opt/northlight-browser/build-info.json` (installed copies), and your
+        `/opt/nyzuri-browser/build-info.json` (installed copies), and your
         distribution and desktop (X11 or Wayland).
       render: text
     validations:
@@ -69,7 +69,7 @@ body:
     attributes:
       label: Terminal output
       description: |
-        Optional: start the browser from a terminal (`northlight-browser`, or the
+        Optional: start the browser from a terminal (`nyzuri-browser`, or the
         AppImage's path) and paste the last lines it printed, especially those starting
         with `error:` or `warning:`.
       render: text

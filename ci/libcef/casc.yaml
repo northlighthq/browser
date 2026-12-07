@@ -72,7 +72,7 @@ jobs:
             cpsScm {
               scm {
                 git {
-                  remote { url('https://github.com/northlighthq/browser.git') }
+                  remote { url('https://github.com/uqlock/browser.git') }
                   branch('refs/heads/main')
                 }
               }

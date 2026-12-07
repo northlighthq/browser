@@ -8,8 +8,8 @@ AUR entry yet.
 ## The install tree
 
 ```
-/opt/northlight-browser/
-  northlight-browser            the browser (RUNPATH $ORIGIN: finds libcef.so beside it)
+/opt/nyzuri-browser/
+  nyzuri-browser                the browser (RUNPATH $ORIGIN: finds libcef.so beside it)
   plugin-host, plugin-host-js   plugin host processes, looked up beside the executable
   sealer                        TPM helper, looked up beside the executable
   updater                       root step of AppImage installs and updates (ADR 0058);
@@ -22,18 +22,20 @@ AUR entry yet.
   libcef-manifest.json          the libcef build's manifest (CEF commit, patches)
   build-info.json               version, commit, build image, libcef.so's SHA-256
   MANIFEST.sha256               SHA-256 of every other file of the tree
-/usr/bin/northlight-browser -> /opt/northlight-browser/northlight-browser
-/usr/share/applications/northlight-browser.desktop
-/usr/share/icons/hicolor/*/apps/northlight-browser.{png,svg}
+/usr/bin/nyzuri-browser -> /opt/nyzuri-browser/nyzuri-browser
+/usr/share/applications/<APP_ID>.desktop
+/usr/share/icons/hicolor/*/apps/<APP_ID>.{png,svg}
 /usr/share/metainfo/<APP_ID>.metainfo.xml
 ```
 
-An installed copy can be checked with `cd / && sha256sum -c /opt/northlight-browser/MANIFEST.sha256`.
+An installed copy can be checked with `cd / && sha256sum -c /opt/nyzuri-browser/MANIFEST.sha256`.
 
-The names come from `name.env`. `northlight-browser` is a working name, and `APP_ID` is
-a placeholder until the project owns a domain; `stage.sh` refuses to run when `NAME`
-differs from the browser's compiled `APP_DIR_NAME` (profile directory, Wayland app id
-and X11 window class, which the desktop file's name and `StartupWMClass` match).
+The names come from `name.env`: `NAME` is `nyzuri-browser` and `APP_ID` is
+`com.uqlock.Nyzuri`. `stage.sh` refuses to run when they differ from the names compiled
+into the browser (`APP_DIR_NAME`, the profile directory; `updates::install::APP_ID`,
+the Wayland app id and X11 window class, which the desktop file's name and
+`StartupWMClass` match) and into the updater. The packages replace the ones built
+under the earlier working name, `northlight-browser` (ADR 0069).
 
 The installed `$ORIGIN` RUNPATH and the helpers looked up beside the executable are
 safe because packages install the directory owned by root: a user's programs cannot
@@ -41,7 +43,7 @@ put a library or helper there. Only the browser executable has a RUNPATH;
 `chrome-sandbox` has none. Owners and modes come from a fixed list in `stage.sh`, not
 from the source files: directories, executables and libraries 0755, other files 0644,
 everything owned by root, only `chrome-sandbox` setuid (4755). The tree holds no
-symlinks or hard links besides `/usr/bin/northlight-browser`, and no extended
+symlinks or hard links besides `/usr/bin/nyzuri-browser`, and no extended
 attributes (ACLs, file capabilities).
 
 What root ownership does and does not protect: it keeps the installed files from
@@ -70,7 +72,7 @@ packaging/appimage/build.sh                    # appimagetool in debian:bookworm
 
 Everything is written to `target/packaging/`: the cargo build to `build/`, the tree to
 `out/root/`, and `out/` also receives the tarball
-`northlight-browser-<version>-x86_64.tar.zst` (the AUR package's source), the `.deb`
+`nyzuri-browser-<version>-x86_64.tar.zst` (the AUR package's source), the `.deb`
 and the `.rpm`.
 
 - **Release build.** `build.sh` builds `browser`, `plugin-host`, `plugin-host-js`,
@@ -114,7 +116,7 @@ and the `.rpm`.
   PulseAudio, OpenGL) and a font are recommended (optional dependencies on Arch).
 - **No maintainer scripts.** Each distribution's triggers refresh the desktop
   database, icon cache and AppStream data.
-- **AUR.** `aur/northlight-browser-bin/PKGBUILD` downloads the tarball from a GitHub
+- **AUR.** `aur/nyzuri-browser-bin/PKGBUILD` downloads the tarball from a GitHub
   release that does not exist yet. `aur/update.sh` rewrites its version, dependencies
   and checksum for a staged release and regenerates `.SRCINFO`; the committed values
   name the last release it was pointed at.
@@ -142,7 +144,7 @@ packaging/test/run.sh debian     # or ubuntu, fedora, arch
 Each run installs the package in a fresh container (for `arch`: builds the AUR package
 with `makepkg` as a non-root user from the local tarball first), checks ownership,
 the setuid bit, `MANIFEST.sha256` and that every library is found, starts the browser
-through `/usr/bin/northlight-browser` as a user without `LD_LIBRARY_PATH` under Xvfb on
+through `/usr/bin/nyzuri-browser` as a user without `LD_LIBRARY_PATH` under Xvfb on
 a throwaway profile, checks that a `file://` URL loads, that `chrome-sandbox` runs and
 that the renderer is in the setuid sandbox's namespaces with Chromium's seccomp filter,
 then uninstalls and checks that nothing of the package is left in `/opt` or `/usr`. It
@@ -166,7 +168,7 @@ packaging/test/appimage.sh debian     # or ubuntu, fedora, arch
 ```
 
 `--test-updater` also builds the updater with its `test-source` feature, which takes the
-release root key and the manifest's address from `/etc/northlight-browser/test-source`
+release root key and the manifest's address from `/etc/nyzuri-browser/test-source`
 (root's, writable by root only) instead of the compiled-in values; `stage.sh` refuses
 to stage that build. `appimage.sh` makes two test releases from the staged tree (0.0.1
 and 0.0.2, the same executables with that updater and `build-info.json` changed),

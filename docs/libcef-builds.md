@@ -12,7 +12,7 @@ through a Jenkins controller and one build agent, each a container with resource
 | `libcef-official` | 03:00-03:15 | `is_official_build=true` (ThinLTO): the build releases and measurements use |
 | `libcef-dev` | 14:00-14:15 | the same arguments without `is_official_build`: quicker incremental builds for development |
 
-Both build `main` of `https://github.com/northlighthq/browser.git` only; pull requests and
+Both build `main` of `https://github.com/uqlock/browser.git` only; pull requests and
 forks are never built. A job builds only when something it depends on changed since its
 last successful build: `patches/cef/cef-commit`, a patch, the variant's GN arguments
 (`ci/libcef/args-*.gn`) or `ci/libcef/build.sh`. Otherwise it ends at once. A change

@@ -1,9 +1,9 @@
-# Browser
+# Nyzuri Browser
 
-A minimal, Linux-first desktop web browser built on Chromium through the
-[Chromium Embedded Framework](https://bitbucket.org/chromiumembedded/cef) (CEF). It
-uses Chromium's engine for compatibility and its sandbox for security, and none of
-Chrome's or Google's user interface.
+Nyzuri Browser, by uqLock, is a minimal, Linux-first desktop web browser built on
+Chromium through the [Chromium Embedded Framework](https://bitbucket.org/chromiumembedded/cef)
+(CEF). It uses Chromium's engine for compatibility and its sandbox for security, and
+none of Chrome's or Google's user interface.
 
 **Status:** early development. Not ready for daily use.
 
@@ -211,7 +211,9 @@ The UI is written in TypeScript with SolidJS and built by Vite into a single HTM
 that the binary embeds; rebuild it after changing anything under `crates/app/ui/`.
 
 The first build downloads the CEF distribution (about 340 MB). The browser stores its
-profile in `$XDG_DATA_HOME/northlight-browser` (default `~/.local/share/northlight-browser`).
+profile in `$XDG_DATA_HOME/nyzuri-browser` (default `~/.local/share/nyzuri-browser`).
+A profile from before the rename, in `northlight-browser`, is moved there at the first
+start (`docs/adr/0069-product-name-nyzuri-browser.md`).
 A build does not open a profile that a newer build used: it says so and exits without
 changing it (`docs/adr/0066-profile-format-generation.md`).
 To try it without touching that profile:
@@ -227,7 +229,7 @@ starts the browser: by default the browser asks before opening it
 ## Packaging
 
 `packaging/` builds Linux packages (`.deb`, `.rpm`, an AUR `-bin` PKGBUILD and a tarball)
-from one install tree in `/opt/northlight-browser`, with the project's patched libcef and
+from one install tree in `/opt/nyzuri-browser`, with the project's patched libcef and
 a root-owned setuid `chrome-sandbox`; see `packaging/README.md` and ADR 0056. It also
 builds an AppImage that installs itself through a root-owned updater, which then keeps
 it updated in the mode the user chose (ADR 0058). The release build, the packaging and

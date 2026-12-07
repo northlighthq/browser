@@ -72,7 +72,7 @@ JavaScript engine in the plugin host, and renders through `widget_render` and
 `widget_patch` like a WASM plugin.
 
 ```tsx
-import { Badge, Button, For, Show, Stack, Text, format, widget } from "@northlight/widgets";
+import { Badge, Button, For, Show, Stack, Text, format, widget } from "@uqlock/widgets";
 
 interface Weather { temp: number; alert: string | null; forecast: { day: string; max: number }[] }
 

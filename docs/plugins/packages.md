@@ -7,8 +7,8 @@ describe; the rest is proposed design. Decision records: `docs/adr/0019-plugin-s
 Sections 1 to 3 (manifest, package format, signing) are part of the protocol and
 manifest specification, licensed MIT or Apache-2.0 at the user's choice.
 
-Names in this document that contain the product's working name (`northlight://`, the
-package extension) come from constants in `package::names` (`URL_SCHEME`,
+Names in this document that contain the product's name (`nyzuri://`, the package
+extension, which keeps the earlier working name's `nl`) come from constants in `package::names` (`URL_SCHEME`,
 `PACKAGE_EXTENSION`). Nothing else spells them, so renaming the product changes one
 file. Signature domain strings are product-independent and never change with a rename.
 
@@ -112,8 +112,8 @@ Where the table above is silent or ambiguous, the stricter reading was taken:
   `plugins::components` refuses in component text; the two sets should become one.
 - **`id`**: reserved are ids starting with `browser` (the reading of
   [components](components.md), section 5, which also covers `browserx.*`) and ids with a
-  label starting with `names::PRODUCT_ID_LABEL` (`org.northlight.x`, `io.northlighthq.x`),
-  since no reverse-DNS prefix of the product is decided.
+  label starting with one of `names::PRODUCT_ID_LABELS`, the product's name and its
+  earlier working name (`org.nyzuri.x`, `io.northlighthq.x`).
 - **`version`**: no build metadata (`+...`); pre-release identifiers as semver defines
   them (none empty, numeric ones without leading zeros).
 - **`api`**: the supported range is `package::manifest::API_VERSIONS` (1 to 1) until the
@@ -412,7 +412,7 @@ and do only the file and terminal I/O.
 
 | Source | Starts with |
 |---|---|
-| A website | A link to `northlight://install?...` (section 4.1) |
+| A website | A link to `nyzuri://install?...` (section 4.1) |
 | A marketplace | The user chooses Install in the marketplace view ([marketplaces](marketplaces.md)) |
 | A file | "Install from file" on the plugins page, choosing a package |
 | Development | `--load-plugin=<dir>`, refused by `guard` on the real profile ([developer-experience](developer-experience.md)) |
@@ -422,8 +422,8 @@ Packages copied into the profile without one of these flows are never loaded.
 ### 4.1 The install link
 
 ```
-northlight://install?package=<percent-encoded https URL>[&sha256=<64 hex>]
-northlight://add-marketplace?index=<percent-encoded https URL>&key=<fingerprint>
+nyzuri://install?package=<percent-encoded https URL>[&sha256=<64 hex>]
+nyzuri://add-marketplace?index=<percent-encoded https URL>&key=<fingerprint>
 ```
 
 Parsing (`package::install_link`, pure, tested with hostile input):

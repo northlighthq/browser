@@ -143,7 +143,7 @@ gives only for a file the user picked in a chooser or dropped:
 ## The AppImage's installer and updater
 
 Source: `docs/adr/0058-appimage-installer-and-updater.md`. The asset is the installed
-tree in `/opt/northlight-browser`, whose `chrome-sandbox` is setuid root, and the files
+tree in `/opt/nyzuri-browser`, whose `chrome-sandbox` is setuid root, and the files
 the updater writes outside it.
 
 | Adversary | Gets | Does not get |

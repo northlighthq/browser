@@ -520,9 +520,14 @@ cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" https:/
   only) the first one, if `http` or `https`, opens directly in the first tab; without
   one the first tab is `about:blank`.
 - Without `--user-data-dir` the browser uses the real profile:
-  `$XDG_DATA_HOME/northlight-browser` (only if `XDG_DATA_HOME` is absolute), otherwise
-  `~/.local/share/northlight-browser`. `northlight-browser` is a working name. Tests and
-  automation must never touch the real profile.
+  `$XDG_DATA_HOME/nyzuri-browser` (only if `XDG_DATA_HOME` is absolute), otherwise
+  `~/.local/share/nyzuri-browser`. The product is Nyzuri Browser (uqLock), a name that
+  may still change: keep it in the constants that hold it (`packaging/name.env`,
+  `system::profile::APP_DIR_NAME`, `updates::install`, `crates/updater/src/lib.rs`,
+  `package::names`). A profile in the earlier `northlight-browser` directory is moved
+  at start (ADR 0069); labels that spell "northlight" inside sealed or signed formats
+  never change. Tests and automation must never touch the real profile (under either
+  name).
 
 CEF binaries (from the `cef-dll-sys` build script):
 

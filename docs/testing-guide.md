@@ -18,10 +18,14 @@ it can lose data: settings, open tabs, bookmarks, saved passwords, a whole profi
     state, keyrings and saved logins included (still sealed), into one file protected
     by a recovery code or a passphrase. Keep the file and the code or passphrase.
   - Or close the browser and copy its profile directory:
-    `tar -C ~/.local/share -czf ~/browser-profile-$(date +%F).tar.gz northlight-browser`
-    (an AppImage run without installing uses `northlight-browser-portable` instead; with
+    `tar -C ~/.local/share -czf ~/browser-profile-$(date +%F).tar.gz nyzuri-browser`
+    (an AppImage run without installing uses `nyzuri-browser-portable` instead; with
     `XDG_DATA_HOME` set, the profile is under it). The copy holds your cookies and
     sealed passwords: keep it private.
+- A profile that a build from before the rename left in `northlight-browser` (or
+  `northlight-browser-portable`) moves to the new name at the first start, which the
+  browser prints; if both directories exist it uses `nyzuri-browser` and leaves the
+  other as it is.
 - Never start an older build on a profile a newer one used: it refuses the profile and
   exits (`docs/known-issues.md`, "Profiles and versions").
 
@@ -34,14 +38,14 @@ you install it:
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Every format installs the same files into `/opt/northlight-browser`, owned by root, with
-a menu entry and the `northlight-browser` command. Only x86_64 Linux is built.
+Every format installs the same files into `/opt/nyzuri-browser`, owned by root, with
+a menu entry and the `nyzuri-browser` command. Only x86_64 Linux is built.
 
 - **AppImage** (any distribution; the only format that updates itself):
 
   ```sh
-  chmod +x northlight-browser-0.1.0-alpha.1-x86_64.AppImage
-  ./northlight-browser-0.1.0-alpha.1-x86_64.AppImage
+  chmod +x nyzuri-browser-0.1.0-alpha.1-x86_64.AppImage
+  ./nyzuri-browser-0.1.0-alpha.1-x86_64.AppImage
   ```
 
   On start it offers to install itself: choose how updates are installed (see
@@ -55,19 +59,19 @@ a menu entry and the `northlight-browser` command. Only x86_64 Linux is built.
 - **Debian 13 and Ubuntu 24.04 or later** (not Debian 12):
 
   ```sh
-  sudo apt install ./northlight-browser-0.1.0-alpha.1-x86_64.deb
-  sudo apt remove northlight-browser      # to uninstall
+  sudo apt install ./nyzuri-browser-0.1.0-alpha.1-x86_64.deb
+  sudo apt remove nyzuri-browser      # to uninstall
   ```
 
 - **Fedora** (current release):
 
   ```sh
-  sudo dnf install ./northlight-browser-0.1.0-alpha.1-x86_64.rpm
-  sudo dnf remove northlight-browser      # to uninstall
+  sudo dnf install ./nyzuri-browser-0.1.0-alpha.1-x86_64.rpm
+  sudo dnf remove nyzuri-browser      # to uninstall
   ```
 
 - **Arch Linux** and others: use the AppImage. The tarball
-  (`northlight-browser-0.1.0-alpha.1-x86_64.tar.zst`) is the install tree for
+  (`nyzuri-browser-0.1.0-alpha.1-x86_64.tar.zst`) is the install tree for
   packagers; the AUR package is not published yet.
 
 ### Building from source
@@ -83,7 +87,7 @@ state:
 cargo run -p app -- --user-data-dir="$(mktemp -d)"
 ```
 
-An installed copy takes the same switch: `northlight-browser --user-data-dir="$(mktemp
+An installed copy takes the same switch: `nyzuri-browser --user-data-dir="$(mktemp
 -d)"`.
 
 ## What to test first
@@ -164,7 +168,7 @@ Your profile is kept across updates; back it up first anyway (see "What alpha me
    - **Crash**: what crashed and what you were doing, and the crash report that
      `coredumpctl info` shows (the form says how). Never attach a core dump: it holds
      your pages, cookies and possibly passwords. If the browser does not start, paste
-     the `version` and `commit` lines of `/opt/northlight-browser/build-info.json`
+     the `version` and `commit` lines of `/opt/nyzuri-browser/build-info.json`
      instead of the diagnostics report.
    - **Idea**: what you are trying to do and what the browser could do about it.
 3. Say whether the problem also happens on a throwaway profile

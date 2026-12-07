@@ -27,10 +27,10 @@ their number, since other documents cite them by number.
    manifest specification. **Settled**: MIT or Apache-2.0 at the user's choice, like the
    SDK ([process-model](process-model.md), section 8.1). This does not decide the
    licence of the rest of the browser. Needed by P1, X1.
-2. **Product name**: the URL scheme (`northlight://`), the package extension
-   (`.nlplugin`), the ABI's `nl_` prefix (fixed per `api` version), the policy path, the
-   official registry's id. All but the ABI prefix live in `package::names`. Needed before
-   any public release.
+2. **Product name**: **Decided (2026-12-07)**: Nyzuri Browser (ADR 0069). The URL
+   scheme is `nyzuri://`; the package extension (`.nlplugin`) and the ABI's `nl_` prefix
+   (fixed per `api` version) keep the earlier working name, since packages and plugins
+   already carry them. All but the ABI prefix live in `package::names`.
 3. **Registry key custody**: a GitHub Actions secret in a protected environment,
    offline signing by a maintainer, or a hardware key? **Settled** (ADR 0039): offline
    signing by a maintainer with a devkit key file; the signed index is committed
@@ -113,7 +113,7 @@ their number, since other documents cite them by number.
     `org.freedesktop.host.portal.Registry` (which the portal project expects to
     deprecate), rename the scope (and lose the trick), or accept "Chromium" in system
     dialogs? Needed by Y1, Y3.
-    **Decided (2026-12-02)**: system dialogs must name northlight, not Chromium. How to
+    **Decided (2026-12-02)**: system dialogs must name the browser, not Chromium. How to
     get there without losing the scope trick (Chromium's own scope attempt must keep
     failing) is the subject of spike S7: the Registry portal, a renamed scope with
     another way to stop Chromium's move, or both.
