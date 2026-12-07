@@ -71,7 +71,7 @@ sed "s|@NAME@|$NAME|g" "$repo/packaging/appimage/AppRun.in" > "$tools/AppRun"
 # writes the gzip the installer reads; appimagetool also needs file(1). Both come from
 # Debian's signed archive; nothing else is downloaded in the container.
 podman run --rm \
-  -v "$out:/out" -v "$tools:/tools:ro" -e NAME="$NAME" -e APPIMAGE_NAME="$appimage" \
+  -v "$out:/out" -v "$tools:/tools:ro" -e NAME="$NAME" -e APP_ID="$APP_ID" -e APPIMAGE_NAME="$appimage" \
   -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" -w /tmp "$IMAGE" sh -euc '
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends file squashfs-tools >/dev/null
@@ -80,10 +80,10 @@ podman run --rm \
     cp -a /out/root/opt "$app/"
     cp -a /out/root/usr/share "$app/usr/"
     install -m 0755 /tools/AppRun "$app/AppRun"
-    install -m 0644 "$app/usr/share/applications/$NAME.desktop" "$app/$NAME.desktop"
-    install -m 0644 "$app/usr/share/icons/hicolor/256x256/apps/$NAME.png" "$app/$NAME.png"
+    install -m 0644 "$app/usr/share/applications/$APP_ID.desktop" "$app/$APP_ID.desktop"
+    install -m 0644 "$app/usr/share/icons/hicolor/256x256/apps/$APP_ID.png" "$app/$APP_ID.png"
     # A file, not the link appimagetool would make: the installer refuses links.
-    install -m 0644 "$app/$NAME.png" "$app/.DirIcon"
+    install -m 0644 "$app/$APP_ID.png" "$app/.DirIcon"
     cp /tools/appimagetool /tmp/appimagetool
     (cd /tmp && ./appimagetool --appimage-extract >/dev/null)
     ln -sf /usr/bin/mksquashfs /tmp/squashfs-root/usr/bin/mksquashfs

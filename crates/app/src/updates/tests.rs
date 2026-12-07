@@ -126,11 +126,8 @@ const URL: &str = "https://releases.test/releases.json";
 #[test]
 fn install_kind_follows_where_the_executable_is() {
     let kind = |exe: &str| install_kind(Path::new(exe), None, None);
-    assert_eq!(kind("/opt/northlight-browser/browser"), InstallKind::System);
-    assert_eq!(
-        kind("/opt/northlight-browser/sub/browser"),
-        InstallKind::Other
-    );
+    assert_eq!(kind("/opt/nyzuri-browser/browser"), InstallKind::System);
+    assert_eq!(kind("/opt/nyzuri-browser/sub/browser"), InstallKind::Other);
     assert_eq!(kind("/opt/other-browser/browser"), InstallKind::Other);
     assert_eq!(
         kind("/home/a/src/browser/target/debug/browser"),
@@ -146,7 +143,7 @@ fn install_kind_follows_where_the_executable_is() {
     );
     assert_eq!(kind("/home/a/target/browser"), InstallKind::Other);
     assert_eq!(
-        kind("/home/a/Downloads/northlight-browser/browser"),
+        kind("/home/a/Downloads/nyzuri-browser/browser"),
         InstallKind::Other
     );
     assert_eq!(kind("/usr/bin/browser"), InstallKind::Other);
@@ -171,7 +168,7 @@ fn an_appimage_is_recognized_only_with_both_variables_and_the_executable_inside(
     );
     // `APPIMAGE` left in the environment of a system install does not make it one.
     assert_eq!(
-        install_kind(Path::new("/opt/northlight-browser/browser"), image, dir),
+        install_kind(Path::new("/opt/nyzuri-browser/browser"), image, dir),
         InstallKind::System
     );
     // A directory whose name only starts like `APPDIR` is not inside it.

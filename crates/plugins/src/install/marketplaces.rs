@@ -27,9 +27,9 @@ use package::version::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The official marketplace: the GitHub repository `northlighthq/plugins`, read at its
+/// The official marketplace: the GitHub repository `uqlock/plugins`, read at its
 /// default branch.
-pub const OFFICIAL_URL: &str = "https://raw.githubusercontent.com/northlighthq/plugins/HEAD/";
+pub const OFFICIAL_URL: &str = "https://raw.githubusercontent.com/uqlock/plugins/HEAD/";
 
 /// The official marketplace's key (64 lowercase hex digits), compiled in so that its
 /// index needs no fingerprint from the user. `None` until the maintainers publish the

@@ -751,9 +751,9 @@ wrap_window_delegate! {
             let Some(properties) = properties else {
                 return 0;
             };
-            properties.wayland_app_id = string_for_cef(crate::system::profile::APP_DIR_NAME);
-            properties.wm_class_class = string_for_cef(crate::system::profile::APP_DIR_NAME);
-            properties.wm_class_name = string_for_cef(crate::system::profile::APP_DIR_NAME);
+            properties.wayland_app_id = string_for_cef(crate::updates::install::APP_ID);
+            properties.wm_class_class = string_for_cef(crate::updates::install::APP_ID);
+            properties.wm_class_name = string_for_cef(crate::updates::install::APP_ID);
             1
         }
     }

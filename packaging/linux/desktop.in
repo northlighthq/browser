@@ -7,9 +7,9 @@ Comment=@SUMMARY@
 Keywords=web;internet;browser;
 # `--` ends the switches: a URL handed over by another program is never read as one.
 Exec=@NAME@ -- %u
-Icon=@NAME@
+Icon=@APP_ID@
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 StartupNotify=true
-StartupWMClass=@NAME@
+StartupWMClass=@APP_ID@

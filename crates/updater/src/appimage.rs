@@ -125,8 +125,8 @@ impl<S: Source + ?Sized> Source for Prefix<'_, S> {
 fn scaffolding(name: &str) -> bool {
     name == "AppRun"
         || name == ".DirIcon"
-        || name == format!("{NAME}.desktop")
-        || name == format!("{NAME}.png")
+        || name == format!("{APP_ID}.desktop")
+        || name == format!("{APP_ID}.png")
 }
 
 /// Whether `path` (relative to `/`) is a file the tree may hold outside
@@ -134,14 +134,14 @@ fn scaffolding(name: &str) -> bool {
 pub fn is_shared_file(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        ["usr", "share", "applications", file] => *file == format!("{NAME}.desktop"),
+        ["usr", "share", "applications", file] => *file == format!("{APP_ID}.desktop"),
         ["usr", "share", "metainfo", file] => *file == format!("{APP_ID}.metainfo.xml"),
         ["usr", "share", "icons", "hicolor", size, "apps", file] => {
             let sized = size.split_once('x').is_some_and(|(w, h)| {
                 w == h && !w.is_empty() && w.len() <= 4 && w.bytes().all(|b| b.is_ascii_digit())
             });
-            (sized && *file == format!("{NAME}.png"))
-                || (*size == "scalable" && *file == format!("{NAME}.svg"))
+            (sized && *file == format!("{APP_ID}.png"))
+                || (*size == "scalable" && *file == format!("{APP_ID}.svg"))
         }
         _ => false,
     }

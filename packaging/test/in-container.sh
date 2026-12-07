@@ -32,12 +32,12 @@ case "$DISTRO" in
     # pointed at the local tarball instead of the release download.
     useradd -m builder
     mkdir /home/builder/pkg
-    cp /packaging/aur/northlight-browser-bin/PKGBUILD "/out/$TARBALL" /home/builder/pkg/
+    cp /packaging/aur/nyzuri-browser-bin/PKGBUILD "/out/$TARBALL" /home/builder/pkg/
     sed -i "s|^source=.*|source=(\"$TARBALL\")|" /home/builder/pkg/PKGBUILD
     chown -R builder /home/builder/pkg
     # What `makepkg -s` would install through sudo: the dependencies .SRCINFO lists.
     pacman -S --needed --noconfirm -q --asdeps \
-      $(sed -n 's/^\tdepends = //p' /packaging/aur/northlight-browser-bin/.SRCINFO) >/dev/null
+      $(sed -n 's/^\tdepends = //p' /packaging/aur/nyzuri-browser-bin/.SRCINFO) >/dev/null
     if ! runuser -u builder -- sh -c 'cd /home/builder/pkg && makepkg --nocolor' >/tmp/makepkg.log 2>&1; then
       tail -n 30 /tmp/makepkg.log
       echo "error: makepkg failed" >&2
@@ -72,7 +72,7 @@ bad=$(find "$dir" | while read -r f; do
   [ "$have" = "$want" ] || echo "$f has mode $have, not $want"
 done)
 [ -z "$bad" ] && pass "every mode in $dir is the fixed one" || fail "modes: $bad"
-others=$(find "$dir" /usr/bin/"$NAME" "/usr/share/applications/$NAME.desktop" ! -user root -o ! -group root | head -n5)
+others=$(find "$dir" /usr/bin/"$NAME" "/usr/share/applications/$APP_ID.desktop" ! -user root -o ! -group root | head -n5)
 [ -z "$others" ] && pass "every file is owned by root" || fail "not owned by root: $others"
 if (cd / && sha256sum -c --quiet "$dir/MANIFEST.sha256"); then
   pass "every file matches MANIFEST.sha256"

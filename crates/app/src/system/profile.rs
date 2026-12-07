@@ -7,8 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-/// Working name for the data directory, until the product name is final.
-pub const APP_DIR_NAME: &str = "northlight-browser";
+/// The product's name in paths: the data directory, `/opt/<name>` and the command
+/// (`packaging/name.env`'s `NAME`, which `stage.sh` checks against this).
+pub const APP_DIR_NAME: &str = "nyzuri-browser";
 
 /// The data directory's name under the browser's earlier working name. A profile found
 /// there, and none under [`APP_DIR_NAME`], is moved to the new name at start.
@@ -169,11 +170,8 @@ mod tests {
             _ => None,
         })
         .unwrap();
-        assert_eq!(paths.root, PathBuf::from("/data/northlight-browser"));
-        assert_eq!(
-            paths.cache,
-            PathBuf::from("/data/northlight-browser/profile")
-        );
+        assert_eq!(paths.root, PathBuf::from("/data/nyzuri-browser"));
+        assert_eq!(paths.cache, PathBuf::from("/data/nyzuri-browser/profile"));
     }
 
     #[test]
@@ -186,7 +184,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             paths.root,
-            PathBuf::from("/home/u/.local/share/northlight-browser")
+            PathBuf::from("/home/u/.local/share/nyzuri-browser")
         );
     }
 

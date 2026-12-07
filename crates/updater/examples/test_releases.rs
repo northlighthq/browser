@@ -23,7 +23,7 @@ use package::version::Version;
 use std::path::Path;
 use std::process::ExitCode;
 
-const NAME: &str = "northlight-browser";
+const NAME: &str = "nyzuri-browser";
 
 fn root() -> SigningKey {
     SigningKey::from_seed(&[0x51; 32])

@@ -488,7 +488,7 @@ const dragData = (id) => ui.eval(`(() => {
   if (!row) return null;
   const dt = new DataTransfer();
   row.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: dt, clientX: 10, clientY: 10 }));
-  const out = { uris: dt.getData("text/uri-list"), text: dt.getData("text/plain"), tabs: dt.getData("application/x-northlight-tabs") !== "" };
+  const out = { uris: dt.getData("text/uri-list"), text: dt.getData("text/plain"), tabs: dt.getData("application/x-nyzuri-tabs") !== "" };
   row.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt, screenX: screenX + 20, screenY: screenY + 20 }));
   return out; })()`);
 

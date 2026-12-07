@@ -56,7 +56,8 @@ compiled_name="$(sed -n 's/^pub const APP_DIR_NAME: &str = "\(.*\)";$/\1/p' "$re
 # names in too: the install directory, the polkit policy, the AppStream file's name.
 compiled() { sed -n "s/^pub const $2: &str = \"\(.*\)\";\$/\1/p" "$repo/$1"; }
 for check in "crates/updater/src/lib.rs NAME $NAME" "crates/updater/src/lib.rs DISPLAY_NAME $DISPLAY_NAME" \
-  "crates/updater/src/lib.rs APP_ID $APP_ID" "crates/app/src/updates/install.rs DISPLAY_NAME $DISPLAY_NAME"; do
+  "crates/updater/src/lib.rs APP_ID $APP_ID" "crates/app/src/updates/install.rs DISPLAY_NAME $DISPLAY_NAME" \
+  "crates/app/src/updates/install.rs APP_ID $APP_ID"; do
   set -- $check
   file="$1" const="$2"
   shift 2
@@ -245,16 +246,16 @@ substitute() {
     -e "s|@DATE@|$(TZ=UTC date -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d)|g" "$1"
 }
 install -d "$root/usr/share/applications" "$root/usr/share/metainfo"
-substitute "$repo/packaging/linux/desktop.in" > "$root/usr/share/applications/$NAME.desktop"
+substitute "$repo/packaging/linux/desktop.in" > "$root/usr/share/applications/$APP_ID.desktop"
 substitute "$repo/packaging/linux/metainfo.xml.in" > "$root/usr/share/metainfo/$APP_ID.metainfo.xml"
-chmod 0644 "$root/usr/share/applications/$NAME.desktop" "$root/usr/share/metainfo/$APP_ID.metainfo.xml"
+chmod 0644 "$root/usr/share/applications/$APP_ID.desktop" "$root/usr/share/metainfo/$APP_ID.metainfo.xml"
 for size in 16 24 32 48 64 128 256 512; do
   install -D -m 0644 "$repo/packaging/icons/icon-$size.png" \
-    "$root/usr/share/icons/hicolor/${size}x${size}/apps/$NAME.png"
+    "$root/usr/share/icons/hicolor/${size}x${size}/apps/$APP_ID.png"
 done
-install -D -m 0644 "$repo/packaging/icons/icon.svg" "$root/usr/share/icons/hicolor/scalable/apps/$NAME.svg"
+install -D -m 0644 "$repo/packaging/icons/icon.svg" "$root/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
 
-desktop-file-validate "$root/usr/share/applications/$NAME.desktop" ||
+desktop-file-validate "$root/usr/share/applications/$APP_ID.desktop" ||
   fail "the desktop file does not validate"
 appstreamcli validate --no-net --explain "$root/usr/share/metainfo/$APP_ID.metainfo.xml" ||
   fail "the AppStream metainfo does not validate"

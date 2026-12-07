@@ -56,12 +56,12 @@ export interface Drag {
 }
 
 /** Media type of the browser's own tab drags, for drops between its windows. */
-export const TAB_MIME = "application/x-northlight-tabs";
+export const TAB_MIME = "application/x-nyzuri-tabs";
 /** Media types of the browser's own drags, by payload kind. */
 const MIME: Record<Payload["kind"], string> = {
   tab: TAB_MIME,
-  group: "application/x-northlight-group",
-  workspace: "application/x-northlight-workspace",
+  group: "application/x-nyzuri-group",
+  workspace: "application/x-nyzuri-workspace",
 };
 
 const [current, setCurrent] = createSignal<Drag | null>(null);

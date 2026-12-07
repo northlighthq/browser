@@ -620,7 +620,7 @@ pub fn writable_library_dirs(
 /// When they do not (the real profile before the first start), Windows paths are
 /// compared the way Windows resolves them: without regard to case, with `/` and `\`
 /// alike, `.` and `..` applied, and trailing dots and spaces of each component dropped
-/// (`northlight-browser.` opens `northlight-browser`).
+/// (`nyzuri-browser.` opens `nyzuri-browser`).
 fn same_location(a: &Path, b: &Path, windows: bool) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b || a.starts_with(&b),
@@ -661,7 +661,7 @@ mod tests {
     use super::*;
 
     fn real_root() -> PathBuf {
-        PathBuf::from("/nonexistent/home/user/.local/share/northlight-browser")
+        PathBuf::from("/nonexistent/home/user/.local/share/nyzuri-browser")
     }
 
     #[test]
@@ -871,7 +871,7 @@ mod tests {
     }
 
     fn windows_root() -> PathBuf {
-        PathBuf::from(r"C:\Users\u\AppData\Local\northlight-browser")
+        PathBuf::from(r"C:\Users\u\AppData\Local\nyzuri-browser")
     }
 
     #[test]
@@ -908,17 +908,17 @@ mod tests {
     #[test]
     fn windows_spellings_of_the_real_profile_are_the_real_profile() {
         for dir in [
-            r"C:\Users\u\AppData\Local\northlight-browser",
-            r"c:\users\U\appdata\local\NORTHLIGHT-BROWSER",
-            "C:/Users/u/AppData/Local/northlight-browser",
-            r"C:\Users\u\AppData\Local\northlight-browser\",
-            r"C:\Users\u\AppData\Local\northlight-browser. .",
-            r"C:\Users\u\AppData\Local\.\northlight-browser",
-            r"C:\Users\u\AppData\Local\x\..\northlight-browser",
-            r"C:\..\Users\u\AppData\Local\northlight-browser",
-            r"C:\\Users\\u\AppData\Local\northlight-browser",
-            r"\\?\C:\Users\u\AppData\Local\northlight-browser",
-            r"C:\Users\u\AppData\Local\northlight-browser\profile",
+            r"C:\Users\u\AppData\Local\nyzuri-browser",
+            r"c:\users\U\appdata\local\NYZURI-BROWSER",
+            "C:/Users/u/AppData/Local/nyzuri-browser",
+            r"C:\Users\u\AppData\Local\nyzuri-browser\",
+            r"C:\Users\u\AppData\Local\nyzuri-browser. .",
+            r"C:\Users\u\AppData\Local\.\nyzuri-browser",
+            r"C:\Users\u\AppData\Local\x\..\nyzuri-browser",
+            r"C:\..\Users\u\AppData\Local\nyzuri-browser",
+            r"C:\\Users\\u\AppData\Local\nyzuri-browser",
+            r"\\?\C:\Users\u\AppData\Local\nyzuri-browser",
+            r"C:\Users\u\AppData\Local\nyzuri-browser\profile",
         ] {
             let switches = parse_switches_for(
                 [
@@ -937,9 +937,9 @@ mod tests {
     #[test]
     fn windows_other_directories_are_throwaway() {
         for dir in [
-            r"C:\Users\u\AppData\Local\northlight-browser-dev",
-            r"C:\Users\u\AppData\Local\Temp\northlight-browser",
-            r"D:\Users\u\AppData\Local\northlight-browser",
+            r"C:\Users\u\AppData\Local\nyzuri-browser-dev",
+            r"C:\Users\u\AppData\Local\Temp\nyzuri-browser",
+            r"D:\Users\u\AppData\Local\nyzuri-browser",
         ] {
             let switches = parse_switches_for(
                 [

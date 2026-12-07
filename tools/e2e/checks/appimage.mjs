@@ -23,7 +23,7 @@ import { origin } from "../lib/fixtures.mjs";
 import { binary, check, child, command, exited, profile, relaunch, sleep, step, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { openSettingsPage } from "../lib/settings.mjs";
 
-const NAME = "northlight-browser";
+const NAME = "nyzuri-browser";
 /** The marker "Run without installing" leaves in the profile (`updates::install::PORTABLE_MARKER`). */
 const MARKER = "run-without-installing";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -99,7 +99,7 @@ export const installCardOffered = check("appimage: the install card offers the u
       buttons: [...s.querySelectorAll(".notice-actions button")].map((b) => b.innerText.trim()),
     };
   })()`));
-  if (sheet.title !== "Install Northlight Browser") throw new Error(`title ${sheet.title}`);
+  if (sheet.title !== "Install Nyzuri Browser") throw new Error(`title ${sheet.title}`);
   if (sheet.modes.join() !== "silent*,ask,notify") throw new Error(`modes ${sheet.modes}`);
   if (sheet.buttons.join() !== "Run without installing,Install") throw new Error(`buttons ${sheet.buttons}`);
   await ui.eval(`[...document.querySelectorAll(".install-sheet .update-mode input")].find((i) => i.value === "ask").click()`);

@@ -77,7 +77,7 @@ fn every_executable_of_the_tree_is_0755() {
     assert_eq!(mode_of(&format!("opt/{NAME}/libcef-manifest.json")), 0o644);
     assert_eq!(mode_of(&format!("opt/{NAME}/locales/{NAME}")), 0o644);
     assert_eq!(
-        mode_of(&format!("usr/share/applications/{NAME}.desktop")),
+        mode_of(&format!("usr/share/applications/{APP_ID}.desktop")),
         0o644
     );
 }
@@ -124,9 +124,9 @@ fn paths_outside_the_tree_are_refused() {
         "usr/lib/libc.so.6".to_string(),
         "usr/share/applications/other.desktop".to_string(),
         "usr/share/polkit-1/actions/x.policy".to_string(),
-        format!("usr/share/icons/hicolor/48x47/apps/{NAME}.png"),
+        format!("usr/share/icons/hicolor/48x47/apps/{APP_ID}.png"),
         "usr/share/icons/hicolor/48x48/apps/other.png".to_string(),
-        format!("usr/share/icons/hicolor/scalable/apps/{NAME}.png"),
+        format!("usr/share/icons/hicolor/scalable/apps/{APP_ID}.png"),
         format!("opt/{NAME}/sub/file"),
         format!("opt/{NAME}/locales/sub/file"),
         "opt/other/file".to_string(),
@@ -148,9 +148,9 @@ fn paths_outside_the_tree_are_refused() {
 fn scaffolding_must_be_files() {
     let files = tree("1.2.3");
     let mut all: BTreeMap<String, Vec<u8>> = files.clone();
-    all.insert(format!("{NAME}.desktop"), b"x".to_vec());
+    all.insert(format!("{APP_ID}.desktop"), b"x".to_vec());
     all.insert(".DirIcon".to_string(), b"x".to_vec());
-    all.insert(format!("{NAME}.png"), b"x".to_vec());
+    all.insert(format!("{APP_ID}.png"), b"x".to_vec());
     // AppRun as a directory holding a file.
     all.insert("AppRun/inner".to_string(), b"x".to_vec());
     let mut image = testutil::runtime();
@@ -254,24 +254,24 @@ fn the_manifest_list_is_parsed_strictly() {
 #[test]
 fn shared_files_are_only_the_desktop_file_icons_and_metainfo() {
     assert!(is_shared_file(&format!(
-        "usr/share/applications/{NAME}.desktop"
+        "usr/share/applications/{APP_ID}.desktop"
     )));
     assert!(is_shared_file(&format!(
         "usr/share/metainfo/{APP_ID}.metainfo.xml"
     )));
     assert!(is_shared_file(&format!(
-        "usr/share/icons/hicolor/512x512/apps/{NAME}.png"
+        "usr/share/icons/hicolor/512x512/apps/{APP_ID}.png"
     )));
     assert!(is_shared_file(&format!(
-        "usr/share/icons/hicolor/scalable/apps/{NAME}.svg"
+        "usr/share/icons/hicolor/scalable/apps/{APP_ID}.svg"
     )));
     for path in [
-        format!("usr/share/icons/hicolor/../apps/{NAME}.png"),
-        format!("usr/share/icons/hicolor/x/apps/{NAME}.png"),
-        format!("usr/share/icons/hicolor/99999x99999/apps/{NAME}.png"),
-        format!("usr/share/applications/../../bin/{NAME}.desktop"),
-        format!("/usr/share/applications/{NAME}.desktop"),
-        format!("usr/share/applications/{NAME}.desktop/x"),
+        format!("usr/share/icons/hicolor/../apps/{APP_ID}.png"),
+        format!("usr/share/icons/hicolor/x/apps/{APP_ID}.png"),
+        format!("usr/share/icons/hicolor/99999x99999/apps/{APP_ID}.png"),
+        format!("usr/share/applications/../../bin/{APP_ID}.desktop"),
+        format!("/usr/share/applications/{APP_ID}.desktop"),
+        format!("usr/share/applications/{APP_ID}.desktop/x"),
         format!("opt/{NAME}/{NAME}"),
     ] {
         assert!(!is_shared_file(&path), "{path}");

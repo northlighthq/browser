@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 /// The polkit action that lets the browser run the updater (with the administrator's
 /// password every time). polkit action ids allow lowercase letters, digits, `-` and
 /// `.` only, so it is not derived from the application ID.
-pub const POLKIT_ACTION: &str = "org.northlight-browser.updater";
+pub const POLKIT_ACTION: &str = "com.uqlock.nyzuri.updater";
 
 /// The systemd units of the silent mode.
 pub fn service_name() -> String {

@@ -24,7 +24,7 @@ const BUILD_HINT: &str =
 
 fn main() {
     // The browser executable looks for `libcef.so` in its own directory: CEF's runtime
-    // files are installed beside it (`/opt/northlight-browser` in packages, `target/<profile>`
+    // files are installed beside it (`/opt/nyzuri-browser` in packages, `target/<profile>`
     // in development), so no launcher script or LD_LIBRARY_PATH is needed. `$ORIGIN` is
     // the directory of the executable's real path (a symlink to it does not change it).
     // `--enable-new-dtags` makes it a RUNPATH, which applies to the executable's own

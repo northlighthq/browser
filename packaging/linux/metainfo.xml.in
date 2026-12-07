@@ -16,10 +16,10 @@
       This package is a development snapshot.
     </p>
   </description>
-  <launchable type="desktop-id">@NAME@.desktop</launchable>
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
   <url type="homepage">@HOMEPAGE@</url>
   <developer>
-    <name>Northlight maintainers</name>
+    <name>uqLock</name>
   </developer>
   <categories>
     <category>Network</category>

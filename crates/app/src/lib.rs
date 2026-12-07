@@ -888,7 +888,7 @@ fn desktop_notification(summary: &str, body: &str) {
                 &(
                     updates::install::NAME,
                     0u32,
-                    updates::install::NAME,
+                    updates::install::APP_ID,
                     summary,
                     body,
                     Vec::<&str>::new(),

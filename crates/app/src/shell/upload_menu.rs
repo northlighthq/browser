@@ -45,7 +45,7 @@ const PROFILE_DIR: &str = "uploads";
 
 /// The directory under `$XDG_RUNTIME_DIR` for private tabs' files, one subdirectory
 /// per browser process (by its PID).
-const RUNTIME_DIR: &str = "northlight-browser-uploads";
+const RUNTIME_DIR: &str = "nyzuri-browser-uploads";
 
 /// The step of the anchor question a DevTools message is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

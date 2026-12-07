@@ -1256,7 +1256,7 @@ mod tests {
 
     #[test]
     fn container_data_lives_in_a_direct_child_of_the_profile_root() {
-        let root = Path::new("/home/u/.local/share/northlight-browser");
+        let root = Path::new("/home/u/.local/share/nyzuri-browser");
         let dir = container_dir(root, 12);
         // CEF 158 refuses anything deeper than a direct child (see `container_dir`).
         assert_eq!(dir.parent(), Some(root));

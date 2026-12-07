@@ -1369,7 +1369,7 @@ mod tests {
             " https://example.org",
             "https://",
             "//example.org",
-            "northlight://plugins",
+            "nyzuri://plugins",
         ] {
             assert!(matches!(problem(link(bad)), Problem::BadUrl(_)), "{bad}");
         }

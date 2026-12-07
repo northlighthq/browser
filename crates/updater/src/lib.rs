@@ -34,14 +34,14 @@ pub mod update;
 /// The product's name: the install directory `/opt/<NAME>`, the command, the desktop
 /// file and the configuration and state directories. `packaging/stage.sh` refuses to
 /// build when it differs from `packaging/name.env`.
-pub const NAME: &str = "northlight-browser";
+pub const NAME: &str = "nyzuri-browser";
 
 /// The name people see, in the polkit prompt.
-pub const DISPLAY_NAME: &str = "Northlight Browser";
+pub const DISPLAY_NAME: &str = "Nyzuri Browser";
 
-/// The reverse-DNS application ID (a placeholder until the project owns a domain),
-/// which names the AppStream file and the polkit action.
-pub const APP_ID: &str = "org.northlight_browser.Browser";
+/// The reverse-DNS application ID, which names the desktop file, the icons and the
+/// AppStream file.
+pub const APP_ID: &str = "com.uqlock.Nyzuri";
 
 /// `text` in double quotes, with control characters and non-ASCII escaped, for error
 /// messages that name untrusted values.

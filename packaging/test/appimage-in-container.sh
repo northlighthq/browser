@@ -31,7 +31,7 @@ case "$DISTRO" in
   arch)
     # The AUR package's dependencies, the same libraries the AppImage needs.
     pacman -Syu --noconfirm -q xorg-server-xvfb curl python fontconfig ttf-dejavu \
-      $(sed -n 's/^\tdepends = //p' /packaging/aur/northlight-browser-bin/.SRCINFO) >/dev/null
+      $(sed -n 's/^\tdepends = //p' /packaging/aur/nyzuri-browser-bin/.SRCINFO) >/dev/null
     ;;
   *) echo "error: unknown DISTRO '$DISTRO'" >&2; exit 2 ;;
 esac
@@ -120,7 +120,7 @@ check_tree() {
     [ "$have" = "$want" ] || echo "$f has mode $have, not $want"
   done)
   [ -z "$bad" ] && pass "every mode in $dir is the fixed one" || fail "modes: $bad"
-  others=$(find "$dir" "/usr/bin/$NAME" "/usr/share/applications/$NAME.desktop" \
+  others=$(find "$dir" "/usr/bin/$NAME" "/usr/share/applications/$APP_ID.desktop" \
     "/usr/share/metainfo/$APP_ID.metainfo.xml" "/etc/$NAME" "/var/lib/$NAME" \
     ! -user root -o ! -group root | head -n5)
   [ -z "$others" ] && pass "every file is owned by root" || fail "not owned by root: $others"
@@ -142,7 +142,7 @@ missing=$(for f in $(find "$dir" -maxdepth 1 -type f); do
   ldd "$f" | grep 'not found' | sed "s|^|$f: |"
 done)
 [ -z "$missing" ] && pass "every executable and library finds its libraries" || fail "missing libraries: $missing"
-policy="/usr/share/polkit-1/actions/org.northlight-browser.updater.policy"
+policy="/usr/share/polkit-1/actions/com.uqlock.nyzuri.updater.policy"
 for f in "$policy" "/etc/systemd/system/$NAME-update.service" "/etc/systemd/system/$NAME-update.timer" \
   "/etc/systemd/system/timers.target.wants/$NAME-update.timer" "/etc/$NAME/update.conf" \
   "/var/lib/$NAME/state.json"; do

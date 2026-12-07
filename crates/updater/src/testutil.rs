@@ -96,15 +96,15 @@ pub fn tree(version: &str) -> BTreeMap<String, Vec<u8>> {
             .into_bytes(),
     );
     files.insert(
-        format!("usr/share/applications/{NAME}.desktop"),
+        format!("usr/share/applications/{APP_ID}.desktop"),
         b"[Desktop Entry]\n".to_vec(),
     );
     files.insert(
-        format!("usr/share/icons/hicolor/48x48/apps/{NAME}.png"),
+        format!("usr/share/icons/hicolor/48x48/apps/{APP_ID}.png"),
         b"png".to_vec(),
     );
     files.insert(
-        format!("usr/share/icons/hicolor/scalable/apps/{NAME}.svg"),
+        format!("usr/share/icons/hicolor/scalable/apps/{APP_ID}.svg"),
         b"svg".to_vec(),
     );
     files.insert(
@@ -131,8 +131,8 @@ pub fn scaffolding() -> BTreeMap<String, Vec<u8>> {
     BTreeMap::from([
         ("AppRun".to_string(), b"#!/bin/sh\n".to_vec()),
         (".DirIcon".to_string(), b"png".to_vec()),
-        (format!("{NAME}.desktop"), b"[Desktop Entry]\n".to_vec()),
-        (format!("{NAME}.png"), b"png".to_vec()),
+        (format!("{APP_ID}.desktop"), b"[Desktop Entry]\n".to_vec()),
+        (format!("{APP_ID}.png"), b"png".to_vec()),
     ])
 }
 

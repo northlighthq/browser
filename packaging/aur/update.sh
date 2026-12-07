@@ -1,6 +1,6 @@
 #!/bin/sh
 # Points the AUR package at a staged release: rewrites _version, pkgver, depends and
-# sha256sums in northlight-browser-bin/PKGBUILD and regenerates its .SRCINFO, in an
+# sha256sums in nyzuri-browser-bin/PKGBUILD and regenerates its .SRCINFO, in an
 # archlinux container. Usage: packaging/aur/update.sh [OUT]
 #   OUT  stage.sh's output directory (default target/packaging/out)
 # depends lists the Arch packages holding every library the tree's executables need
@@ -12,7 +12,7 @@ out="${1:-$repo/target/packaging/out}"
 command -v podman >/dev/null || { echo "error: podman is needed" >&2; exit 1; }
 podman run --rm -v "$repo/packaging:/packaging" -v "$out:/out:ro" docker.io/library/archlinux:latest sh -euc '
   . /out/version.env
-  pkgbuild=/packaging/aur/northlight-browser-bin/PKGBUILD
+  pkgbuild=/packaging/aur/nyzuri-browser-bin/PKGBUILD
   pacman -Syu --noconfirm -q binutils >/dev/null
   pacman -Fy >/dev/null
   dir="/out/root/opt/$NAME"
@@ -34,7 +34,7 @@ podman run --rm -v "$repo/packaging:/packaging" -v "$out:/out:ro" docker.io/libr
   # makepkg refuses to run as root.
   useradd -m builder
   cp "$pkgbuild" /home/builder/
-  su builder -c "cd /home/builder && makepkg --printsrcinfo" > /packaging/aur/northlight-browser-bin/.SRCINFO
+  su builder -c "cd /home/builder && makepkg --printsrcinfo" > /packaging/aur/nyzuri-browser-bin/.SRCINFO
   echo "depends: $depends"
 '
-echo "updated $repo/packaging/aur/northlight-browser-bin/PKGBUILD and .SRCINFO"
+echo "updated $repo/packaging/aur/nyzuri-browser-bin/PKGBUILD and .SRCINFO"

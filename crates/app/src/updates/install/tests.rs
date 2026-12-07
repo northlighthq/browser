@@ -129,13 +129,13 @@ fn the_install_offer_appears_only_for_an_uninstalled_copy_not_asked_to_be_portab
 #[test]
 fn a_portable_copy_never_uses_the_installed_copys_profile() {
     let real = ProfilePaths {
-        root: PathBuf::from("/home/u/.local/share/northlight-browser"),
-        cache: PathBuf::from("/home/u/.local/share/northlight-browser/profile"),
+        root: PathBuf::from("/home/u/.local/share/nyzuri-browser"),
+        cache: PathBuf::from("/home/u/.local/share/nyzuri-browser/profile"),
     };
     let portable = portable_profile(&real);
     assert_eq!(
         portable.root,
-        PathBuf::from("/home/u/.local/share/northlight-browser-portable")
+        PathBuf::from("/home/u/.local/share/nyzuri-browser-portable")
     );
     assert!(portable.cache.starts_with(&portable.root));
     assert!(!portable.root.starts_with(&real.root));
@@ -144,20 +144,18 @@ fn a_portable_copy_never_uses_the_installed_copys_profile() {
 
 #[test]
 fn an_executable_moved_or_replaced_since_the_start_means_restart() {
-    let start = Path::new("/opt/northlight-browser/northlight-browser");
+    let start = Path::new("/opt/nyzuri-browser/nyzuri-browser");
     assert!(!moved(start, Some(start)));
     assert!(!moved(start, None));
     assert!(moved(
         start,
         Some(Path::new(
-            "/opt/.northlight-browser-staging-1-2-0/tree/opt/northlight-browser/northlight-browser"
+            "/opt/.nyzuri-browser-staging-1-2-0/tree/opt/nyzuri-browser/nyzuri-browser"
         ))
     ));
     assert!(moved(
         start,
-        Some(Path::new(
-            "/opt/northlight-browser/northlight-browser (deleted)"
-        ))
+        Some(Path::new("/opt/nyzuri-browser/nyzuri-browser (deleted)"))
     ));
 }
 

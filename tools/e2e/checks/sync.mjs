@@ -364,7 +364,7 @@ export const remoteUpload = check("the upload menu takes a file from the WebDAV 
   dav.seed("/dav/a b é.txt", "spaced");
   await command({ cmd: "set_settings_open", open: false });
   const uploads = join(profile, "uploads");
-  const runtime = join(process.env.XDG_RUNTIME_DIR ?? "/nonexistent", "northlight-browser-uploads", String(child.pid));
+  const runtime = join(process.env.XDG_RUNTIME_DIR ?? "/nonexistent", "nyzuri-browser-uploads", String(child.pid));
   const { s, close } = await openUpload();
   let priv = null;
   try {

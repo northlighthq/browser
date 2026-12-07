@@ -41,7 +41,7 @@ use std::sync::mpsc::{self, Sender};
 const RESTORE_DEADLINE_MS: u64 = 30_000;
 
 /// The world the codec runs in.
-const WORLD: &str = "northlight-site-data";
+const WORLD: &str = "nyzuri-site-data";
 
 /// The DevTools commands that prepare the hidden browser, before its first navigation.
 const SETUP: &[(&str, &str)] = &[

@@ -25,7 +25,12 @@ pub const NAME: &str = crate::system::profile::APP_DIR_NAME;
 
 /// The name people see (`packaging/name.env`'s `DISPLAY_NAME`, which `stage.sh` checks
 /// against this).
-pub const DISPLAY_NAME: &str = "Northlight Browser";
+pub const DISPLAY_NAME: &str = "Nyzuri Browser";
+
+/// The reverse-DNS application ID (`packaging/name.env`'s `APP_ID`, which `stage.sh`
+/// checks against this): the Wayland app id and X11 window class, which match the
+/// desktop file's name.
+pub const APP_ID: &str = "com.uqlock.Nyzuri";
 
 /// Where `pkexec` is looked for (fixed paths: the caller's `PATH` is not used).
 const PKEXEC: [&str; 2] = ["/usr/bin/pkexec", "/bin/pkexec"];
