@@ -125,6 +125,10 @@ hostile input.
 
 - New tabs cost a little more in their renderer (the page's code is parsed in each),
   and nothing more in the browser process: the address stays small.
+- Chromium isolates sandboxed frames from their page (`IsolateSandboxedIframes`): the
+  plugins' tile frames are out-of-process frames, so a new tab page that shows plugin
+  tiles has a second renderer. A board without plugin widgets has none. Revisit if
+  that renderer shows up in the memory benchmark.
 - The page can now change the profile. Every endpoint is a new input of the browser,
   which needs its own hostile tests, and the token in the shell must never reach web
   content.

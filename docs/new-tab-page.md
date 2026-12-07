@@ -90,7 +90,8 @@ notes, counts or plugins' widgets, and cannot be edited.
 A plugin's widget for `newtab.grid` is placed from the edit bar's **Add widget** or from
 the widget library. The browser writes its HTML from the widget's last tree, as before
 (`plugins::newtab::render`), and the page shows it in a frame without scripts that names
-its plugin. Live widgets (weather, feeds, calendars) exist only as plugins the user
+its plugin. Chromium runs sandboxed frames in a renderer of their own, so a page that
+shows plugin widgets costs one more renderer than a page without them. Live widgets (weather, feeds, calendars) exist only as plugins the user
 installs and grants network access to; the browser has none of its own.
 
 A plugin whose `new_tab_page` piece the user accepted still replaces the whole page
