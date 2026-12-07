@@ -50,7 +50,7 @@ pub const MAGIC: [u8; 8] = *b"NLSYNCF1";
 /// The domain of the device's signature: a signature over anything else cannot be
 /// passed off as one over a sync file. Frozen, like [`SEAL_CONTEXT`]: it spells the
 /// browser's earlier working name, and files signed with it must stay readable
-/// (ADR 0071).
+/// (ADR 0072).
 pub const SIGN_DOMAIN: &[u8] = b"northlight sync file v1\0";
 /// The context the vault binds a sealed file to. Frozen (see [`SIGN_DOMAIN`]).
 pub const SEAL_CONTEXT: &[u8] = b"northlight sync file v1";

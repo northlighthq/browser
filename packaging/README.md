@@ -35,7 +35,7 @@ The names come from `name.env`: `NAME` is `nyzuri-browser` and `APP_ID` is
 into the browser (`APP_DIR_NAME`, the profile directory; `updates::install::APP_ID`,
 the Wayland app id and X11 window class, which the desktop file's name and
 `StartupWMClass` match) and into the updater. The packages replace the ones built
-under the earlier working name, `northlight-browser` (ADR 0071).
+under the earlier working name, `northlight-browser` (ADR 0072).
 
 The installed `$ORIGIN` RUNPATH and the helpers looked up beside the executable are
 safe because packages install the directory owned by root: a user's programs cannot

@@ -27,7 +27,7 @@ their number, since other documents cite them by number.
    manifest specification. **Settled**: MIT or Apache-2.0 at the user's choice, like the
    SDK ([process-model](process-model.md), section 8.1). This does not decide the
    licence of the rest of the browser. Needed by P1, X1.
-2. **Product name**: **Decided (2026-12-07)**: Nyzuri Browser (ADR 0071). The URL
+2. **Product name**: **Decided (2026-12-07)**: Nyzuri Browser (ADR 0072). The URL
    scheme is `nyzuri://`; the package extension (`.nlplugin`) and the ABI's `nl_` prefix
    (fixed per `api` version) keep the earlier working name, since packages and plugins
    already carry them. All but the ABI prefix live in `package::names`.
