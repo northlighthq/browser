@@ -3,8 +3,8 @@ import type { Bookmark } from "./Bookmark";
 import type { BookmarkFolder } from "./BookmarkFolder";
 
 /**
- * The bookmarks and their folders, sent before the state whenever they may have
- * changed (each time the settings are saved, `Shell::bookmarks_rev`): with their
- * favicons they are too large to go with every state.
+ * The bookmarks and their folders, sent before the state when they changed (compared
+ * each time the settings are saved, `Shell::bookmarks_rev`): with their favicons they
+ * are too large to go with every state.
  */
 export type UiBookmarks = { type: "bookmarks", bookmarks: Array<Bookmark>, folders: Array<BookmarkFolder>, };
