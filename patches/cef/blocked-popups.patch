@@ -2,23 +2,24 @@ diff --git a/libcef/browser/chrome/chrome_content_browser_client_cef.cc b/libcef
 index f98b76b4a..0ec5490cb 100644
 --- a/libcef/browser/chrome/chrome_content_browser_client_cef.cc
 +++ b/libcef/browser/chrome/chrome_content_browser_client_cef.cc
-@@ -5,10 +5,12 @@
- 
+@@ -5,10 +5,13 @@
+
  #include "cef/libcef/browser/chrome/chrome_content_browser_client_cef.h"
- 
+
 +#include <atomic>
  #include <tuple>
- 
+
  #include "base/command_line.h"
++#include "base/compiler_specific.h"
  #include "base/path_service.h"
 +#include "cef/include/internal/cef_export.h"
  #include "cef/include/wrapper/cef_library_loader.h"
  #include "cef/libcef/browser/browser_frame.h"
  #include "cef/libcef/browser/browser_host_base.h"
-@@ -405,6 +407,33 @@ base::OnceClosure ChromeContentBrowserClientCef::SelectClientCertificate(
+@@ -405,6 +408,48 @@ base::OnceClosure ChromeContentBrowserClientCef::SelectClientCertificate(
    return base::OnceClosure();
  }
- 
+
 +namespace {
 +
 +// Told on the UI thread about every window Chrome refused although the page
@@ -36,12 +37,27 @@ index f98b76b4a..0ec5490cb 100644
 +
 +std::atomic<BlockedPopupCallback> g_blocked_popup_callback{nullptr};
 +
++// Calls the embedder's function. Official builds check every indirect call
++// against the functions libcef itself takes the address of (CFI,
++// -fsanitize=cfi-icall); the embedder's function is not one of them, so a
++// checked call traps on every blocked pop-up and ends the browser.
++DISABLE_CFI_ICALL void CallBlockedPopupCallback(BlockedPopupCallback callback,
++                                                int browser_id,
++                                                const char* target_url,
++                                                int disposition,
++                                                int width,
++                                                int height) {
++  callback(browser_id, target_url, disposition, width, height);
++}
++
 +}  // namespace
 +
 +// Sets the function told about pop-ups Chrome's blocker refused (see
 +// BlockedPopupCallback); null stops it. The refused window stays refused
 +// whatever the function does; the embedder opens it itself if the user asks.
-+extern "C" CEF_EXPORT void cef_set_blocked_popup_callback(
++// Named apart from the first version of this patch, whose call trapped in
++// official builds, so that an embedder never hands that one its function.
++extern "C" CEF_EXPORT void cef_set_blocked_popup_reporter(
 +    BlockedPopupCallback callback) {
 +  g_blocked_popup_callback.store(callback);
 +}
@@ -49,17 +65,18 @@ index f98b76b4a..0ec5490cb 100644
  bool ChromeContentBrowserClientCef::CanCreateWindow(
      content::RenderFrameHost* opener,
      const GURL& opener_url,
-@@ -424,6 +453,16 @@ bool ChromeContentBrowserClientCef::CanCreateWindow(
+@@ -424,6 +469,17 @@ bool ChromeContentBrowserClientCef::CanCreateWindow(
            opener, opener_url, opener_top_level_frame_url, source_origin,
            container_type, target_url, referrer, frame_name, disposition,
            features, user_gesture, opener_suppressed, no_javascript_access)) {
 +    if (!user_gesture) {
 +      if (auto callback = g_blocked_popup_callback.load()) {
 +        if (auto browser = CefBrowserHostBase::GetBrowserForHost(opener)) {
-+          callback(browser->GetIdentifier(), target_url.spec().c_str(),
-+                   static_cast<int>(disposition),
-+                   features.has_width ? features.bounds.width() : 0,
-+                   features.has_height ? features.bounds.height() : 0);
++          CallBlockedPopupCallback(
++              callback, browser->GetIdentifier(), target_url.spec().c_str(),
++              static_cast<int>(disposition),
++              features.has_width ? features.bounds.width() : 0,
++              features.has_height ? features.bounds.height() : 0);
 +        }
 +      }
 +    }

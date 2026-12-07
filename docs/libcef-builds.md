@@ -61,6 +61,14 @@ libcef passes with those checks skipped.
 BROWSER_E2E_REQUIRE_PATCHED=1 node tools/e2e/smoke.mjs
 ```
 
+Run it on an `official` build, not only a `dev` one: official builds check indirect
+calls (CFI, `-fsanitize=cfi-icall`) and trap on a call to a function libcef did not take
+the address of itself, such as one the browser hands a patch. A patch that calls the
+browser through a function pointer makes that call in a `DISABLE_CFI_ICALL` function
+(`blocked-popups.patch`); the first version of that patch did not, passed on the `dev`
+build and ended the official build's browser at the first pop-up blocked without a
+click.
+
 ## On the node
 
 - `/services/browser-build`: the Chromium checkout (`cef/chromium/src`), depot_tools and

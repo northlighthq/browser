@@ -89,7 +89,7 @@ grep -q ' __libc_free' <<<"$imports" || fail "does not import __libc_free"
 if grep -qE ' T (malloc|free)$' <<<"$exports"; then fail "defines malloc or free"; fi
 # The exports the browser looks up (system/contents.rs).
 for symbol in cef_browser_host_discard_contents cef_browser_host_load_if_discarded \
-  cef_browser_host_is_currently_audible cef_set_blocked_popup_callback \
+  cef_browser_host_is_currently_audible cef_set_blocked_popup_reporter \
   cef_keyboard_lock_refused; do
   grep -q " T $symbol$" <<<"$exports" || fail "does not export $symbol"
 done
