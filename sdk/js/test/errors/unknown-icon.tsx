@@ -1,6 +1,6 @@
 // A build error: a reserved icon. The build reports it at the element or expression below.
 
-import { Icon, Stack, widget } from "@northlight/widgets";
+import { Icon, Stack, widget } from "@uqlock/widgets";
 
 export const broken = widget(
   { id: "broken", title: "Broken", placements: { "sidebar.top": { sizes: ["s", "m"] } } },

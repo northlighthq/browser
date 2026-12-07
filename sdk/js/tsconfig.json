@@ -5,7 +5,7 @@
     "moduleResolution": "bundler",
     "lib": ["ES2023"],
     "jsx": "react-jsx",
-    "jsxImportSource": "@northlight/widgets",
+    "jsxImportSource": "@uqlock/widgets",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,

@@ -25,9 +25,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The JavaScript SDK's package name, which widget sources import. Provisional, like
-/// the product name; it must match `sdk/js/package.json`.
-pub(crate) const SDK_PACKAGE: &str = "@northlight/widgets";
+/// The JavaScript SDK's package name, which widget sources import; it must match
+/// `sdk/js/package.json`.
+pub(crate) const SDK_PACKAGE: &str = "@uqlock/widgets";
 
 /// Where `build` writes the package directory, inside the project.
 pub(crate) const OUT_DIR: &str = "dist";

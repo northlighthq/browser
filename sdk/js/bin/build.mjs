@@ -24,6 +24,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = path.join(root, "src");
 /** The package's name, which widget sources import and use as `jsxImportSource`. */
 const name = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")).name;
+/** The package's name before the product was renamed, which older sources import. */
+const earlierName = "@northlight/widgets";
 
 // Stack traces of the bundle then point into the widget's own source.
 process.setSourceMapsEnabled(true);
@@ -32,10 +34,12 @@ process.setSourceMapsEnabled(true);
 const sdk = {
   name: "sdk",
   setup(b) {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-    b.onResolve({ filter: new RegExp(`^${escaped}(/jsx-runtime|/jsx-dev-runtime|/layout)?$`) }, (args) => ({
-      path: path.join(src, `${args.path === name ? "index" : args.path.slice(name.length + 1)}.ts`),
-    }));
+    for (const known of [name, earlierName]) {
+      const escaped = known.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+      b.onResolve({ filter: new RegExp(`^${escaped}(/jsx-runtime|/jsx-dev-runtime|/layout)?$`) }, (args) => ({
+        path: path.join(src, `${args.path === known ? "index" : args.path.slice(known.length + 1)}.ts`),
+      }));
+    }
   },
 };
 

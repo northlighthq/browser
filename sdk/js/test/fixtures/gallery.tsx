@@ -29,7 +29,7 @@ import {
   ne,
   widget,
   type Bound,
-} from "@northlight/widgets";
+} from "@uqlock/widgets";
 
 interface Feed {
   status: string;

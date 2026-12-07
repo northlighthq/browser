@@ -465,7 +465,7 @@ fn the_js_widget_template_builds_checks_packs_and_signs() {
     );
     // Without the SDK installed in the project, nothing runs and the error says why.
     let error = failed(devkit(&dir, &["build", "js"]), 1);
-    assert!(error.contains("@northlight/widgets"), "{error}");
+    assert!(error.contains("@uqlock/widgets"), "{error}");
     let sdk = sdk();
     ok(devkit(
         &dir,

@@ -1,7 +1,7 @@
 // A build error: a setting with several values tested without a value. The build reports
 // it at the <Show> below.
 
-import { layout, Omnibox, Show, Spacer, TopBar, Window } from "@northlight/widgets/layout";
+import { layout, Omnibox, Show, Spacer, TopBar, Window } from "@uqlock/widgets/layout";
 
 export const broken = layout("broken", ({ settings }) => (
   <Window>

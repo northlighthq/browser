@@ -1,6 +1,6 @@
 // A build error: two buttons running the same action without keys. The build reports it at the element or expression below.
 
-import { Button, Stack, widget } from "@northlight/widgets";
+import { Button, Stack, widget } from "@uqlock/widgets";
 
 export const broken = widget(
   { id: "broken", title: "Broken", placements: { "sidebar.top": { sizes: ["s", "m"] } } },

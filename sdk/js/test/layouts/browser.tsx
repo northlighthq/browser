@@ -21,7 +21,7 @@ import {
   Window,
   Workspaces,
   type LayoutContext,
-} from "@northlight/widgets/layout";
+} from "@uqlock/widgets/layout";
 
 function Side({ settings }: LayoutContext) {
   const pieces = (

@@ -1,6 +1,6 @@
 // A build error: a prop the component does not have. The build reports it at the element below.
 
-import { layout, Sidebar, TabList, Window } from "@northlight/widgets/layout";
+import { layout, Sidebar, TabList, Window } from "@uqlock/widgets/layout";
 
 export const broken = layout("broken", () => (
   <Window>

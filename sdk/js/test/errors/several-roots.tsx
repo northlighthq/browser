@@ -1,6 +1,6 @@
 // A build error: more than one root element. The build reports it at the element or expression below.
 
-import { Text, widget } from "@northlight/widgets";
+import { Text, widget } from "@uqlock/widgets";
 
 export const broken = widget(
   { id: "broken", title: "Broken", placements: { "sidebar.top": { sizes: ["s", "m"] } } },

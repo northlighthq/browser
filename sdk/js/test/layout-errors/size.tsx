@@ -1,6 +1,6 @@
 // A build error: a size that is not a whole number of DIP. The build reports it at the element below.
 
-import { layout, Spacer, TopBar, Window } from "@northlight/widgets/layout";
+import { layout, Spacer, TopBar, Window } from "@uqlock/widgets/layout";
 
 export const broken = layout("broken", () => (
   <Window>

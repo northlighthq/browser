@@ -21,7 +21,7 @@ import {
   TopBar,
   Window,
   Workspaces,
-} from "@northlight/widgets/layout";
+} from "@uqlock/widgets/layout";
 
 export const dusk = layout("dusk", ({ settings, window }) => (
   <Window>

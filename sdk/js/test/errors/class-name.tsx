@@ -1,6 +1,6 @@
 // A build error: a className prop. The build reports it at the element or expression below.
 
-import { Badge, Stack, widget } from "@northlight/widgets";
+import { Badge, Stack, widget } from "@uqlock/widgets";
 
 export const broken = widget(
   { id: "broken", title: "Broken", placements: { "sidebar.top": { sizes: ["s", "m"] } } },

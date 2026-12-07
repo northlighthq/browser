@@ -3,7 +3,7 @@
 // lets a test start it, deliver what the browser would deliver and read every request
 // it sent and every line it logged.
 //
-//   import { loadPlugin } from "@northlight/widgets/testing";
+//   import { loadPlugin } from "@uqlock/widgets/testing";
 //   const plugin = await loadPlugin("src/logic.tsx");
 //   plugin.start({ widgets: [{ widget: "counter", instance_key: "K1", placement: "sidebar.top", size: "s" }] });
 //   const [render] = plugin.take();

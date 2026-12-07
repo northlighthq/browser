@@ -3,7 +3,7 @@
 // `cargo test -p plugins` checks the same widget files with the browser's validator.
 
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -26,6 +26,25 @@ test("every fixture compiles to its hand-written widget files", async () => {
   }
   // No expected file is left without the fixture that produces it.
   assert.deepEqual(produced.sort(), names.filter((n) => n.endsWith(".json")).sort());
+});
+
+test("sources that import the SDK by its name before the product was renamed still compile", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "earlier-name-test-"));
+  try {
+    const source = await readFile(path.join(fixtures, "weather.tsx"), "utf8");
+    assert.ok(source.includes('from "@uqlock/widgets"'));
+    const earlier = path.join(dir, "weather.tsx");
+    await writeFile(earlier, source.replaceAll('"@uqlock/widgets"', '"@northlight/widgets"'));
+    const outcomes = await compileFile(earlier, root);
+    assert.ok(outcomes.length > 0);
+    for (const outcome of outcomes) {
+      assert.equal(outcome.kind, "widget", JSON.stringify(outcome));
+      const expected = JSON.parse(await readFile(path.join(fixtures, `${outcome.id}.json`), "utf8"));
+      assert.deepEqual(outcome.file, expected, `widget ${outcome.id}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 // File, line, and part of the message. Each fixture marks the line it is reported at.

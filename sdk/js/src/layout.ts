@@ -5,7 +5,7 @@
 // its `layout` field (`theme::layout::LayoutNode`). The browser checks the tree when
 // the theme loads, for every combination of the settings it reads.
 //
-//   import { layout, Window, TopBar, ... } from "@northlight/widgets/layout";
+//   import { layout, Window, TopBar, ... } from "@uqlock/widgets/layout";
 
 import { makeBinding, type Bound } from "./core.ts";
 import { component, type Child } from "./components.ts";

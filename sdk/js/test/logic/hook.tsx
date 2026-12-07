@@ -1,6 +1,6 @@
 // A logic widget: it keeps state with a hook. The static build reports that it needs the plugin host.
 
-import { Stack, Text, useState, widget } from "@northlight/widgets";
+import { Stack, Text, useState, widget } from "@uqlock/widgets";
 
 export const counter = widget(
   { id: "counter", title: "Counter", placements: { "sidebar.top": { sizes: ["s"] } } },

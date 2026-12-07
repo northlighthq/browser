@@ -1,7 +1,7 @@
 // A build error: a test of something that is not a layout setting. The build reports it
 // at the <Show> below.
 
-import { eq, layout, Omnibox, Show, Spacer, TopBar, Window } from "@northlight/widgets/layout";
+import { eq, layout, Omnibox, Show, Spacer, TopBar, Window } from "@uqlock/widgets/layout";
 
 export const broken = layout("broken", ({ settings }) => (
   <Window>

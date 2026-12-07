@@ -1,7 +1,7 @@
 // The example of docs/plugins/widgets.md, section 1.2: a data-bound widget whose
 // medium size also shows the forecast.
 
-import { Badge, Button, For, Show, Stack, Text, format, widget } from "@northlight/widgets";
+import { Badge, Button, For, Show, Stack, Text, format, widget } from "@uqlock/widgets";
 
 interface Weather {
   temp: number;

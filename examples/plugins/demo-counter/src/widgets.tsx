@@ -22,7 +22,7 @@ import {
   useState,
   useStorage,
   widget,
-} from "@northlight/widgets";
+} from "@uqlock/widgets";
 
 /** What a refused request's code means to the user. */
 function refusal(error: unknown): string {

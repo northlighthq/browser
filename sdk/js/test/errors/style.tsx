@@ -1,6 +1,6 @@
 // A build error: a style prop. The build reports it at the element or expression below.
 
-import { Stack, Text, widget } from "@northlight/widgets";
+import { Stack, Text, widget } from "@uqlock/widgets";
 
 export const broken = widget(
   { id: "broken", title: "Broken", placements: { "sidebar.top": { sizes: ["s", "m"] } } },

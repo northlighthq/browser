@@ -16,7 +16,7 @@ import {
   useInterval,
   useState,
   widget,
-} from "@northlight/widgets";
+} from "@uqlock/widgets";
 
 export const counter = widget(
   { id: "counter", title: "Counter", placements: { "sidebar.top": { sizes: ["s", "m"] } } },
