@@ -31,6 +31,12 @@
 //! every keyboard lock (`navigator.keyboard.lock()`), which a stock libcef grants
 //! without asking; it exports `cef_keyboard_lock_refused` only so that the browser can
 //! tell which libcef it runs on.
+//!
+//! A fourth patch (`patches/cef/webauthn-dialog.patch` with
+//! `patches/chromium/webauthn-dialog-factory.patch`, ADR 0073) exports
+//! `cef_set_webauthn_dialog_reporter` and `cef_webauthn_dialog_act`: with them the
+//! browser draws WebAuthn requests itself instead of Chrome's dialog, which shows in
+//! Chrome's style even in Alloy-style views.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod exports {
@@ -111,6 +117,42 @@ mod exports {
         // C linkage, where the callback is `void (*)(int, const char*, int, int, int)`:
         // the ABI of `SetBlockedPopup` (a nullable function pointer is `Option<fn>`).
         Some(unsafe { std::mem::transmute::<*mut c_void, SetBlockedPopup>(found) })
+    }
+
+    /// The function the patched libcef tells about a WebAuthn request's step: browser
+    /// identifier, request identifier, step generation, and the step as JSON (valid
+    /// during the call only) or null when the request needs no interface any more.
+    pub type WebAuthnReport = extern "C" fn(i32, i32, i32, *const std::ffi::c_char);
+
+    /// `cef_set_webauthn_dialog_reporter`.
+    pub type SetWebAuthnReport = unsafe extern "C" fn(Option<WebAuthnReport>);
+
+    /// `cef_webauthn_dialog_act`: request, generation, action, index, PIN and its
+    /// confirmation (NUL-terminated UTF-8 or null); 1 when carried out.
+    pub type WebAuthnAct = unsafe extern "C" fn(
+        i32,
+        i32,
+        i32,
+        i32,
+        *const std::ffi::c_char,
+        *const std::ffi::c_char,
+    ) -> i32;
+
+    /// Both WebAuthn exports, or neither: the patch adds them together.
+    pub fn webauthn() -> Option<(SetWebAuthnReport, WebAuthnAct)> {
+        let set = symbol(c"cef_set_webauthn_dialog_reporter")?;
+        let act = symbol(c"cef_webauthn_dialog_act")?;
+        // SAFETY: the patch defines `void cef_set_webauthn_dialog_reporter(Reporter)`,
+        // where the reporter is `void (*)(int, int, int, const char*)`, and `int
+        // cef_webauthn_dialog_act(int, int, int, int, const char*, const char*)`, with C
+        // linkage: the ABIs of `SetWebAuthnReport` (a nullable function pointer is
+        // `Option<fn>`) and `WebAuthnAct`.
+        Some(unsafe {
+            (
+                std::mem::transmute::<*mut c_void, SetWebAuthnReport>(set),
+                std::mem::transmute::<*mut c_void, WebAuthnAct>(act),
+            )
+        })
     }
 
     fn find(name: &CStr) -> Option<ById> {
@@ -346,6 +388,123 @@ pub fn refuses_keyboard_lock() -> bool {
     }
     #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     {
+        false
+    }
+}
+
+/// A step of a WebAuthn request as the patched libcef reports it (ADR 0073).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebAuthnReport {
+    /// The browser whose page made the request.
+    pub browser_id: i32,
+    pub request: i32,
+    /// Changes with every step; an action names the one it answers.
+    pub generation: i32,
+    /// The step as JSON (`security::webauthn::parse_step`), or `None` once the request
+    /// needs no interface any more.
+    pub state: Option<String>,
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+static WEBAUTHN: std::sync::OnceLock<(fn(WebAuthnReport), exports::WebAuthnAct)> =
+    std::sync::OnceLock::new();
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+extern "C" fn webauthn_report(
+    browser_id: i32,
+    request: i32,
+    generation: i32,
+    state: *const std::ffi::c_char,
+) {
+    let Some((report, _)) = WEBAUTHN.get() else {
+        return;
+    };
+    let state = (!state.is_null()).then(|| {
+        // SAFETY: the patch passes a NUL-terminated string that lives for the call (the
+        // JSON it just wrote); it is copied here before the call returns.
+        unsafe { std::ffi::CStr::from_ptr(state) }
+            .to_string_lossy()
+            .into_owned()
+    });
+    report(WebAuthnReport {
+        browser_id,
+        request,
+        generation,
+        state,
+    });
+}
+
+/// Has the patched libcef hand every WebAuthn request of the browser's pages to
+/// `report` instead of showing Chrome's dialog. `report` runs on the UI thread inside
+/// Chromium's request code, so it must not call back into CEF (it posts a task).
+/// Returns `false` without the WebAuthn patch, or when a report function was set before.
+pub fn report_webauthn(report: fn(WebAuthnReport)) -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let Some((set, act)) = exports::webauthn() else {
+            return false;
+        };
+        if WEBAUTHN.set((report, act)).is_err() {
+            return false;
+        }
+        // SAFETY: `webauthn_report` has the C signature the patch calls, never unwinds
+        // (it only copies and calls `report`), and lives as long as the process; the
+        // call is made on the UI thread, as the export requires.
+        unsafe { set(Some(webauthn_report)) };
+        true
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        let _ = report;
+        false
+    }
+}
+
+/// Whether WebAuthn requests are drawn by the browser ([`report_webauthn`] succeeded).
+pub fn reports_webauthn() -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        WEBAUTHN.get().is_some()
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        false
+    }
+}
+
+/// Answers step `generation` of WebAuthn request `request` with `action` and `index`
+/// (`security::webauthn::Action::code`), and for a PIN its text and confirmation.
+/// Returns whether libcef carried it out (it refuses a stale step or an action that
+/// does not fit). Call on the UI thread, never from inside a report.
+pub fn webauthn_act(
+    request: i32,
+    generation: i32,
+    (action, index): (i32, i32),
+    pin: Option<&std::ffi::CStr>,
+    confirmation: Option<&std::ffi::CStr>,
+) -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        let Some((_, act)) = WEBAUTHN.get() else {
+            return false;
+        };
+        let ptr = |s: Option<&std::ffi::CStr>| s.map_or(std::ptr::null(), |s| s.as_ptr());
+        // SAFETY: the export checks every integer itself and only reads the strings,
+        // which are NUL-terminated and outlive the call (or null).
+        unsafe {
+            act(
+                request,
+                generation,
+                action,
+                index,
+                ptr(pin),
+                ptr(confirmation),
+            ) == 1
+        }
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        let _ = (request, generation, action, index, pin, confirmation);
         false
     }
 }

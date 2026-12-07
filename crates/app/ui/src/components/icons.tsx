@@ -371,6 +371,33 @@ export const TokenIcon = (props: { size?: number }) => (
   </Icon>
 );
 
+/** A phone or tablet, for signing in with one (WebAuthn's hybrid transport). */
+export const PhoneIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <path d="M16 2a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3zm0 2H8a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1m-2 13a1 1 0 1 1 0 2h-4a1 1 0 1 1 0-2z" />
+  </Icon>
+);
+
+/** Bluetooth, which a phone used to sign in needs. */
+export const BluetoothIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <path d="M7 7l10 10-5 5V2l5 5L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </Icon>
+);
+
+/** A fingerprint, enrolled on a security key. */
+export const FingerprintIcon = (props: { size?: number }) => (
+  <Icon size={props.size ?? 16}>
+    <path
+      d="M6.5 10a5.5 5.5 0 0 1 11 0v1.5M9 10a3 3 0 0 1 6 0v3a9 9 0 0 1-1.6 5.2M12 10v3.5a6 6 0 0 1-2.2 4.7M6.5 13.5a8 8 0 0 1-1.2 4M17.4 15a10 10 0 0 1-1.1 4.2"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+    />
+  </Icon>
+);
+
 /** The computer's TPM: a chip. */
 export const ChipIcon = (props: { size?: number }) => (
   <Icon size={props.size ?? 16}>

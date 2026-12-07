@@ -1168,6 +1168,7 @@ fn remove_tab(id: TabId) {
     // Questions from the closing tab are declined; its warnings go with it.
     drop_prompts(|p| p.tab == id);
     drop_warnings(id);
+    forget_webauthn_of(id);
     with_shell(|s| s.pressure.remove(&id));
     let removed = with_shell(|s| {
         let entry = s.entries.remove(&id)?;

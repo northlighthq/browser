@@ -51,8 +51,10 @@ browser, and the browser draws its own card.
   the build removes before applying the patches. The manifest lists Chromium's patches
   as `chromium/<name>`.
 - The browser looks both exports up (`system/contents.rs`). With them, it draws the
-  request as a card attached to the request's tab, in the browser's theme, and shows the
-  relying party identifier the model gives, never an origin of its own making. Text from
+  request as a card under the address bar while the request's tab is active, where the
+  page's other questions are, in the browser's theme: nothing is drawn over the page, so
+  the page cannot imitate the card. The card shows the relying party identifier the
+  model gives, never an origin of its own making. Text from
   the model is shown as text, shortened. The PIN goes from the card straight to
   `cef_webauthn_dialog_act` in one command; it is never part of the state pushed to the
   interface page and never logged. Without the exports, Chrome's dialog stays.

@@ -45,6 +45,7 @@ pub struct Patches {
     pub discard_in_place: bool,
     pub blocked_popups: bool,
     pub keyboard_lock_refused: bool,
+    pub webauthn_card: bool,
 }
 
 /// This run.
@@ -256,10 +257,11 @@ pub fn report(facts: &Facts) -> String {
     line(
         "libcef patches",
         &format!(
-            "discard in place {}, blocked pop-up notice {}, keyboard lock refused {}",
+            "discard in place {}, blocked pop-up notice {}, keyboard lock refused {}, WebAuthn card {}",
             yes_no(b.patches.discard_in_place),
             yes_no(b.patches.blocked_popups),
-            yes_no(b.patches.keyboard_lock_refused)
+            yes_no(b.patches.keyboard_lock_refused),
+            yes_no(b.patches.webauthn_card)
         ),
     );
     line("Installed as", b.install.map_or("unknown", install_name));
@@ -359,6 +361,7 @@ mod tests {
                     discard_in_place: true,
                     blocked_popups: true,
                     keyboard_lock_refused: false,
+                    webauthn_card: true,
                 },
                 install: Some(InstallKind::AppImage),
             },
@@ -406,7 +409,7 @@ mod tests {
 Browser: 0.0.1
 Commit: 0123456789ab
 CEF: 158.0.6+g23f1736+chromium-158.0.8127.89
-libcef patches: discard in place yes, blocked pop-up notice yes, keyboard lock refused no
+libcef patches: discard in place yes, blocked pop-up notice yes, keyboard lock refused no, WebAuthn card yes
 Installed as: AppImage
 Safe mode: yes, after 3 failed starts in a row
 Last run closed properly: no

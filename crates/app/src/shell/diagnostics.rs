@@ -40,6 +40,7 @@ pub(super) fn collect(w: WindowId, plugin_ids: bool) -> Result<(), String> {
             discard_in_place: contents::can_discard_in_place(),
             blocked_popups: contents::reports_blocked_popups(),
             keyboard_lock_refused: contents::refuses_keyboard_lock(),
+            webauthn_card: contents::reports_webauthn(),
         },
         install,
     };

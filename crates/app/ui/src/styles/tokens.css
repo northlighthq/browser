@@ -91,6 +91,9 @@ body.light {
    declared on the body, where the browser sets the theme's tokens: a custom property
    declared on the root would resolve the tokens it uses with the root's values. */
 body {
+  /* A QR code is dark modules on light in every theme: phones' cameras read it so. */
+  --qr-light: #fff;
+  --qr-dark: #111;
   /* Hovered and pressed controls. */
   --button-hover: rgba(255, 255, 255, 0.12);
   --button-primary: rgba(255, 255, 255, 0.9);

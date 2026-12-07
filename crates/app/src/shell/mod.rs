@@ -130,6 +130,7 @@ mod popup_blocker;
 mod popup_windows;
 mod tab_governor;
 mod tab_views;
+mod webauthn;
 mod workspaces;
 use download_drag::*;
 use fullscreen::*;
@@ -143,6 +144,7 @@ use popup_blocker::*;
 use popup_windows::*;
 use tab_governor::*;
 use tab_views::*;
+use webauthn::*;
 use workspaces::*;
 
 // What the UI page draws over the window, and what it asks the user.
@@ -328,6 +330,7 @@ pub fn open(
     SYSTEM_CONTRAST.store(prefs.system_contrast, Ordering::Relaxed);
     browser_router();
     report_blocked_popups();
+    report_webauthn();
     passwords::start(
         data_dir,
         prefs.auto_lock_minutes,

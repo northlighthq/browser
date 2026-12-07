@@ -26,6 +26,7 @@ export const [ui, setUi] = createStore<UiState>({
   replacements: true,
   prompt: null,
   warning: null,
+  webauthn: null,
   clearNotice: null,
   update: null,
   updateStale: null,

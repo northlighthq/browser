@@ -90,7 +90,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       synced records; ADR 0057), page_scripts.rs (plugins' content
                       scripts' DevTools sessions, ADR 0035), plugin_omnibox.rs (plugins'
                       address-bar keywords), devtools_ids.rs (each feature's range of
-                      DevTools message ids; a test keeps them apart);
+                      DevTools message ids; a test keeps them apart); webauthn.rs
+                      (security keys and passkeys: steps from the patched libcef, the
+                      card's answers; ADR 0073);
                       plugin_hosts.rs (Linux: unpacked and installed plugins, their
                       grants, event batches to and from `plugins::hosts`, kept settings
                       and stores, notices), dispatch/plugin.rs (Linux: the plugin
@@ -106,7 +108,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       to `shell`), profile.rs (XDG profile location, pure, tested),
                       scope.rs (own systemd scope, one cgroup per renderer, Linux),
                       contents.rs (what a patched libcef adds: discarding a page in
-                      place, whether it sounds; looked up at run time; ADR 0037),
+                      place, whether it sounds, WebAuthn steps; looked up at run time;
+                      ADR 0037, ADR 0073),
                       heap.rs (glibc malloc tuning), tuning.rs (Chromium switches),
                       generation/ (the profile's format stamp, checked first in the
                       preflight; formats.golden records the formats per generation;
@@ -132,7 +135,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       site_data.rs and site_data/ (the sites a context keeps data for, as
                       Settings › Sites shows them), scam.rs and its checks (lookalike.rs,
                       confusables.rs, disguise.rs, clickfix/, flood.rs, reuse.rs; ADR
-                      0033); all pure
+                      0033), webauthn.rs (WebAuthn steps from libcef checked: hostile
+                      input; the answers that fit a step); all pure
                       and tested except the shield's I/O and the renderer scripts
   src/passwords/      keys/ (the vault's worker thread: keyrings, unlock methods,
                       saved-login jobs; policy.rs method rules, throttle.rs, hints.rs,

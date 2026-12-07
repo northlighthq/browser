@@ -35,12 +35,15 @@ import {
 import { leaveWithGhost } from "./card";
 import { InstallSheet, RestartSheet } from "../sheets/install";
 import { CaretQuestion, caretAsked } from "../sheets/caret";
+import { WebAuthnNotice } from "./webauthn";
 
 /** A slot's identity: a new prompt, warning or message is a new card, which enters anew. */
 function keyOf(slot: NoticeSlot): string {
   switch (slot.kind) {
     case "prompt":
       return `prompt:${ui.prompt?.id ?? ""}`;
+    case "web_authn":
+      return `web_authn:${ui.webauthn?.request ?? ""}`;
     case "warning":
       return `warning:${ui.warning?.id ?? ""}`;
     case "container_restore":
@@ -66,6 +69,8 @@ function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
   switch (props.slot.kind) {
     case "prompt":
       return <Show when={ui.prompt}>{(p) => <PromptNotice prompt={p()} />}</Show>;
+    case "web_authn":
+      return <Show when={ui.webauthn}>{(w) => <WebAuthnNotice w={w()} />}</Show>;
     case "warning":
       return <Show when={ui.warning}>{(w) => <WarningNotice warning={w()} />}</Show>;
     case "notice":

@@ -37,6 +37,7 @@ import type { UiThemes } from "./UiThemes";
 import type { UiUpdateNotice } from "./UiUpdateNotice";
 import type { UiUpdateStale } from "./UiUpdateStale";
 import type { UiWarning } from "./UiWarning";
+import type { UiWebAuthn } from "./UiWebAuthn";
 import type { Workspace } from "./Workspace";
 
 /**
@@ -68,6 +69,10 @@ replacements: boolean,
  * The oldest question waiting in the active tab.
  */
 prompt: UiPrompt | null, 
+/**
+ * The WebAuthn request of the active tab.
+ */
+webauthn: UiWebAuthn | null, 
 /**
  * The oldest scam warning about the active tab's page.
  */

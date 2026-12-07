@@ -209,6 +209,9 @@ pub(crate) enum Kind {
     Prompt,
     /// A scam warning about the active tab's page (`UiState::warning`).
     Warning,
+    /// A WebAuthn request of the active tab's page: a security key, passkey or phone
+    /// (`UiState::webauthn`, ADR 0073).
+    WebAuthn,
     /// One of the browser's own messages (`UiState::notices`, by id).
     Notice,
     /// The browser started in safe mode after failing to start.
@@ -266,6 +269,7 @@ pub(crate) struct Slot {
 #[derive(Debug, Default)]
 pub(crate) struct Waiting<'a> {
     pub(crate) prompt: bool,
+    pub(crate) webauthn: bool,
     pub(crate) warning: bool,
     /// The browser's messages, in the queue's order (`Queue::ordered`).
     pub(crate) notices: Vec<&'a Notice>,
@@ -288,8 +292,10 @@ pub(crate) struct Waiting<'a> {
 /// The notices in the order each place shows them: the first slot of a placement is in
 /// front, the others wait behind it in order.
 ///
-/// - Page: a warning about the page before its question (a lookalike site asking for the
-///   camera is warned about first), then messages about what the user just did there.
+/// - Page: a warning about the page before its questions (a lookalike site asking for the
+///   camera is warned about first), its WebAuthn request before its other question (the
+///   user usually just asked to sign in, and the request times out), then messages about
+///   what the user just did there.
 /// - Tray: a link another program handed over first, since the user just asked that
 ///   program to open it and is waiting to answer (a standing message about the
 ///   browser's protection would otherwise hide every question; the questions are few,
@@ -313,6 +319,9 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
     // Page.
     if w.warning {
         out.push(slot(Kind::Warning, Placement::Page, None));
+    }
+    if w.webauthn {
+        out.push(slot(Kind::WebAuthn, Placement::Page, None));
     }
     if w.prompt {
         out.push(slot(Kind::Prompt, Placement::Page, None));
@@ -511,6 +520,24 @@ mod tests {
     }
 
     #[test]
+    fn a_webauthn_request_comes_after_the_warning_and_before_other_questions() {
+        let w = Waiting {
+            prompt: true,
+            warning: true,
+            webauthn: true,
+            ..Waiting::default()
+        };
+        assert_eq!(
+            kinds(&arrange(&w), Placement::Page),
+            [
+                (Kind::Warning, None),
+                (Kind::WebAuthn, None),
+                (Kind::Prompt, None)
+            ]
+        );
+    }
+
+    #[test]
     fn a_refused_address_waits_behind_the_pages_own_question() {
         let mut q = Queue::default();
         let id = q.push(
@@ -617,6 +644,7 @@ mod tests {
         let w = Waiting {
             prompt: true,
             warning: true,
+            webauthn: true,
             notices: q.ordered(),
             crash_loop: true,
             session_offer: true,
@@ -634,7 +662,7 @@ mod tests {
         let slots = arrange(&w);
         assert_eq!(kinds(&slots, Placement::Toast), [(Kind::ClearNotice, None)]);
         // Every waiting notice has exactly one slot.
-        assert_eq!(slots.len(), 2 + queued + 9 + 1 + 1);
+        assert_eq!(slots.len(), 3 + queued + 9 + 1 + 1);
     }
 
     #[test]

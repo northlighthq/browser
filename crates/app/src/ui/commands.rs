@@ -824,6 +824,12 @@ pub enum Command {
         #[serde(default)]
         remember: bool,
     },
+    /// Answers step `generation` of the active tab's WebAuthn request (ADR 0073).
+    AnswerWebAuthn {
+        request: i32,
+        generation: i32,
+        answer: WebAuthnAnswer,
+    },
     /// Answers a scam warning (`docs/adr/0033-scam-prevention.md`).
     AnswerWarning {
         id: u32,
@@ -1322,6 +1328,30 @@ impl<'de> Deserialize<'de> for SecretText {
         }
         Ok(SecretText(text))
     }
+}
+
+/// What the user chose on a WebAuthn request's card (`shell::webauthn`).
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum WebAuthnAnswer {
+    Accept,
+    Cancel,
+    /// Back to the choice of security key, phone or passkey.
+    OtherMechanism,
+    /// One of the listed mechanisms, by its row.
+    Mechanism {
+        index: u32,
+    },
+    /// One of the listed accounts, by its row.
+    Account {
+        index: u32,
+    },
+    /// The security key's PIN; a new PIN comes with its repetition.
+    Pin {
+        pin: SecretText,
+        confirmation: Option<SecretText>,
+    },
 }
 
 /// What the user did on the upload menu (`shell::upload_menu`).
@@ -1896,6 +1926,9 @@ pub fn announced(command: &Command) -> Announced {
         Command::AnswerWarning { .. } => {
             Silent("scam warnings would reveal which sites the user uses and was warned about")
         }
+        Command::AnswerWebAuthn { .. } => Silent(
+            "security key and passkey answers would reveal where the user signs in, and carry a PIN",
+        ),
         Command::ResetSponsorBlockStats => {
             Silent("the time-saved totals say when the user watches videos; not a setting")
         }
@@ -2360,6 +2393,31 @@ mod tests {
             r#"{"cmd":"plugin_grant","plugin":1,"capability":"tabs.read","granted":true}"#,
         ] {
             assert!(parse(malformed).is_err(), "{malformed}");
+        }
+    }
+
+    #[test]
+    fn a_webauthn_pin_is_parsed_into_a_secret_that_never_prints() {
+        let command = parse(
+            r#"{"cmd":"answer_web_authn","request":3,"generation":7,"answer":{"do":"pin","pin":"4321","confirmation":"4321"}}"#,
+        )
+        .unwrap();
+        let Command::AnswerWebAuthn {
+            request: 3,
+            generation: 7,
+            answer: WebAuthnAnswer::Pin { pin, confirmation },
+        } = &command
+        else {
+            panic!("{command:?}");
+        };
+        assert!(confirmation.is_some());
+        assert!(!format!("{command:?} {pin:?}").contains("4321"));
+        for hostile in [
+            r#"{"cmd":"answer_web_authn","request":3,"generation":7,"answer":{"do":"mechanism","index":-1}}"#,
+            r#"{"cmd":"answer_web_authn","request":3,"generation":7,"answer":{"do":"launch"}}"#,
+            r#"{"cmd":"answer_web_authn","request":3,"answer":{"do":"accept"}}"#,
+        ] {
+            assert!(parse(hostile).is_err(), "{hostile}");
         }
     }
 
@@ -2908,6 +2966,11 @@ mod tests {
                 id: 1,
                 answer: crate::security::scam::WarningAnswer::Dismiss,
             },
+            Command::AnswerWebAuthn {
+                request: 1,
+                generation: 1,
+                answer: WebAuthnAnswer::Cancel,
+            },
             Command::SetScamProtection {
                 scam: crate::security::scam::Choices::default(),
             },
@@ -3240,6 +3303,7 @@ mod tests {
                 text: "secret".into(),
                 remember: false,
             },
+            parse(r#"{"cmd":"answer_web_authn","request":1,"generation":2,"answer":{"do":"pin","pin":"1234","confirmation":null}}"#).unwrap(),
         ] {
             assert!(
                 matches!(announced(&command), Announced::Silent(_)),

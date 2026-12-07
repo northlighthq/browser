@@ -44,6 +44,8 @@ struct UiState<'a> {
     replacements: bool,
     /// The oldest question waiting in the active tab.
     prompt: Option<UiPrompt<'a>>,
+    /// The WebAuthn request of the active tab.
+    webauthn: Option<UiWebAuthn<'a>>,
     /// The oldest scam warning about the active tab's page.
     warning: Option<UiWarning<'a>>,
     /// This window's "Clear" closed tabs a moment ago; its Undo reopens them.
@@ -789,7 +791,7 @@ fn send_state(w: WindowId) {
                         keep_active: e.keep_active,
                         audible: e.audible,
                         muted: e.muted,
-                        waiting: s.prompts.iter().any(|p| p.tab == *id),
+                        waiting: s.prompts.iter().any(|p| p.tab == *id) || webauthn_waits(s, *id),
                         devtools: e.devtools.is_some(),
                         workspace: e.workspace,
                         group: e.group,
@@ -988,6 +990,7 @@ fn send_state(w: WindowId) {
             install_offer: s.installation.offer_ui(),
             restart_update: s.installation.restart_ui(),
             program_link: s.program_links.ui(),
+            webauthn: webauthn_ui(s, active),
             prompt: s
                 .prompts
                 .iter()
@@ -1083,6 +1086,7 @@ fn waiting<'a>(state: &UiState<'a>) -> notices::Waiting<'a> {
     let (crash_loop, session_offer) = state.session_restore.waiting();
     notices::Waiting {
         prompt: state.prompt.is_some(),
+        webauthn: state.webauthn.is_some(),
         warning: state.warning.is_some(),
         notices: state.notices.clone(),
         crash_loop,

@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Security keys and passkeys ask in the browser's own card under the address bar,
+  in the browser's theme, instead of Chrome's dialog over the page: choosing a
+  security key, passkey or phone, touching the key, entering or setting its PIN,
+  choosing an account, and the QR code for a phone. The card names the site the
+  request is for. Needs the browser's own libcef build.
 - New tab page with widgets. A new tab shows a board of widgets on a grid: clock,
   search (which searches exactly as the address bar does), favourites, recent and
   recently closed tabs, workspaces, notes, a to-do list, blocked requests and sleeping

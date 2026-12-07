@@ -19,3 +19,4 @@ pub(crate) mod site_data;
 pub(crate) mod sitecard;
 pub(crate) mod sites;
 pub(crate) mod web_store;
+pub(crate) mod webauthn;

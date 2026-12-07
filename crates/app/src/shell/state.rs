@@ -146,6 +146,8 @@ pub(super) struct Shell {
     pub(super) next_cleared: u32,
     /// Questions waiting for the user, oldest first.
     pub(super) prompts: Vec<Prompt>,
+    /// WebAuthn requests waiting for the user (`webauthn`).
+    pub(super) webauthn: Vec<WebAuthnRequest>,
     pub(super) next_prompt: u32,
     /// Scam warnings waiting for the user (see `warnings`).
     pub(super) warnings: Vec<Warning>,

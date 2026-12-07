@@ -487,3 +487,188 @@ body.compact .notice-toast .button {
     animation-duration: 120ms;
   }
 }
+
+/* A WebAuthn request (notices/webauthn.tsx): the head stays, each step slides in under
+   it. Rows are the mechanisms and accounts to choose from; the QR code keeps dark
+   modules on light whatever the theme. */
+.notice.webauthn {
+  overflow: hidden;
+}
+
+.webauthn-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: webauthn-step-in 240ms var(--spring);
+}
+
+@keyframes webauthn-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.webauthn-lead {
+  margin: 0;
+  color: var(--text);
+  font-weight: 550;
+  line-height: 1.35;
+}
+
+.webauthn-account {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -2px 0 0;
+  color: var(--text-3);
+}
+
+.webauthn-account span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webauthn-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 -4px;
+}
+
+.webauthn-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  transition: background var(--fast) var(--ease);
+}
+
+.webauthn-row:hover:not(:disabled),
+.webauthn-row:focus-visible {
+  background: var(--fill);
+  outline: none;
+}
+
+.webauthn-row:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.webauthn-row:disabled {
+  opacity: 0.5;
+}
+
+.webauthn-row-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
+.webauthn-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.webauthn-row-name,
+.webauthn-row-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webauthn-row-name {
+  font-weight: 550;
+}
+
+.webauthn-row-detail {
+  color: var(--text-3);
+  font-size: 0.92em;
+}
+
+.webauthn-wait {
+  margin: 8px 0 2px;
+}
+
+.webauthn-qr {
+  align-self: center;
+  width: 168px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--qr-light);
+  color: var(--qr-dark);
+  animation: webauthn-qr-in 320ms var(--spring);
+}
+
+.webauthn-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@keyframes webauthn-qr-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.webauthn-or {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-3);
+}
+
+.webauthn-other {
+  margin-right: auto;
+}
+
+/* Chrome is working: a thin bar sweeping along the card's top edge. */
+.webauthn-activity {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 40%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ui-accent);
+  animation: webauthn-sweep 1100ms var(--ease) infinite;
+}
+
+@keyframes webauthn-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .webauthn-step,
+  .webauthn-qr {
+    animation: none;
+  }
+
+  .webauthn-activity {
+    width: 100%;
+    animation: none;
+    opacity: 0.6;
+  }
+}

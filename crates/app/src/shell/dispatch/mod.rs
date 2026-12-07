@@ -279,6 +279,11 @@ pub(super) fn run(w: WindowId, command: Command) {
             text,
             remember,
         } => answer_prompt(id, accept, &text, remember),
+        Command::AnswerWebAuthn {
+            request,
+            generation,
+            answer,
+        } => answer_webauthn(request, generation, answer),
         Command::Suggest { input } => {
             address_typed(w, &input);
             update_suggestions(w, input)

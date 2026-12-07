@@ -438,6 +438,7 @@ export const STOCK_LIBCEF = {
   keyboardLock: "this libcef lets pages lock the keyboard",
   blockedPopups: "this libcef cannot report blocked pop-ups",
   discardInPlace: "this libcef lacks the browser's patch",
+  webauthn: "this libcef cannot hand WebAuthn requests",
 };
 
 /**

@@ -52,6 +52,7 @@ import * as sync from "./checks/sync.mjs";
 import * as passwords from "./checks/passwords.mjs";
 import * as plugins from "./checks/plugins.mjs";
 import * as widgets from "./checks/widgets.mjs";
+import * as webauthn from "./checks/webauthn.mjs";
 import * as newtab from "./checks/newtab.mjs";
 import * as pluginRequests from "./checks/plugin-requests.mjs";
 import * as pluginCapabilities from "./checks/plugin-capabilities.mjs";
@@ -182,6 +183,8 @@ await runSuite([
   permissions.rememberedBlock,
   permissions.privateRemembered,
   permissions.blockedPopups,
+  webauthn.createCancelled,
+  webauthn.accountChosen,
   sites.listsCookiesAndStorage,
   sites.deletesOneCookie,
   sites.deletesSiteData,
