@@ -44,8 +44,8 @@ pub struct InstallCard {
     pub events: Vec<CardEvent>,
     /// Its memory limit, when above the default.
     pub memory_mib: Option<u32>,
-    /// What it adds to the browser, one line each.
-    pub adds: Vec<String>,
+    /// What it adds to the browser, one kind each.
+    pub adds: Vec<CardAdd>,
     /// What needs a hold-to-confirm sheet after Install, in order: required sensitive
     /// capabilities, then trust pieces.
     pub holds: Vec<HoldItem>,
@@ -96,6 +96,32 @@ pub struct CardLine {
 pub struct CardTrustPiece {
     pub piece: String,
     pub sentence: String,
+}
+
+/// One kind of thing a plugin adds to the browser, with each one it adds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub struct CardAdd {
+    /// What they are, plural (`Commands`), or the one thing added (`Settings of its
+    /// own`).
+    pub what: String,
+    /// Each one, in the manifest's order; empty when `what` is the one thing.
+    pub items: Vec<String>,
+    /// Whether the card shows every item however many there are: each menu entry says
+    /// which page data it gets when chosen, which the card asks consent for. A long
+    /// list of other items may be shown as a count the user opens.
+    pub listed_in_full: bool,
+}
+
+impl CardAdd {
+    /// The kind as one line of text: `Commands: Copy, Paste`.
+    pub fn text(&self) -> String {
+        if self.items.is_empty() {
+            self.what.clone()
+        } else {
+            format!("{}: {}", self.what, self.items.join(", "))
+        }
+    }
 }
 
 /// An event kind the plugin subscribes to.
@@ -731,31 +757,54 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
 
     let c = &manifest.contributes;
     let mut adds = Vec::new();
-    let mut add = |what: &str, ids: Vec<&str>| {
-        if !ids.is_empty() {
-            adds.push(format!("{what}: {}", ids.join(", ")));
+    let mut add = |what: &str, items: Vec<&str>, listed_in_full: bool| {
+        if !items.is_empty() {
+            adds.push(CardAdd {
+                what: what.to_string(),
+                items: items.into_iter().map(str::to_string).collect(),
+                listed_in_full,
+            });
         }
     };
-    add("Widgets", c.widgets.iter().map(|w| w.id.as_str()).collect());
+    add(
+        "Widgets",
+        c.widgets.iter().map(|w| w.id.as_str()).collect(),
+        false,
+    );
     add(
         "Commands",
         c.commands.iter().map(|x| x.title.as_str()).collect(),
+        false,
     );
     // Each menu entry with the page data it gets when chosen, which is consented to
     // here: nothing else of a menu's subject ever reaches the plugin.
     let entries: Vec<String> = c.menus.iter().map(menu_entry_text).collect();
-    add("Menu entries", entries.iter().map(String::as_str).collect());
+    add(
+        "Menu entries",
+        entries.iter().map(String::as_str).collect(),
+        true,
+    );
     add(
         "Suggested shortcuts",
         c.hotkeys.iter().map(|h| h.suggested.as_str()).collect(),
+        false,
     );
     add(
         "Data sources",
         c.data_sources.iter().map(|d| d.id.as_str()).collect(),
+        false,
     );
-    add("Themes", c.themes.iter().map(|t| t.id.as_str()).collect());
+    add(
+        "Themes",
+        c.themes.iter().map(|t| t.id.as_str()).collect(),
+        false,
+    );
     if c.settings.is_some() {
-        adds.push("Settings of its own".to_string());
+        adds.push(CardAdd {
+            what: "Settings of its own".to_string(),
+            items: Vec::new(),
+            listed_in_full: true,
+        });
     }
 
     let memory_mib = manifest
@@ -850,7 +899,7 @@ pub fn plain_text(card: &InstallCard) -> String {
         line(format!("Memory limit: {mib} MiB"));
     }
     for add in &card.adds {
-        line(add.clone());
+        line(add.text());
     }
     out
 }

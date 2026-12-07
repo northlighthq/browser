@@ -31,6 +31,12 @@ const GRADE_LABELS: Record<string, string> = {
   sensitive: "Sensitive",
 };
 
+/**
+ * More names of one kind than this (commands, widgets) are shown as a count that opens
+ * to list them. Menu entries are always listed: each says which page data it gets.
+ */
+const LISTED_ADDS = 3;
+
 function InstallCardView(props: { card: UiInstallCard }) {
   const card = () => props.card.card;
   const armed = armedAfter(props.card.arming_ms);
@@ -133,10 +139,23 @@ function InstallCardView(props: { card: UiInstallCard }) {
           </section>
         </Show>
         <Show when={card().adds.length > 0}>
-          <section class="plugin-card-section">
+          <section class="plugin-card-section plugin-adds">
             <h3>Adds</h3>
             <ul>
-              <For each={card().adds}>{(line) => <li>{line}</li>}</For>
+              <For each={card().adds}>
+                {(add) => (
+                  <li>
+                    <Show when={!add.listed_in_full && add.items.length > LISTED_ADDS} fallback={add.items.length > 0 ? `${add.what}: ${add.items.join(", ")}` : add.what}>
+                      <details>
+                        <summary>{`${add.items.length} ${add.what.toLowerCase()}`}</summary>
+                        <ul>
+                          <For each={add.items}>{(item) => <li>{item}</li>}</For>
+                        </ul>
+                      </details>
+                    </Show>
+                  </li>
+                )}
+              </For>
             </ul>
           </section>
         </Show>

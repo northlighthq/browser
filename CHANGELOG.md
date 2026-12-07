@@ -1471,7 +1471,9 @@ All notable changes to this project are documented in this file. The format is b
 - The new tab page's favourites widget shows bookmarks and pinned tabs side by side when
   it is wide enough, so a few of each fit its usual size; at its default size on the
   Classic board it showed a scroll bar as soon as both were there.
-- The plugin install card dims the settings behind it; their rows showed around it.
+- The plugin install card dims the settings behind it, and a long list of commands or
+  widgets it adds shows as a count ("6 commands") that opens to list them; menu entries
+  are still listed one by one with the page data each gets.
 - Requests the browser makes itself (search suggestions, plugin marketplaces, files the
   upload menu fetches from a link) now send Global Privacy Control (`Sec-GPC: 1`) while
   it is on, as the tabs do; they sent none before.

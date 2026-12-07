@@ -81,7 +81,16 @@ function buildPackage() {
   manifest.capabilities = { required: ["tabs.read"], optional: ["tabs.origins", "credentials.fill", "page.scripts", "page.scripts.main"] };
   // A script for the page's own world: it marks the page, and whether it saw `nl`.
   // Any host (patterns name no IP address), so `page.scripts` asks with a sheet too.
-  manifest.contributes = { content_scripts: [{ matches: ["*://*/plugin-main.html*"], js: ["scripts/main.js"], world: "MAIN" }] };
+  manifest.contributes = {
+    content_scripts: [{ matches: ["*://*/plugin-main.html*"], js: ["scripts/main.js"], world: "MAIN" }],
+    // More commands than the card lists inline: it counts them and lists them on request.
+    commands: [
+      { id: "one", title: "First, with a comma" },
+      { id: "two", title: "Second" },
+      { id: "three", title: "Third" },
+      { id: "four", title: "Fourth" },
+    ],
+  };
   mkdirSync(join(dir, "scripts"));
   writeFileSync(join(dir, "scripts", "main.js"),
     `document.documentElement.dataset.installedMain = typeof nl === "undefined" ? "no-nl" : "nl";\n`);
@@ -180,6 +189,14 @@ export const buildAndInstall = check("a signed package installs through its card
     return { b, alpha: a ? Number(a[1]) / (a[2] ? 100 : 1) : /^(rgb|color)\(/.test(b) ? 1 : 0 };
   });
   if (!(scrim.alpha >= 0.3)) throw new Error(`no scrim behind the card: ${JSON.stringify(scrim)}`);
+  // Four commands are counted; their names show when the count is opened, each one.
+  const adds = () => ui.eval(`(() => { const d = document.querySelector(".plugin-card .plugin-adds details");
+    return d && { summary: d.querySelector("summary").innerText.trim(), open: d.open, names: [...d.querySelectorAll("li")].map((li) => li.innerText.trim()).filter(Boolean) }; })()`);
+  const closed = await adds();
+  if (closed?.summary !== "4 commands" || closed.open || closed.names.length) throw new Error(`the card's commands: ${JSON.stringify(closed)}`);
+  await ui.eval(`document.querySelector(".plugin-card .plugin-adds details summary").click(), 1`);
+  const opened = await waitFor("the commands listed", async () => { const a = await adds(); return a?.open && a; });
+  if (JSON.stringify(opened.names) !== JSON.stringify(["First, with a comma", "Second", "Third", "Fourth"])) throw new Error(`the commands listed: ${JSON.stringify(opened.names)}`);
   // Install is armed only after the card was on screen a moment.
   await waitFor("Install armed", () => ui.eval(`document.querySelector("#plugin-install")?.disabled === false`));
   await ui.eval(`document.querySelector("#plugin-install").click(), 1`);

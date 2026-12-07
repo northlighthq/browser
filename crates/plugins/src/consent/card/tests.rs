@@ -361,7 +361,8 @@ fn a_package_of_themes_gets_the_theme_card() {
     assert_eq!(card.kind, InstallCardKind::Theme);
     assert!(card.grades.is_empty());
     assert!(plain_text(&card).contains(THEME_SENTENCE));
-    assert_eq!(card.adds, ["Themes: dusk"]);
+    let adds: Vec<String> = card.adds.iter().map(CardAdd::text).collect();
+    assert_eq!(adds, ["Themes: dusk"]);
 }
 
 #[test]
@@ -485,15 +486,43 @@ fn each_menu_entry_says_what_page_data_it_gets() {
     });
     value["storage"] = json!({ "mode": "session" });
     let card = card(&manifest(&value), &facts());
-    let menus = card
-        .adds
-        .iter()
-        .find(|a| a.starts_with("Menu entries"))
-        .unwrap();
+    let menus = card.adds.iter().find(|a| a.what == "Menu entries").unwrap();
     assert_eq!(
-        menus,
+        menus.text(),
         "Menu entries: Save for later (gets the link's address and the selected text when \
          you choose it), Look up"
+    );
+    // Each entry's page data is consented to on the card: never folded into a count.
+    assert!(menus.listed_in_full);
+}
+
+#[test]
+fn adds_keep_each_item_whole_and_fold_only_plain_names() {
+    let mut value = base("org.example.adds", "1.0.0");
+    value["contributes"] = json!({
+        "commands": [
+            { "id": "a", "title": "Copy, then paste" },
+            { "id": "b", "title": "Second" },
+            { "id": "c", "title": "Third" },
+            { "id": "d", "title": "Fourth" }
+        ],
+        "settings": { "schema": "settings.schema.json", "version": 1 }
+    });
+    let card = card(&manifest(&value), &facts());
+    let commands = &card.adds[0];
+    assert_eq!(commands.what, "Commands");
+    assert_eq!(
+        commands.items,
+        ["Copy, then paste", "Second", "Third", "Fourth"]
+    );
+    assert!(!commands.listed_in_full);
+    let settings = &card.adds[1];
+    assert_eq!(settings.text(), "Settings of its own");
+    assert!(settings.items.is_empty());
+    // The text form is unchanged: one line per kind, items joined.
+    assert!(
+        plain_text(&card)
+            .contains("Commands: Copy, then paste, Second, Third, Fourth\nSettings of its own\n")
     );
 }
 

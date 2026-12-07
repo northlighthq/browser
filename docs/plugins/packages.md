@@ -493,7 +493,9 @@ Drawn by the browser on the surface, from the verified package only:
   sensitive capabilities marked "asks separately", and the read-plus-network sentence;
 - the memory limit when it is above the default;
 - what it adds: widgets and their placements, menu entries, suggested hotkeys,
-  settings, address-bar keyword;
+  settings, address-bar keyword; more than three names of one kind (commands, widgets)
+  show as a count that opens to list them, while menu entries are always listed, each
+  with the page data it gets;
 - what it reaches outside the browser (ADR 0034): each declared program with its
   binary, folders, sockets and network access; each D-Bus interface with its methods;
   the kinds of folders, devices and hosts it will ask for (the resources themselves are

@@ -225,3 +225,12 @@
 .listed-plugin .button:disabled {
   opacity: 0.6;
 }
+
+/* A long list of names the card adds (commands, widgets) is a count that opens. */
+.plugin-adds summary {
+  cursor: pointer;
+}
+
+.plugin-adds details ul {
+  margin-top: 2px;
+}
