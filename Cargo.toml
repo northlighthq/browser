@@ -122,14 +122,6 @@ zbus = { version = "6.6.0", default-features = false, features = ["default-rt"] 
 # wasm-tools; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
 wat = "1.263.0"
 
-# BEGIN LOCAL VERIFICATION ONLY: delete this section once uqlock/commons v0.1.0 is
-# published. It resolves the commons dependencies to a local checkout.
-[patch."https://github.com/uqlock/commons"]
-package = { path = "/home/redactado/Workspace/ideas/uqlock/commons/crates/package" }
-ipc = { path = "/home/redactado/Workspace/ideas/uqlock/commons/crates/ipc" }
-theme = { path = "/home/redactado/Workspace/ideas/uqlock/commons/crates/theme" }
-# END LOCAL VERIFICATION ONLY
-
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and
 # with debug assertions a check takes milliseconds, stalling the thread that carries the
