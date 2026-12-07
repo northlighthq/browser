@@ -40,6 +40,7 @@ import * as groups from "./checks/groups.mjs";
 import * as importer from "./checks/import.mjs";
 import * as install from "./checks/install.mjs";
 import * as keyboard from "./checks/keyboard.mjs";
+import * as landing from "./checks/landing.mjs";
 import * as layout from "./checks/layout.mjs";
 import * as marketplaces from "./checks/marketplaces.mjs";
 import * as menus from "./checks/menus.mjs";
@@ -153,7 +154,7 @@ await runSuite([
   settings.importAndBackups,
   settings.diagnosticsReport,
   security.noFedCm,
-  security.newTabPhotoHidden,
+  security.newTabFilesHidden,
   security.webStoreCannotInstall,
   security.webStoreButtonsStayOff,
   navigation.pdfViewer,
@@ -161,6 +162,11 @@ await runSuite([
   navigation.pdfAnnotations,
   navigation.pdfSavesAnnotations,
   tabs.newTabPage,
+  landing.nothingLeavesBeforeUse,
+  landing.editWithKeyboardAndPointer,
+  landing.notesKeptOnDevice,
+  landing.privateTabsAreQuiet,
+  landing.boardPerWorkspace,
   navigation.findInPage,
   navigation.zoom,
   navigation.zoomPerSite,

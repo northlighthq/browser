@@ -200,8 +200,8 @@ export const themeSwitch = check("a theme switch changes every surface at once a
     await command({ cmd: "new_tab" });
     const page = new Session((await waitFor("new tab page", async () => (await targets()).find((t) => t.title === "New tab" && !earlier.has(t.id)))).webSocketDebuggerUrl);
     try {
-      const pageGround = "getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()";
-      await waitFor("the new tab page in Ember", async () => (await page.eval(pageGround)) === `#${ember[0]}`);
+      // The page registers its colour tokens (tokens.css), which then serialise as rgb().
+      await waitFor("the new tab page in Ember", async () => (await page.eval(ground)).trim() === ember[1]);
     } finally {
       page.close();
       await command({ cmd: "close_tab", id: null });

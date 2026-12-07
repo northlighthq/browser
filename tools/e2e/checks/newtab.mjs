@@ -11,7 +11,7 @@
 // makes the fixture fail until the browser disables it for the rest of the run.
 
 import { origin } from "../lib/fixtures.mjs";
-import { check, command, newTabPluginId, Session, sleep, stderr, targets, uiState, waitFor } from "../lib/harness.mjs";
+import { allTargets, check, command, newTabPluginId, Session, sleep, stderr, targets, uiState, waitFor } from "../lib/harness.mjs";
 
 const NAME = "New tab fixture";
 
@@ -37,20 +37,37 @@ async function openNewTab(privately = false) {
   const target = await waitFor("a new tab page", async () => (await targets()).find((t) => t.title === "New tab" && !earlier.has(t.id)));
   const id = (await uiState()).active;
   const page = new Session(target.webSocketDebuggerUrl);
-  await waitFor("its document", () => page.eval("document.readyState === 'complete'"));
+  // The browser's page draws its board once its state arrives (ADR 0068); a plugin's
+  // page is written whole by the browser.
+  await waitFor("its document", () =>
+    page.eval("document.readyState === 'complete' && (!!document.querySelector('.board .widget') || !!document.querySelector('main.plugin-page'))"),
+  );
+  // Plugins' tiles are sandboxed frames the page cannot look into: what they show is
+  // read from the document the page gave them.
   const shown = await page.eval(`(() => ({
-    browsers: !!document.querySelector(".photo"),
+    browsers: !!document.querySelector(".board"),
+    kinds: [...document.querySelectorAll(".board .widget")].map((w) => w.dataset.kind),
     plugin: !!document.querySelector("main.plugin-page"),
-    note: document.querySelector(".plugin-note")?.innerText ?? null,
-    tiles: [...document.querySelectorAll(".pw-tile")].map((t) => ({ label: t.getAttribute("aria-label"), size: t.className, text: t.innerText,
-      bars: t.querySelectorAll("progress").length, lines: t.querySelectorAll("svg polyline").length })),
+    note: document.querySelector(".notice, .plugin-note")?.innerText ?? null,
+    tiles: [...document.querySelectorAll('.widget[data-kind="plugin"]')].map((t) => {
+      const frame = t.querySelector("iframe");
+      const doc = new DOMParser().parseFromString(frame?.srcdoc ?? "", "text/html");
+      const size = t.style.getPropertyValue("--w") + "x" + t.style.getPropertyValue("--h");
+      return { label: frame?.title ?? null, size, sandbox: frame?.getAttribute("sandbox") ?? null,
+        text: (t.querySelector(".plugin-head")?.innerText ?? t.innerText) + "\\n" + doc.body.textContent,
+        bars: doc.querySelectorAll("progress").length, lines: doc.querySelectorAll("svg polyline").length };
+    }),
     text: document.body.innerText,
-    images: document.images.length - (document.querySelector(".photo") ? 1 : 0),
+    images: document.images.length - document.querySelectorAll(".backdrop img").length,
     scripts: document.scripts.length,
     title: document.title,
     links: [...document.querySelectorAll("main a")].map((a) => ({ href: a.getAttribute("href"), text: a.innerText })),
     policy: document.querySelector("meta[http-equiv=Content-Security-Policy]")?.content ?? null,
   }))()`);
+  // The tiles' frames are live: one `srcdoc` frame each, which the policy let in.
+  // Chromium runs sandboxed frames out of process, so they are targets of their own.
+  const frames = async () => (await allTargets()).filter((t) => t.type === "iframe" && t.parentId === target.id && t.url === "about:srcdoc").length;
+  shown.frames = await waitFor("the tiles' frames", async () => (await frames()) === shown.tiles.length, 5000).then(() => shown.tiles.length, frames);
   return { id, page, shown };
 }
 
@@ -122,7 +139,8 @@ export const gridWidgetOnBrowsersPage = check("a widget placed in the new tab pa
     let tab = await openNewTab();
     opened.push(tab);
     let tile = tab.shown.tiles[0];
-    if (tab.shown.tiles.length !== 1 || tile.label !== `Fixture tile, from ${NAME}` || !tile.size.includes("pw-tile-2x1")) {
+    // A 2x1 copy takes 6 by 2 cells of the board, in a frame without scripts.
+    if (tab.shown.frames !== 1 || tab.shown.tiles.length !== 1 || tile.label !== `Fixture tile, from ${NAME}` || tile.size !== "6x2" || tile.sandbox !== "allow-top-navigation-by-user-activation") {
       throw new Error(`the tile: ${JSON.stringify(tab.shown.tiles)}`);
     }
     if (!tile.text.includes("Tile wide") || !tile.text.toUpperCase().includes(NAME.toUpperCase()) || tile.lines !== 1) throw new Error(`the wide tile: ${JSON.stringify(tile)}`);
