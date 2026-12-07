@@ -59,8 +59,24 @@ body.search-card-doc {
   flex: 1;
   overflow-y: auto;
   padding: 0 8px 16px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--fill-active) transparent;
+  overscroll-behavior: contain;
+}
+
+/* A thin thumb, as the site card's, shown while the pointer is over the card.
+   Chromium lets the standard scrollbar-width and scrollbar-color override these
+   pseudo-elements; with them the card showed a classic scrollbar with arrows. */
+.sc-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sc-body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: transparent padding-box;
+}
+
+.sc-body:hover::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb-card) padding-box;
 }
 
 .sc-source {
