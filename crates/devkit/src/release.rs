@@ -259,10 +259,10 @@ pub(crate) fn add(
     minimum: &str,
     artifacts: &[&Path],
 ) -> Result<(), Failure> {
-    let version = releases::stable_version(version).map_err(Failure::Usage)?;
+    let version = releases::release_version(version).map_err(Failure::Usage)?;
     releases::check_date(date).map_err(Failure::Usage)?;
     releases::check_notes_url(notes).map_err(Failure::Usage)?;
-    let minimum = releases::stable_version(minimum)
+    let minimum = releases::release_version(minimum)
         .map_err(|why| Failure::Usage(format!("--minimum: {why}")))?;
     if minimum > version {
         return Err(Failure::Usage(format!(

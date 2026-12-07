@@ -956,6 +956,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Releases may be pre-releases such as `0.1.0-alpha.1`: the signed list of releases,
+  `devkit release add` and the AppImage's updater accept them, and order them before
+  the release they precede (`0.1.0-alpha.1` < `0.1.0-alpha.2` < `0.1.0`).
 - Switching an installed plugin's event kind on, or turning its automatic updates on,
   asks to unlock the saved passwords first, as granting already did, so that the
   plugin is not turned off at a later start as changed outside the browser.
