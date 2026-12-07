@@ -88,8 +88,8 @@ screen (ADR 0047), printing to a PDF (ADR 0043) and importing from other browser
 
 ## Installing and updating
 
-- No packages are published yet, and installing or updating from the AppImage stays
-  off until the project has a release key (`README.md`, "Packaging";
+- Only pre-releases are published, on GitHub; there is no package repository or AUR
+  entry yet (`README.md`, "Packaging";
   `docs/adr/0058-appimage-installer-and-updater.md`).
 
 ## What the browser does not claim

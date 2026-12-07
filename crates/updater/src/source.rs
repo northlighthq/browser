@@ -1,8 +1,8 @@
 //! Where releases come from: the release root key, the manifest's address and the
 //! release files' address compiled in, which nothing the user runs can change.
 //!
-//! The key and the manifest's address are `None` until the maintainers make the key
-//! (ADR 0056); until then every install and update is refused. The manifest is fetched
+//! A build where the key or the manifest's address is `None` refuses every install and
+//! update (ADR 0056). The manifest is fetched
 //! from its own host without redirects; the release files come from another host,
 //! which redirects (ADR 0068). Builds with the `test-source` feature, made only for the
 //! packaging tests in containers, read all three instead from `/etc/<name>/test-source`,
@@ -14,13 +14,15 @@ use package::releases::Arch;
 use package::version::Version;
 
 /// The project's offline release root key (64 hex digits), the same as the browser's
-/// (`updates::RELEASE_ROOT_KEY`); `None` until the maintainers make one.
-pub const RELEASE_ROOT_KEY: Option<&str> = None;
+/// (`updates::RELEASE_ROOT_KEY`); `None` refuses every install and update.
+pub const RELEASE_ROOT_KEY: Option<&str> =
+    Some("ea5209265885e32febbe807d800e8ee4864e3e93fffd2d2caa8cf7bdf8e197cf");
 
 /// Where this architecture's release manifest is (HTTPS; its signature at the same
-/// address with `.sig` added); `None` until the maintainers make the release root key.
+/// address with `.sig` added); `None` refuses every install and update.
 /// The same as the browser's (`updates::RELEASE_MANIFEST_URL`).
-pub const RELEASE_MANIFEST_URL: Option<&str> = None;
+pub const RELEASE_MANIFEST_URL: Option<&str> =
+    Some("https://updates.uqlock.com/stable/x86_64/manifest.json");
 
 /// Where each release file is: `{version}` stands for the release's version and
 /// `{file}` for the file's name, both as the signed manifest lists them. The project's

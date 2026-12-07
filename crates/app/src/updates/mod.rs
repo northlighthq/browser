@@ -9,9 +9,9 @@
 //! update this kind of copy ([`install_kind`]), and a developer build shows none and
 //! makes no request.
 //!
-//! The check is off until the maintainers configure the release root key and the
-//! manifest's address ([`RELEASE_ROOT_KEY`], [`RELEASE_MANIFEST_URL`]); until then it
-//! makes no request at all. Once configured it is on by default and the user can turn
+//! The check is off in a build without the release root key and the manifest's
+//! address ([`RELEASE_ROOT_KEY`], [`RELEASE_MANIFEST_URL`]); such a build makes no
+//! request at all. Once configured it is on by default and the user can turn
 //! it off (Settings, Privacy; `docs/privacy.md`). Each check is two plain HTTPS GET
 //! requests (the manifest and its signature), outside Chromium's network stack: no
 //! cookie, no user agent, no referrer, no version, nothing about the user or this copy
@@ -39,13 +39,15 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 /// The project's offline Ed25519 release root key, as 64 hex digits, which signs the
-/// delegation to the release key (`package::releases::Delegation`); `None` until the
-/// maintainers make one, which keeps the update check off (no request is made). See
+/// delegation to the release key (`package::releases::Delegation`); `None` keeps
+/// the update check off (no request is made). See
 /// `docs/adr/0056-*` and `devkit release delegate`.
-pub const RELEASE_ROOT_KEY: Option<&str> = None;
+pub const RELEASE_ROOT_KEY: Option<&str> =
+    Some("ea5209265885e32febbe807d800e8ee4864e3e93fffd2d2caa8cf7bdf8e197cf");
 /// Where this architecture's signed release manifest is fetched from (its signature at
-/// the same URL with `.sig` added); HTTPS. `None` until the maintainers host one.
-pub const RELEASE_MANIFEST_URL: Option<&str> = None;
+/// the same URL with `.sig` added); HTTPS. `None` keeps the update check off.
+pub const RELEASE_MANIFEST_URL: Option<&str> =
+    Some("https://updates.uqlock.com/stable/x86_64/manifest.json");
 
 /// This copy's version, compared with the manifest's releases.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

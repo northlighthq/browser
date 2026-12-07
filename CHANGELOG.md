@@ -281,7 +281,6 @@ All notable changes to this project are documented in this file. The format is b
   leaves a message in the tray. A newer version installed while the browser runs asks
   for a restart there, which can be put off until the next start. Copies installed by a
   package manager say in Settings how they are updated.
-  Installing and updating stay off until the project publishes signed releases.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
