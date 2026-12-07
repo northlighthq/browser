@@ -1166,8 +1166,8 @@ dependencies = [
 
 [[package]]
 name = "ipc"
-version = "0.1.0"
-source = "git+https://github.com/uqlock/commons?tag=v0.1.0#f8691cd08032206aa8d70394b7f4e954f667d967"
+version = "0.2.0"
+source = "git+https://github.com/uqlock/commons?tag=v0.2.0#d6fcfc854669309939f1b612d25299af2d2b1e74"
 dependencies = [
  "ring",
  "serde",
@@ -1422,8 +1422,8 @@ dependencies = [
 
 [[package]]
 name = "package"
-version = "0.1.0"
-source = "git+https://github.com/uqlock/commons?tag=v0.1.0#f8691cd08032206aa8d70394b7f4e954f667d967"
+version = "0.2.0"
+source = "git+https://github.com/uqlock/commons?tag=v0.2.0#d6fcfc854669309939f1b612d25299af2d2b1e74"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -2158,8 +2158,8 @@ dependencies = [
 
 [[package]]
 name = "theme"
-version = "0.1.0"
-source = "git+https://github.com/uqlock/commons?tag=v0.1.0#f8691cd08032206aa8d70394b7f4e954f667d967"
+version = "0.2.0"
+source = "git+https://github.com/uqlock/commons?tag=v0.2.0#d6fcfc854669309939f1b612d25299af2d2b1e74"
 dependencies = [
  "serde",
  "serde_json",

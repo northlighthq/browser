@@ -539,7 +539,7 @@ fn plugin_of(
             .contributes
             .omnibox
             .as_ref()
-            .map(|o| o.keyword.clone()),
+            .and_then(|o| o.keyword.clone()),
         hotkeys: hotkeys_of(manifest),
         // The manifest's check refused unknown pieces.
         replaces: manifest

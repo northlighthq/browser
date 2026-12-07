@@ -1354,6 +1354,7 @@ fn keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rat
             title: Text::new("Rust").unwrap(),
             detail: None,
             icon: None,
+            score: None,
             key: Some(key("rust")),
             url: None,
         }])
@@ -1372,7 +1373,8 @@ fn keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rat
     let out = w.run(out);
     assert!(deliveries(&out).iter().any(|d| matches!(
         d,
-        Delivery::OmniboxInput { input: 2, text } if text.as_str() == "rust lang"
+        Delivery::OmniboxInput { input: 2, text, mode: ipc::delivery::OmniboxMode::Keyword }
+            if text.as_str() == "rust lang"
     )));
     assert!(
         w.sup

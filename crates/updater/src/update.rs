@@ -230,7 +230,16 @@ pub fn fetch_manifest(
     let refuse = |e: releases::ManifestError| format!("refusing the release manifest: {e}");
     let manifest = releases::open(&bytes, &signature, &source.root).map_err(refuse)?;
     let seen = Seen::of(&manifest, crate::sha256(&bytes));
-    releases::check_fresh(&manifest, &seen.sha256, last, source.arch, now).map_err(refuse)?;
+    // Every build follows the stable channel.
+    releases::check_fresh(
+        &manifest,
+        &seen.sha256,
+        last,
+        source.arch,
+        releases::Channel::Stable,
+        now,
+    )
+    .map_err(refuse)?;
     if manifest.delegation.serial < delegation_floor {
         return Err(format!(
             "refusing the release manifest: its release key's delegation has serial {}, \

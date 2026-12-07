@@ -120,6 +120,10 @@ const NOT_PROFILE: &[(&str, &str)] = &[
         "a marketplace's index, fetched and not kept",
     ),
     (
+        "package/src/index.rs::FORMAT_TREE_ONLY",
+        "a marketplace's index, fetched and not kept",
+    ),
+    (
         "package/src/keyfile.rs::FORMAT_VERSION",
         "publisher key files, kept by plugin authors outside any profile",
     ),

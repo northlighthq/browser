@@ -1266,9 +1266,9 @@ var Runtime = class {
         break;
       case "omnibox_input":
         if (omniboxHandler === void 0) {
-          this.log("warn", "the address bar sent keyword input: call onOmniboxInput for it");
+          this.log("warn", "the address bar sent input: call onOmniboxInput for it");
         } else {
-          omniboxHandler({ input: delivery.input, text: delivery.text });
+          omniboxHandler({ input: delivery.input, text: delivery.text, mode: delivery.mode ?? "keyword" });
         }
         break;
       case "command": {

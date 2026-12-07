@@ -7,6 +7,8 @@
 //! keywords come first, so that installing a plugin never changes where a search the
 //! user set up goes. Pure: the caller passes the keywords in.
 
+use ipc::request::SuggestionRow;
+
 /// A plugin's keyword that is in use: typing it and a space enters its keyword mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyword {
@@ -65,6 +67,16 @@ pub fn split<'a, 'k>(input: &'a str, keywords: &'k [Keyword]) -> Option<(&'k Key
         .iter()
         .find(|k| k.keyword.eq_ignore_ascii_case(first))?;
     Some((keyword, rest))
+}
+
+/// A plugin's answer in keyword mode as it is shown: its rows ordered by score, highest
+/// first (a row without one counts as `ipc::limits::DEFAULT_SUGGESTION_SCORE`), rows of
+/// equal score in the plugin's order, and at most `max` of them (ADR 0075, section 4).
+pub fn ordered(mut rows: Vec<SuggestionRow>, max: usize) -> Vec<SuggestionRow> {
+    // `sort_by_key` is stable, so rows of equal score keep the plugin's order.
+    rows.sort_by_key(|row| std::cmp::Reverse(row.score_or_default()));
+    rows.truncate(max);
+    rows
 }
 
 #[cfg(test)]
@@ -139,5 +151,41 @@ mod tests {
             );
         }
         assert!(split("wp rust", &[]).is_none());
+    }
+
+    #[test]
+    fn rows_are_shown_by_score_keeping_the_plugins_order_for_equal_scores() {
+        let row = |title: &str, score: Option<u8>| -> SuggestionRow {
+            serde_json::from_value(serde_json::json!({
+                "title": title,
+                "key": "run",
+                "score": score,
+            }))
+            .unwrap()
+        };
+        let rows = vec![
+            row("a", None),
+            row("b", Some(90)),
+            row("c", Some(50)),
+            row("d", Some(10)),
+            row("e", Some(100)),
+            row("f", None),
+            row("g", Some(50)),
+        ];
+        let titles = |rows: Vec<SuggestionRow>| -> Vec<String> {
+            rows.iter().map(|r| r.title.as_str().to_string()).collect()
+        };
+        // No score counts as 50: "a", "c", "f" and "g" tie and keep their order; the
+        // lowest, "d", is the one left out.
+        assert_eq!(
+            titles(ordered(rows.clone(), 6)),
+            ["e", "b", "a", "c", "f", "g"]
+        );
+        assert_eq!(titles(ordered(rows.clone(), 2)), ["e", "b"]);
+        assert_eq!(
+            titles(ordered(rows, 10)),
+            ["e", "b", "a", "c", "f", "g", "d"]
+        );
+        assert!(ordered(Vec::new(), 6).is_empty());
     }
 }

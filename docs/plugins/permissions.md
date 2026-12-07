@@ -49,6 +49,7 @@ events and shield sections.
 | `device.bluetooth` | High | One Bluetooth LE device through BlueZ: connect, GATT reads, writes and notifications (ADR 0034) | Per device, in the browser's chooser after a scan the user started |
 | `page.redirect` | High | Redirects from listed sites to a fixed URL on a host it holds `net:` for (ADR 0035) | Install card, emphasised, each site listed |
 | `ui.html` | High | Draw the ordinary interface pieces it replaces with HTML, in a renderer of its own with an opaque origin and a browser-set CSP; never trust pieces ([ADR 0032](../adr/0032-experience-plugins-replace-interface-pieces.md)) | Install card, emphasised |
+| `omnibox.suggest` | Critical | Everything the user types in the address bar, as typed, for live suggestions ([ADR 0075](../adr/0075-live-address-bar-suggestions-from-plugins.md)); needs `contributes.omnibox` (a keyword or prefix) and is refused with `local` storage. Not built yet: the browser lists, grades and grants it, but delivers no input for it, so a plugin holding it gets nothing more than its keyword input (UNVERIFIED until live input is built) | Install card, emphasised; always hold-to-confirm, on the card when required and in its settings when optional; runs in a plugin host of its own |
 | `page.read` | Critical | A structured snapshot of the tab the user invoked the plugin on, once per gesture | Install card, emphasised; used only after a gesture |
 | `clipboard.read` | Critical | Clipboard text, read by the UI page during a click on the plugin's own control | Install card, emphasised; used only during a gesture |
 | `tabs.private` | Critical | Private tabs and private groups exist for it as other tabs do, within its other grants: their events and requests, its menu entries and shortcuts there, and its scripts, styles, filter lists and request rules in their pages; never the address-bar keyword, downloads, `tab_open`, `credentials.fill`, `automation` or its new tab page there; protected containers' tabs only with `containers.protected` ([ADR 0065](../adr/0065-protected-containers-and-plugins.md)); what it learns can outlast the private session ([ADR 0062](../adr/0062-private-tabs-and-plugins.md)) | Install card, emphasised; always hold-to-confirm, on the card when required and in its settings when optional; revocable there at any time |
@@ -70,9 +71,10 @@ A plugin whose manifest lists a capability of the Sensitive grade, as required o
 optional, runs in a plugin host process of its own and never shares one with another
 plugin ([process-model](process-model.md), section 1.1). The grade decides it, not the
 capability's name, so a capability graded sensitive later gets the same treatment. The
-catalog can also mark a capability below that grade as running alone; `page.scripts` is
-the one so marked, because its logic receives messages written by pages on every site
-in its list (ADR 0035). `host_for` reads the mark from the catalog, never the name.
+catalog can also mark a capability below that grade as running alone: `page.scripts`
+(and `page.scripts.main`), because its logic receives messages written by pages on every
+site in its list (ADR 0035), and `omnibox.suggest`, which sees everything typed in the
+address bar (ADR 0075). `host_for` reads the mark from the catalog, never the name.
 
 System capabilities (ADR 0034) are granted per resource: a folder, a file, a host, a
 device, a program, a D-Bus interface, a shortcut. The plugin's page and the "System

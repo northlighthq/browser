@@ -30,6 +30,7 @@ use crate::rate::{Bucket, Window};
 use crate::store::{Availability, Store};
 use crate::timers::Timers;
 use ipc::CallId;
+use ipc::delivery::OmniboxMode;
 use ipc::names::Key;
 use ipc::request::Error;
 use package::manifest::StorageMode;
@@ -616,7 +617,13 @@ impl Supervisor {
             ));
             return out;
         }
-        let delivery = Delivery::OmniboxInput { input, text };
+        // Prefixes and live input (ADR 0075) are not built yet: every input the browser
+        // sends comes from keyword mode.
+        let delivery = Delivery::OmniboxInput {
+            input,
+            text,
+            mode: OmniboxMode::Keyword,
+        };
         self.deliver(plugin, delivery, WakeReason::OmniboxInput, now, &mut out);
         out
     }

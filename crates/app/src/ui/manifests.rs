@@ -140,7 +140,8 @@ mod tests {
         for capability in Capability::ALL {
             let mut manifest = with("/capabilities/optional/0", json!(capability.name()));
             // What some capabilities need beside them: a scope, their contributions,
-            // and `page.rules` for `page.redirect`.
+            // `page.rules` for `page.redirect` and `omnibox.keyword` for
+            // `omnibox.suggest`.
             match capability {
                 Capability::Automation => {
                     manifest["scopes"] = json!({ "automation": { "sites": ["example.org"] } });
@@ -172,6 +173,13 @@ mod tests {
                 }
                 Capability::OmniboxKeyword => {
                     manifest["contributes"]["omnibox"] = json!({ "keyword": "wiki" });
+                }
+                Capability::OmniboxSuggest => {
+                    manifest["contributes"]["omnibox"] = json!({ "keyword": "wiki" });
+                    manifest["capabilities"]["optional"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!("omnibox.keyword"));
                 }
                 Capability::PageScriptsMain => {
                     manifest["contributes"]["content_scripts"] = json!([

@@ -31,11 +31,12 @@ fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
                 )),
                 &facts(),
             );
-            // `page.redirect` is listed with `page.rules`, and `page.scripts.main` with
-            // `page.scripts`, which they need.
+            // `page.redirect` is listed with `page.rules`, `page.scripts.main` with
+            // `page.scripts`, and `omnibox.suggest` with `omnibox.keyword`, which they
+            // need.
             let others = usize::from(matches!(
                 capability,
-                Capability::PageRedirect | Capability::PageScriptsMain
+                Capability::PageRedirect | Capability::PageScriptsMain | Capability::OmniboxSuggest
             ));
             assert_eq!(lines(&card).len(), 1 + others, "{capability:?}");
             let group = card
@@ -57,14 +58,15 @@ fn every_capability_of_the_catalog_is_listed_in_its_grade_with_its_text() {
             assert_eq!(line.required, required);
             assert!(!line.text.is_empty(), "{capability:?}");
             assert_eq!(line.text, text(capability));
-            // Scripts in the pages' own world, private tabs and protected containers are
-            // always asked on a sheet of their own.
+            // Scripts in the pages' own world, private tabs, protected containers and
+            // live address-bar input are always asked on a sheet of their own.
             let sensitive = capability.grade() == Grade::Sensitive
                 || matches!(
                     capability,
                     Capability::PageScriptsMain
                         | Capability::TabsPrivate
                         | Capability::ContainersProtected
+                        | Capability::OmniboxSuggest
                 );
             assert_eq!(line.asks_separately, sensitive, "{capability:?}");
             // Only required sensitive capabilities are held right after Install; optional
@@ -179,6 +181,7 @@ fn every_capability_of_grade_high_or_above_that_reads_says_what() {
                 | Capability::ClipboardRead
                 | Capability::TabsPrivate
                 | Capability::ContainersProtected
+                | Capability::OmniboxSuggest
                 | Capability::Automation
         );
         assert_eq!(reads(capability).is_some(), reads_data, "{capability:?}");
@@ -624,6 +627,7 @@ fn grants_ask_with_a_hold_for_sensitive_capabilities_main_world_and_scripts_ever
                 Capability::PageScriptsMain
                     | Capability::TabsPrivate
                     | Capability::ContainersProtected
+                    | Capability::OmniboxSuggest
             );
         assert_eq!(
             asks_with_hold(capability, &manifest(&value)),
@@ -644,6 +648,36 @@ fn grants_ask_with_a_hold_for_sensitive_capabilities_main_world_and_scripts_ever
     assert!(!asks_with_hold(Capability::PageScripts, &manifest(&value)));
     value["contributes"]["content_scripts"][1]["matches"] = serde_json::json!(["*://*/*"]);
     assert!(asks_with_hold(Capability::PageScripts, &manifest(&value)));
+}
+
+#[test]
+fn live_address_bar_input_always_needs_a_hold_that_says_everything_typed_is_seen() {
+    let value = with_capabilities(base("org.example.a", "1.0.0"), &["omnibox.suggest"], &[]);
+    let card = card(&manifest(&value), &facts());
+    assert_eq!(
+        card.holds,
+        [HoldItem::Capability {
+            capability: "omnibox.suggest".to_string()
+        }]
+    );
+    let line = lines(&card)
+        .into_iter()
+        .find(|l| l.capability == "omnibox.suggest")
+        .unwrap();
+    assert!(line.asks_separately);
+    let sheet = card.holds[0].sheet("Calculator", None);
+    assert_eq!(
+        sheet.title,
+        "Let Calculator see everything you type in the address bar?"
+    );
+    assert!(
+        sheet.risk.contains("pasted there by mistake"),
+        "{}",
+        sheet.risk
+    );
+    // Optional, it is held when the plugin asks for it, not after Install.
+    let value = with_capabilities(base("org.example.a", "1.0.0"), &[], &["omnibox.suggest"]);
+    assert!(super::card(&manifest(&value), &facts()).holds.is_empty());
 }
 
 #[test]

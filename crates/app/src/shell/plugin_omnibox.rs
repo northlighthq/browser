@@ -34,6 +34,8 @@ thread_local! {
     static NEXT_INPUT: Cell<u32> = const { Cell::new(0) };
     /// Plugins already told that their keyword is taken, with that keyword.
     static TAKEN_TOLD: RefCell<BTreeSet<(String, String)>> = const { RefCell::new(BTreeSet::new()) };
+    /// Plugins already told that their rows' package icons are not shown.
+    static ICON_TOLD: RefCell<BTreeSet<String>> = const { RefCell::new(BTreeSet::new()) };
 }
 
 /// The keywords in use: those of plugins holding `omnibox.keyword`, without the ones
@@ -182,15 +184,28 @@ pub(super) fn keyword_name(w: WindowId) -> Option<String> {
     })
 }
 
-/// `plugin`'s rows for its input `input`: shown, in place of the list, when they
-/// answer the input last sent to it; dropped otherwise.
+/// `plugin`'s rows for its input `input`: shown, in place of the list, ordered by
+/// score (`keyword::ordered`), when they answer the input last sent to it; dropped
+/// otherwise.
 pub(super) fn answer(plugin: &str, input: u32, rows: Vec<SuggestionRow>) {
+    // No row shows its own icon yet; a package icon needs decoding first (ADR 0075),
+    // which is not built. The plugin's author is told once.
+    if rows.iter().any(|row| {
+        row.icon
+            .as_ref()
+            .is_some_and(|i| i.package_path().is_some())
+    }) && ICON_TOLD.with(|told| told.borrow_mut().insert(plugin.to_string()))
+    {
+        eprintln!(
+            "warning: plugin {plugin}: this version does not show package icons in address-bar rows; its rows show the plugin's icon"
+        );
+    }
     let shown = MODE.with(|m| {
         let mut m = m.borrow_mut();
         let mode = m
             .as_mut()
             .filter(|mode| mode.plugin == plugin && mode.input == input)?;
-        mode.rows = rows.into_iter().take(MAX_ROWS).collect();
+        mode.rows = keyword::ordered(rows, MAX_ROWS);
         Some(
             mode.rows
                 .iter()

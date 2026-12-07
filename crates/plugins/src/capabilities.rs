@@ -46,6 +46,10 @@ pub enum Capability {
     /// What the user types in the address bar after the plugin's keyword.
     #[serde(rename = "omnibox.keyword")]
     OmniboxKeyword,
+    /// Everything the user types in the address bar, as it is typed (ADR 0075). Listed,
+    /// graded and granted; this version delivers no input for it yet.
+    #[serde(rename = "omnibox.suggest")]
+    OmniboxSuggest,
     /// Filter lists from its package, each off until the user turns it on, that block
     /// requests and hide page elements on every site; it reads nothing.
     #[serde(rename = "shield.lists")]
@@ -135,7 +139,7 @@ pub enum Grade {
 
 impl Capability {
     /// The whole catalog, so that rules over capabilities can be checked for each.
-    pub const ALL: [Capability; 28] = [
+    pub const ALL: [Capability; 29] = [
         Capability::BrowserEvents,
         Capability::Notify,
         Capability::ClipboardWrite,
@@ -146,6 +150,7 @@ impl Capability {
         Capability::WorkspacesWrite,
         Capability::NetUser,
         Capability::OmniboxKeyword,
+        Capability::OmniboxSuggest,
         Capability::ShieldLists,
         Capability::PageRules,
         Capability::PageStyles,
@@ -193,18 +198,23 @@ impl Capability {
             | Capability::PageScriptsMain
             | Capability::ClipboardRead
             | Capability::TabsPrivate
-            | Capability::ContainersProtected => Grade::Critical,
+            | Capability::ContainersProtected
+            | Capability::OmniboxSuggest => Grade::Critical,
             Capability::Automation | Capability::CredentialsFill => Grade::Sensitive,
         }
     }
 
     /// Whether a plugin whose manifest lists it runs in a plugin host of its own: every
-    /// sensitive capability, and `page.scripts` (with `page.scripts.main`, which never
+    /// sensitive capability; `page.scripts` (with `page.scripts.main`, which never
     /// comes without it), whose logic takes messages written by pages on every site its
-    /// patterns name, the most hostile input a plugin gets (ADR 0035, "Placement").
+    /// patterns name, the most hostile input a plugin gets (ADR 0035, "Placement"); and
+    /// `omnibox.suggest`, which sees everything typed in the address bar (ADR 0075).
     pub fn runs_alone(self) -> bool {
         self.grade() == Grade::Sensitive
-            || matches!(self, Capability::PageScripts | Capability::PageScriptsMain)
+            || matches!(
+                self,
+                Capability::PageScripts | Capability::PageScriptsMain | Capability::OmniboxSuggest
+            )
     }
 
     /// Whether a plugin holding it learns browsing data, which `local` storage would
@@ -227,6 +237,7 @@ impl Capability {
             Capability::WorkspacesWrite => "workspaces.write",
             Capability::NetUser => "net:user",
             Capability::OmniboxKeyword => "omnibox.keyword",
+            Capability::OmniboxSuggest => "omnibox.suggest",
             Capability::ShieldLists => "shield.lists",
             Capability::PageRules => "page.rules",
             Capability::PageStyles => "page.styles",
@@ -308,6 +319,8 @@ mod tests {
         assert_eq!(Capability::ClipboardRead.grade(), Grade::Critical);
         assert_eq!(Capability::TabsPrivate.grade(), Grade::Critical);
         assert_eq!(Capability::ContainersProtected.grade(), Grade::Critical);
+        assert_eq!(Capability::OmniboxSuggest.grade(), Grade::Critical);
+        assert_eq!(Capability::OmniboxKeyword.grade(), Grade::Medium);
         assert_eq!(Capability::TabsUrls.grade(), Grade::High);
         assert_eq!(Capability::NetUser.grade(), Grade::Medium);
         assert_eq!(Capability::Notify.grade(), Grade::Low);
@@ -315,5 +328,19 @@ mod tests {
         assert_eq!(Capability::PageRules.grade(), Grade::Medium);
         assert_eq!(Capability::PageStyles.grade(), Grade::Medium);
         assert_eq!(Capability::PageRedirect.grade(), Grade::High);
+    }
+
+    #[test]
+    fn only_sensitive_capabilities_page_scripts_and_live_address_bar_input_run_alone() {
+        for capability in Capability::ALL {
+            let expected = capability.grade() == Grade::Sensitive
+                || matches!(
+                    capability,
+                    Capability::PageScripts
+                        | Capability::PageScriptsMain
+                        | Capability::OmniboxSuggest
+                );
+            assert_eq!(capability.runs_alone(), expected, "{capability:?}");
+        }
     }
 }

@@ -57,7 +57,8 @@ pub fn base(id: &str, version: &str) -> Value {
 /// for `shield.lists`, a rule file for `page.rules`, a content script's style sheet
 /// for `page.styles`, a content script's script for `page.scripts`, one for the page's
 /// own world and `page.scripts` (in the same list) for `page.scripts.main`, the keyword
-/// `tr` for `omnibox.keyword`, and
+/// `tr` and `omnibox.keyword` (in the same list) for `omnibox.suggest`, the keyword `tr`
+/// for `omnibox.keyword`, and
 /// `page.rules` (in the same list) for `page.redirect`.
 pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str]) -> Value {
     let listed = |name: &str| required.contains(&name) || optional.contains(&name);
@@ -66,6 +67,7 @@ pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str])
     for (needing, needed) in [
         ("page.redirect", "page.rules"),
         ("page.scripts.main", "page.scripts"),
+        ("omnibox.suggest", "omnibox.keyword"),
     ] {
         if listed(needing) && !listed(needed) {
             if required.contains(&needing) {
@@ -114,7 +116,7 @@ pub fn with_capabilities(mut value: Value, required: &[&str], optional: &[&str])
             { "matches": ["https://mail.example/*"], "js": ["hook.js"], "world": "MAIN" }
         ));
     }
-    if listed("omnibox.keyword") {
+    if listed("omnibox.keyword") || listed("omnibox.suggest") {
         value["contributes"]["omnibox"] = json!({ "keyword": "tr" });
     }
     if !content_scripts.is_empty() {

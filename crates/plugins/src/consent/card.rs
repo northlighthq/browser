@@ -225,6 +225,16 @@ fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -
              container is locked."
                 .to_string(),
         ),
+        Some(Capability::OmniboxSuggest) => (
+            format!("Let {plugin} see everything you type in the address bar?"),
+            format!(
+                "{plugin} sees everything you type in the address bar, as you type it: \
+                 your searches, the addresses you type and anything you paste there."
+            ),
+            "It can keep what you type in its own storage or send it to the hosts it may \
+             reach, including a password or a private note pasted there by mistake."
+                .to_string(),
+        ),
         Some(Capability::CredentialsFill) => (
             format!("Let {plugin} sign you in with your saved passwords?"),
             "Ask the browser to sign you in with your saved passwords. It never sees the \
@@ -271,6 +281,10 @@ pub fn text(capability: Capability) -> &'static str {
         Capability::WorkspacesWrite => "Create, rename and restyle workspaces and groups",
         Capability::NetUser => "Connect to hosts you enter in its settings",
         Capability::OmniboxKeyword => "Read what you type in the address bar after its keyword",
+        Capability::OmniboxSuggest => {
+            "See everything you type in the address bar, as you type it: searches, addresses \
+             and anything pasted there"
+        }
         Capability::ShieldLists => {
             "Offer filter lists that block requests and hide parts of pages on every site, \
              each off until you turn it on; reads nothing"
@@ -330,6 +344,7 @@ pub fn reads(capability: Capability) -> Option<&'static str> {
             Some("what you see on the pages its scripts run on")
         }
         Capability::ClipboardRead => Some("your clipboard"),
+        Capability::OmniboxSuggest => Some("everything you type in the address bar"),
         Capability::TabsPrivate => Some("your private tabs"),
         Capability::ContainersProtected => Some("the protected containers you turn on for it"),
         Capability::Automation => Some("the pages it acts on"),
@@ -467,13 +482,15 @@ fn join(items: &[&str]) -> String {
 
 /// Whether granting `capability` to the plugin of `manifest` is asked on a
 /// hold-to-confirm sheet, on the install card and when it is granted later: every
-/// sensitive capability, `page.scripts.main` always, and `page.scripts` when its
-/// scripts reach every site (ADR 0035, "Sites").
+/// sensitive capability; `page.scripts.main`, `tabs.private`, `containers.protected`
+/// and `omnibox.suggest` (ADR 0075) always; and `page.scripts` when its scripts reach
+/// every site (ADR 0035, "Sites").
 pub fn asks_with_hold(capability: Capability, manifest: &Manifest) -> bool {
     match capability {
-        Capability::PageScriptsMain | Capability::TabsPrivate | Capability::ContainersProtected => {
-            true
-        }
+        Capability::PageScriptsMain
+        | Capability::TabsPrivate
+        | Capability::ContainersProtected
+        | Capability::OmniboxSuggest => true,
         Capability::PageScripts => patterns_text(
             manifest
                 .contributes
@@ -577,7 +594,7 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                         .contributes
                         .omnibox
                         .iter()
-                        .map(|o| o.keyword.clone())
+                        .filter_map(|o| o.keyword.clone())
                         .collect(),
                     (Capability::PageScriptsMain, None) => patterns_text(
                         manifest

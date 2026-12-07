@@ -1030,6 +1030,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Plugins built with the 0.2.0 tools load: a manifest's address-bar contribution may
+  name a prefix (`!`, `=`, `>`, `#`, `;` or `~`), suggestion rows may carry a score
+  and a package icon, and the permission `omnibox.suggest` (everything typed in the
+  address bar) is listed on the install card as critical, asked with hold-to-confirm,
+  and runs the plugin in a host of its own. This version has no prefix mode and
+  delivers no live input yet: a prefix is ignored with a warning in the log, so a
+  plugin with only a prefix is not reachable from the address bar; a plugin's rows are
+  shown in order of their score; package icons are not shown.
 - The plugin authors' tools moved out of the browser's repository: `devkit`, its
   templates, the JavaScript SDK (`@uqlock/widgets`) and the demo plugin are in
   uqlock/devkit, and the marketplace commands, formerly `devkit marketplace`, are the

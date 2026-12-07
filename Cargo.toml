@@ -31,9 +31,9 @@ dbg_macro = "warn"
 # (uqlock/commons, MIT OR Apache-2.0): plugin packages and the signed files around them,
 # the plugin protocol, themes and layouts. One tag for all three; the tools that write
 # what the browser reads move to a new tag together with it.
-package = { git = "https://github.com/uqlock/commons", tag = "v0.1.0" }
-ipc = { git = "https://github.com/uqlock/commons", tag = "v0.1.0" }
-theme = { git = "https://github.com/uqlock/commons", tag = "v0.1.0" }
+package = { git = "https://github.com/uqlock/commons", tag = "v0.2.0" }
+ipc = { git = "https://github.com/uqlock/commons", tag = "v0.2.0" }
+theme = { git = "https://github.com/uqlock/commons", tag = "v0.2.0" }
 # Pinned exactly: every CEF bump is a deliberate, tested change. Versions that
 # differ only in build metadata are identical on crates.io, so "=158.0.0"
 # selects the 158.0.0+158.0.6 release (CEF 158.0.6), as recorded in Cargo.lock.

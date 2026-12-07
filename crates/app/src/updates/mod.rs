@@ -456,8 +456,16 @@ pub fn check(
         |e: package::releases::ManifestError| format!("refusing the release manifest: {e}");
     let manifest = package::releases::open(&bytes, &signature, &source.root).map_err(refuse)?;
     let seen = Seen::of(&manifest, sha256(&bytes));
-    package::releases::check_fresh(&manifest, &seen.sha256, last, source.arch, now)
-        .map_err(refuse)?;
+    // Every build follows the stable channel.
+    package::releases::check_fresh(
+        &manifest,
+        &seen.sha256,
+        last,
+        source.arch,
+        package::releases::Channel::Stable,
+        now,
+    )
+    .map_err(refuse)?;
     let dir = profile.join(DIR);
     write_file(&dir, SIGNATURE_FILE, &signature)?;
     write_file(&dir, MANIFEST_FILE, &bytes)?;

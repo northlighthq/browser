@@ -3,8 +3,8 @@
 //!
 //! Isolation between the instances of the shared host rests on the WebAssembly runtime;
 //! an escape from one instance gives the union of the co-resident plugins' grants. A
-//! plugin whose manifest lists a sensitive capability or `page.scripts`, required or
-//! optional, therefore runs in a dedicated host, alone (`Capability::runs_alone`). The decision follows the manifest, not the grants
+//! plugin whose manifest lists a sensitive capability, `page.scripts` or
+//! `omnibox.suggest`, required or optional, therefore runs in a dedicated host, alone (`Capability::runs_alone`). The decision follows the manifest, not the grants
 //! held at the moment, so a grant given while the plugin runs never moves an instance
 //! between processes. It asks the catalog instead of naming capabilities, so a
 //! capability graded sensitive later is covered unchanged.
@@ -104,6 +104,19 @@ mod tests {
         );
         let listed = Listed::Named("page.scripts".into());
         assert_eq!(host_for_capabilities([&listed]), HostKind::Dedicated);
+    }
+
+    /// `omnibox.suggest` runs alone although it is graded critical (ADR 0075).
+    #[test]
+    fn live_address_bar_input_gets_a_dedicated_host() {
+        assert_eq!(
+            Capability::from_name("omnibox.suggest").map(Capability::grade),
+            Some(crate::capabilities::Grade::Critical)
+        );
+        let listed = Listed::Named("omnibox.suggest".into());
+        assert_eq!(host_for_capabilities([&listed]), HostKind::Dedicated);
+        let keyword = Listed::Named("omnibox.keyword".into());
+        assert_eq!(host_for_capabilities([&keyword]), HostKind::Shared);
     }
 
     #[test]
