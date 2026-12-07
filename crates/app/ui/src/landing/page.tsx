@@ -332,7 +332,12 @@ export function Landing() {
     const bottom = Math.max(1, ...s.board.widgets.map((w) => shownCell(w).y + shownCell(w).h));
     return Math.min(ROWS, bottom + (editing() ? 1 : 0));
   });
-  createEffect(() => board?.style.setProperty("--rows", String(rows())));
+  // Set from the board's own ref: the board is created only once the state arrived, so
+  // an effect here would run before it exists and not again while the rows stay put.
+  const holdRows = (el: HTMLDivElement) => {
+    board = el;
+    createEffect(() => el.style.setProperty("--rows", String(rows())));
+  };
 
   return (
     <Show when={state()}>
@@ -344,7 +349,7 @@ export function Landing() {
           </Show>
           <main class="stage">
             <Show when={s().notice}>{(notice) => <p class="notice">{notice()}</p>}</Show>
-            <div class="board" ref={board} classList={{ editing: editing() }}>
+            <div class="board" ref={holdRows} classList={{ editing: editing() }}>
               <Ghost />
               <For each={s().board.widgets}>{(w) => <Widget widget={w} board={() => board} />}</For>
             </div>

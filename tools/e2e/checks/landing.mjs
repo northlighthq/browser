@@ -99,6 +99,10 @@ export const editWithKeyboardAndPointer = check("the new tab page is edited with
     // opened after the reset shows it.
     opened.push(await openLanding());
     page = opened.at(-1).page;
+    // The board is as tall as its widgets, so that the page centres all of them.
+    const hanging = await page.eval(`(() => { const b = document.querySelector(".board").getBoundingClientRect();
+      return [...document.querySelectorAll(".board .widget")].filter((w) => w.getBoundingClientRect().bottom > b.bottom + 1).map((w) => w.dataset.kind); })()`);
+    if (hanging.length) throw new Error(`widgets below the board's end: ${hanging.join()}`);
     await page.eval(`document.querySelector(".customize").click()`);
     await waitFor("edit mode", () => page.eval("!!document.querySelector('.edit-bar') && document.body.hasAttribute('data-editing')"));
     // The clock moves a cell down with the arrow key; the search box below it is pushed.
