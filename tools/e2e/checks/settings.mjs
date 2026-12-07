@@ -164,7 +164,8 @@ export const themeSwitch = check("a theme switch changes every surface at once a
   await ui.eval("window.cspViolations = 0; document.addEventListener('securitypolicyviolation', () => cspViolations++), true");
   const ground = "getComputedStyle(document.body).getPropertyValue('--ground')";
   const light = (await uiState()).light;
-  // Ember's ground (crates/theme/themes/ember.json) and the built-in one (tokens.css).
+  // Ember's ground (uqlock/commons, crates/theme/themes/ember.json) and the built-in one
+  // (tokens.css).
   const ember = light ? ["f4ede4", "rgb(244, 237, 228)"] : ["1a1613", "rgb(26, 22, 19)"];
   const builtIn = light ? "f2f0ec" : "1c1c1e";
   // A point of the sidebar (the UI page) and one of the native margin right of the page.
@@ -243,7 +244,7 @@ export const themeEditor = check("the gallery draws each theme in its colours; t
   await openAppearance();
   try {
     // Every installed theme has a card drawn in its own colours: Ember's ground
-    // (crates/theme/themes/ember.json) whichever theme the window shows.
+    // (uqlock/commons, crates/theme/themes/ember.json) whichever theme the window shows.
     const cards = await ui.eval("document.querySelectorAll('.theme-card').length");
     if (cards !== (await uiState()).themes.installed.length || cards < 4) throw new Error(`${cards} theme cards`);
     const emberGround = await ui.eval(`getComputedStyle(document.querySelector('[data-theme="builtin.ember"] .theme-preview')).backgroundColor`);

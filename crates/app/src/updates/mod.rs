@@ -41,7 +41,7 @@ use std::time::Duration;
 /// The project's offline Ed25519 release root key, as 64 hex digits, which signs the
 /// delegation to the release key (`package::releases::Delegation`); `None` keeps
 /// the update check off (no request is made). See
-/// `docs/adr/0056-*` and `devkit release delegate`.
+/// `docs/adr/0056-*` and `maintainer release delegate`.
 pub const RELEASE_ROOT_KEY: Option<&str> =
     Some("ea5209265885e32febbe807d800e8ee4864e3e93fffd2d2caa8cf7bdf8e197cf");
 /// Where this architecture's signed release manifest is fetched from (its signature at

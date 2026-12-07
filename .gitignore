@@ -3,4 +3,3 @@
 *.local.toml
 /crates/app/ui/node_modules
 /crates/app/ui/dist
-/sdk/js/node_modules

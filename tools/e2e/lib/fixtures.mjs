@@ -611,7 +611,7 @@ export let loginUrl = null;
 // a throwaway profile.
 export const suggestLog = [];
 // A plugin marketplace served from a directory under /marketplace/ on the HTTPS server
-// (the marketplace checks build it with devkit), with each request logged. `overrides`
+// (the marketplace checks build it with marketmaker), with each request logged. `overrides`
 // serves other bytes for a file, as a host serving an old or forged copy would;
 // `redirects` answers a file with a redirect to another path under /marketplace/.
 export const marketplace = { dir: null, log: [], overrides: new Map(), redirects: new Map() };

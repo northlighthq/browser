@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/metasearch", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/host", "crates/import", "crates/maintainer", "crates/metasearch", "crates/plugins", "crates/sealer", "crates/sync", "crates/updater", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/metasearch", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault"]
+default-members = ["crates/app", "crates/host", "crates/import", "crates/maintainer", "crates/metasearch", "crates/plugins", "crates/sealer", "crates/sync", "crates/updater", "crates/vault"]
 
 [workspace.package]
 edition = "2024"
@@ -27,6 +27,13 @@ undocumented_unsafe_blocks = "warn"
 dbg_macro = "warn"
 
 [workspace.dependencies]
+# The formats shared with the plugin authors' and marketplace maintainers' tools
+# (uqlock/commons, MIT OR Apache-2.0): plugin packages and the signed files around them,
+# the plugin protocol, themes and layouts. One tag for all three; the tools that write
+# what the browser reads move to a new tag together with it.
+package = { git = "https://github.com/uqlock/commons", tag = "v0.1.0" }
+ipc = { git = "https://github.com/uqlock/commons", tag = "v0.1.0" }
+theme = { git = "https://github.com/uqlock/commons", tag = "v0.1.0" }
 # Pinned exactly: every CEF bump is a deliberate, tested change. Versions that
 # differ only in build metadata are identical on crates.io, so "=158.0.0"
 # selects the 158.0.0+158.0.6 release (CEF 158.0.6), as recorded in Cargo.lock.
@@ -63,17 +70,11 @@ getrandom = "0.4.3"
 # single-use ephemeral keys), so the dalek implementation is used, without its features
 # that draw randomness: keys come from the vault's injected `Random`.
 x25519-dalek = { version = "3.0.0", default-features = false, features = ["static_secrets", "zeroize"] }
-# Ed25519 (RFC 8032) for plugin package signatures and key rotation statements
-# (`package`), from the same dalek family as `x25519-dalek` (BSD-3-Clause). Its
-# `verify_strict` refuses small-order keys and points and non-canonical scalars. Without
-# the features that draw randomness: `devkit` makes keys from the operating system's
-# CSPRNG through `getrandom`.
-ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize"] }
-# SHA-256 of package entries and publisher key fingerprints (`package`); the SHA-2
-# implementation `ed25519-dalek` already uses for SHA-512.
+# SHA-256 of installed packages, sync files, release files and the files the release and
+# scriptlet manifests list; the SHA-2 implementation `package` already uses.
 sha2 = { version = "0.11.3", default-features = false }
-# Terminal attributes (`tcgetattr`, `tcsetattr`) so `devkit` reads passphrases without
-# echoing them.
+# Terminal attributes (`tcgetattr`, `tcsetattr`) so `maintainer` reads passphrases
+# without echoing them.
 libc = "0.2.191"
 # Unicode Normalization Form C for vault passphrases (RFC 8265 OpaqueString practice), so
 # the same passphrase typed on keyboards or input methods that produce composed or
@@ -120,6 +121,14 @@ zbus = { version = "6.6.0", default-features = false, features = ["default-rt"] 
 # Text-format WebAssembly for the plugin host's tests only (Bytecode Alliance's
 # wasm-tools; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT).
 wat = "1.263.0"
+
+# BEGIN LOCAL VERIFICATION ONLY: delete this section once uqlock/commons v0.1.0 is
+# published. It resolves the commons dependencies to a local checkout.
+[patch."https://github.com/uqlock/commons"]
+package = { path = "/home/redactado/Workspace/ideas/uqlock/commons/crates/package" }
+ipc = { path = "/home/redactado/Workspace/ideas/uqlock/commons/crates/ipc" }
+theme = { path = "/home/redactado/Workspace/ideas/uqlock/commons/crates/theme" }
+# END LOCAL VERIFICATION ONLY
 
 [profile.dev.package.adblock]
 # The adblock engine checks every subresource request on CEF's IO thread. Unoptimized and

@@ -545,8 +545,10 @@ fn the_javascript_host_runs_one_instance_on_one_worker() {
     }
 }
 
-// The SDK's logic runtime in the real engine: `sdk/js/test/plugin/counter.tsx`, bundled
-// by the SDK (whose `npm test` checks that this copy is current).
+// The SDK's logic runtime in the real engine: uqlock/devkit's
+// `sdk/js/test/plugin/counter.tsx`, bundled by the SDK. A copy of the SDK's
+// `sdk/js/test/plugin/counter.js`, whose `npm test` checks that bundle is current;
+// copy it here again when it changes.
 const COUNTER: &str = include_str!("fixtures/counter.js");
 
 const GESTURE: &str = "AAAAAAAAAAAAAAAAAAAAAA";

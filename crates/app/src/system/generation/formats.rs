@@ -32,7 +32,8 @@ const GOLDEN: &str = concat!(
 const UPDATE: &str = "UPDATE_PROFILE_FORMATS";
 
 /// The crates whose sources are searched for format constants: the ones whose files
-/// the browser keeps in the profile.
+/// the browser keeps in the profile. All are in this workspace's `crates/` but
+/// `package`, which is uqlock/commons' (see [`source_root`]).
 const CRATES: &[&str] = &["app", "plugins", "vault", "package", "sync"];
 
 /// Format constants of files in the profile (`<crate>/<path>::<NAME>`).
@@ -161,9 +162,47 @@ fn format_like(name: &str) -> bool {
         .any(|w| matches!(w, "VERSION" | "VERSIONS" | "FORMAT" | "MAGIC"))
 }
 
+/// The directory holding crate `name`'s directory: this workspace's `crates/`, or for
+/// `package` the `crates/` of the uqlock/commons checkout Cargo builds it from (its Git
+/// checkout, or the path a `[patch]` names), as `cargo metadata` reports it offline.
+fn source_root(name: &str) -> PathBuf {
+    if name != "package" {
+        return crates_dir();
+    }
+    let workspace = crates_dir().parent().unwrap().join("Cargo.toml");
+    let output = std::process::Command::new(env!("CARGO"))
+        .args(["metadata", "--format-version", "1", "--offline", "--locked"])
+        .arg("--manifest-path")
+        .arg(&workspace)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "cargo metadata: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let manifests: Vec<&str> = metadata["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["name"] == name)
+        .map(|p| p["manifest_path"].as_str().unwrap())
+        .collect();
+    let [manifest] = manifests[..] else {
+        panic!("expected one crate {name} in the dependency graph, found {manifests:?}");
+    };
+    // <root>/<name>/Cargo.toml
+    Path::new(manifest)
+        .parent()
+        .and_then(Path::parent)
+        .unwrap()
+        .to_path_buf()
+}
+
 /// The format-like constants declared outside tests in `.rs` files below `dir`, by
-/// `<path relative to crates/>::<NAME>`, with their declared type and value.
-fn constants_in(dir: &Path, found: &mut BTreeMap<String, String>) {
+/// `<path relative to root>::<NAME>`, with their declared type and value.
+fn constants_in(dir: &Path, root: &Path, found: &mut BTreeMap<String, String>) {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -173,7 +212,7 @@ fn constants_in(dir: &Path, found: &mut BTreeMap<String, String>) {
         let name = path.file_name().unwrap().to_str().unwrap();
         if path.is_dir() {
             if name != "tests" {
-                constants_in(&path, found);
+                constants_in(&path, root, found);
             }
             continue;
         }
@@ -181,11 +220,7 @@ fn constants_in(dir: &Path, found: &mut BTreeMap<String, String>) {
             continue;
         }
         let source = std::fs::read_to_string(&path).unwrap();
-        let key_prefix = path
-            .strip_prefix(crates_dir())
-            .unwrap()
-            .display()
-            .to_string();
+        let key_prefix = path.strip_prefix(root).unwrap().display().to_string();
         let mut lines = source.lines();
         while let Some(line) = lines.next() {
             let line = line.trim();
@@ -223,7 +258,8 @@ fn constants_in(dir: &Path, found: &mut BTreeMap<String, String>) {
 fn constants() -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
     for name in CRATES {
-        constants_in(&crates_dir().join(name).join("src"), &mut found);
+        let root = source_root(name);
+        constants_in(&root.join(name).join("src"), &root, &mut found);
     }
     found
 }

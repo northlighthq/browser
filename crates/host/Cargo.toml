@@ -33,7 +33,7 @@ path = "tests/sandbox.rs"
 harness = false
 
 [dependencies]
-ipc = { path = "../ipc" }
+ipc.workspace = true
 serde_json.workspace = true
 wasmi.workspace = true
 rquickjs.workspace = true

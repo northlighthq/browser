@@ -5,8 +5,8 @@
 #
 # Checks the commit (default: the one the fixture is named after) out in a temporary
 # worktree, builds its UI page (its build script refuses to build without it), its
-# `devkit` and its `app` unit tests, signs a copy of the end-to-end event fixture plugin
-# with a throwaway key, and runs `generator.rs` there, which writes
+# `devkit` (if it still has one) and its `app` unit tests, signs a copy of the
+# end-to-end event fixture plugin with a throwaway key, and runs `generator.rs` there, which writes
 # crates/app/tests/fixtures/profile-<commit>/{profile,storage}. The worktree is removed
 # afterwards. See crates/app/tests/fixtures/README.md.
 #
@@ -35,7 +35,14 @@ trap cleanup EXIT
 git -C "$repo" worktree add --detach "$old" "$full"
 nice -n 19 npm --prefix "$old/crates/app/ui" ci --no-audit --no-fund
 nice -n 19 npm --prefix "$old/crates/app/ui" run build
-(cd "$old" && nice -n 19 cargo build -p devkit)
+# Commits from before the plugin tools moved to uqlock/devkit build their own `devkit`;
+# later ones use DEVKIT or the `devkit` on PATH.
+if [ -d "$old/crates/devkit" ]; then
+    (cd "$old" && nice -n 19 cargo build -p devkit)
+    devkit="$CARGO_TARGET_DIR/debug/devkit"
+else
+    devkit=${DEVKIT:-devkit}
+fi
 
 # The event fixture plugin of that commit (a newer one may ask for capabilities it
 # does not know) under its own id, signed as a publisher would.
@@ -51,7 +58,6 @@ manifest.name = "Upgrade fixture";
 fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
 ' "$plugin/plugin.json"
 printf 'a throwaway passphrase for the upgrade fixture\n' > "$work/passphrase"
-devkit="$CARGO_TARGET_DIR/debug/devkit"
 (cd "$work" && "$devkit" key new publisher.key --passphrase-file passphrase)
 (cd "$work" && "$devkit" pack "$plugin")
 package=$(ls "$work"/org.example.e2e.upgrade-*.nlplugin)

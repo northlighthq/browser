@@ -649,17 +649,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "devkit"
-version = "0.0.1"
-dependencies = [
- "getrandom 0.4.3",
- "libc",
- "package",
- "sha2",
- "zeroize",
-]
-
-[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1177,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "ipc"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ring",
  "serde",
@@ -1296,6 +1285,16 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "maintainer"
+version = "0.0.1"
+dependencies = [
+ "libc",
+ "package",
+ "sha2",
+ "zeroize",
+]
 
 [[package]]
 name = "mbox"
@@ -1422,7 +1421,7 @@ dependencies = [
 
 [[package]]
 name = "package"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -2157,7 +2156,7 @@ dependencies = [
 
 [[package]]
 name = "theme"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",

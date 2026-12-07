@@ -46,10 +46,10 @@ pub use ipc::{GroupId, TabId, WorkspaceId};
 #[cfg(any(test, feature = "ts"))]
 const UI_BINDINGS: &str = "../../app/ui/src/bindings/";
 
-/// Where `cargo test` writes the plugin SDK's TypeScript types (events and their
-/// parts), relative to `bindings/` in the crate being tested: `bindings/` of `ipc`,
-/// the crate of the plugin protocol, so that every type the SDK is generated from ends
-/// up in one place. Separate from the UI page's types, so the plugin API and the UI can
-/// change on their own schedules.
+/// Where `cargo test` writes the plugin SDK's TypeScript types (widget layouts,
+/// capabilities and their parts), relative to `bindings/` in the crate being tested
+/// (this one, or `app`): `bindings/` of this crate. The SDK (uqlock/devkit) keeps copies
+/// of them beside those of the plugin protocol (uqlock/commons). Separate from the UI
+/// page's types, so the plugin API and the UI can change on their own schedules.
 #[cfg(any(test, feature = "ts"))]
-const SDK_BINDINGS: &str = "../../ipc/bindings/";
+const SDK_BINDINGS: &str = "../../plugins/bindings/";

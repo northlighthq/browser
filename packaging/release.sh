@@ -23,13 +23,14 @@
 #   --delegation-days N  lifetime of a new delegation (default 365, at most 400)
 #   --days N             lifetime of the signed manifest (default 7, at most 14)
 #   --out DIR            stage.sh's output (default target/packaging/out)
-#   --*-passphrase-file  the key's passphrase from a file (devkit's --passphrase-file);
-#                        without one, devkit asks on the terminal
+#   --*-passphrase-file  the key's passphrase from a file (maintainer's
+#                        --passphrase-file); without one, maintainer asks on the terminal
 #
 # Needs: stage.sh, deb/build.sh, rpm/build.sh and appimage/build.sh run on a clean
 # commit whose browser and updater have the release root key and the manifest's
-# address compiled in. Key files are never read from inside the repository. Set
-# DEVKIT to a built devkit to skip `cargo run`.
+# address compiled in, and `devkit` (uqlock/devkit) on PATH or named by DEVKIT, which
+# shows the keys' public halves. Key files are never read from inside the repository.
+# Set MAINTAINER to a built maintainer to skip `cargo run`.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -83,12 +84,14 @@ case "$manifest_dir" in
   "$(cd "$repo" && pwd -P)"/*) fail "--manifest-dir is inside the repository (cargo clean or git clean would lose it)" ;;
 esac
 
-if [ -n "${DEVKIT:-}" ]; then
-  devkit() { "$DEVKIT" "$@"; }
+if [ -n "${MAINTAINER:-}" ]; then
+  maintainer() { "$MAINTAINER" "$@"; }
 else
-  devkit() { cargo run -q --manifest-path "$repo/Cargo.toml" -p devkit -- "$@"; }
+  maintainer() { cargo run -q --manifest-path "$repo/Cargo.toml" -p maintainer -- "$@"; }
 fi
-public_hex() { devkit key show "$1" | sed -n 's/^public key: *//p'; }
+devkit="${DEVKIT:-devkit}"
+command -v "$devkit" >/dev/null || fail "$devkit not found: install devkit (uqlock/devkit) or set DEVKIT to a built one"
+public_hex() { "$devkit" key show "$1" | sed -n 's/^public key: *//p'; }
 
 # ------------------------------------------------------------------ what was built
 [ -f "$out/version.env" ] || fail "$out/version.env is missing; run packaging/stage.sh first"
@@ -162,18 +165,18 @@ EOF
 fi
 if [ "$need_delegation" = yes ]; then
   echo "delegating to the release key $release_hex for $delegation_days days (root key's passphrase)"
-  devkit release delegate "$work/manifest" --root "$root_key" --to "$release_key" --days "$delegation_days" \
+  maintainer release delegate "$work/manifest" --root "$root_key" --to "$release_key" --days "$delegation_days" \
     ${root_pass[@]+"${root_pass[@]}"}
 fi
 
 # ------------------------------------------------------------------ manifest
 [ -n "$notes" ] || notes="https://github.com/$GITHUB_REPO/releases/tag/v$version"
 echo "adding $version to the manifest (release key's passphrase)"
-devkit release add "$work/manifest" "$github/$base.tar.zst" "$github/$base.deb" \
+maintainer release add "$work/manifest" "$github/$base.tar.zst" "$github/$base.deb" \
   "$github/$base.rpm" "$work/plain/$base.AppImage" --version "$version" --date "$date" \
   --notes "$notes" --minimum "$minimum" --key "$release_key" --arch "$ARCH" --days "$days" \
   ${release_pass[@]+"${release_pass[@]}"}
-devkit release embed "$work/manifest" "$work/plain/$base.AppImage" --out "$github/$base.AppImage"
+maintainer release embed "$work/manifest" "$work/plain/$base.AppImage" --out "$github/$base.AppImage"
 cp "$work/manifest/releases.json" "$site/$SITE_PATH/manifest.json"
 cp "$work/manifest/releases.json.sig" "$site/$SITE_PATH/manifest.json.sig"
 (cd "$github" && sha256sum -- * > SHA256SUMS)
@@ -201,7 +204,7 @@ Nothing was published. To publish, in this order:
    git -C <updates checkout> push
 
 3. Once both are live, keep the manifest directory for the next release and for
-   re-signing (devkit release sign, before the manifest expires in $days days):
+   re-signing (maintainer release sign, before the manifest expires in $days days):
    cp "$work/manifest/delegation.json" "$work/manifest/releases.json" "$work/manifest/releases.json.sig" "$manifest_dir/"
 
 Check: curl -sSI $MANIFEST_URL answers 200 without a redirect, and

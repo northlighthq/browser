@@ -5,9 +5,9 @@
 
 import { For, type JSX, Match, Show, Switch } from "solid-js";
 import type { PluginInput } from "../bindings/PluginInput";
-import type { WidgetNode } from "../../../../ipc/bindings/WidgetNode";
-import type { TextValue } from "../../../../ipc/bindings/TextValue";
-import type { Bindable } from "../../../../ipc/bindings/Bindable";
+import type { WidgetNode } from "../../../../plugins/bindings/WidgetNode";
+import type { TextValue } from "../../../../plugins/bindings/TextValue";
+import type { Bindable } from "../../../../plugins/bindings/Bindable";
 
 /** The browser resolved every binding: anything else is drawn as missing. */
 const MISSING = "—";

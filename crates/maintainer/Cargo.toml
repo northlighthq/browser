@@ -1,0 +1,22 @@
+[package]
+name = "maintainer"
+version = "0.0.1"
+edition.workspace = true
+publish.workspace = true
+# The browser's maintainers sign its scriptlet and release manifests with this tool.
+license = "MIT OR Apache-2.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Manifest formats, signing and key files; this crate only does the file and terminal
+# I/O.
+package.workspace = true
+# SHA-256 of the files the scriptlet and release manifests list, as the browser checks
+# them.
+sha2.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

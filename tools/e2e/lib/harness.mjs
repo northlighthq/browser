@@ -66,6 +66,21 @@ export const findProgram = (name) => {
     return null;
   }
 };
+/**
+ * A tool of plugin authors or marketplace maintainers (`devkit` from uqlock/devkit,
+ * `marketmaker` from uqlock/marketmaker), which the plugin checks sign packages and
+ * marketplaces with: the binary BROWSER_E2E_DEVKIT or BROWSER_E2E_MARKETMAKER names,
+ * otherwise the one on PATH. Throws, saying how to install it, when there is none, so
+ * only the checks that need it fail.
+ */
+export const authorTool = (name) => {
+  const variable = `BROWSER_E2E_${name.toUpperCase()}`;
+  const path = process.env[variable] || findProgram(name);
+  if (!path) {
+    throw new Error(`${name} is not installed: run cargo install --locked --git https://github.com/uqlock/${name}, or set ${variable} to a built ${name}`);
+  }
+  return path;
+};
 async function isolatedDisplay() {
   if (windows || process.platform !== "linux" || process.env.BROWSER_E2E_DISPLAY === "shared") return null;
   if (!findProgram("Xvfb")) return null;

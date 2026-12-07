@@ -8,7 +8,7 @@ import { createStore, reconcile } from "solid-js/store";
 import type { PluginInput } from "../bindings/PluginInput";
 import type { UiPluginMenu } from "../bindings/UiPluginMenu";
 import type { UiPluginTree } from "../bindings/UiPluginTree";
-import type { WidgetNode } from "../../../../ipc/bindings/WidgetNode";
+import type { WidgetNode } from "../../../../plugins/bindings/WidgetNode";
 import { send } from "../app/bridge";
 import { topBarDoc } from "../layout/topbar";
 

@@ -1,6 +1,6 @@
-// Marketplaces (ADR 0039): a marketplace built with `devkit marketplace` (a copy of the
-// event fixture under another id, signed by a throwaway publisher key, listed in an
-// index signed by a throwaway marketplace key) is served by the HTTPS fixture. It is
+// Marketplaces (ADR 0039): a marketplace built with `marketmaker` (a copy of the event
+// fixture under another id, packed and signed with `devkit` by a throwaway publisher
+// key, listed in an index signed by a throwaway marketplace key) is served by the HTTPS fixture. It is
 // refused with a wrong fingerprint, added with the right one through the form, browsed
 // without fetching again, and its plugin installed through the install card, which
 // says it comes from a third-party marketplace; an old copy of its index served on
@@ -10,20 +10,20 @@
 // Order: after the install checks (the Passwords keyring exists; installing may ask to
 // unlock it). `addBrowseInstall` uninstalls the plugin it installed; `notFetchedAtStart`
 // runs after a restart and removes the marketplace. Each leaves the settings closed.
+// They need `devkit` and `marketmaker` (see `authorTool` in lib/harness.mjs).
 // Linux only (plugin hosts).
 
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { certProblem, marketplace, secure } from "../lib/fixtures.mjs";
-import { binary, check, pluginFixture, profile, ui, waitFor } from "../lib/harness.mjs";
+import { authorTool, check, pluginFixture, profile, ui, waitFor } from "../lib/harness.mjs";
 import { closeSettings, openPlugins, unlockIfAsked } from "./install.mjs";
 
 const ID = "org.example.e2e.market";
 const NAME = "Market fixture";
 const MARKET = "E2E plugins";
-const devkit = join(dirname(binary), "devkit");
 /** The throwaway directory with the keys, the plugin's copy and the marketplace. */
 let work = null;
 /** The marketplace key's fingerprint, and another key's. */
@@ -38,12 +38,17 @@ const base = () => `${secure}/marketplace/`;
 
 function buildMarketplace() {
   work = mkdtempSync(join(tmpdir(), "e2e-market-"));
-  const run = (...args) => execFileSync(devkit, args, { cwd: work, stdio: ["ignore", "pipe", "pipe"] }).toString();
+  const tool = (name) => {
+    const path = authorTool(name);
+    return (...args) => execFileSync(path, args, { cwd: work, stdio: ["ignore", "pipe", "pipe"] }).toString();
+  };
+  const run = tool("devkit");
+  const maker = tool("marketmaker");
   writeFileSync(join(work, "passphrase"), "a throwaway passphrase for the end-to-end test\n");
   const pass = ["--passphrase-file", "passphrase"];
-  run("key", "new", "market.key", ...pass);
+  maker("key", "new", "market.key", ...pass);
   run("key", "new", "publisher.key", ...pass);
-  const show = (key) => /fingerprint: (\S+)/.exec(run("key", "show", key))[1];
+  const show = (key) => /fingerprint: (\S+)/.exec(maker("key", "show", key))[1];
   fingerprint = show("market.key");
   wrongFingerprint = show("publisher.key");
   const dir = join(work, "plugin");
@@ -59,13 +64,13 @@ function buildMarketplace() {
   if (!name) throw new Error(`devkit pack wrote no package in ${work}`);
   run("sign", "--key", "publisher.key", name, ...pass);
   const market = join(work, "market");
-  run("marketplace", "init", market, "--name", MARKET, "--key", "market.key", ...pass);
+  maker("init", market, "--name", MARKET, "--key", "market.key", ...pass);
   firstIndex = {
     index: readFileSync(join(market, "index.json")),
     signature: readFileSync(join(market, "index.json.sig")),
   };
-  run("marketplace", "add", market, name, "--key", "market.key", ...pass);
-  run("marketplace", "check", market, "--fingerprint", fingerprint);
+  maker("add", market, name, "--key", "market.key", ...pass);
+  maker("check", market, "--fingerprint", fingerprint);
   marketplace.dir = market;
   marketplace.overrides.clear();
 }

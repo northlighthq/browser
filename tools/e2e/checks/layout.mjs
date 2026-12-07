@@ -269,8 +269,8 @@ const pageOnScreen = () => {
   return out.trim().split(" ").map(Number);
 };
 
-// The browser's own layout (crates/theme/layouts/default.json) for one combination of
-// the settings, written out by hand: what `UiState.arrangement` must be.
+// The browser's own layout (uqlock/commons, crates/theme/layouts/default.json) for one
+// combination of the settings, written out by hand: what `UiState.arrangement` must be.
 const ownArrangement = ({ addressBar, sidebarSide, compact, dockSide }) => ({
   topBar: { size: 40, pieces: addressBar === "top" ? ["nav_buttons", "spacer", "omnibox", "spacer"] : ["nav_buttons", "spacer", "spacer"] },
   sidebar: {

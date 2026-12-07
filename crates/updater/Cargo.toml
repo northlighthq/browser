@@ -22,7 +22,7 @@ test-source = []
 
 [dependencies]
 # The release manifest, its signatures and versions (`package::releases`).
-package = { path = "../package" }
+package.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # SHA-256 of release files and of every installed file.

@@ -7,8 +7,9 @@
 // by holding the control, and only then does its script run in the page's own world;
 // its kept package is changed while the browser is stopped
 // and the plugin is disabled at the next start; uninstalling deletes its files. The
-// demo plugin (`examples/plugins/demo-counter`) is built with `devkit build`, signed,
-// installed the same way, and its widget placed, drawn by its logic and uninstalled.
+// demo plugin (fixtures/demo-plugin, uqlock/devkit's demo as its SDK builds it) is
+// packed and signed with `devkit`, installed the same way, and its widget placed, drawn
+// by its logic and uninstalled.
 //
 // Order: after the Passwords keyring exists (installing may ask to unlock it) and
 // after the unpacked plugin's checks (the capabilities fixture's main-world script,
@@ -17,7 +18,7 @@
 // and `demoPackage` run in one session;
 // `tamperWhileStopped` runs between a clean exit and a restart; `disabledAfterTamper`
 // and `uninstallDeletes` run after that restart. Each leaves the settings closed.
-// `demoPackage` needs the JavaScript SDK's dependencies (`npm --prefix sdk/js ci`).
+// They need `devkit` (uqlock/devkit; see `authorTool` in lib/harness.mjs).
 // Linux only (plugin hosts).
 
 import { execFileSync } from "node:child_process";
@@ -25,7 +26,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { origin, vaultPassword } from "../lib/fixtures.mjs";
-import { binary, check, command, pluginFixture, profile, sleep, step, stderr, surf, ui, uiState, waitFor } from "../lib/harness.mjs";
+import { authorTool, check, command, pluginFixture, profile, sleep, step, stderr, surf, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { centerOf, mouse } from "../lib/input.mjs";
 import { clickInPasswordCard, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
 import { closePage, openPage } from "./plugin-capabilities.mjs";
@@ -33,8 +34,7 @@ import { openSettingsPage } from "../lib/settings.mjs";
 
 const ID = "org.example.e2e.install";
 const NAME = "Install fixture";
-const devkit = join(dirname(binary), "devkit");
-const repository = resolve(dirname(new URL(import.meta.url).pathname), "../../..");
+const demoFixture = resolve(dirname(new URL(import.meta.url).pathname), "../fixtures/demo-plugin");
 /** The throwaway directory with the key, the plugin's copy and its package. */
 let work = null;
 let packageFile = null;
@@ -87,6 +87,7 @@ function buildPackage() {
     `document.documentElement.dataset.installedMain = typeof nl === "undefined" ? "no-nl" : "nl";\n`);
   writeFileSync(join(dir, "plugin.json"), JSON.stringify(manifest));
   writeFileSync(join(work, "passphrase"), "a throwaway passphrase for the end-to-end test\n");
+  const devkit = authorTool("devkit");
   const run = (...args) => execFileSync(devkit, args, { cwd: work, stdio: ["ignore", "pipe", "pipe"] });
   run("key", "new", "publisher.key", "--passphrase-file", "passphrase");
   run("pack", dir);
@@ -410,22 +411,13 @@ export const offKeepsCategory = check("a turned-off plugin keeps its category, w
 const DEMO = "org.example.demo.counter";
 
 export const demoPackage = check("the demo plugin built with devkit installs from its signed package and draws its widget", tidy(async () => {
-  const sdk = join(repository, "sdk", "js");
-  if (!existsSync(join(sdk, "node_modules", "esbuild"))) {
-    throw new Error("the JavaScript SDK's dependencies are not installed: run npm --prefix sdk/js ci");
-  }
+  const devkit = authorTool("devkit");
   const dir = mkdtempSync(join(tmpdir(), "e2e-install-demo-"));
   try {
-    // The demo's committed build is left behind: devkit build makes it again.
-    cpSync(join(repository, "examples", "plugins", "demo-counter"), join(dir, "demo"), {
-      recursive: true,
-      filter: (from) => !from.endsWith("/build"),
-    });
     writeFileSync(join(dir, "passphrase"), "a throwaway passphrase for the demo package\n");
     const run = (...args) => execFileSync(devkit, args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
-    run("build", "demo", "--sdk", sdk);
     run("key", "new", "publisher.key", "--passphrase-file", "passphrase");
-    run("pack", "demo/dist", "--out", "demo.nlplugin");
+    run("pack", demoFixture, "--out", "demo.nlplugin");
     run("sign", "--key", "publisher.key", "demo.nlplugin", "--passphrase-file", "passphrase");
     await openPlugins();
     await ok({ cmd: "plugins", action: { do: "open", path: join(dir, "demo.nlplugin") } });

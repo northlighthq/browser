@@ -26,7 +26,7 @@
      with what changes at once (the page, the window) instead of arriving late. */
   --spring: cubic-bezier(0.2, 0, 0, 1);
   /* The sidebar's width until the arrangement sets it (titlebar.tsx); matches the
-     default layout's (crates/theme/layouts/default.json). */
+     default layout's (uqlock/commons, crates/theme/layouts/default.json). */
   --sidebar-width: 272px;
   /* Things appearing: a quick start that settles softly, long enough to be seen. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -36,7 +36,8 @@
 
 /* Light theme: the same structure on a warm grey. No surface is pure white, which glares
    next to pages; raised parts are a step lighter than the ground and carry a visible
-   edge. `--ground` matches the default theme's (crates/theme/src/builtin.rs). */
+   edge. `--ground` matches the default theme's (uqlock/commons,
+   crates/theme/src/builtin.rs). */
 
 body.light {
   --ground: #e6e4df;

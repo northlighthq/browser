@@ -8,8 +8,8 @@
 #   OUT  stage.sh's output (default target/packaging/out); the AppImage is written
 #        there as $NAME-$VERSION-x86_64.AppImage
 #
-# The result carries no release manifest yet: `devkit release add` lists it (its size
-# and SHA-256) in the release manifest, and `devkit release embed` appends the signed
+# The result carries no release manifest yet: `maintainer release add` lists it (its size
+# and SHA-256) in the release manifest, and `maintainer release embed` appends the signed
 # manifest, which the root-owned installer checks before it reads anything else.
 #
 # Tools: appimagetool 1.9.1 and the type 2 runtime of 2025-11-08, from the AppImage
