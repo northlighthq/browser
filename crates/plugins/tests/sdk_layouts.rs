@@ -1,14 +1,16 @@
 //! The browser's validator on the JavaScript SDK's output: every layout of the widget
-//! files the SDK's golden tests expect (`sdk/js/test/fixtures/*.json`) must be accepted
-//! as it is. The SDK's tests compare its output with the same files, so a layout the SDK
-//! produces and the browser refuses fails one of the two.
+//! files the SDK's golden tests expect must be accepted as it is. The SDK lives in
+//! uqlock/devkit; `fixtures/sdk/` holds copies of its `sdk/js/test/fixtures/*.json`
+//! (from uqlock/browser commit 0b24f05d, before the SDK moved). The SDK's tests compare
+//! its output with those files, so when they change there, copy them here: a layout the
+//! SDK produces and the browser refuses then fails this test.
 
 use plugins::layout::{WidgetNode, validate};
 use std::path::Path;
 
 #[test]
 fn every_layout_the_sdk_is_expected_to_produce_is_valid() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/test/fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sdk");
     let entries = std::fs::read_dir(&fixtures)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", fixtures.display()));
     let mut layouts = 0;

@@ -1,7 +1,8 @@
 //! The plugins with logic widgets in the repository load as unpacked plugins: the
 //! end-to-end test's widget fixture (`tools/e2e/fixtures/widget-plugin/`) and the demo
-//! (`examples/plugins/demo-counter/`, built by the JavaScript SDK). The demo's built
-//! files are checked to be current by the SDK's own tests.
+//! (`tools/e2e/fixtures/demo-plugin/`: the built files of uqlock/devkit's
+//! `examples/plugins/demo-counter`, built by the JavaScript SDK, whose own tests check
+//! that build is current; copied from uqlock/browser commit 0b24f05d).
 #![cfg(target_os = "linux")]
 #![allow(
     clippy::unwrap_used,
@@ -102,7 +103,7 @@ fn the_new_tab_fixture_spreads_its_settings_over_categories_and_pages() {
 
 #[test]
 fn the_demo_loads_with_its_counter_placed_at_the_top_of_the_sidebar() {
-    let unpacked = read("examples/plugins/demo-counter");
+    let unpacked = read("tools/e2e/fixtures/demo-plugin");
     let spec = unpacked.spec.unwrap();
     assert_eq!(spec.logic_widgets, ["counter".to_string()].into());
     assert!(!spec.wake.contains(&EventKind::TabCreated));

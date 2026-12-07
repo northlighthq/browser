@@ -1,0 +1,71 @@
+{
+  "id": "now",
+  "title": "Weather now",
+  "placements": { "sidebar.top": { "sizes": ["s", "m"] } },
+  "default_placement": { "placement": "sidebar.top", "size": "s" },
+  "layouts": {
+    "s": {
+      "kind": "stack",
+      "direction": "column",
+      "gap": "small",
+      "children": [
+        {
+          "kind": "text",
+          "text": [{ "bind": "/data/temp", "format": "decimal:0" }, " °C"],
+          "tone": "accent",
+          "size": "body"
+        },
+        {
+          "kind": "when",
+          "test": { "bind": "/data/alert", "op": "exists" },
+          "then": { "kind": "badge", "text": { "bind": "/data/alert" }, "tone": "warning" }
+        },
+        {
+          "kind": "button",
+          "key": "refresh",
+          "label": "Refresh",
+          "tone": "neutral",
+          "action": "refresh"
+        }
+      ]
+    },
+    "m": {
+      "kind": "stack",
+      "direction": "column",
+      "gap": "small",
+      "children": [
+        {
+          "kind": "text",
+          "text": [{ "bind": "/data/temp", "format": "decimal:0" }, " °C"],
+          "tone": "accent",
+          "size": "body"
+        },
+        {
+          "kind": "each",
+          "each": "/data/forecast",
+          "max": 3,
+          "item": {
+            "kind": "text",
+            "text": [{ "bind": "/item/day" }, ": ", { "bind": "/item/max" }],
+            "tone": "neutral",
+            "size": "body"
+          }
+        },
+        {
+          "kind": "when",
+          "test": { "bind": "/data/alert", "op": "exists" },
+          "then": { "kind": "badge", "text": { "bind": "/data/alert" }, "tone": "warning" }
+        },
+        {
+          "kind": "button",
+          "key": "refresh",
+          "label": "Refresh",
+          "tone": "neutral",
+          "action": "refresh"
+        }
+      ]
+    }
+  },
+  "data": "current",
+  "logic": false
+}

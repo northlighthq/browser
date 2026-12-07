@@ -1,0 +1,23 @@
+{
+  "id": "city",
+  "title": "City",
+  "placements": { "titlebar.trailing": { "sizes": ["chip"] } },
+  "layouts": {
+    "chip": {
+      "kind": "stack",
+      "direction": "row",
+      "gap": "small",
+      "children": [
+        { "kind": "icon", "name": "globe", "tone": "neutral" },
+        { "kind": "text", "text": { "bind": "/config/city" }, "tone": "neutral", "size": "body" },
+        {
+          "kind": "when",
+          "test": { "bind": "/config/units", "op": "eq", "value": "f" },
+          "then": { "kind": "badge", "text": "°F", "tone": "neutral" }
+        }
+      ]
+    }
+  },
+  "config": "widgets/city.schema.json",
+  "logic": false
+}
