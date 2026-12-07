@@ -258,6 +258,32 @@ pub fn begin(root: &Path, now: i64, safe_mode: bool) -> Result<Begin, String> {
     })
 }
 
+/// Takes the run lock of the profile at `root` when it has a lock file, without creating
+/// anything: `Ok(None)` without one. The lock is held until the returned file is
+/// dropped, so no browser starts on the profile meanwhile.
+///
+/// # Errors
+/// Another process holds the lock (a browser runs on the profile), or the lock file
+/// cannot be opened or locked.
+pub fn hold_if_present(root: &Path) -> Result<Option<File>, String> {
+    let lock_path = root.join(LOCK_FILE);
+    let lock = match OpenOptions::new().read(true).open(&lock_path) {
+        Ok(lock) => lock,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("cannot open {}: {e}", lock_path.display())),
+    };
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(std::fs::TryLockError::WouldBlock) => Err(format!(
+            "a browser is running on {}; close it first",
+            root.display()
+        )),
+        Err(std::fs::TryLockError::Error(e)) => {
+            Err(format!("cannot lock {}: {e}", lock_path.display()))
+        }
+    }
+}
+
 /// Applies `change` to the record of the run that holds the lock (the caller).
 ///
 /// # Errors
@@ -535,5 +561,22 @@ mod tests {
             panic!("the lock was not released");
         };
         assert!(!start.unclean);
+    }
+
+    #[test]
+    fn holding_an_existing_lock_creates_nothing_and_fails_while_a_browser_runs() {
+        let dir = Scratch::new("hold");
+        assert!(hold_if_present(dir.path()).unwrap().is_none());
+        assert!(!dir.path().join(LOCK_FILE).exists());
+        let running = begin(dir.path(), T, false).unwrap();
+        let error = hold_if_present(dir.path()).unwrap_err();
+        assert!(error.contains("a browser is running on"), "{error}");
+        drop(running);
+        let held = hold_if_present(dir.path()).unwrap();
+        assert!(held.is_some());
+        assert!(matches!(
+            begin(dir.path(), T + 5, false).unwrap(),
+            Begin::Busy
+        ));
     }
 }

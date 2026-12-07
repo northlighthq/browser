@@ -1,9 +1,18 @@
-//! Location of the browser's data on disk.
+//! Location of the browser's data on disk, and the move of a profile from the name the
+//! browser had before.
+//!
+//! Deciding where the profile is and whether an old one moves is pure (the environment
+//! and what is on disk are passed in); the browser process does the move itself, before
+//! anything reads or creates the profile.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Working name for the data directory, until the product name is final.
 pub const APP_DIR_NAME: &str = "northlight-browser";
+
+/// The data directory's name under the browser's earlier working name. A profile found
+/// there, and none under [`APP_DIR_NAME`], is moved to the new name at start.
+pub const LEGACY_APP_DIR_NAME: &str = "northlight-browser";
 
 /// Paths handed to CEF. CEF requires `cache` to be inside `root`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +93,70 @@ fn paths_in(base: PathBuf) -> ProfilePaths {
     ProfilePaths { root, cache }
 }
 
+/// Where a real profile root was under the earlier name: `root` with [`APP_DIR_NAME`]
+/// at the start of its last component replaced by [`LEGACY_APP_DIR_NAME`], for the
+/// installed profile (`<data>/<name>`) and the portable one (`<data>/<name>-portable`).
+/// `None` for any other directory (a `--user-data-dir`, which never moves).
+pub fn legacy_root(root: &Path) -> Option<PathBuf> {
+    let name = root.file_name()?.to_str()?;
+    let rest = name.strip_prefix(APP_DIR_NAME)?;
+    if !rest.is_empty() && rest != "-portable" {
+        return None;
+    }
+    Some(root.with_file_name(format!("{LEGACY_APP_DIR_NAME}{rest}")))
+}
+
+/// What is at a profile location, without following a final symbolic link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Missing,
+    Directory,
+    /// A symbolic link, whether or not it leads anywhere.
+    Link,
+    /// A file or anything else that is not a directory.
+    Other,
+}
+
+/// What becomes of the profile under the earlier name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Move {
+    /// Nothing to move: there is no old profile, or it is the new one.
+    Nothing,
+    /// Only the old profile exists: rename `from` (a directory, or a link to one, which
+    /// is moved as a link) to `to`.
+    Rename { from: PathBuf, to: PathBuf },
+    /// Both exist and are different directories: the new one is used and the old one
+    /// left as it is, with a warning.
+    Both { old: PathBuf, new: PathBuf },
+    /// The old location holds something that is not a profile: left as it is, with a
+    /// warning.
+    NotAProfile { old: PathBuf },
+}
+
+/// Decides the move from `old` to `new` given what is at each and, when both exist,
+/// whether they are the same directory (one a link to the other). A dangling link at
+/// `new` counts as present: the browser never replaces what the user put there.
+pub fn plan_move(old: &Path, old_entry: Entry, new: &Path, new_entry: Entry, same: bool) -> Move {
+    if old == new {
+        return Move::Nothing;
+    }
+    match (old_entry, new_entry) {
+        (Entry::Missing, _) => Move::Nothing,
+        (Entry::Other, _) => Move::NotAProfile {
+            old: old.to_path_buf(),
+        },
+        (Entry::Directory | Entry::Link, Entry::Missing) => Move::Rename {
+            from: old.to_path_buf(),
+            to: new.to_path_buf(),
+        },
+        (Entry::Directory | Entry::Link, _) if same => Move::Nothing,
+        (Entry::Directory | Entry::Link, _) => Move::Both {
+            old: old.to_path_buf(),
+            new: new.to_path_buf(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +199,132 @@ mod tests {
     fn cache_is_inside_root() {
         let paths = resolve_xdg(|k| (k == "HOME").then(|| "/home/u".to_string())).unwrap();
         assert!(paths.cache.starts_with(&paths.root));
+    }
+
+    #[test]
+    fn the_old_profile_is_beside_the_new_one_for_installed_and_portable_copies() {
+        let data = Path::new("/home/u/.local/share");
+        let installed = data.join(APP_DIR_NAME);
+        assert_eq!(
+            legacy_root(&installed),
+            Some(data.join(LEGACY_APP_DIR_NAME))
+        );
+        let portable = data.join(format!("{APP_DIR_NAME}-portable"));
+        assert_eq!(
+            legacy_root(&portable),
+            Some(data.join(format!("{LEGACY_APP_DIR_NAME}-portable")))
+        );
+    }
+
+    #[test]
+    fn other_directories_have_no_old_profile() {
+        for root in [
+            "/tmp/browser-dev-1".to_string(),
+            format!("/data/{APP_DIR_NAME}-dev"),
+            format!("/data/{APP_DIR_NAME}-portable-2"),
+            format!("/data/x{APP_DIR_NAME}"),
+            "/".to_string(),
+        ] {
+            assert_eq!(legacy_root(Path::new(&root)), None, "{root}");
+        }
+    }
+
+    #[test]
+    fn the_old_profile_follows_the_resolved_base_with_a_relative_xdg_data_home() {
+        let paths = resolve_xdg(|k| match k {
+            "XDG_DATA_HOME" => Some("relative/dir".into()),
+            "HOME" => Some("/home/u".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(
+            legacy_root(&paths.root),
+            Some(PathBuf::from("/home/u/.local/share").join(LEGACY_APP_DIR_NAME))
+        );
+        let paths = resolve_xdg(|k| match k {
+            "XDG_DATA_HOME" => Some("/data".into()),
+            "HOME" => Some("/home/u".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(
+            legacy_root(&paths.root),
+            Some(PathBuf::from("/data").join(LEGACY_APP_DIR_NAME))
+        );
+    }
+
+    const OLD: &str = "/d/old-browser";
+    const NEW: &str = "/d/new-browser";
+
+    fn plan(old: Entry, new: Entry, same: bool) -> Move {
+        plan_move(Path::new(OLD), old, Path::new(NEW), new, same)
+    }
+
+    #[test]
+    fn only_an_old_profile_is_renamed() {
+        for old in [Entry::Directory, Entry::Link] {
+            assert_eq!(
+                plan(old, Entry::Missing, false),
+                Move::Rename {
+                    from: OLD.into(),
+                    to: NEW.into()
+                },
+                "{old:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_an_old_profile_nothing_moves() {
+        for new in [Entry::Missing, Entry::Directory, Entry::Link, Entry::Other] {
+            assert_eq!(plan(Entry::Missing, new, false), Move::Nothing, "{new:?}");
+        }
+    }
+
+    #[test]
+    fn with_both_profiles_nothing_moves_and_the_user_is_told() {
+        // A dangling link or a file at the new location counts as present too.
+        for old in [Entry::Directory, Entry::Link] {
+            for new in [Entry::Directory, Entry::Link, Entry::Other] {
+                assert_eq!(
+                    plan(old, new, false),
+                    Move::Both {
+                        old: OLD.into(),
+                        new: NEW.into()
+                    },
+                    "{old:?} {new:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_profile_linked_from_the_other_name_is_not_two() {
+        for (old, new) in [
+            (Entry::Link, Entry::Directory),
+            (Entry::Directory, Entry::Link),
+        ] {
+            assert_eq!(plan(old, new, true), Move::Nothing, "{old:?} {new:?}");
+        }
+    }
+
+    #[test]
+    fn an_old_location_that_is_not_a_directory_is_left_alone() {
+        for new in [Entry::Missing, Entry::Directory] {
+            assert_eq!(
+                plan(Entry::Other, new, false),
+                Move::NotAProfile { old: OLD.into() }
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_location_under_both_names_moves_nothing() {
+        let same = Path::new(NEW);
+        assert_eq!(
+            plan_move(same, Entry::Directory, same, Entry::Directory, false),
+            Move::Nothing
+        );
     }
 
     #[test]

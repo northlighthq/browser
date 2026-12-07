@@ -933,13 +933,20 @@ fn browser_process_preflight(
     let env = |k: &str| std::env::var(k).ok();
     let installed = system::profile::resolve(env).map_err(|e| format!("error: {e}"))?;
     let portable = updates::install::portable_profile(&installed);
-    // Both real profiles are protected whichever this copy uses: a `--user-data-dir`
-    // naming either is not a throwaway one.
-    for root in [&installed.root, &portable.root] {
+    // Both real profiles are protected whichever this copy uses, and so are their
+    // locations under the browser's earlier name, which hold a profile until it is
+    // moved: a `--user-data-dir` naming any of them is not a throwaway one.
+    let real_roots: Vec<std::path::PathBuf> = [&installed.root, &portable.root]
+        .into_iter()
+        .flat_map(|root| [Some(root.clone()), system::profile::legacy_root(root)])
+        .flatten()
+        .collect();
+    for root in &real_roots {
         security::guard::check_switches(switches, root).map_err(|e| format!("error: {e}"))?;
     }
-    let throwaway = security::guard::is_throwaway(switches, &installed.root)
-        && security::guard::is_throwaway(switches, &portable.root);
+    let throwaway = real_roots
+        .iter()
+        .all(|root| security::guard::is_throwaway(switches, root));
     let real = if from_appimage { portable } else { installed };
 
     // CEF takes its profile location from Settings, not from --user-data-dir, so a
@@ -955,7 +962,15 @@ fn browser_process_preflight(
                 root: dir,
             }
         }
-        None => real,
+        None => {
+            // Before anything reads or creates the profile; never for a throwaway one.
+            if let Err(e) = move_legacy_profile(&real.root) {
+                #[cfg(target_os = "linux")]
+                desktop_notification("The browser cannot open its profile", &e);
+                return Err(format!("error: {e}"));
+            }
+            real
+        }
     };
     // Before anything in the profile is read or written, its directories included: a
     // newer build's profile is refused without a change (`system::generation`).
@@ -1014,6 +1029,116 @@ fn browser_process_preflight(
         )
     })?;
     Ok((paths, throwaway, injection.filter(|_| !throwaway)))
+}
+
+/// Moves the real profile at `root` from the location it had under the browser's
+/// earlier name (`system::profile::plan_move`), with one rename on the same file
+/// system: nothing is copied, so no secret is written anywhere else. The old profile's
+/// run lock is held across the rename, so it does not move while a browser runs on it.
+///
+/// # Errors
+/// An old profile that should move but cannot: the browser then does not start on a
+/// new, empty profile, which would look as if the user's data were lost.
+fn move_legacy_profile(root: &std::path::Path) -> Result<(), String> {
+    use system::profile::{Entry, Move};
+    let Some(old) = system::profile::legacy_root(root) else {
+        return Ok(());
+    };
+    let entry = |path: &std::path::Path| match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Ok(Entry::Link),
+        Ok(meta) if meta.is_dir() => Ok(Entry::Directory),
+        Ok(_) => Ok(Entry::Other),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Entry::Missing),
+        Err(e) => Err(format!("cannot look at {}: {e}", path.display())),
+    };
+    let (old_entry, new_entry) = (entry(&old)?, entry(root)?);
+    let same = matches!(
+        (std::fs::canonicalize(&old), std::fs::canonicalize(root)),
+        (Ok(a), Ok(b)) if a == b
+    );
+    match system::profile::plan_move(&old, old_entry, root, new_entry, same) {
+        Move::Nothing => Ok(()),
+        Move::NotAProfile { old } => {
+            eprintln!(
+                "warning: {} is not a directory, so it is not the browser's profile under its earlier name; it is left as it is",
+                old.display()
+            );
+            Ok(())
+        }
+        Move::Both { old, new } => {
+            eprintln!(
+                "warning: {} holds the profile of the browser under its earlier name, and {} exists too; the browser uses {} and leaves {} as it is",
+                old.display(),
+                new.display(),
+                new.display(),
+                old.display()
+            );
+            Ok(())
+        }
+        Move::Rename { from, to } => {
+            let not_moved = |why: String| {
+                format!(
+                    "the profile of the browser under its earlier name, {}, was not moved to {}: {why}",
+                    from.display(),
+                    to.display()
+                )
+            };
+            let lock = system::exits::hold_if_present(&from).map_err(not_moved)?;
+            rename_no_replace(&from, &to).map_err(|e| not_moved(e.to_string()))?;
+            drop(lock);
+            // The rename survives a crash only once the directory holding both is
+            // written out.
+            if let Some(parent) = to.parent()
+                && let Err(e) = std::fs::File::open(parent).and_then(|d| d.sync_all())
+            {
+                eprintln!("warning: cannot flush {}: {e}", parent.display());
+            }
+            eprintln!(
+                "warning: the browser was renamed: its profile moved from {} to {}",
+                from.display(),
+                to.display()
+            );
+            Ok(())
+        }
+    }
+}
+
+/// Renames `from` to `to`, failing if `to` exists. `rename(2)` alone would replace an
+/// empty directory made at `to` in the meantime; `renameat2` with `RENAME_NOREPLACE`
+/// refuses. File systems without the flag (`EINVAL`) get the plain rename, which still
+/// never replaces a directory that has anything in it.
+#[cfg(target_os = "linux")]
+fn rename_no_replace(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |path: &std::path::Path| {
+        std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other)
+    };
+    let (c_from, c_to) = (c(from)?, c(to)?);
+    // SAFETY: both pointers are valid NUL-terminated strings for the call's duration;
+    // AT_FDCWD with absolute paths is renameat2's documented use.
+    let rc = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            c_from.as_ptr(),
+            libc::AT_FDCWD,
+            c_to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if rc == 0 {
+        return Ok(());
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(libc::EINVAL) {
+        return std::fs::rename(from, to);
+    }
+    Err(error)
+}
+
+/// Other platforms: `std::fs::rename`, which on Windows never replaces a directory.
+#[cfg(not(target_os = "linux"))]
+fn rename_no_replace(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
 }
 
 /// The owner and mode bits of `path`, without following a final symbolic link.
