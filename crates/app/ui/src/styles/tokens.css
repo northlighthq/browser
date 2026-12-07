@@ -139,6 +139,8 @@ body {
   --shadow-raise: color-mix(in srgb, #000 calc(25% * var(--shadow-strength)), transparent);
   --shadow-menu-near: color-mix(in srgb, #000 calc(30% * var(--shadow-strength)), transparent);
   --shadow-menu-far: color-mix(in srgb, #000 calc(36% * var(--shadow-strength)), transparent);
+  /* Dims everything behind a modal card (the plugin install card). */
+  --scrim: rgba(0, 0, 0, 0.5);
   /* The settings' veil over the backdrop picture, from top to bottom. */
   --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 72%, transparent);
   --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #000 14%) 86%, transparent);
@@ -218,6 +220,7 @@ body.light {
   --shadow-raise: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
   --shadow-menu-near: color-mix(in srgb, #000 calc(8% * var(--shadow-strength)), transparent);
   --shadow-menu-far: color-mix(in srgb, #000 calc(14% * var(--shadow-strength)), transparent);
+  --scrim: rgba(0, 0, 0, 0.32);
   --backdrop-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 78%, transparent);
   --backdrop-bottom: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 90%, transparent);
   --onboarding-veil-top: color-mix(in srgb, color-mix(in srgb, var(--ground), #fff 62%) 62%, transparent);

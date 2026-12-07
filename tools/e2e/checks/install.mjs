@@ -172,6 +172,14 @@ export const buildAndInstall = check("a signed package installs through its card
   for (const expected of [`Install ${NAME}?`, "required", "optional, asked later", "is new to this browser"]) {
     if (!card.includes(expected)) throw new Error(`the card lacks ${JSON.stringify(expected)}: ${card}`);
   }
+  // A scrim dims what is behind the card.
+  const scrim = await ui.call(() => {
+    const b = getComputedStyle(document.querySelector(".plugin-install-backdrop")).backgroundColor;
+    // The alpha is the computed colour's last number: after "/" (color()) or a fourth comma (rgba()).
+    const a = b.match(/\/\s*([\d.]+)(%?)\s*\)$/) ?? b.match(/^rgba\((?:[^,]+,){3}\s*([\d.]+)()\)$/);
+    return { b, alpha: a ? Number(a[1]) / (a[2] ? 100 : 1) : /^(rgb|color)\(/.test(b) ? 1 : 0 };
+  });
+  if (!(scrim.alpha >= 0.3)) throw new Error(`no scrim behind the card: ${JSON.stringify(scrim)}`);
   // Install is armed only after the card was on screen a moment.
   await waitFor("Install armed", () => ui.eval(`document.querySelector("#plugin-install")?.disabled === false`));
   await ui.eval(`document.querySelector("#plugin-install").click(), 1`);
