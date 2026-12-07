@@ -1,7 +1,7 @@
 #!/bin/sh
-# Points the AUR package at a staged release: rewrites _version, pkgver, depends and
-# sha256sums in nyzuri-browser-bin/PKGBUILD and regenerates its .SRCINFO, in an
-# archlinux container. Usage: packaging/aur/update.sh [OUT]
+# Points the AUR package at a staged release: rewrites _release, _version, pkgver,
+# depends and sha256sums in nyzuri-browser-bin/PKGBUILD and regenerates its .SRCINFO,
+# in an archlinux container. Usage: packaging/aur/update.sh [OUT]
 #   OUT  stage.sh's output directory (default target/packaging/out)
 # depends lists the Arch packages holding every library the tree's executables need
 # (pacman -F) that the tree does not carry itself.
@@ -28,7 +28,7 @@ podman run --rm -v "$repo/packaging:/packaging" -v "$out:/out:ro" docker.io/libr
   done
   depends=$(for p in $depends; do echo "$p"; done | sort -u | sed "s/.*/'"'"'&'"'"'/" | tr "\n" " " | sed "s/ $//")
   sha=$(sha256sum "/out/$TARBALL" | cut -d" " -f1)
-  sed -i -e "s|^_version=.*|_version=$VERSION|" -e "s|^pkgver=.*|pkgver=$ARCH_PKGVER|" \
+  sed -i -e "s|^_release=.*|_release=$BASE_VERSION|" -e "s|^_version=.*|_version=$VERSION|" -e "s|^pkgver=.*|pkgver=$ARCH_PKGVER|" \
     -e "s|^pkgrel=.*|pkgrel=1|" -e "s|^depends=.*|depends=($depends)|" \
     -e "s|^sha256sums=.*|sha256sums=('"'"'$sha'"'"')|" "$pkgbuild"
   # makepkg refuses to run as root.

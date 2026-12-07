@@ -41,7 +41,7 @@ pkgbase = nyzuri-browser-bin
 	replaces = northlight-browser-bin
 	options = !strip
 	options = !debug
-	source = https://github.com/uqlock/browser/releases/download/v0.0.1+git202612051940.g17db58058/nyzuri-browser-0.0.1+git202612051940.g17db58058-x86_64.tar.zst
+	source = https://github.com/uqlock/browser/releases/download/v0.0.1/nyzuri-browser-0.0.1-x86_64.tar.zst
 	sha256sums = dfddb774a62dea4dfaaab5a542f45f7847ca748824ffd986f5ff42aa08af3f61
 
 pkgname = nyzuri-browser-bin
