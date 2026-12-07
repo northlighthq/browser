@@ -38,7 +38,8 @@ use crate::prompt::{CONNECT_TIMEOUT, POLL_INTERVAL, PinKind, PinRequest, Prompte
 /// Relying-party id of new credentials. It ends in `.invalid`, a top-level domain that
 /// can never be registered (RFC 2606), so no website can ask a browser for assertions
 /// with it. The id is stored in each slot, so renaming it later does not break existing
-/// slots.
+/// slots. It still spells the browser's earlier working name, on purpose: it is part of
+/// every credential made so far (ADR 0069).
 pub const RP_ID: &str = "vault.northlight-browser.invalid";
 
 /// Version byte of the slot parameters.

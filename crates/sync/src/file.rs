@@ -48,9 +48,11 @@ use crate::id::DeviceId;
 /// The plaintext's first bytes.
 pub const MAGIC: [u8; 8] = *b"NLSYNCF1";
 /// The domain of the device's signature: a signature over anything else cannot be
-/// passed off as one over a sync file.
+/// passed off as one over a sync file. Frozen, like [`SEAL_CONTEXT`]: it spells the
+/// browser's earlier working name, and files signed with it must stay readable
+/// (ADR 0069).
 pub const SIGN_DOMAIN: &[u8] = b"northlight sync file v1\0";
-/// The context the vault binds a sealed file to.
+/// The context the vault binds a sealed file to. Frozen (see [`SIGN_DOMAIN`]).
 pub const SEAL_CONTEXT: &[u8] = b"northlight sync file v1";
 /// The only key epoch so far.
 pub const EPOCH: u32 = 1;
