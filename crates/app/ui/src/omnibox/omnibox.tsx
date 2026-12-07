@@ -28,6 +28,12 @@ const ESCAPE_REST_FRAMES = 3;
  * before it counts as lost, in ms: a click there moves the focus to the surface. */
 const BLUR_GRACE_MS = 60;
 
+/** Whether `a` and `b` are the same row of the list. */
+function sameRow(a: Row, b: Row): boolean {
+  if (a.kind === "typed" || b.kind === "typed") return a.kind === "typed" && b.kind === "typed" && a.text === b.text;
+  return a.kind === b.kind && a.url === b.url && a.title === b.title && a.tab === b.tab && a.from === b.from;
+}
+
 export function Omnibox(props: { bar?: boolean }) {
   let address!: HTMLInputElement;
   let wrap!: HTMLDivElement;
@@ -48,6 +54,22 @@ export function Omnibox(props: { bar?: boolean }) {
       : ui.keyword !== null
         ? ui.suggestions
         : [{ kind: "typed", text: typed().trim() }, ...ui.suggestions];
+
+  // Rows can arrive while one is selected (a plugin's live rows, the engine's): the
+  // selection follows its row, or is dropped when the row is gone, so that Enter never
+  // acts on a row the user did not select.
+  createEffect(
+    on(
+      suggestions,
+      (list, before) => {
+        const i = selected();
+        const row = before?.[i];
+        if (i < 0 || !row) return;
+        setSelected(list.findIndex((r) => sameRow(r, row)));
+      },
+      { defer: true },
+    ),
+  );
 
   const clearSuggestions = () => {
     setSelected(-1);

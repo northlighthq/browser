@@ -999,6 +999,17 @@ pub(super) fn prefixes() -> Vec<(char, String)> {
     })
 }
 
+/// The plugins holding `omnibox.suggest`, which get live address-bar input.
+pub(super) fn live_plugins() -> Vec<String> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| plugin.grants.contains(&Capability::OmniboxSuggest))
+            .map(|(id, _)| id.clone())
+            .collect()
+    })
+}
+
 /// What the user typed in the address bar for `plugin`, numbered `input`, in `mode`;
 /// false when `plugin-io` stopped.
 pub(super) fn omnibox_input(

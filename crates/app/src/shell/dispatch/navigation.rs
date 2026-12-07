@@ -291,14 +291,18 @@ pub(super) fn go_home(w: WindowId) -> Result<(), String> {
     .map(|home| load_in_active_tab(w, &home))
 }
 
-/// Chooses row `index` of a plugin's suggestions in window `w`'s keyword mode: the
-/// plugin runs its command, or its `https` address opens in the active tab.
+/// Chooses row `index` of the list in window `w`, a plugin's (keyword or prefix mode,
+/// or live input): the plugin runs its command, or its `https` address opens in the
+/// active tab.
 #[cfg(target_os = "linux")]
 pub(super) fn choose_suggestion(w: WindowId, index: usize) -> Result<(), String> {
-    // The active tab may have become a private one since the input was typed.
-    if with_shell(|s| active_tab_is_private(s, w)) {
+    // The active tab may have become a private or protected one since the input was
+    // typed.
+    if with_shell(|s| super::super::plugin_omnibox::typing_is_hidden(s, w)) {
         super::super::plugin_omnibox::end(w);
-        return Err("plugin suggestions are not used in private tabs".to_string());
+        return Err(
+            "plugin suggestions are not used in private tabs or protected containers".to_string(),
+        );
     }
     if let Some(url) = super::super::plugin_omnibox::choose(w, index)? {
         load_in_active_tab(w, &url);

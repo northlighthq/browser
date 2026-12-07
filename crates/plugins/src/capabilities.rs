@@ -46,8 +46,8 @@ pub enum Capability {
     /// What the user types in the address bar after the plugin's keyword.
     #[serde(rename = "omnibox.keyword")]
     OmniboxKeyword,
-    /// Everything the user types in the address bar, as it is typed (ADR 0075). Listed,
-    /// graded and granted; this version delivers no input for it yet.
+    /// Everything the user types in the address bar, as it is typed (ADR 0075), within
+    /// the rules of the browser's `navigation::live`.
     #[serde(rename = "omnibox.suggest")]
     OmniboxSuggest,
     /// Filter lists from its package, each off until the user turns it on, that block

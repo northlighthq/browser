@@ -23,6 +23,9 @@ pub enum Need {
     Own,
     /// A capability of the catalog.
     Capability(Capability),
+    /// Either of two capabilities of the catalog: answers to address-bar input, which
+    /// comes with `omnibox.keyword` or with `omnibox.suggest` (ADR 0075).
+    Either(Capability, Capability),
     /// `net:<host>` for this host.
     Net(String),
 }
@@ -41,6 +44,7 @@ impl Grants {
         match need {
             Need::Own => true,
             Need::Capability(capability) => self.capabilities.contains(capability),
+            Need::Either(a, b) => self.capabilities.contains(a) || self.capabilities.contains(b),
             Need::Net(host) => self.net_hosts.contains(host),
         }
     }
@@ -104,7 +108,7 @@ pub fn required_capability(request: &PluginRequest) -> Need {
         R::PageSnapshot { .. } => need(C::PageRead),
         R::ThemeApply { .. } => need(C::ThemeApply),
         R::PagePost { .. } => need(C::PageScripts),
-        R::OmniboxSuggestions { .. } => need(C::OmniboxKeyword),
+        R::OmniboxSuggestions { .. } => Need::Either(C::OmniboxKeyword, C::OmniboxSuggest),
         R::NetFetch { url, .. } => Need::Net(net_host(url.as_str())),
     }
 }
@@ -133,6 +137,7 @@ pub fn check(request: &PluginRequest, grants: &Grants) -> Result<(), Error> {
     }
     let detail = match &need {
         Need::Capability(capability) => format!("needs the {} capability", capability.name()),
+        Need::Either(a, b) => format!("needs the {} or {} capability", a.name(), b.name()),
         // The host is the request's own value; the plugin knows which host it asked for.
         Need::Net(_) => "needs net access to the address's host".to_string(),
         Need::Own => "denied".to_string(),
@@ -199,7 +204,6 @@ mod tests {
                 "page_snapshot" => C::PageRead,
                 "theme_apply" => C::ThemeApply,
                 "page_post" => C::PageScripts,
-                "omnibox_suggestions" => C::OmniboxKeyword,
                 _ => return None,
             })
         };
@@ -208,6 +212,11 @@ mod tests {
             let need = required_capability(&request);
             match (kind, expected(kind)) {
                 ("net_fetch", _) => assert!(matches!(need, Need::Net(_)), "{kind}"),
+                ("omnibox_suggestions", _) => assert_eq!(
+                    need,
+                    Need::Either(Capability::OmniboxKeyword, Capability::OmniboxSuggest),
+                    "{kind}"
+                ),
                 (_, Some(capability)) => assert_eq!(need, Need::Capability(capability), "{kind}"),
                 (_, None) => assert_eq!(need, Need::Own, "{kind}"),
             }
@@ -239,6 +248,17 @@ mod tests {
                 }
                 Need::Capability(c) => {
                     grants.capabilities.remove(c);
+                }
+                Need::Either(a, b) => {
+                    // Either one alone is enough; neither is denied.
+                    for (kept, removed) in [(a, b), (b, a)] {
+                        let mut one = grants.clone();
+                        one.capabilities.remove(removed);
+                        assert!(one.capabilities.contains(kept));
+                        assert_eq!(check(&request, &one), Ok(()), "{:?}", request.kind());
+                    }
+                    grants.capabilities.remove(a);
+                    grants.capabilities.remove(b);
                 }
                 Need::Net(host) => {
                     grants.net_hosts.remove(host);

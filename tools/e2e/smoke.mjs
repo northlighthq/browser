@@ -393,6 +393,7 @@ await runSuite([
     pluginCapabilities.pluginScriptsMakeFillsAsk,
     pluginCapabilities.keywordInputReachesOnlyItsPlugin,
     pluginCapabilities.prefixInputReachesOnlyItsPlugin,
+    pluginCapabilities.liveInputReachesGrantedPlugins,
     pluginCapabilities.pluginListsDownloadsButNoPrivateOnes,
     pluginCapabilities.protectedContainerDownloadsReachNoPlugin,
     pluginCapabilities.pluginShortcutRunsOnlyOnceTurnedOn,

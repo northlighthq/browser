@@ -7,6 +7,18 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Plugins granted the critical permission `omnibox.suggest` get what you type in the
+  address bar as you type it, to answer with rows of their own (a calculator, unit
+  answers). It is always asked with hold-to-confirm, on a sheet that says the plugin
+  sees everything you type there and names the hosts it can send it to, and the plugin
+  runs in a host of its own. It never gets input from private tabs or protected
+  containers, the address shown when you focus the field (or that address with more
+  typed after it), input with a user name and password, or input in another plugin's
+  keyword or prefix mode or after a search engine keyword. Its rows appear right below
+  the first row, which stays what Enter does with your text; at most two rows per
+  plugin and three in all; a row that comes late is added at the end of the list, so
+  nothing moves under the pointer or the selection. See
+  `docs/adr/0075-live-address-bar-suggestions-from-plugins.md`.
 - Plugins can answer address-bar input that starts with a prefix character (`!`, `=`,
   `>`, `#`, `;` or `~`), as with a keyword but with no space needed: `=15% of 240`
   sends `15% of 240` to the plugin that named `=`, with the plugin's name shown in the
@@ -1062,8 +1074,8 @@ All notable changes to this project are documented in this file. The format is b
   name a prefix (`!`, `=`, `>`, `#`, `;` or `~`), suggestion rows may carry a score
   and a package icon, and the permission `omnibox.suggest` (everything typed in the
   address bar) is listed on the install card as critical, asked with hold-to-confirm,
-  and runs the plugin in a host of its own. This version delivers no live input yet; a
-  plugin's rows are shown in order of their score; package icons are not shown.
+  and runs the plugin in a host of its own; a plugin's rows are shown in order of their
+  score; package icons are not shown.
 - The plugin authors' tools moved out of the browser's repository: `devkit`, its
   templates, the JavaScript SDK (`@uqlock/widgets`) and the demo plugin are in
   uqlock/devkit, and the marketplace commands, formerly `devkit marketplace`, are the

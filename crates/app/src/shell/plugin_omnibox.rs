@@ -8,10 +8,19 @@
 //! replaces the list, attributed to it. An answer to older input is dropped. Choosing a
 //! row runs the plugin's command with the row's key, with no page data, or opens the
 //! row's `https` address. Nothing typed in a private tab or a protected container's tab
-//! enters either mode, and anything typed outside them never reaches a plugin.
+//! enters either mode.
+//!
+//! Anything else typed reaches only plugins granted `omnibox.suggest`, as live input
+//! (ADR 0075, `navigation::live`): the whole input, numbered, mode `live`, to each of
+//! them, under the rules `live::live_text` decides. One input is outstanding at a time;
+//! each plugin's first answer to it is placed by `live::placement` (the region right
+//! below the browser's first row, or the end of the list) and any other answer is
+//! dropped. Enter never chooses a live row: the UI page's first row, the typed text,
+//! stays first, and only the arrows or the pointer reach a plugin's row.
 
 use super::*;
 use crate::navigation::keyword;
+use crate::navigation::live;
 use ipc::delivery::OmniboxMode;
 use ipc::request::SuggestionRow;
 use std::collections::BTreeSet;
@@ -31,8 +40,23 @@ struct Mode {
     rows: Vec<SuggestionRow>,
 }
 
+/// Live input sent to the plugins granted `omnibox.suggest`, and their rows shown.
+struct Live {
+    window: WindowId,
+    /// The number of the input, the same for every plugin.
+    input: u32,
+    sent: Instant,
+    /// The plugins it went to that have not answered yet.
+    waiting: BTreeSet<String>,
+    /// Rows in the region right below the browser's first row, at the start of
+    /// `Shell::suggestions`, then rows appended at its end, in the list's order.
+    region: Vec<live::Shown>,
+    late: Vec<live::Shown>,
+}
+
 thread_local! {
     static MODE: RefCell<Option<Mode>> = const { RefCell::new(None) };
+    static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
     static NEXT_INPUT: Cell<u32> = const { Cell::new(0) };
     /// Plugins already told that their keyword or prefix is taken, with it.
     static TAKEN_TOLD: RefCell<BTreeSet<(String, String)>> = const { RefCell::new(BTreeSet::new()) };
@@ -100,17 +124,53 @@ fn as_refs(list: &[(String, String)]) -> Vec<(&str, &str)> {
         .collect()
 }
 
-/// The plugin, text and mode `input` goes to in keyword or prefix mode
-/// (`keyword::route`); `None` when it is no plugin's.
-fn plugin_route(input: &str) -> Option<(String, String, OmniboxMode)> {
+/// Where input goes (`keyword::Route`), owned.
+enum Routed {
+    Plugin {
+        plugin: String,
+        text: String,
+        mode: OmniboxMode,
+    },
+    Engine,
+    Plain,
+}
+
+impl Routed {
+    fn route(&self) -> keyword::Route<'_, '_> {
+        match self {
+            Routed::Plugin { plugin, text, mode } => keyword::Route::Plugin {
+                plugin,
+                text,
+                mode: *mode,
+            },
+            Routed::Engine => keyword::Route::Engine,
+            Routed::Plain => keyword::Route::Plain,
+        }
+    }
+}
+
+/// Where `input` goes, with the keywords and prefixes in use (`keyword::route`).
+fn route_of(input: &str) -> Routed {
     let (keywords, prefixes, engines) = assigned();
     let engines: Vec<&str> = engines.iter().map(String::as_str).collect();
     match keyword::route(input, &keywords, &prefixes, &engines) {
-        keyword::Route::Plugin { plugin, text, mode } => {
-            Some((plugin.to_string(), text.to_string(), mode))
-        }
-        keyword::Route::Engine | keyword::Route::Plain => None,
+        keyword::Route::Plugin { plugin, text, mode } => Routed::Plugin {
+            plugin: plugin.to_string(),
+            text: text.to_string(),
+            mode,
+        },
+        keyword::Route::Engine => Routed::Engine,
+        keyword::Route::Plain => Routed::Plain,
     }
+}
+
+/// The next input number.
+fn next_input() -> u32 {
+    NEXT_INPUT.with(|n| {
+        let next = n.get().wrapping_add(1);
+        n.set(next);
+        next
+    })
 }
 
 /// Whether nothing typed in window `w` may reach a plugin: its active tab is private
@@ -123,22 +183,28 @@ pub(super) fn typing_is_hidden(s: &Shell, w: WindowId) -> bool {
         .is_none_or(|e| s.containers.plugin_scope(e.session) != Scope::Open)
 }
 
-/// Called with each address-bar input of window `w`. True when it is in a plugin's
-/// keyword or prefix mode: the text after the keyword or prefix went to that plugin
-/// (when it is text a message may carry), and the caller asks nobody else. False
-/// otherwise, which ends the mode; always while typing is `hidden`
+/// Called with each address-bar input of window `w`, typed or pasted by the user (the
+/// UI page sends nothing for the address it shows on focus). True when it is in a
+/// plugin's keyword or prefix mode: the text after the keyword or prefix went to that
+/// plugin (when it is text a message may carry), and the caller asks nobody else.
+/// False otherwise, which ends the mode: the input then goes to the plugins granted
+/// `omnibox.suggest` when `live::live_text` lets it (`send_live`), and the caller
+/// lists its own rows. Nothing goes to any plugin while typing is `hidden`
 /// (`typing_is_hidden`).
 pub(super) fn typed(w: WindowId, input: &str, hidden: bool) -> bool {
-    let found = if hidden { None } else { plugin_route(input) };
-    let Some((plugin, text, mode)) = found else {
+    // Older live input is superseded, whatever this one is.
+    LIVE.with(|l| l.borrow_mut().take());
+    let routed = if hidden {
+        Routed::Plain
+    } else {
+        route_of(input)
+    };
+    let Routed::Plugin { plugin, text, mode } = routed else {
         MODE.with(|m| m.borrow_mut().take());
+        send_live(w, input, &routed, hidden);
         return false;
     };
-    let input = NEXT_INPUT.with(|n| {
-        let next = n.get().wrapping_add(1);
-        n.set(next);
-        next
-    });
+    let input = next_input();
     let name = plugin_hosts::plugin_name(&plugin).unwrap_or_else(|| plugin.clone());
     MODE.with(|m| {
         *m.borrow_mut() = Some(Mode {
@@ -163,17 +229,69 @@ pub(super) fn typed(w: WindowId, input: &str, hidden: bool) -> bool {
     true
 }
 
-/// Enter on address-bar input `input` in window `w`: `None` when it is not a plugin's
-/// keyword or prefix input, and the caller opens or searches it. Otherwise the typed
-/// text is never opened or searched: the plugin's first row is chosen (see `choose`),
-/// or nothing happens while it has not answered. Always `None` while typing is `hidden`
-/// (`typing_is_hidden`).
+/// Sends `input`, routed as `routed`, to every plugin granted `omnibox.suggest` as
+/// live input, when `live::live_text` lets it go; window `w`'s list then waits for
+/// their answers.
+fn send_live(w: WindowId, input: &str, routed: &Routed, hidden: bool) {
+    let plugins = plugin_hosts::live_plugins();
+    if plugins.is_empty() {
+        return;
+    }
+    // The address the field shows on focus: the active tab's.
+    let shown = with_shell(|s| {
+        s.win(w)
+            .tabs
+            .active()
+            .and_then(|id| s.entries.get(&id))
+            .map(|e| e.url.clone())
+            .unwrap_or_default()
+    });
+    let Some(text) = live::live_text(input, &routed.route(), hidden, &shown) else {
+        return;
+    };
+    let text = match ipc::text::Text::new(text) {
+        Ok(text) => text,
+        // Too long or with control characters: nothing is sent.
+        Err(e) => {
+            eprintln!("warning: live address-bar input not sent: {e}");
+            return;
+        }
+    };
+    let input = next_input();
+    let mut waiting = BTreeSet::new();
+    for plugin in plugins {
+        if plugin_hosts::omnibox_input(&plugin, input, text.clone(), OmniboxMode::Live) {
+            waiting.insert(plugin);
+        } else {
+            eprintln!(
+                "warning: live address-bar input for plugin {plugin} not sent: the plugin hosts stopped"
+            );
+        }
+    }
+    LIVE.with(|l| {
+        *l.borrow_mut() = Some(Live {
+            window: w,
+            input,
+            sent: Instant::now(),
+            waiting,
+            region: Vec::new(),
+            late: Vec::new(),
+        })
+    });
+}
+
+/// Enter on address-bar input `input` in window `w`, with no row selected: `None` when
+/// it is not a plugin's keyword or prefix input (`live::enter_chooses_plugin_row`), and
+/// the caller opens or searches it, also when plugins answered it as live input.
+/// Otherwise the typed text is never opened or searched: the plugin's first row is
+/// chosen (see `choose`), or nothing happens while it has not answered. Always `None`
+/// while typing is `hidden` (`typing_is_hidden`).
 pub(super) fn enter(
     w: WindowId,
     input: &str,
     hidden: bool,
 ) -> Option<Result<Option<String>, String>> {
-    if hidden || plugin_route(input).is_none() {
+    if hidden || !live::enter_chooses_plugin_row(&route_of(input).route()) {
         return None;
     }
     let answered = MODE.with(|m| {
@@ -184,7 +302,8 @@ pub(super) fn enter(
     Some(if answered { choose(w, 0) } else { Ok(None) })
 }
 
-/// Ends window `w`'s keyword or prefix mode, if it is in one, and clears the plugin's rows.
+/// Ends window `w`'s keyword or prefix mode or its live input, if it has one, and
+/// clears the plugins' rows.
 pub(super) fn end(w: WindowId) {
     let ended = MODE.with(|m| {
         let mut m = m.borrow_mut();
@@ -194,7 +313,15 @@ pub(super) fn end(w: WindowId) {
         }
         ours
     });
-    if ended {
+    let live_ended = LIVE.with(|l| {
+        let mut l = l.borrow_mut();
+        let ours = l.as_ref().is_some_and(|live| live.window == w);
+        if ours {
+            l.take();
+        }
+        ours
+    });
+    if ended || live_ended {
         with_shell(|s| s.suggestions.clear());
         push_state();
     }
@@ -210,10 +337,26 @@ pub(super) fn keyword_name(w: WindowId) -> Option<String> {
     })
 }
 
-/// `plugin`'s rows for its input `input`: shown, in place of the list, ordered by
-/// score (`keyword::ordered`), when they answer the input last sent to it; dropped
-/// otherwise.
-pub(super) fn answer(plugin: &str, input: u32, rows: Vec<SuggestionRow>) {
+/// Row `row` of plugin `name` as the list shows it.
+fn ui_row(row: &SuggestionRow, name: &str) -> UiSuggestion {
+    UiSuggestion {
+        kind: SuggestionKind::Plugin,
+        url: row
+            .url
+            .as_ref()
+            .map(|u| u.as_str().to_string())
+            .unwrap_or_default(),
+        title: row.title.as_str().to_string(),
+        tab: None,
+        detail: row.detail.as_ref().map(|d| d.as_str().to_string()),
+        from: Some(name.to_string()),
+    }
+}
+
+/// `plugin`'s rows for its input `input`. In keyword or prefix mode: shown, in place of
+/// the list, ordered by score (`keyword::ordered`), when they answer the input last
+/// sent to it. For live input: placed by `live_answer`. Dropped otherwise.
+pub(super) fn answer(plugin: &str, input: u32, mut rows: Vec<SuggestionRow>) {
     // No row shows its own icon yet; a package icon needs decoding first (ADR 0075),
     // which is not built. The plugin's author is told once.
     if rows.iter().any(|row| {
@@ -231,54 +374,166 @@ pub(super) fn answer(plugin: &str, input: u32, rows: Vec<SuggestionRow>) {
         let mode = m
             .as_mut()
             .filter(|mode| mode.plugin == plugin && mode.input == input)?;
-        mode.rows = keyword::ordered(rows, MAX_ROWS);
+        mode.rows = keyword::ordered(std::mem::take(&mut rows), MAX_ROWS);
         Some(
             mode.rows
                 .iter()
-                .map(|row| UiSuggestion {
-                    kind: SuggestionKind::Plugin,
-                    url: row
-                        .url
-                        .as_ref()
-                        .map(|u| u.as_str().to_string())
-                        .unwrap_or_default(),
-                    title: row.title.as_str().to_string(),
-                    tab: None,
-                    detail: row.detail.as_ref().map(|d| d.as_str().to_string()),
-                    from: Some(mode.name.clone()),
-                })
+                .map(|row| ui_row(row, &mode.name))
                 .collect::<Vec<_>>(),
         )
     });
-    if let Some(suggestions) = shown {
-        with_shell(|s| s.suggestions = suggestions);
-        push_state();
+    match shown {
+        Some(suggestions) => {
+            with_shell(|s| s.suggestions = suggestions);
+            push_state();
+        }
+        None => live_answer(plugin, input, rows),
     }
 }
 
-/// The user chose row `index` of the plugin's answer in window `w`: runs its command,
-/// or returns its address, to be opened, when that is `https`. Keyword mode ends
-/// either way.
+/// What a live answer changes in the list.
+enum LiveChange {
+    /// The region's rows, which replace the `before` plugin rows at the list's start.
+    Region {
+        before: usize,
+        rows: Vec<live::Shown>,
+    },
+    /// Rows added at the end of the list.
+    End(Vec<live::Shown>),
+}
+
+/// `plugin`'s answer `rows` to live input `input`: its first answer to the outstanding
+/// input goes in the region or at the end of the list, as `live::placement` says for
+/// the time since the input was sent, within the limits of `live::region` and
+/// `live::appended`. An answer to older input, a second answer, one too late, or one
+/// for a tab where typing is hidden by now is dropped.
+fn live_answer(plugin: &str, input: u32, rows: Vec<SuggestionRow>) {
+    let now = Instant::now();
+    let Some(window) = LIVE.with(|l| {
+        l.borrow()
+            .as_ref()
+            .filter(|live| live.input == input)
+            .map(|live| live.window)
+    }) else {
+        return;
+    };
+    // The active tab may have become a private or protected one since.
+    if with_shell(|s| typing_is_hidden(s, window)) {
+        LIVE.with(|l| l.borrow_mut().take());
+        return;
+    }
+    let change = LIVE.with(|l| {
+        let mut l = l.borrow_mut();
+        let live = l.as_mut().filter(|live| live.input == input)?;
+        if !live.waiting.remove(plugin) {
+            return None;
+        }
+        match live::placement(now.saturating_duration_since(live.sent)) {
+            live::Placement::Region => {
+                let before = live.region.len();
+                live.region = live::region(&live.region, plugin, rows);
+                Some(LiveChange::Region {
+                    before,
+                    rows: live.region.clone(),
+                })
+            }
+            live::Placement::End => {
+                let shown: Vec<live::Shown> =
+                    live.region.iter().chain(&live.late).cloned().collect();
+                let added = live::appended(&shown, plugin, rows);
+                live.late.extend(added.iter().cloned());
+                (!added.is_empty()).then_some(LiveChange::End(added))
+            }
+            live::Placement::Dropped => None,
+        }
+    });
+    let Some(change) = change else { return };
+    let ui = |shown: &[live::Shown]| -> Vec<UiSuggestion> {
+        shown
+            .iter()
+            .map(|s| {
+                let name = plugin_hosts::plugin_name(&s.plugin).unwrap_or_else(|| s.plugin.clone());
+                ui_row(&s.row, &name)
+            })
+            .collect()
+    };
+    match change {
+        LiveChange::Region { before, rows } => {
+            let rows = ui(&rows);
+            with_shell(|s| {
+                // The region is the list's first rows: the browser's own rows were
+                // listed after the input was sent, and only live rows are inserted.
+                let leading = s
+                    .suggestions
+                    .iter()
+                    .take(before)
+                    .take_while(|r| r.kind == SuggestionKind::Plugin)
+                    .count();
+                s.suggestions.splice(..leading, rows);
+            });
+        }
+        LiveChange::End(rows) => {
+            let rows = ui(&rows);
+            with_shell(|s| s.suggestions.extend(rows));
+        }
+    }
+    push_state();
+}
+
+/// The user chose row `index` of the list in window `w`, a plugin's: in keyword or
+/// prefix mode the plugin's row `index`, for live input the row at `index` of the
+/// whole list. Runs the row's command, or returns its address, to be opened, when that
+/// is `https`. The mode or the live input ends either way.
 pub(super) fn choose(w: WindowId, index: usize) -> Result<Option<String>, String> {
     let mode = MODE.with(|m| m.borrow_mut().take());
-    let Some(mode) = mode.filter(|mode| mode.window == w) else {
-        return Err("the address bar is not in a plugin's keyword or prefix mode".to_string());
+    if let Some(mode) = mode.filter(|mode| mode.window == w) {
+        LIVE.with(|l| l.borrow_mut().take());
+        with_shell(|s| s.suggestions.clear());
+        push_state();
+        let row = mode
+            .rows
+            .get(index)
+            .ok_or_else(|| format!("plugin {} has no suggestion {index}", mode.plugin))?;
+        return run_row(&mode.plugin, row);
+    }
+    let live = LIVE.with(|l| l.borrow_mut().take());
+    let Some(live) = live.filter(|live| live.window == w) else {
+        return Err("the address bar shows no plugin's rows".to_string());
     };
+    // Live rows are the list's plugin rows, in the same order (`Live::region` and
+    // `Live::late`): the row's place among them names it.
+    let place = with_shell(|s| {
+        let chosen = s.suggestions.get(index)?;
+        (chosen.kind == SuggestionKind::Plugin).then(|| {
+            s.suggestions[..index]
+                .iter()
+                .filter(|r| r.kind == SuggestionKind::Plugin)
+                .count()
+        })
+    });
     with_shell(|s| s.suggestions.clear());
     push_state();
-    let row = mode
-        .rows
-        .get(index)
-        .ok_or_else(|| format!("plugin {} has no suggestion {index}", mode.plugin))?;
+    let place = place.ok_or_else(|| format!("row {index} of the list is no plugin's"))?;
+    let shown = live
+        .region
+        .iter()
+        .chain(&live.late)
+        .nth(place)
+        .ok_or_else(|| format!("row {index} of the list is no plugin's"))?;
+    run_row(&shown.plugin, &shown.row)
+}
+
+/// Runs `plugin`'s chosen `row`: its command, or its address, returned to be opened,
+/// when that is `https`.
+fn run_row(plugin: &str, row: &SuggestionRow) -> Result<Option<String>, String> {
     match (&row.key, &row.url) {
-        (Some(key), _) => plugin_hosts::run_plain_command(&mode.plugin, key.clone()).map(|()| None),
+        (Some(key), _) => plugin_hosts::run_plain_command(plugin, key.clone()).map(|()| None),
         (None, Some(url)) if url.as_str().starts_with("https://") => {
             Ok(Some(url.as_str().to_string()))
         }
         (None, Some(_)) => Err(format!(
-            "plugin {} suggested an address that is not https",
-            mode.plugin
+            "plugin {plugin} suggested an address that is not https"
         )),
-        (None, None) => Err(format!("plugin {}'s suggestion has no action", mode.plugin)),
+        (None, None) => Err(format!("plugin {plugin}'s suggestion has no action")),
     }
 }

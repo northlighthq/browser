@@ -812,6 +812,8 @@ export const prefixInputReachesOnlyItsPlugin = check("a plugin's address-bar pre
     if (state.suggestions[0].title !== "Find 15% of 240") throw new Error(`first row ${JSON.stringify(state.suggestions[0])}`);
 
     // In the field, Enter chooses the first row; the typed text is not opened or searched.
+    await ok({ cmd: "suggest", input: "" });
+    await waitFor("prefix mode over", async () => { const s = await uiState(); return s.keyword === null && s.suggestions.length === 0; });
     const url = (await uiState()).url;
     await command({ cmd: "focus_address_bar" });
     await waitFor("address bar focused", async () => (await ui.eval("document.activeElement?.getAttribute('aria-label')")) === "Address and search bar");
@@ -820,7 +822,8 @@ export const prefixInputReachesOnlyItsPlugin = check("a plugin's address-bar pre
       i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await waitFor("the chip and the rows drawn", () => ui.eval(`(() => {
       const chip = document.querySelector(".omnibox .keyword-chip")?.textContent;
-      return chip === ${JSON.stringify(name)} && document.querySelectorAll(".suggestion").length === 2; })()`), 15000);
+      const rows = [...document.querySelectorAll(".suggestion .suggestion-title")].map((t) => t.textContent);
+      return chip === ${JSON.stringify(name)} && rows.length === 2 && rows[0] === "Find typed words"; })()`), 15000);
     await ui.eval(`document.querySelector(".omnibox input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
     await commandSince(mark, "suggestion");
     await ui.eval(`document.querySelector(".omnibox input").blur()`);
@@ -844,6 +847,130 @@ export const prefixInputReachesOnlyItsPlugin = check("a plugin's address-bar pre
   mark = stderr.length;
   await suggest("=after revoking");
   if ((await uiState()).keyword !== null || inputsSince(mark).length) throw new Error("prefix mode after revoking");
+  await ok({ cmd: "suggest", input: "" });
+});
+
+/** The live inputs the plugin received since `from`. */
+const liveSince = (from) => inputsSince(from).filter((d) => d.mode === "live");
+
+/** The plugin rows of `state`, by title. */
+const pluginRows = (state) => state.suggestions.filter((s) => s.kind === "plugin").map((s) => s.title);
+
+export const liveInputReachesGrantedPlugins = check("live address-bar input reaches only a plugin granted omnibox.suggest, never from private tabs, with credentials or the shown address, and Enter keeps the typed text", async () => {
+  // Not granted: plain input reaches no plugin.
+  let mark = stderr.length;
+  await suggest("live before the grant");
+  if (inputsSince(mark).length) throw new Error(`input without the grant: ${JSON.stringify(inputsSince(mark))}`);
+  await grant("omnibox.suggest", true);
+  const opened = await openPage(`${origin}/menu.html`);
+  try {
+    // The whole input, numbered, mode "live". The plugin answers three rows; its best
+    // two by score go right below the browser's first row (the start of the list),
+    // once it is awake: its first answer may come late.
+    let state;
+    for (let attempt = 0; attempt < 5 && !state; attempt++) {
+      mark = stderr.length;
+      await ok({ cmd: "suggest", input: `hello live ${attempt}` });
+      const input = await waitFor("the live input delivered", () => liveSince(mark)[0], 15000);
+      if (input.text !== `hello live ${attempt}` || typeof input.input !== "number") throw new Error(`delivered ${JSON.stringify(input)}`);
+      const shown = await waitFor("the plugin's rows", async () => {
+        const s = await uiState();
+        return pluginRows(s).length > 0 && s;
+      }, 15000);
+      if (shown.suggestions[0].kind === "plugin") state = shown;
+    }
+    if (!state) throw new Error("no answer within the region's time in five attempts");
+    if (state.keyword !== null) throw new Error(`live input shown as a mode: ${state.keyword}`);
+    const titles = state.suggestions.slice(0, 2).map((s) => s.title);
+    if (titles[0] !== "Live open" || !titles[1]?.startsWith("Live hello live") || pluginRows(state).length !== 2) {
+      throw new Error(`rows ${JSON.stringify(state.suggestions)}`);
+    }
+
+    // Choosing a live row runs the plugin's command with no page data.
+    mark = stderr.length;
+    await ok({ cmd: "choose_suggestion", index: 1 });
+    const delivery = await commandSince(mark, "suggestion");
+    if (Object.keys(delivery.context ?? {}).length) throw new Error(`page data with the command: ${JSON.stringify(delivery)}`);
+    await waitFor("the rows cleared", async () => pluginRows(await uiState()).length === 0);
+
+    // In the field, Enter opens what was typed, even though the plugin answered and its
+    // best row ("Live open", an https address) is drawn right below the first row.
+    // Not the shown address with more after it, which is never sent.
+    const target = `${origin}/plugin-lists.html?typed=live`;
+    await command({ cmd: "focus_address_bar" });
+    await waitFor("address bar focused", async () => (await ui.eval("document.activeElement?.getAttribute('aria-label')")) === "Address and search bar");
+    mark = stderr.length;
+    await ui.eval(`(() => { const i = document.querySelector(".omnibox input"); i.value = ${JSON.stringify(target)};
+      i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    const drawn = await waitFor("the plugin's rows drawn", () => ui.eval(`(() => {
+      const rows = [...document.querySelectorAll(".suggestion")];
+      return rows.some((r) => r.querySelector(".suggestion-badge")?.textContent === "Capabilities fixture")
+        && rows.map((r) => r.classList.contains("typed")); })()`), 15000);
+    if (!drawn[0]) throw new Error(`the typed row is not first: ${JSON.stringify(drawn)}`);
+    await ui.eval(`document.querySelector(".omnibox input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+    await waitFor("the typed address opened", async () => (await uiState()).url === target, 15000);
+    if (deliveriesSince(mark).some((d) => d.d === "command")) throw new Error("Enter ran a plugin's row");
+
+    // A late answer goes at the end of the list: the rows above it do not move.
+    mark = stderr.length;
+    await ok({ cmd: "suggest", input: "late words" });
+    await waitFor("the late input delivered", () => liveSince(mark)[0], 15000);
+    await new Promise((r) => setTimeout(r, 500));
+    const before = (await uiState()).suggestions;
+    if (before.some((s) => s.kind === "plugin")) throw new Error(`a held answer shown: ${JSON.stringify(before)}`);
+    await grant("theme.apply", true);
+    await grant("theme.apply", false);
+    const after = await waitFor("the late rows", async () => {
+      const s = await uiState();
+      return pluginRows(s).length > 0 && s.suggestions;
+    }, 15000);
+    if (JSON.stringify(after.slice(0, before.length)) !== JSON.stringify(before)) {
+      throw new Error(`rows moved: ${JSON.stringify(before)} then ${JSON.stringify(after)}`);
+    }
+    if (after.slice(before.length).some((s) => s.kind !== "plugin")) throw new Error(`late rows not at the end: ${JSON.stringify(after)}`);
+
+    // Nothing with credentials, and never the shown address, as it is or added to.
+    mark = stderr.length;
+    for (const text of ["user:pass@example.org", "https://alice:secret@example.org/", (await uiState()).url, `${(await uiState()).url}&more`, "   "]) {
+      await suggest(text);
+    }
+    if (liveSince(mark).length) throw new Error(`live input that may not go: ${JSON.stringify(liveSince(mark))}`);
+
+    // Keyword and prefix mode send only their own text, never live input.
+    await grant("omnibox.keyword", true);
+    try {
+      mark = stderr.length;
+      await suggest("fx keyword words");
+      await suggest("=1+1");
+      const modes = inputsSince(mark).map((d) => d.mode);
+      if (JSON.stringify(modes) !== JSON.stringify(["keyword", "prefix"])) throw new Error(`modes ${JSON.stringify(inputsSince(mark))}`);
+    } finally {
+      await grant("omnibox.keyword", false);
+    }
+  } finally {
+    await closePage(opened);
+  }
+
+  // A private tab: nothing, even with private tabs and protected containers granted.
+  await grant("tabs.private", true);
+  await grant("containers.protected", true);
+  const privately = await openPage(`${origin}/menu.html`, true);
+  try {
+    mark = stderr.length;
+    await suggest("private live words");
+    if (inputsSince(mark).length) throw new Error(`input from a private tab: ${JSON.stringify(inputsSince(mark))}`);
+    if (pluginRows(await uiState()).length) throw new Error("plugin rows in a private tab");
+  } finally {
+    await closePage(privately);
+    await grant("containers.protected", false);
+    await grant("tabs.private", false);
+    await grant("omnibox.suggest", false);
+    await ok({ cmd: "suggest", input: "" });
+  }
+  // Revoked: nothing again.
+  mark = stderr.length;
+  await suggest("live after revoking");
+  if (inputsSince(mark).length) throw new Error("live input after revoking");
   await ok({ cmd: "suggest", input: "" });
 });
 

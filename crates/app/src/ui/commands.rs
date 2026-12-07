@@ -511,8 +511,9 @@ pub enum Command {
     Suggest {
         input: String,
     },
-    /// Chooses row `index` of a plugin's address-bar suggestions in keyword mode; the
-    /// browser looks the row up in what it showed.
+    /// Chooses row `index` of a plugin's address-bar suggestions (keyword or prefix mode:
+    /// of the plugin's rows; live input: of the whole list); the browser looks the row
+    /// up in what it showed.
     ChooseSuggestion {
         index: u32,
     },

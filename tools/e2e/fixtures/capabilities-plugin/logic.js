@@ -7,7 +7,10 @@
 // "pong:<path>" in the frame it came from. It answers each address-bar input after its
 // keyword or prefix with two rows: one that runs its "suggestion" command, and one that opens an
 // https address; the input "list-downloads" also asks for the download list, whose
-// reply it logs in pages when it is long (`logDelivery`).
+// reply it logs in pages when it is long (`logDelivery`). It answers live input with
+// three scored rows; live input starting with "late " is answered only with its next
+// delivery of another kind (the check toggles a grant for a `grants_changed`), so the
+// check can make an answer late.
 
 let nextCall = 1;
 const log = (text) => nl.log(1, text);
@@ -45,9 +48,32 @@ function logDelivery(json, d) {
   pages.forEach((downloads, i) => log(line(downloads, [i + 1, pages.length])));
 }
 
+// Live input held to be answered late: `{ input, text }`.
+let held = null;
+
+/** Its answer to live input `input`, typed as `text`. */
+const liveRows = (input, text) => ({
+  req: "omnibox_suggestions",
+  input,
+  rows: [
+    { title: `Live low ${text}`, key: "suggestion", score: 10 },
+    { title: `Live ${text}`, detail: "Fixture live", key: "suggestion", score: 70 },
+    { title: "Live open", url: `https://example.org/?live=${encodeURIComponent(text)}`, score: 90 },
+  ],
+});
+
 export function handle(json) {
   const d = JSON.parse(json);
   logDelivery(json, d);
+  if (held && d.d !== "omnibox_input") {
+    send(liveRows(held.input, held.text));
+    held = null;
+  }
+  if (d.d === "omnibox_input" && d.mode === "live") {
+    if (d.text.startsWith("late ")) held = { input: d.input, text: d.text };
+    else send(liveRows(d.input, d.text));
+    return;
+  }
   if (d.d === "events") send({ req: "ack", batch: d.batch });
   if (d.d === "command" && d.command === "apply-theme") {
     send({ req: "theme_apply", theme: (d.context["selection.text"] ?? "").trim() });

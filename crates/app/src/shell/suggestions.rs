@@ -54,8 +54,8 @@ pub(super) enum SuggestionKind {
     History,
     /// A query suggested by the search engine.
     Search,
-    /// A row a plugin suggested in its keyword mode; `url` is empty when choosing it
-    /// runs the plugin's command.
+    /// A row a plugin suggested, in its keyword or prefix mode or for live input; `url`
+    /// is empty when choosing it runs the plugin's command.
     Plugin,
 }
 

@@ -112,7 +112,7 @@ A delivery is one invocation of the guest's `handle` export.
 | `data` | `source`, `status`, `body` (JSON, at most 256 KiB) | A declarative data source of a logic widget refreshed |
 | `modal_closed` | `modal`, `reason` (`action`, `dismissed`, `replaced`) | A modal the plugin opened closed |
 | `net_chunk` | `call`, `seq`, `data` (at most 64 KiB), `done` | A streamed `net_fetch` |
-| `omnibox_input` | `input`, `text`, `mode` | Address-bar input ([widgets](widgets.md), section 3.4); `mode` is `keyword` or `prefix` (the text after the plugin's keyword or prefix, needs `omnibox.keyword`) or `live` (ADR 0075, not sent by this version) |
+| `omnibox_input` | `input`, `text`, `mode` | Address-bar input ([widgets](widgets.md), section 3.4); `mode` is `keyword` or `prefix` (the text after the plugin's keyword or prefix, needs `omnibox.keyword`) or `live` (the whole input, needs `omnibox.suggest`, ADR 0075) |
 | `page_message` | `tab`, `frame` (DevTools frame id), `origin` (the frame's committed origin, as the browser knows it), `data` (at most 16,384 characters) | One of its content scripts called `nl.post` (ADR 0035); needs `page.scripts` |
 | `automation` | `session`, `event` (`session_stopped` with who stopped it, `tab_parked`, `tab_resumed`, `takeover`, `tab_closed`, `download_finished`, `file_chooser`, `dialog`) | An agent session's notifications ([automation](automation.md)) |
 | `widget` | `widget`, `instance_key`, `event` (`placed`, `removed`, `resized` with the size, `shown`, `hidden`) | A placed copy of its widget changed |

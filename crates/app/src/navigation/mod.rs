@@ -11,6 +11,7 @@ pub(crate) mod fetch;
 pub(crate) mod file_urls;
 pub(crate) mod history;
 pub(crate) mod keyword;
+pub(crate) mod live;
 pub(crate) mod omnibox;
 pub(crate) mod printing;
 pub(crate) mod saved_page;
