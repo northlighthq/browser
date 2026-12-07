@@ -11,7 +11,7 @@ import type { BackupAction } from "../bindings/BackupAction";
 import type { BackupSummary } from "../bindings/BackupSummary";
 import type { UiBackupCode } from "../bindings/UiBackupCode";
 import { CheckIcon, RestoreIcon, WarningIcon } from "../components/icons";
-import { IMPORT_SECTION } from "./import";
+import { BOOKMARK_FILE_SECTION, IMPORT_SECTION } from "./import";
 import { ChoiceList } from "./items";
 import { registerBrowserPage, type SettingsSection } from "./registry";
 import { Steps } from "./steps";
@@ -354,7 +354,7 @@ const SNAPSHOT_SECTIONS: SettingsSection[] = [
 
 registerBrowserPage("import", {
   description: "Bring bookmarks, passwords, open tabs and cookies from another browser on this computer.",
-  sections: () => [IMPORT_SECTION],
+  sections: () => [IMPORT_SECTION, BOOKMARK_FILE_SECTION],
 });
 
 registerBrowserPage("backups", {

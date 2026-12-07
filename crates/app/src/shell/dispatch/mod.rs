@@ -177,6 +177,8 @@ pub(super) fn run(w: WindowId, command: Command) {
             set_bookmark_folder_collapsed(id, collapsed)
         }
         Command::OpenBookmarkFolder { id } => open_bookmark_folder(w, id),
+        Command::ImportBookmarkFile { folder } => bookmark_files::choose_import(w, folder),
+        Command::ExportBookmarkFile => bookmark_files::choose_export(w),
         Command::NewContainerWorkspace { container } => new_container_workspace(w, container),
         Command::SwitchWorkspace { id, focus } => switch_workspace(w, id, focus),
         Command::SwitchWorkspaceAt { index } => switch_workspace_at(w, index),

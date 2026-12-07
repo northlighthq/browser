@@ -10,6 +10,7 @@
 //! A bookmark is identified by its address: there is one per address, and sync keys it
 //! by its address as builds before folders did.
 
+pub mod netscape;
 pub mod order;
 pub mod smart;
 pub mod tree;

@@ -8,7 +8,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { ImportAction } from "../bindings/ImportAction";
 import type { UiImport } from "../bindings/UiImport";
 import type { UiImportProfile } from "../bindings/UiImportProfile";
-import { ask } from "../app/bridge";
+import { ask, send } from "../app/bridge";
 import { CheckIcon } from "../components/icons";
 import type { SettingsSection } from "./registry";
 import { Steps } from "./steps";
@@ -387,7 +387,40 @@ function ImportFlow() {
 
 // Read no state: the settings view draws a page's items again whenever what its
 // `sections` read changes, which would lose what is typed.
-/** Importing from another browser: the Import page's one section. */
+/** Bookmark files, which every browser can import and export (ADR 0068). */
+export const BOOKMARK_FILE_SECTION: SettingsSection = {
+  title: "Bookmark files",
+  items: [
+    {
+      kind: "custom",
+      id: "bookmark-file",
+      label: "Import or export a bookmark file",
+      keywords: "bookmarks html netscape file import export favorites",
+      render: () => (
+        <div class="flow-file">
+          <span class="setting-note">An HTML bookmark file, as every browser exports.</span>
+          <button
+            type="button"
+            class="button"
+            id="bookmark-file-import"
+            onClick={() => send({ cmd: "import_bookmark_file", folder: `Imported ${new Date().toLocaleDateString()}` })}
+          >
+            Import…
+          </button>
+          <button type="button" class="button" id="bookmark-file-export" onClick={() => send({ cmd: "export_bookmark_file" })}>
+            Export…
+          </button>
+        </div>
+      ),
+    },
+  ],
+  footer:
+    "An imported file goes into a new folder at the end of your bookmarks; addresses you already bookmarked are left as they are. " +
+    "Only web addresses are read, at most 2000 bookmarks and 500 folders from a file of at most 8 MB. " +
+    "An exported file has your folders, titles, tags and when each bookmark was added; colours, icons, notes and smart folders are this browser's own.",
+};
+
+/** Importing from another browser: the Import page's first section. */
 export const IMPORT_SECTION: SettingsSection = {
   title: "From another browser",
   items: [

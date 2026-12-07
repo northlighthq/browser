@@ -285,6 +285,13 @@ pub enum Command {
     OpenBookmarkFolder {
         id: String,
     },
+    /// Asks for a bookmark file (the format every browser exports) and imports it into
+    /// a new folder named `folder` at the end of the top level (ADR 0068).
+    ImportBookmarkFile {
+        folder: String,
+    },
+    /// Asks where to save the bookmarks as a bookmark file, and saves them there.
+    ExportBookmarkFile,
     /// Adds a workspace named and coloured after `container`, whose new tabs open in
     /// it, and switches to it.
     NewContainerWorkspace {
@@ -1654,7 +1661,9 @@ pub fn announced(command: &Command) -> Announced {
         | Command::RemoveBookmarks { .. }
         | Command::NewBookmarkFolder { .. }
         | Command::EditBookmarkFolder { .. }
-        | Command::SetBookmarkFolderCollapsed { .. } => {
+        | Command::SetBookmarkFolderCollapsed { .. }
+        | Command::ImportBookmarkFile { .. }
+        | Command::ExportBookmarkFile => {
             Silent("bookmarks are not in the event catalog: an event would carry the address")
         }
         Command::OpenBookmarkFolder { .. } => Emits(&[
@@ -2723,6 +2732,10 @@ mod tests {
             Command::OpenBookmarkFolder {
                 id: "f0000000000000001".into(),
             },
+            Command::ImportBookmarkFile {
+                folder: "Imported".into(),
+            },
+            Command::ExportBookmarkFile,
             Command::SwitchWorkspace { id: 1, focus: true },
             Command::SwitchWorkspaceAt { index: 0 },
             Command::ActivateTabAt { index: None },

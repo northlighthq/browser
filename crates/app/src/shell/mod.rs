@@ -210,6 +210,8 @@ use link_hints::*;
 use vim_mode::*;
 // Snapshots, export and import of the profile's state.
 mod backups;
+// Bookmark files: import and export.
+mod bookmark_files;
 pub use backups::finish_backups;
 // Settings, Sync and the sync rounds.
 mod syncing;

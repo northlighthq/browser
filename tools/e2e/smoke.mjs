@@ -257,6 +257,7 @@ await runSuite([
   groups.linksNeedClick,
   groups.groupToNewWindow,
   bookmarks.bookmarkFolders,
+  bookmarks.bookmarkFile,
   workspaces.workspaceLifecycle,
   workspaces.tabDraggedToWorkspace,
   workspaces.groupDraggedToWorkspace,

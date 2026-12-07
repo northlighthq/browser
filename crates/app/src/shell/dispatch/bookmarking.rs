@@ -121,18 +121,6 @@ pub(super) fn remove_bookmarks(nodes: Vec<Node>) -> Result<(), String> {
     }))
 }
 
-/// A new folder id; fails without the system's randomness.
-fn new_folder_id(folders: &[Folder]) -> Result<String, String> {
-    loop {
-        let mut bytes = [0u8; 8];
-        getrandom::fill(&mut bytes).map_err(|e| format!("no randomness for a folder id: {e}"))?;
-        let id = bookmarks::folder_id(bytes);
-        if !folders.iter().any(|f| f.id == id) {
-            return Ok(id);
-        }
-    }
-}
-
 /// Makes a folder `name` at the end of `parent`, or a smart folder with `rule`.
 pub(super) fn new_bookmark_folder(
     name: String,
@@ -153,7 +141,7 @@ pub(super) fn new_bookmark_folder(
             }
             None => None,
         };
-        let id = new_folder_id(&s.bookmark_folders)?;
+        let id = bookmark_files::new_folder_id(&s.bookmark_folders)?;
         // Made at the top level, then moved, so the move's checks apply.
         let order = tree::key_for_new(&mut s.bookmarks, &mut s.bookmark_folders, None, true);
         s.bookmark_folders.push(Folder {

@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Bookmark files: Settings, Import can import an HTML bookmark file, as every browser
+  exports, into a new folder at the end of the bookmarks, and export the bookmarks as
+  one. An imported file is read as data, never shown as a page: only web addresses are
+  kept, at most 2000 bookmarks and 500 folders from a file of at most 8 MB, and a
+  message says how many were imported and what was left out (ADR 0068).
 - Bookmarks in the sidebar, under the pinned tabs: favourite bookmarks as tiles, then
   the folders as a tree. Drag a tab onto a folder to bookmark it there, drag bookmarks
   and folders to move them (a closed folder opens while a drag rests on it), click a
