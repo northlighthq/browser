@@ -167,6 +167,7 @@ await runSuite([
   tabs.newTabPage,
   landing.nothingLeavesBeforeUse,
   landing.editWithKeyboardAndPointer,
+  landing.favouritesFit,
   landing.notesKeptOnDevice,
   landing.privateTabsAreQuiet,
   landing.boardPerWorkspace,

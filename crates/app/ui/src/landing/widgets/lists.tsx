@@ -60,17 +60,29 @@ function Tiles(props: { sites: LandingSite[]; label: string }) {
   );
 }
 
+/**
+ * Bookmarks, then the pinned tabs under their heading. With both, a wide widget shows
+ * them side by side, so that a few of each fit the widget's usual height.
+ */
 export function Favourites() {
   const s = () => page.state!;
+  const both = () => s().favourites.length > 0 && s().pinned.length > 0;
   return (
-    <div class="list-widget favourites">
+    <div class="list-widget favourites" classList={{ both: both() }}>
       <Show when={s().favourites.length + s().pinned.length > 0} fallback={<p class="empty">Bookmarks and pinned tabs show here.</p>}>
         <Show when={s().favourites.length > 0}>
-          <Tiles sites={s().favourites} label="Bookmarks" />
+          <div class="favourites-group">
+            <Show when={both()}>
+              <h3 class="widget-heading">Bookmarks</h3>
+            </Show>
+            <Tiles sites={s().favourites} label="Bookmarks" />
+          </div>
         </Show>
         <Show when={s().pinned.length > 0}>
-          <h3 class="widget-heading">Pinned tabs</h3>
-          <Tiles sites={s().pinned} label="Pinned tabs" />
+          <div class="favourites-group">
+            <h3 class="widget-heading">Pinned tabs</h3>
+            <Tiles sites={s().pinned} label="Pinned tabs" />
+          </div>
         </Show>
       </Show>
     </div>

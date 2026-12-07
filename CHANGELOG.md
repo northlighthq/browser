@@ -1468,6 +1468,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- The new tab page's favourites widget shows bookmarks and pinned tabs side by side when
+  it is wide enough, so a few of each fit its usual size; at its default size on the
+  Classic board it showed a scroll bar as soon as both were there.
 - Requests the browser makes itself (search suggestions, plugin marketplaces, files the
   upload menu fetches from a link) now send Global Privacy Control (`Sec-GPC: 1`) while
   it is on, as the tabs do; they sent none before.

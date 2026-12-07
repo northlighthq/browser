@@ -718,6 +718,25 @@ body[data-background="image"] .stats {
   margin-bottom: 10px;
 }
 
+/* Bookmarks and pinned tabs: side by side when the widget is wide enough for both, so
+   that one row of each fits a widget two rows high; one above the other otherwise. */
+.favourites.both {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px 16px;
+}
+
+@container (min-width: 480px) {
+  .favourites.both {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.favourites-group .tiles {
+  margin-bottom: 0;
+}
+
 .tile {
   display: flex;
   flex-direction: column;

@@ -15,7 +15,7 @@ Built-in widgets:
 |---|---|---|
 | Clock | The time and the date, from the computer's clock | 2x1 to 12x4 |
 | Search | A search box that searches exactly as the address bar does (default engine, keywords, custom engines); suggestions only under the address bar's rules | 4x1 to 12x1 |
-| Favourites | Bookmarks, then the workspace's pinned tabs | 2x2 to 12x8 |
+| Favourites | Bookmarks, then the workspace's pinned tabs, side by side when the widget is wide enough for both | 2x2 to 12x8 |
 | Recent tabs | The workspace's other tabs, most recent first, and recently closed tabs to reopen | 3x3 to 12x10 |
 | Workspaces | Every workspace, to switch to | 3x2 to 12x6 |
 | Notes | A note | 2x2 to 12x10 |

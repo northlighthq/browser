@@ -1,7 +1,8 @@
 // The browser's own new tab page (ADR 0071): a board of widgets the browser keeps,
 // edited on the page with the keyboard and the pointer, a board per workspace, notes
-// kept in the profile, a quiet page in private tabs, and no request that leaves the
-// browser before the user acts.
+// kept in the profile, a quiet page in private tabs, no request that leaves the
+// browser before the user acts, and a favourites widget that fits a few bookmarks and
+// pinned tabs (the check makes them, and removes them after).
 //
 // Order: after the window is up, in the first workspace, with no plugin page accepted
 // (newtab.mjs takes its piece back). Each check puts the shared board back as it found
@@ -10,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { origin } from "../lib/fixtures.mjs";
 import { check, command, profile, Session, sleep, targets, uiState, waitFor } from "../lib/harness.mjs";
 
 async function ok(cmd) {
@@ -147,6 +149,53 @@ export const editWithKeyboardAndPointer = check("the new tab page is edited with
   } finally {
     await reset(page).catch(() => {});
     for (const tab of opened) await close(tab).catch(() => {});
+  }
+});
+
+export const favouritesFit = check("the favourites widget shows three bookmarks and three pinned tabs without scrolling", async () => {
+  const before = new Set((await uiState()).tabs.map((t) => t.id));
+  const made = [];
+  const opened = [];
+  try {
+    for (let i = 1; i <= 3; i++) {
+      await ok({ cmd: "open_tab", url: `${origin}/echo?favourite=${i}` });
+      const tab = await waitFor(`tab ${i}`, async () => (await uiState()).tabs.find((t) => !before.has(t.id) && !made.includes(t.id) && t.url.includes(`favourite=${i}`)));
+      made.push(tab.id);
+      await ok({ cmd: "toggle_bookmark", id: tab.id });
+      await ok({ cmd: "set_pinned", id: tab.id, pinned: true });
+    }
+    // The Classic board in every density, and the Dashboard's smaller widget in the
+    // default one. A page draws the board it was given: each is seen on a new tab.
+    const boards = [
+      [{ op: "preset", preset: "classic" }],
+      [{ op: "density", density: "compact" }],
+      [{ op: "density", density: "spacious" }],
+      [{ op: "density", density: "comfortable" }, { op: "preset", preset: "dashboard" }],
+    ];
+    for (const changes of boards) {
+      const first = await openLanding();
+      opened.push(first);
+      for (const body of changes) {
+        const r = await call(first.page, "change", body);
+        if (r.status !== 200) throw new Error(`${JSON.stringify(body)}: ${r.body}`);
+      }
+      const shown = await openLanding();
+      opened.push(shown);
+      const s = await state(shown.page);
+      if (s.favourites.length !== 3 || s.pinned.length !== 3) throw new Error(`the page lists ${s.favourites.length} bookmarks and ${s.pinned.length} pinned tabs, not 3 and 3`);
+      const fit = await waitFor("the favourites drawn", () => shown.page.eval(`(() => { const w = document.querySelector(".list-widget.favourites");
+        if (!w || w.querySelectorAll(".tile").length !== 6) return null;
+        return { scroll: w.scrollHeight, client: w.clientHeight }; })()`));
+      if (fit.scroll > fit.client) throw new Error(`after ${JSON.stringify(changes)} the favourites scroll: ${fit.scroll} px of content in ${fit.client}`);
+    }
+  } finally {
+    if (opened[0]) await reset(opened[0].page).catch(() => {});
+    for (const tab of opened) await close(tab).catch(() => {});
+    for (const id of made) {
+      await command({ cmd: "set_pinned", id, pinned: false }).catch(() => {});
+      await command({ cmd: "toggle_bookmark", id }).catch(() => {});
+      await command({ cmd: "close_tab", id }).catch(() => {});
+    }
   }
 });
 
