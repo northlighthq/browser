@@ -1,7 +1,7 @@
 # Patched libcef builds
 
 The browser can run on a libcef built from source with the patches in `patches/cef/`
-(ADR 0037, ADR 0040, ADR 0052). Those builds run on the project's build node, in two daily slots,
+and `patches/chromium/` (ADR 0037, ADR 0040, ADR 0052, ADR 0073). Those builds run on the project's build node, in two daily slots,
 through a Jenkins controller and one build agent, each a container with resource limits
 (ADR 0044). Nobody builds libcef there by hand.
 
@@ -14,16 +14,22 @@ through a Jenkins controller and one build agent, each a container with resource
 
 Both build `main` of `https://github.com/uqlock/browser.git` only; pull requests and
 forks are never built. A job builds only when something it depends on changed since its
-last successful build: `patches/cef/cef-commit`, a patch, the variant's GN arguments
+last successful build: `patches/cef/cef-commit`, a patch in either directory, the variant's GN arguments
 (`ci/libcef/args-*.gn`) or `ci/libcef/build.sh`. Otherwise it ends at once. A change
 merged into `main` therefore reaches the next slot; "Build with parameters" and `FORCE`
 build at once, which on the shared node should wait for the night.
 
-A build resets the CEF tree, applies every patch in name order, runs `gn gen` and
+A build resets the CEF tree and applies every patch in `patches/cef/` in name order. It
+then puts back the Chromium files the previous build patched and applies
+`patches/chromium/` in name order, recording the files it changes. A Chromium patch may
+only change files that CEF's own patches leave alone (the build refuses otherwise), and
+a CEF patch may add files only under `libcef/browser/embedder/`, which the reset
+removes. Then the build runs `gn gen` and
 `autoninja -j 8`, then checks the result as ADR 0037 asks (`__libc_free` imported, no
 `malloc` or `free` of its own, every export `system/contents.rs` looks up) and packages
 the runtime files with `manifest.json` (CEF commit, Chromium version, GN arguments,
-patch hashes, the libcef Build ID and the repository commit). Jenkins keeps the packages
+patch hashes, Chromium's patches as `chromium/<name>`, the libcef Build ID and the
+repository commit). Jenkins keeps the packages
 of the last four builds of each job.
 
 ## Using a build
@@ -48,7 +54,7 @@ CEF_PATH=~/.cache/cef-patched cargo build
 ```
 
 Replace the runtime files together: `*.pak`, `icudtl.dat` and the V8 snapshot must come
-from the same build as `libcef.so`. Check `manifest.json` against `patches/cef/` before
+from the same build as `libcef.so`. Check `manifest.json` against `patches/` before
 measuring with a build.
 
 For a release, run the end-to-end test against the release's libcef with
@@ -73,7 +79,8 @@ click.
 
 - `/services/browser-build`: the Chromium checkout (`cef/chromium/src`), depot_tools and
   the `out/` directories; mounted at `/build` in the agent.
-  `/build/ci-state/<variant>.fingerprint` records the last successful build, and
+  `/build/ci-state/<variant>.fingerprint` records the last successful build,
+  `/build/ci-state/chromium-files` the Chromium files the last build patched, and
   `/build/.build.lock` lets one build write at a time.
 - `/services/jenkins`: `home/` (the controller's data), `secrets/` (admin password, the
   controller's SSH key for the agent, the agent's host key), `agent-ssh/` (mounted

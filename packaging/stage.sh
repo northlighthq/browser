@@ -121,9 +121,9 @@ for f in "${libcef_files[@]}" locales/en-US.pak; do
 done
 # The package must be built from this repository's CEF commit and patches, and the
 # manifest must describe the libcef.so beside it.
-python3 - "$manifest" "$repo/patches/cef" "$libcef/libcef.so" <<'EOF' || exit 1
+python3 - "$manifest" "$repo/patches/cef" "$repo/patches/chromium" "$libcef/libcef.so" <<'EOF' || exit 1
 import hashlib, json, os, subprocess, sys
-manifest_path, patches_dir, lib = sys.argv[1:]
+manifest_path, patches_dir, chromium_dir, lib = sys.argv[1:]
 m = json.load(open(manifest_path))
 def fail(message):
     print(f"error: {manifest_path}: {message}", file=sys.stderr)
@@ -131,16 +131,19 @@ def fail(message):
 want_commit = open(os.path.join(patches_dir, "cef-commit")).read().strip()
 if m.get("cef_commit") != want_commit:
     fail(f"built from CEF {m.get('cef_commit')} but patches/cef/cef-commit is {want_commit}")
-want = {
-    p: hashlib.sha256(open(os.path.join(patches_dir, p), "rb").read()).hexdigest()
-    for p in sorted(os.listdir(patches_dir)) if p.endswith(".patch")
-}
+# CEF's patches by file name, Chromium's as chromium/<name> (ci/libcef/build.sh).
+want = {}
+for directory, prefix in ((patches_dir, ""), (chromium_dir, "chromium/")):
+    if os.path.isdir(directory):
+        for p in sorted(os.listdir(directory)):
+            if p.endswith(".patch"):
+                want[prefix + p] = hashlib.sha256(open(os.path.join(directory, p), "rb").read()).hexdigest()
 have = m.get("patches", {})
 if have != want:
     missing = sorted(set(want) - set(have))
     extra = sorted(set(have) - set(want))
     changed = sorted(p for p in set(want) & set(have) if want[p] != have[p])
-    fail(f"patches differ from patches/cef/ (missing {missing}, extra {extra}, changed {changed})")
+    fail(f"patches differ from patches/cef/ and patches/chromium/ (missing {missing}, extra {extra}, changed {changed})")
 notes = subprocess.run(["readelf", "-n", lib], check=True, capture_output=True, text=True).stdout
 build_id = next((l.split("Build ID:")[1].strip() for l in notes.splitlines() if "Build ID:" in l), None)
 if build_id != m.get("libcef_build_id"):
@@ -182,7 +185,8 @@ exports="$(nm -D --defined-only "$libcef/libcef.so")"
 grep -q ' __libc_free' <<<"$imports" || fail "$libcef/libcef.so does not import __libc_free"
 if grep -qE ' T (malloc|free)$' <<<"$exports"; then fail "$libcef/libcef.so defines malloc or free"; fi
 for symbol in cef_browser_host_discard_contents cef_browser_host_load_if_discarded \
-  cef_browser_host_is_currently_audible cef_keyboard_lock_refused; do
+  cef_browser_host_is_currently_audible cef_keyboard_lock_refused \
+  cef_set_webauthn_dialog_reporter cef_webauthn_dialog_act; do
   grep -q " T $symbol$" <<<"$exports" ||
     fail "$libcef/libcef.so does not export $symbol: not the patched libcef (patches/cef/)"
 done

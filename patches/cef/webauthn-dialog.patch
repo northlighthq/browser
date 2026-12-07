@@ -1,0 +1,759 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 4d5ed33..9e986e7 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -649,6 +649,7 @@ source_set("libcef_static") {
+     "libcef/browser/download_manager_delegate.h",
+     "libcef/browser/download_manager_delegate_impl.cc",
+     "libcef/browser/download_manager_delegate_impl.h",
++    "libcef/browser/embedder/webauthn_dialog.cc",
+     "libcef/browser/file_dialog_manager.cc",
+     "libcef/browser/file_dialog_manager.h",
+     "libcef/browser/file_dialog_runner.cc",
+diff --git a/libcef/browser/embedder/webauthn_dialog.cc b/libcef/browser/embedder/webauthn_dialog.cc
+new file mode 100644
+index 0000000..05c489f
+--- /dev/null
++++ b/libcef/browser/embedder/webauthn_dialog.cc
+@@ -0,0 +1,741 @@
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++// Lets the embedder draw WebAuthn requests (security keys, passkeys, phones)
++// in its own interface instead of Chrome's views dialog, which an Alloy-style
++// browser otherwise shows over the page in Chrome's style.
++//
++// Chrome keeps the request's state in AuthenticatorRequestDialogModel and
++// describes each step with a sheet model (chrome/browser/ui/webauthn/), which
++// its views dialog draws. Once the embedder registers a reporter, the dialog
++// for a request in one of its browsers is an EmbedderDialog: it builds the
++// same sheet models, sends the embedder the current step as JSON after every
++// change, and carries out the actions the embedder sends back through
++// cef_webauthn_dialog_act. Everything runs on the UI thread.
++
++#include <atomic>
++#include <map>
++#include <memory>
++#include <optional>
++#include <string>
++#include <variant>
++#include <vector>
++
++#include "base/compiler_specific.h"
++#include "base/functional/callback.h"
++#include "base/json/json_writer.h"
++#include "base/memory/raw_ptr.h"
++#include "base/no_destructor.h"
++#include "base/scoped_observation.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/values.h"
++#include "cef/include/internal/cef_export.h"
++#include "cef/libcef/browser/browser_host_base.h"
++#include "chrome/browser/ui/webauthn/authenticator_request_dialog_view_controller.h"
++#include "chrome/browser/ui/webauthn/authenticator_request_sheet_model.h"
++#include "chrome/browser/ui/webauthn/sheet_models.h"
++#include "chrome/browser/webauthn/authenticator_request_dialog_model.h"
++#include "components/qr_code_generator/qr_code_generator.h"
++#include "content/public/browser/browser_thread.h"
++#include "device/fido/public/fido_transport_protocol.h"
++
++namespace {
++
++using Step = AuthenticatorRequestDialogModel::Step;
++using Mechanism = AuthenticatorRequestDialogModel::Mechanism;
++using AcceptButtonState = AuthenticatorRequestSheetModel::AcceptButtonState;
++
++// Told on the UI thread about each request the embedder draws. `state` is the
++// request's current step as JSON (see EmbedderDialog::Report), valid only
++// during the call, or null once the request needs no interface any more.
++// `generation` changes with every step; actions name the one they answer.
++// The function must not call cef_webauthn_dialog_act before it returns.
++using WebAuthnDialogReporter = void (*)(int browser_id,
++                                        int request_id,
++                                        int generation,
++                                        const char* state);
++
++std::atomic<WebAuthnDialogReporter> g_reporter{nullptr};
++
++// Calls the embedder's function. Official builds check every indirect call
++// against the functions libcef itself takes the address of (CFI,
++// -fsanitize=cfi-icall); the embedder's function is not one of them, so a
++// checked call would trap and end the browser.
++DISABLE_CFI_ICALL void CallReporter(WebAuthnDialogReporter reporter,
++                                    int browser_id,
++                                    int request_id,
++                                    int generation,
++                                    const char* state) {
++  reporter(browser_id, request_id, generation, state);
++}
++
++// What the embedder can ask for (cef_webauthn_dialog_act's `action`).
++enum Action {
++  kAccept = 0,
++  kCancel = 1,
++  // The sheet's "other way" button: back to the choice of mechanisms.
++  kOtherMechanism = 2,
++  // One of the `mechanisms` the state lists, by its `index`.
++  kMechanism = 3,
++  // One of the `accounts` the state lists, by its index.
++  kAccount = 4,
++  // The security key's PIN (and its confirmation when setting one), then
++  // accept.
++  kPin = 5,
++};
++
++// Shown for steps that have no sheet of their own: those that never show
++// Chrome's dialog (autofill, windows) and those of other platforms.
++class EmptySheetModel : public AuthenticatorSheetModelBase {
++ public:
++  using AuthenticatorSheetModelBase::AuthenticatorSheetModelBase;
++
++ private:
++  std::u16string GetStepTitle() const override { return std::u16string(); }
++  std::u16string GetStepDescription() const override {
++    return std::u16string();
++  }
++};
++
++// The sheet model Chrome's views dialog uses for the model's current step
++// (chrome/browser/ui/views/webauthn/sheet_view_factory.cc), without views.
++std::unique_ptr<AuthenticatorRequestSheetModel> CreateSheetModel(
++    AuthenticatorRequestDialogModel* model) {
++  using PinMode = AuthenticatorClientPinEntrySheetModel::Mode;
++  using GpmPinMode = AuthenticatorGpmPinSheetModelBase::Mode;
++  // Chrome's six-digit Google Password Manager PIN.
++  constexpr int kGpmPinDigits = 6;
++  switch (model->step()) {
++    case Step::kMechanismSelection:
++      if (model->ui_presentation == UIPresentation::kModalImmediate) {
++        return std::make_unique<CombinedSelectorSheetModel>(model);
++      }
++      if (model->request_type == device::FidoRequestType::kGetAssertion) {
++        return std::make_unique<AuthenticatorMultiSourcePickerSheetModel>(
++            model);
++      }
++      return std::make_unique<AuthenticatorMechanismSelectorSheetModel>(model);
++    case Step::kUsbInsertAndActivate:
++      return std::make_unique<AuthenticatorInsertAndActivateUsbSheetModel>(
++          model);
++    case Step::kErrorNoAvailableTransports:
++      return std::make_unique<AuthenticatorNoAvailableTransportsErrorModel>(
++          model);
++    case Step::kErrorNoPasskeys:
++      return std::make_unique<AuthenticatorNoPasskeysErrorModel>(model);
++    case Step::kErrorGpmDisabled:
++      return std::make_unique<AuthenticatorGpmDisabledErrorModel>(model);
++    case Step::kTimedOut:
++      return std::make_unique<AuthenticatorTimeoutErrorModel>(model);
++    case Step::kKeyNotRegistered:
++      return std::make_unique<AuthenticatorNotRegisteredErrorModel>(model);
++    case Step::kKeyAlreadyRegistered:
++      return std::make_unique<AuthenticatorAlreadyRegisteredErrorModel>(model);
++    case Step::kMissingCapability:
++      return AuthenticatorGenericErrorSheetModel::ForMissingCapability(model);
++    case Step::kStorageFull:
++      return AuthenticatorGenericErrorSheetModel::ForStorageFull(model);
++    case Step::kErrorInternalUnrecognized:
++      return std::make_unique<AuthenticatorInternalUnrecognizedErrorSheetModel>(
++          model);
++    case Step::kErrorWindowsHelloNotEnabled:
++      return AuthenticatorGenericErrorSheetModel::ForWindowsHelloNotEnabled(
++          model);
++    case Step::kBlePowerOnAutomatic:
++      return std::make_unique<AuthenticatorBlePowerOnAutomaticSheetModel>(
++          model);
++    case Step::kBlePowerOnManual:
++      return std::make_unique<AuthenticatorBlePowerOnManualSheetModel>(model);
++    case Step::kOffTheRecordInterstitial:
++      return std::make_unique<AuthenticatorOffTheRecordInterstitialSheetModel>(
++          model);
++    case Step::kCableV2QRCode:
++      return std::make_unique<AuthenticatorHybridAndSecurityKeySheetModel>(
++          model);
++    case Step::kCableV2Connecting:
++      return std::make_unique<AuthenticatorConnectingSheetModel>(model);
++    case Step::kCableV2Connected:
++      return std::make_unique<AuthenticatorConnectedSheetModel>(model);
++    case Step::kCableV2Error:
++      return std::make_unique<AuthenticatorCableErrorSheetModel>(model);
++    case Step::kClientPinChange:
++      return std::make_unique<AuthenticatorClientPinEntrySheetModel>(
++          model, PinMode::kPinChange, model->pin_error);
++    case Step::kClientPinEntry:
++      return std::make_unique<AuthenticatorClientPinEntrySheetModel>(
++          model, PinMode::kPinEntry, model->pin_error);
++    case Step::kClientPinSetup:
++      return std::make_unique<AuthenticatorClientPinEntrySheetModel>(
++          model, PinMode::kPinSetup, model->pin_error);
++    case Step::kClientPinTapAgain:
++      return std::make_unique<AuthenticatorClientPinTapAgainSheetModel>(model);
++    case Step::kClientPinErrorSoftBlock:
++      return AuthenticatorGenericErrorSheetModel::ForClientPinErrorSoftBlock(
++          model);
++    case Step::kClientPinErrorHardBlock:
++      return AuthenticatorGenericErrorSheetModel::ForClientPinErrorHardBlock(
++          model);
++    case Step::kClientPinErrorAuthenticatorRemoved:
++      return AuthenticatorGenericErrorSheetModel::
++          ForClientPinErrorAuthenticatorRemoved(model);
++    case Step::kInlineBioEnrollment:
++      return std::make_unique<AuthenticatorBioEnrollmentSheetModel>(model);
++    case Step::kRetryInternalUserVerification:
++      return std::make_unique<AuthenticatorRetryUvSheetModel>(model);
++    case Step::kResidentCredentialConfirmation:
++      return std::make_unique<
++          AuthenticatorResidentCredentialConfirmationSheetView>(model);
++    case Step::kSelectAccount:
++      return std::make_unique<AuthenticatorSelectAccountSheetModel>(
++          model, AuthenticatorSelectAccountSheetModel::kPostUserVerification);
++    case Step::kPreSelectAccount:
++      return std::make_unique<AuthenticatorSelectAccountSheetModel>(
++          model, AuthenticatorSelectAccountSheetModel::kPreUserVerification);
++    case Step::kSelectPriorityMechanism:
++      return std::make_unique<AuthenticatorPriorityMechanismSheetModel>(model);
++    case Step::kChromeProfileCreatePasskey:
++      return std::make_unique<
++          AuthenticatorChromeProfileCreatePasskeySheetModel>(model);
++    case Step::kGPMError:
++      return std::make_unique<AuthenticatorGPMErrorSheetModel>(model);
++    case Step::kGPMConnecting:
++      return std::make_unique<AuthenticatorGPMConnectingSheetModel>(model);
++    case Step::kGPMChangePin:
++    case Step::kGPMCreatePin:
++      return std::make_unique<AuthenticatorGpmPinSheetModel>(
++          model, kGpmPinDigits, GpmPinMode::kPinCreate);
++    case Step::kGPMEnterPin:
++      return std::make_unique<AuthenticatorGpmPinSheetModel>(
++          model, kGpmPinDigits, GpmPinMode::kPinEntry);
++    case Step::kGPMChangeArbitraryPin:
++    case Step::kGPMCreateArbitraryPin:
++      return std::make_unique<AuthenticatorGpmArbitraryPinSheetModel>(
++          model, GpmPinMode::kPinCreate);
++    case Step::kGPMEnterArbitraryPin:
++      return std::make_unique<AuthenticatorGpmArbitraryPinSheetModel>(
++          model, GpmPinMode::kPinEntry);
++    case Step::kGPMTrustThisComputerAssertion:
++      return std::make_unique<
++          AuthenticatorTrustThisComputerAssertionSheetModel>(model);
++    case Step::kGPMTrustThisComputerCreation:
++      return std::make_unique<AuthenticatorTrustThisComputerCreationSheetModel>(
++          model);
++    case Step::kGPMCreatePasskey:
++      return std::make_unique<AuthenticatorCreateGpmPasskeySheetModel>(model);
++    case Step::kGPMLockedPin:
++      return std::make_unique<AuthenticatorGPMLockedPinSheetModel>(model);
++    case Step::kBlePermissionMac:
++    case Step::kGPMTouchID:
++    case Step::kNotStarted:
++    case Step::kPasskeyAutofill:
++    case Step::kPasskeyUpgrade:
++    case Step::kClosed:
++    case Step::kGPMRecoverSecurityDomain:
++    case Step::kGPMReauthForPinReset:
++    case Step::kPasswordOsAuth:
++    case Step::kPlatformAuthenticator:
++      return std::make_unique<EmptySheetModel>(model);
++  }
++  return std::make_unique<EmptySheetModel>(model);
++}
++
++// The step's name in the state the embedder reads. Names, not numbers, so
++// that a step Chromium adds or renumbers cannot be mistaken for another.
++const char* StepName(Step step) {
++  switch (step) {
++    case Step::kNotStarted:
++      return "not-started";
++    case Step::kPasskeyAutofill:
++      return "passkey-autofill";
++    case Step::kPasskeyUpgrade:
++      return "passkey-upgrade";
++    case Step::kMechanismSelection:
++      return "mechanism-selection";
++    case Step::kErrorNoAvailableTransports:
++      return "error-no-available-transports";
++    case Step::kErrorNoPasskeys:
++      return "error-no-passkeys";
++    case Step::kErrorGpmDisabled:
++      return "error-gpm-disabled";
++    case Step::kErrorInternalUnrecognized:
++      return "error-internal-unrecognized";
++    case Step::kErrorWindowsHelloNotEnabled:
++      return "error-windows-hello-not-enabled";
++    case Step::kTimedOut:
++      return "timed-out";
++    case Step::kKeyNotRegistered:
++      return "key-not-registered";
++    case Step::kKeyAlreadyRegistered:
++      return "key-already-registered";
++    case Step::kMissingCapability:
++      return "missing-capability";
++    case Step::kStorageFull:
++      return "storage-full";
++    case Step::kClosed:
++      return "closed";
++    case Step::kUsbInsertAndActivate:
++      return "usb-insert-and-activate";
++    case Step::kBlePowerOnAutomatic:
++      return "ble-power-on-automatic";
++    case Step::kBlePowerOnManual:
++      return "ble-power-on-manual";
++    case Step::kBlePermissionMac:
++      return "ble-permission-mac";
++    case Step::kOffTheRecordInterstitial:
++      return "off-the-record-interstitial";
++    case Step::kCableV2QRCode:
++      return "hybrid-qr-code";
++    case Step::kCableV2Connecting:
++      return "hybrid-connecting";
++    case Step::kCableV2Connected:
++      return "hybrid-connected";
++    case Step::kCableV2Error:
++      return "hybrid-error";
++    case Step::kClientPinChange:
++      return "pin-change";
++    case Step::kClientPinEntry:
++      return "pin-entry";
++    case Step::kClientPinSetup:
++      return "pin-setup";
++    case Step::kClientPinTapAgain:
++      return "pin-tap-again";
++    case Step::kClientPinErrorSoftBlock:
++      return "pin-error-soft-block";
++    case Step::kClientPinErrorHardBlock:
++      return "pin-error-hard-block";
++    case Step::kClientPinErrorAuthenticatorRemoved:
++      return "pin-error-authenticator-removed";
++    case Step::kInlineBioEnrollment:
++      return "bio-enrollment";
++    case Step::kRetryInternalUserVerification:
++      return "retry-user-verification";
++    case Step::kResidentCredentialConfirmation:
++      return "resident-credential-confirmation";
++    case Step::kSelectAccount:
++      return "select-account";
++    case Step::kPreSelectAccount:
++      return "pre-select-account";
++    case Step::kSelectPriorityMechanism:
++      return "select-priority-mechanism";
++    case Step::kGPMChangePin:
++    case Step::kGPMCreatePin:
++    case Step::kGPMEnterPin:
++    case Step::kGPMChangeArbitraryPin:
++    case Step::kGPMCreateArbitraryPin:
++    case Step::kGPMEnterArbitraryPin:
++    case Step::kGPMTouchID:
++    case Step::kGPMCreatePasskey:
++    case Step::kGPMError:
++    case Step::kGPMConnecting:
++    case Step::kGPMRecoverSecurityDomain:
++    case Step::kGPMTrustThisComputerAssertion:
++    case Step::kGPMTrustThisComputerCreation:
++    case Step::kGPMReauthForPinReset:
++    case Step::kGPMLockedPin:
++      return "google-password-manager";
++    case Step::kChromeProfileCreatePasskey:
++      return "profile-create-passkey";
++    case Step::kPasswordOsAuth:
++      return "password-os-auth";
++    case Step::kPlatformAuthenticator:
++      return "platform-authenticator";
++  }
++  return "unknown";
++}
++
++const char* MechanismKind(const Mechanism& mechanism) {
++  if (std::holds_alternative<Mechanism::Credential>(mechanism.type)) {
++    return "credential";
++  }
++  if (std::holds_alternative<Mechanism::Password>(mechanism.type)) {
++    return "password";
++  }
++  if (std::holds_alternative<Mechanism::Transport>(mechanism.type)) {
++    return "transport";
++  }
++  if (std::holds_alternative<Mechanism::Hybrid>(mechanism.type)) {
++    return "hybrid";
++  }
++  if (std::holds_alternative<Mechanism::Enclave>(mechanism.type)) {
++    return "google-password-manager";
++  }
++  return "other";
++}
++
++const char* AcceptStateName(AcceptButtonState state) {
++  switch (state) {
++    case AcceptButtonState::kNotVisible:
++      return "hidden";
++    case AcceptButtonState::kEnabled:
++      return "enabled";
++    case AcceptButtonState::kDisabled:
++      return "disabled";
++    case AcceptButtonState::kDisabledWithSpinner:
++      return "busy";
++  }
++  return "hidden";
++}
++
++class EmbedderDialog;
++
++// The requests the embedder draws, by request identifier. UI thread only.
++std::map<int, EmbedderDialog*>& Dialogs() {
++  static base::NoDestructor<std::map<int, EmbedderDialog*>> dialogs;
++  return *dialogs;
++}
++
++int g_next_request_id = 1;
++
++// Owned by the request's AuthenticatorRequestDialogModel while the request
++// shows a dialog step, like Chrome's views controller.
++class EmbedderDialog : public AuthenticatorRequestDialogViewController,
++                       public AuthenticatorRequestDialogModel::Observer {
++ public:
++  EmbedderDialog(int browser_id, AuthenticatorRequestDialogModel* model)
++      : browser_id_(browser_id),
++        request_id_(g_next_request_id++),
++        model_(model) {
++    Dialogs()[request_id_] = this;
++    observation_.Observe(model_.get());
++  }
++
++  EmbedderDialog(const EmbedderDialog&) = delete;
++  EmbedderDialog& operator=(const EmbedderDialog&) = delete;
++
++  ~EmbedderDialog() override {
++    Dialogs().erase(request_id_);
++    Close();
++  }
++
++  // AuthenticatorRequestDialogModel::Observer:
++  void OnStepTransition() override {
++    if (!model_) {
++      return;
++    }
++    ++generation_;
++    step_ = model_->step();
++    sheet_ = CreateSheetModel(model_);
++    Report();
++  }
++  void OnSheetModelChanged() override { Report(); }
++  void OnButtonsStateChanged() override { Report(); }
++  void OnModelDestroyed(AuthenticatorRequestDialogModel* model) override {
++    Close();
++  }
++
++  // Carries out what the embedder asked for, if it still answers the step
++  // shown. Any of these may end the request and destroy this object, so
++  // nothing touches it after the call that acts.
++  bool Act(int generation,
++           int action,
++           int index,
++           const char* text,
++           const char* confirmation) {
++    if (!model_ || !sheet_ || generation != generation_ ||
++        model_->step() != step_) {
++      return false;
++    }
++    if (action == kCancel) {
++      sheet_->OnCancel();
++      return true;
++    }
++    if (model_->ui_disabled_) {
++      return false;
++    }
++    switch (action) {
++      case kAccept:
++        if (sheet_->GetAcceptButtonState() != AcceptButtonState::kEnabled) {
++          return false;
++        }
++        sheet_->OnAccept();
++        return true;
++      case kOtherMechanism:
++        if (!sheet_->IsOtherMechanismButtonVisible()) {
++          return false;
++        }
++        sheet_->OnBack();
++        return true;
++      case kMechanism: {
++        if (index < 0 || static_cast<size_t>(index) >= shown_.size()) {
++          return false;
++        }
++        // A copy: the callback may change the list of mechanisms.
++        base::RepeatingClosure callback =
++            model_->mechanisms[shown_[index]].callback;
++        callback.Run();
++        return true;
++      }
++      case kAccount: {
++        if ((step_ != Step::kSelectAccount &&
++             step_ != Step::kPreSelectAccount) ||
++            index < 0 || static_cast<size_t>(index) >= model_->creds.size()) {
++          return false;
++        }
++        auto* sheet =
++            static_cast<AuthenticatorSelectAccountSheetModel*>(sheet_.get());
++        sheet->SetCurrentSelection(index);
++        sheet->OnAccept();
++        return true;
++      }
++      case kPin: {
++        const bool confirm =
++            step_ == Step::kClientPinSetup || step_ == Step::kClientPinChange;
++        if ((step_ != Step::kClientPinEntry && !confirm) || !text ||
++            (confirm && !confirmation)) {
++          return false;
++        }
++        auto* sheet =
++            static_cast<AuthenticatorClientPinEntrySheetModel*>(sheet_.get());
++        sheet->SetPinCode(base::UTF8ToUTF16(text));
++        if (confirm) {
++          sheet->SetPinConfirmation(base::UTF8ToUTF16(confirmation));
++        }
++        // Private in the PIN sheet's class, public in the interface.
++        sheet_->OnAccept();
++        return true;
++      }
++    }
++    return false;
++  }
++
++ private:
++  // Tells the embedder the request needs no interface any more, once.
++  void Close() {
++    if (!model_) {
++      return;
++    }
++    observation_.Reset();
++    sheet_.reset();
++    model_ = nullptr;
++    if (auto reporter = g_reporter.load()) {
++      CallReporter(reporter, browser_id_, request_id_, generation_, nullptr);
++    }
++  }
++
++  // Sends the embedder the current step:
++  //   step       the step's name (StepName)
++  //   request    "create" (a new credential) or "get" (signing in)
++  //   rp         the relying party identifier the request is for
++  //   user       for "create": the account's name and display_name
++  //   disabled   true while Chrome waits and takes no action but cancel
++  //   title, description, additional (a list), error, hint: Chrome's text
++  //   activity   whether Chrome shows a progress indicator
++  //   accept     {state: hidden|enabled|disabled|busy, label}
++  //   cancel     {visible, label}
++  //   other      {visible, label}: the way back to the choice of mechanisms
++  //   mechanisms on the choice of mechanisms: {name, display_name,
++  //              description, kind, transport, group: primary|secondary|""}
++  //   accounts   on account choice: {name, display_name}
++  //   pin        on PIN steps: {min_length, attempts, error}
++  //   qr         on the phone step: {size, modules}, modules being size rows
++  //              of size characters, "1" for a dark module
++  //   security_key_too  on the phone step: a security key also works
++  //   bio        on fingerprint enrolment: {max, remaining}
++  // Every string comes from the page, the authenticator or Chrome: hostile
++  // text for the embedder.
++  void Report() {
++    auto reporter = g_reporter.load();
++    if (!reporter || !model_ || !sheet_) {
++      return;
++    }
++    base::DictValue state;
++    state.Set("step", StepName(step_));
++    const bool create =
++        model_->request_type == device::FidoRequestType::kMakeCredential;
++    state.Set("request", create ? "create" : "get");
++    state.Set("rp", model_->relying_party_id);
++    if (create) {
++      state.Set("user",
++                base::DictValue()
++                    .Set("name", model_->user_entity.name.value_or(""))
++                    .Set("display_name",
++                         model_->user_entity.display_name.value_or("")));
++    }
++    state.Set("disabled", model_->ui_disabled_);
++    state.Set("title", sheet_->GetStepTitle());
++    state.Set("description", sheet_->GetStepDescription());
++    base::ListValue additional;
++    for (const auto& text : sheet_->GetAdditionalDescriptions()) {
++      additional.Append(text);
++    }
++    state.Set("additional", std::move(additional));
++    state.Set("error", sheet_->GetError());
++    state.Set("hint", sheet_->GetHint());
++    state.Set("activity", sheet_->IsActivityIndicatorVisible());
++    const AcceptButtonState accept = sheet_->GetAcceptButtonState();
++    state.Set("accept",
++              base::DictValue()
++                  .Set("state", AcceptStateName(accept))
++                  .Set("label", accept == AcceptButtonState::kNotVisible
++                                    ? std::u16string()
++                                    : sheet_->GetAcceptButtonLabel()));
++    state.Set("cancel", base::DictValue()
++                            .Set("visible", sheet_->IsCancelButtonVisible())
++                            .Set("label", sheet_->GetCancelButtonLabel()));
++    const bool other = sheet_->IsOtherMechanismButtonVisible();
++    state.Set("other",
++              base::DictValue()
++                  .Set("visible", other)
++                  .Set("label", other ? sheet_->GetOtherMechanismButtonLabel()
++                                      : std::u16string()));
++    ReportMechanisms(state);
++    if (step_ == Step::kSelectAccount || step_ == Step::kPreSelectAccount) {
++      base::ListValue accounts;
++      for (const auto& cred : model_->creds) {
++        accounts.Append(
++            base::DictValue()
++                .Set("name", cred.user.name.value_or(""))
++                .Set("display_name", cred.user.display_name.value_or("")));
++      }
++      state.Set("accounts", std::move(accounts));
++    }
++    if (step_ == Step::kClientPinEntry || step_ == Step::kClientPinSetup ||
++        step_ == Step::kClientPinChange) {
++      base::DictValue pin;
++      pin.Set("min_length", static_cast<int>(model_->min_pin_length));
++      if (model_->uv_attempts) {
++        pin.Set("attempts", *model_->uv_attempts);
++      }
++      pin.Set("error", static_cast<int>(model_->pin_error));
++      state.Set("pin", std::move(pin));
++    }
++    if (step_ == Step::kCableV2QRCode && model_->cable_qr_string) {
++      auto code = qr_code_generator::GenerateCode(
++          base::as_byte_span(*model_->cable_qr_string));
++      if (code.has_value()) {
++        std::string modules;
++        modules.reserve(code->data.size());
++        for (uint8_t module : code->data) {
++          modules.push_back((module & 1) ? '1' : '0');
++        }
++        state.Set("qr", base::DictValue()
++                            .Set("size", code->qr_size)
++                            .Set("modules", std::move(modules)));
++      }
++      state.Set("security_key_too", model_->show_security_key_on_qr_sheet);
++    }
++    if (step_ == Step::kInlineBioEnrollment) {
++      base::DictValue bio;
++      if (model_->max_bio_samples) {
++        bio.Set("max", *model_->max_bio_samples);
++      }
++      if (model_->bio_samples_remaining) {
++        bio.Set("remaining", *model_->bio_samples_remaining);
++      }
++      state.Set("bio", std::move(bio));
++    }
++    std::optional<std::string> json = base::WriteJson(state);
++    if (!json) {
++      return;
++    }
++    CallReporter(reporter, browser_id_, request_id_, generation_,
++                 json->c_str());
++  }
++
++  // The mechanisms Chrome's sheet lists, in its order; kMechanism's index
++  // counts in this list. The immediate-mediation selector is not offered.
++  void ReportMechanisms(base::DictValue& state) {
++    shown_.clear();
++    if (step_ != Step::kMechanismSelection ||
++        model_->ui_presentation == UIPresentation::kModalImmediate) {
++      return;
++    }
++    std::vector<std::pair<int, const char*>> listed;
++    if (model_->request_type == device::FidoRequestType::kGetAssertion) {
++      auto* picker =
++          static_cast<AuthenticatorMultiSourcePickerSheetModel*>(sheet_.get());
++      for (int i : picker->primary_passkey_indices()) {
++        listed.emplace_back(i, "primary");
++      }
++      for (int i : picker->secondary_passkey_indices()) {
++        listed.emplace_back(i, "secondary");
++      }
++    } else {
++      for (size_t i = 0; i < model_->mechanisms.size(); ++i) {
++        listed.emplace_back(static_cast<int>(i), "");
++      }
++    }
++    base::ListValue mechanisms;
++    for (const auto& [i, group] : listed) {
++      if (i < 0 || static_cast<size_t>(i) >= model_->mechanisms.size()) {
++        continue;
++      }
++      const Mechanism& mechanism = model_->mechanisms[i];
++      base::DictValue entry;
++      entry.Set("name", mechanism.name);
++      entry.Set("display_name", mechanism.display_name);
++      entry.Set("description", mechanism.description);
++      entry.Set("kind", MechanismKind(mechanism));
++      if (const auto* transport =
++              std::get_if<Mechanism::Transport>(&mechanism.type)) {
++        entry.Set("transport", std::string(device::ToString(transport->value())));
++      }
++      entry.Set("group", group);
++      mechanisms.Append(std::move(entry));
++      shown_.push_back(i);
++    }
++    state.Set("mechanisms", std::move(mechanisms));
++  }
++
++  const int browser_id_;
++  const int request_id_;
++  raw_ptr<AuthenticatorRequestDialogModel> model_;
++  int generation_ = 0;
++  Step step_ = Step::kNotStarted;
++  std::unique_ptr<AuthenticatorRequestSheetModel> sheet_;
++  // Indices into the model's mechanisms, in the order last reported.
++  std::vector<int> shown_;
++  base::ScopedObservation<AuthenticatorRequestDialogModel,
++                          AuthenticatorRequestDialogModel::Observer>
++      observation_{this};
++};
++
++std::unique_ptr<AuthenticatorRequestDialogViewController> CreateEmbedderDialog(
++    content::WebContents* web_contents,
++    AuthenticatorRequestDialogModel* model) {
++  if (!g_reporter.load()) {
++    return nullptr;
++  }
++  auto browser = CefBrowserHostBase::GetBrowserForContents(web_contents);
++  if (!browser) {
++    return nullptr;
++  }
++  return std::make_unique<EmbedderDialog>(browser->GetIdentifier(), model);
++}
++
++}  // namespace
++
++// Sets the function that draws WebAuthn requests (see WebAuthnDialogReporter)
++// or, with null, gives requests back to Chrome's dialog. Call it on the UI
++// thread. Requests already drawn by the embedder stay with it.
++extern "C" CEF_EXPORT void cef_set_webauthn_dialog_reporter(
++    WebAuthnDialogReporter reporter) {
++  if (!content::BrowserThread::CurrentlyOn(content::BrowserThread::UI)) {
++    return;
++  }
++  g_reporter.store(reporter);
++  AuthenticatorRequestDialogViewController::SetEmbedderFactory(
++      reporter ? &CreateEmbedderDialog : nullptr);
++}
++
++// Carries out the embedder's answer to a request's step (see Action):
++// `generation` is the one the step was reported with; `index` picks a
++// mechanism or an account; `text` and `confirmation` are a PIN in UTF-8.
++// Returns 1 if done, 0 if the request or step is gone, the action does not
++// fit the step, or not called on the UI thread.
++extern "C" CEF_EXPORT int cef_webauthn_dialog_act(int request_id,
++                                                  int generation,
++                                                  int action,
++                                                  int index,
++                                                  const char* text,
++                                                  const char* confirmation) {
++  if (!content::BrowserThread::CurrentlyOn(content::BrowserThread::UI)) {
++    return 0;
++  }
++  auto it = Dialogs().find(request_id);
++  if (it == Dialogs().end()) {
++    return 0;
++  }
++  return it->second->Act(generation, action, index, text, confirmation) ? 1
++                                                                        : 0;
++}

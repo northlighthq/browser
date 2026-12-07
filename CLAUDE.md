@@ -434,6 +434,7 @@ tools/e2e/wayland-drag.mjs  drags a tab out of the window on a headless mutter (
                       sends that input through mutter's RemoteDesktop interface
 patches/cef/          patches to CEF for the browser's libcef (ADR 0037) and the CEF
                       commit they apply to (`cef-commit`)
+patches/chromium/     patches to Chromium itself for the same libcef (ADR 0073)
 ci/libcef/            scheduled patched-libcef builds on the build node: Jenkins
                       configuration, jobs, build script and images (ADR 0044,
                       docs/libcef-builds.md)

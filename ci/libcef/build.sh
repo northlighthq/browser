@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the patched libcef (ADR 0037, ADR 0040, ADR 0052) from the Chromium checkout in /build,
+# Builds the patched libcef (ADR 0037, ADR 0040, ADR 0052, ADR 0073) from the Chromium checkout in /build,
 # inside the CI build agent (docs/libcef-builds.md). Usage: build.sh official|dev.
 #
 # Skips the build when nothing it depends on changed since the last successful build
@@ -40,8 +40,9 @@ fi
 fingerprint="$(
   {
     echo "$want"
-    for f in "$repo"/patches/cef/*.patch "$repo/ci/libcef/args-$variant.gn" "$repo/ci/libcef/build.sh"; do
-      echo "$(basename "$f") $(sha256sum < "$f" | cut -d' ' -f1)"
+    for f in "$repo"/patches/cef/*.patch "$repo"/patches/chromium/*.patch "$repo/ci/libcef/args-$variant.gn" "$repo/ci/libcef/build.sh"; do
+      [ -e "$f" ] || continue
+      echo "$(basename "$(dirname "$f")")/$(basename "$f") $(sha256sum < "$f" | cut -d' ' -f1)"
     done
   } | sha256sum | cut -d' ' -f1
 )"
@@ -52,9 +53,10 @@ if [ "${FORCE:-0}" != 1 ] && [ "$(cat "$state/$variant.fingerprint" 2>/dev/null)
   exit 0
 fi
 
-# The patches apply to a clean CEF tree: earlier ones are dropped first. They only
-# change tracked files; a patch that adds a file must say how it is removed here.
+# The patches apply to a clean CEF tree: earlier ones are dropped first. A patch adds
+# files only under libcef/browser/embedder/, which is removed with them.
 git -C "$src/cef" checkout -- .
+rm -rf "$src/cef/libcef/browser/embedder"
 for patch in "$repo"/patches/cef/*.patch; do
   if ! git -C "$src/cef" apply --check "$patch"; then
     echo "error: $(basename "$patch") does not apply to CEF $want" >&2
@@ -62,6 +64,33 @@ for patch in "$repo"/patches/cef/*.patch; do
   fi
   git -C "$src/cef" apply "$patch"
   echo "applied $(basename "$patch")"
+done
+
+# The patches to Chromium itself (patches/chromium/) change only files that CEF's own
+# patches leave alone, so git can put each back. The files the last build changed are
+# listed in the state directory and put back first, so a patch that was changed or
+# removed leaves nothing behind. A patch never adds a file.
+touched="$state/chromium-files"
+if [ -s "$touched" ]; then
+  xargs -a "$touched" git -C "$src" checkout --
+fi
+: > "$touched"
+for patch in "$repo"/patches/chromium/*.patch; do
+  [ -e "$patch" ] || continue
+  files="$(git -C "$src" apply --numstat "$patch" | cut -f3)"
+  for f in $files; do
+    if [ ! -f "$src/$f" ] || ! git -C "$src" diff --quiet -- "$f"; then
+      echo "error: $(basename "$patch") changes $f, which is missing or already changed (by CEF's patches?)" >&2
+      exit 1
+    fi
+  done
+  if ! git -C "$src" apply --check "$patch"; then
+    echo "error: chromium/$(basename "$patch") does not apply to Chromium $(sed -n 's/^\([A-Z]*\)=\(.*\)/\2/p' "$src/chrome/VERSION" | paste -sd.)" >&2
+    exit 1
+  fi
+  printf '%s\n' $files >> "$touched"
+  git -C "$src" apply "$patch"
+  echo "applied chromium/$(basename "$patch")"
 done
 
 export PATH="/build/cef/depot_tools:$PATH"
@@ -90,7 +119,7 @@ if grep -qE ' T (malloc|free)$' <<<"$exports"; then fail "defines malloc or free
 # The exports the browser looks up (system/contents.rs).
 for symbol in cef_browser_host_discard_contents cef_browser_host_load_if_discarded \
   cef_browser_host_is_currently_audible cef_set_blocked_popup_reporter \
-  cef_keyboard_lock_refused; do
+  cef_keyboard_lock_refused cef_set_webauthn_dialog_reporter cef_webauthn_dialog_act; do
   grep -q " T $symbol$" <<<"$exports" || fail "does not export $symbol"
 done
 
@@ -108,9 +137,12 @@ cp "$sandbox" "$dist/$package/chrome-sandbox"
 
 python3 - "$dist/$package/manifest.json" "$variant" "$want" "$build_id" "$(git -C "$repo" rev-parse HEAD)" \
   "$(sed -n 's/^\([A-Z]*\)=\(.*\)/\2/p' chrome/VERSION | paste -sd.)" "$repo/ci/libcef/args-$variant.gn" \
-  "$repo"/patches/cef/*.patch <<'EOF'
+  "$repo"/patches/cef/*.patch "$repo"/patches/chromium/*.patch <<'EOF'
 import hashlib, json, sys, datetime, os
 out, variant, cef, build_id, commit, chromium, args, *patches = sys.argv[1:]
+# CEF's patches by file name, Chromium's as chromium/<name> (packaging/stage.sh).
+def key(p):
+    return ("chromium/" if os.path.basename(os.path.dirname(p)) == "chromium" else "") + os.path.basename(p)
 digest = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
 json.dump({
     "variant": variant,
@@ -120,7 +152,7 @@ json.dump({
     "repository_commit": commit,
     "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
     "gn_args": open(args).read().split("\n"),
-    "patches": {os.path.basename(p): digest(p) for p in patches},
+    "patches": {key(p): digest(p) for p in patches if os.path.exists(p)},
 }, open(out, "w"), indent=2)
 EOF
 cp "$dist/$package/manifest.json" "$dist/manifest.json"

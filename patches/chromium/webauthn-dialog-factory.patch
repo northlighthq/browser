@@ -1,0 +1,55 @@
+diff --git a/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc b/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc
+index 427ded2..3e4f282 100644
+--- a/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc
++++ b/chrome/browser/ui/views/webauthn/authenticator_request_dialog_view_controller_views.cc
+@@ -17,11 +17,30 @@
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
+ #include "ui/views/widget/widget.h"
+ 
++namespace {
++
++AuthenticatorRequestDialogViewController::EmbedderFactory
++    g_embedder_factory = nullptr;
++
++}  // namespace
++
++// static
++void AuthenticatorRequestDialogViewController::SetEmbedderFactory(
++    EmbedderFactory factory) {
++  g_embedder_factory = factory;
++}
++
+ // static
+ std::unique_ptr<AuthenticatorRequestDialogViewController>
+ AuthenticatorRequestDialogViewController::Create(
+     content::WebContents* web_contents,
+     AuthenticatorRequestDialogModel* model) {
++  if (g_embedder_factory) {
++    if (auto controller = g_embedder_factory(web_contents, model)) {
++      return controller;
++    }
++  }
++
+   // The authenticator request dialog will only be shown for common user-facing
+   // WebContents, which have a |manager|. Most other sources without managers,
+   // like service workers and extension background pages, do not allow WebAuthn
+diff --git a/chrome/browser/ui/webauthn/authenticator_request_dialog_view_controller.h b/chrome/browser/ui/webauthn/authenticator_request_dialog_view_controller.h
+index 90d3186..c65a109 100644
+--- a/chrome/browser/ui/webauthn/authenticator_request_dialog_view_controller.h
++++ b/chrome/browser/ui/webauthn/authenticator_request_dialog_view_controller.h
+@@ -22,6 +22,15 @@ class AuthenticatorRequestDialogViewController {
+       AuthenticatorRequestDialogModel* model);
+ 
+   virtual ~AuthenticatorRequestDialogViewController() = default;
++
++  // Lets an embedder show requests in its own interface: once set, Create()
++  // asks `factory` first and shows the views dialog only when it returns null.
++  // UI thread only.
++  using EmbedderFactory =
++      std::unique_ptr<AuthenticatorRequestDialogViewController> (*)(
++          content::WebContents* web_contents,
++          AuthenticatorRequestDialogModel* model);
++  static void SetEmbedderFactory(EmbedderFactory factory);
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_WEBAUTHN_AUTHENTICATOR_REQUEST_DIALOG_VIEW_CONTROLLER_H_
