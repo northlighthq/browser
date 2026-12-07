@@ -94,7 +94,16 @@ and the `.rpm`.
   (`CREDITS.html`), which the patched package lacks.
 - **Version.** The app crate's version followed by the commit's time and hash, for
   example `0.0.1+git202612051819.ga92259c50` (Debian `…-1`, RPM `0.0.1^git…`, pacman
-  `0.0.1.git…`). Timestamps in the tree are the commit's time (`SOURCE_DATE_EPOCH`).
+  `0.0.1.git…`). A pre-release such as `0.1.0-alpha.1` must sort before `0.1.0` in
+  every format: Debian and RPM write it `0.1.0~alpha.1` (`~` sorts before anything,
+  even the end of the version; `+` and RPM's `^` sort after it), so the `.deb` is
+  `0.1.0~alpha.1+git…-1` and the `.rpm` `0.1.0~alpha.1^git…`; pacman's pkgver allows
+  no `-` or `~` and is `0.1.0alpha.1.git…` (`vercmp` puts letters that follow a
+  number before the number alone, and a dot after it: `0.1.0alpha.1.git… <
+  0.1.0.git…`, but `0.1.0.alpha.1 > 0.1.0`). `stage.sh` therefore refuses a
+  pre-release that starts with a digit or holds a hyphen. The release manifest and
+  the updater order versions as Semantic Versioning does (ADR 0068).
+  Timestamps in the tree are the commit's time (`SOURCE_DATE_EPOCH`).
   `stage.sh` refuses a working tree with uncommitted changes unless `ALLOW_DIRTY=1`,
   which adds `.dirty` to the version.
 - **Dependencies** are derived from the executables' `NEEDED` entries: `dpkg-shlibdeps`

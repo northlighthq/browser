@@ -956,6 +956,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Packages of a pre-release sort before the release in every package manager: the
+  `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as
+  `0.1.0alpha.1`.
 - The AppImage's updater downloads a new release from the project's GitHub releases
   (`https://github.com/uqlock/browser/releases/download/v<version>/<file>`), following
   GitHub's redirect to its download host: at most 5 redirects, each to an HTTPS
