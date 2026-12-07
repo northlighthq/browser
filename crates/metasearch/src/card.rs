@@ -1,4 +1,4 @@
-//! The sources card beside Search's results (ADR 0068): which sources it asks, the one
+//! The sources card beside Search's results (ADR 0070): which sources it asks, the one
 //! request each gets for a search, and how each answer becomes the few items the card
 //! shows, with the attribution each source's terms ask for.
 //!

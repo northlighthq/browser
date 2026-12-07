@@ -165,7 +165,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       print jobs, which are saved as PDFs), uploads.rs (the upload
                       menu's rules: accept lists, recent downloads, links; pure, tested),
                       keyword.rs (plugins' address-bar keywords), search_skin/
-                      (Search, ADR 0068: which pages are its results, the skin's
+                      (Search, ADR 0070: which pages are its results, the skin's
                       stylesheet and script for the isolated world, veil.rs the
                       skeleton veil's image; pure, tested)
   src/input/          actions.rs (bindable actions by stable name), keymap.rs (hotkeys in
@@ -300,7 +300,7 @@ crates/theme/         themes (ADR 0029): token catalog, `theme.json` parser, con
                       settings it reads, the arrangement the window's views draw, and the
                       browser's own layout (`layouts/default.json`); pure: no I/O, no CEF;
                       MIT OR Apache-2.0
-crates/metasearch/    search sources without CEF or I/O (ADR 0068): source.rs the sources
+crates/metasearch/    search sources without CEF or I/O (ADR 0070): source.rs the sources
                       (what each receives, terms, requests), adapters/ and html.rs
                       readers of results pages, link.rs and text.rs cleaning,
                       merge.rs, card.rs the sources card's requests and readers

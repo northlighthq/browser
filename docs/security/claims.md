@@ -719,7 +719,7 @@ unlocked"). Tests in `crates/sync` run with `cargo test -p sync`; the browser's 
 | A device's open tabs value stays within 500 tabs and 192 KiB, below the format's limit for one value; the tabs left out are counted. | Verified | `syncing::tabs::tests::tabs_past_the_limits_are_counted_not_sent`, `syncing::tabs::tests::the_value_stays_under_its_byte_budget_however_long_the_titles` |
 | The `tabs` kind reads as documented from hand-written change and snapshot payloads. | Verified | `tests/golden.rs`: `hand_written_tabs_records_are_read_as_tabs`; `syncing::tabs::tests::a_hand_written_value_is_read` |
 
-## Search (`docs/adr/0068-search-skin-and-sources.md`, `crates/metasearch/src/card.rs`, `crates/app/src/shell/search_skin.rs`, `crates/app/src/shell/search_card.rs`)
+## Search (`docs/adr/0070-search-skin-and-sources.md`, `crates/metasearch/src/card.rs`, `crates/app/src/shell/search_skin.rs`, `crates/app/src/shell/search_card.rs`)
 
 | Claim | Status | Tests |
 |---|---|---|

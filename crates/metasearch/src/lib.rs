@@ -1,4 +1,4 @@
-//! The browser's own metasearch (ADR 0068): what a search asks each source, how each
+//! The browser's own metasearch (ADR 0070): what a search asks each source, how each
 //! source's answer becomes results, and how the answers merge into one list.
 //!
 //! Every answer is hostile input from the network. This crate turns it into plain

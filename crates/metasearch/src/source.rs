@@ -3,7 +3,7 @@
 //!
 //! A source is asked once per search the user makes, and for the next page only when
 //! the user asks for it: [`request`] builds that one request and nothing calls it
-//! otherwise (ADR 0068). The answer is judged by [`answer`]: results, a block or
+//! otherwise (ADR 0070). The answer is judged by [`answer`]: results, a block or
 //! challenge, or a failure, which the results page shows and never hides.
 
 use crate::adapters;

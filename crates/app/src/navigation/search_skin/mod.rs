@@ -1,4 +1,4 @@
-//! Search's skin (ADR 0068): the browser's look and motion on DuckDuckGo's HTML results
+//! Search's skin (ADR 0070): the browser's look and motion on DuckDuckGo's HTML results
 //! page, which the "Search" engine opens in the tab like any site.
 //!
 //! The skin is a stylesheet and a script that `shell::search_skin` registers in an

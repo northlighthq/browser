@@ -212,7 +212,7 @@ except the ones the user allowed, one by one, for a plugin granted `containers.p
 
 ## Search: the skin and the sources card
 
-Source: `docs/adr/0068-search-skin-and-sources.md`. With the Search engine (not the
+Source: `docs/adr/0070-search-skin-and-sources.md`. With the Search engine (not the
 default), the browser adds a stylesheet and a script to DuckDuckGo's HTML results pages
 (`html.duckduckgo.com/html/`) in an isolated world, through a DevTools session of its
 own, and sends each address-bar search's query to five more hosts for its sources card

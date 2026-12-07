@@ -1,6 +1,6 @@
 # DuckDuckGo's results page in a tab: HTML endpoint against main page (2026-12-06)
 
-Which of DuckDuckGo's results pages the "Search" engine opens (ADR 0068): the HTML
+Which of DuckDuckGo's results pages the "Search" engine opens (ADR 0070): the HTML
 endpoint (`html.duckduckgo.com/html/`) or the main page (`duckduckgo.com/`). Measured
 with `tools/spike-metasearch/ddg-page.mjs`, which loads each page in an ordinary tab and
 reads the Navigation Timing entry, the resource entries and the results from the page.
@@ -43,7 +43,7 @@ Each variant found 10 results per page and no ad on these three queries.
   links results straight to their targets instead of through DuckDuckGo's `/l/`
   redirect.
 
-Decision taken from it (ADR 0068): Search opens the HTML endpoint with `kd=-1` and
+Decision taken from it (ADR 0070): Search opens the HTML endpoint with `kd=-1` and
 takes its look from the skin.
 
 Not measured: first paint, behaviour under many users, second pages.

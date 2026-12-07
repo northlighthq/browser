@@ -19,7 +19,7 @@ All notable changes to this project are documented in this file. The format is b
   that the page's scripts cannot reach, and nothing is read out of the page. When
   DuckDuckGo's page changes in a way the look does not know, the page keeps
   DuckDuckGo's own look. Reduced motion turns the animations off. Not the default
-  engine yet. See `docs/adr/0068-search-skin-and-sources.md`.
+  engine yet. See `docs/adr/0070-search-skin-and-sources.md`.
 - Search's sources card, beside the results: what Wikipedia, Wikidata, Stack
   Overflow, GitHub and Hacker News have on the same query, three items each, filling
   in as each answers, with each source's credit (Stack Overflow's items name their

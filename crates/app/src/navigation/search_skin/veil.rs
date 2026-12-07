@@ -1,5 +1,5 @@
 //! The skeleton the browser shows over the page area the moment a search with "Search"
-//! is submitted, before anything came back from DuckDuckGo (ADR 0068).
+//! is submitted, before anything came back from DuckDuckGo (ADR 0070).
 //!
 //! It is a still image drawn here, in the browser process, so it is on screen in the
 //! same task that starts the search, with no round trip to the interface or the

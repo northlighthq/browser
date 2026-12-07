@@ -1,4 +1,4 @@
-// Search: DuckDuckGo's results page in the browser's look (ADR 0068), against the
+// Search: DuckDuckGo's results page in the browser's look (ADR 0070), against the
 // stand-in for DuckDuckGo that the HTTPS fixture serves under its hosts
 // (lib/ddg-fixture.mjs); the real DuckDuckGo is never asked.
 //

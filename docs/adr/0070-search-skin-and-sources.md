@@ -1,4 +1,4 @@
-# 0068. Search: DuckDuckGo's page in the browser's look, and a card of other sources
+# 0070. Search: DuckDuckGo's page in the browser's look, and a card of other sources
 
 Status: Proposed (security-sensitive: needs review by both maintainers)
 Date: 2026-12-06

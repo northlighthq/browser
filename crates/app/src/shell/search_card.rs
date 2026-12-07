@@ -1,4 +1,4 @@
-//! Search's sources card (ADR 0068): a panel beside DuckDuckGo's results page that the
+//! Search's sources card (ADR 0070): a panel beside DuckDuckGo's results page that the
 //! browser fills with what other sources (`metasearch::card`) answer to the same query.
 //!
 //! The card is the browser's own: a window the UI page opens and draws into, like the

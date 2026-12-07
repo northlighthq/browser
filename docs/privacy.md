@@ -295,7 +295,7 @@ Exceptions, each justified:
    each language from Google (with the client's IP address in the redirect). When the
    user turns it on, the note says so.
 7. **Search's sources card**, only while the search engine is Search (not the default;
-   ADR 0068). Each search the user sends from the address bar sends its query, once,
+   ADR 0070). Each search the user sends from the address bar sends its query, once,
    to five hosts besides DuckDuckGo:
 
    | Host | Request |

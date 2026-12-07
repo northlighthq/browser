@@ -12,7 +12,7 @@ pub enum SearchEngine {
     #[default]
     DuckDuckGo,
     /// DuckDuckGo's HTML results page in the browser's look, with a card of other
-    /// sources beside it (`navigation::search_skin`, ADR 0068).
+    /// sources beside it (`navigation::search_skin`, ADR 0070).
     Search,
     Brave,
     Startpage,

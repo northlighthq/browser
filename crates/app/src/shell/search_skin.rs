@@ -1,4 +1,4 @@
-//! Search's skin in tabs (ADR 0068): the DevTools session that registers the skin's
+//! Search's skin in tabs (ADR 0070): the DevTools session that registers the skin's
 //! isolated world (`navigation::search_skin`) in a tab showing DuckDuckGo's results
 //! pages, and the skin's one message, that the styled page has painted.
 //!
