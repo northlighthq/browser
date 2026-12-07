@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- `packaging/release.sh` prepares a release from the built packages without
+  publishing it: it signs the release list (reusing the delegation to the release key
+  while it is valid), embeds it in the AppImage, names the files for GitHub, writes the
+  GitHub release's files with `SHA256SUMS` and the update site's
+  `stable/x86_64/manifest.json` and `.sig`, and prints the commands that publish them.
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer

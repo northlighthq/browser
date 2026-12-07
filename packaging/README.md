@@ -1,8 +1,9 @@
 # Linux packages
 
 Every Linux format is built from one install tree, staged from a release build
-(ADR 0056). Nothing here publishes anything: there is no package repository, release
-download or AUR entry yet.
+(ADR 0056). Nothing here publishes anything: `release.sh` prepares a release and
+prints the commands that publish it (see Releasing); there is no package repository or
+AUR entry yet.
 
 ## The install tree
 
@@ -194,3 +195,51 @@ the same capabilities and seccomp profile as above, it:
 
 Not covered: polkit and `pkexec` (not in the containers), the systemd timer under a
 running systemd, and the AppArmor restriction of Ubuntu 24.04 and later.
+
+## Releasing
+
+Releases are hosted in two places (ADR 0068): the files (AppImage, `.deb`, `.rpm`,
+tarball) are attached to the GitHub release `v<version>` of `uqlock/browser`, and the
+signed release manifest and its signature are served by the `uqlock/updates`
+repository's site at `https://updates.uqlock.com/stable/x86_64/manifest.json`. The
+updater fetches the AppImage from
+`https://github.com/uqlock/browser/releases/download/v<version>/<file>`, following
+GitHub's redirect; the manifest is never fetched through a redirect.
+
+The release root key and the release key are made once, outside the repository, with
+`devkit key new <file>`, which writes the sealed key with mode 0600 and prints only
+its public half. The root key's public half (64 hex digits) and the manifest's address
+are compiled into the browser (`updates::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`)
+and the updater (`source::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`) before the
+release build.
+
+```sh
+packaging/build.sh && packaging/stage.sh --libcef <dir> --cef-dist <dir>
+packaging/deb/build.sh && packaging/rpm/build.sh && packaging/appimage/build.sh
+packaging/release.sh --root-key <root key file> --release-key <release key file> \
+  --manifest-dir <manifest dir> --minimum <version>
+```
+
+`release.sh` publishes nothing. It refuses a staged tree from a dirty working tree,
+or whose browser or updater lacks the root key or the manifest's address, then:
+
+- copies the maintainers' manifest directory (`delegation.json`, `releases.json`,
+  `releases.json.sig`, kept outside the repository between releases; empty for the
+  first release) into `target/packaging/release/<version>/work/manifest/`, and never
+  changes the original;
+- reuses its delegation while it delegates to the release key for at least 30 more
+  days, and otherwise signs a new one with the root key (`devkit release delegate`);
+- names the files `<name>-<version>-x86_64.{AppImage,deb,rpm,tar.zst}` (GitHub renames
+  assets whose names hold special characters such as the staged names' `+`), adds the
+  release to the manifest and signs it (`devkit release add`, which raises the serial),
+  and appends the signed manifest to the AppImage (`devkit release embed`);
+- writes `github/` (the four files and `SHA256SUMS`) and `site/stable/x86_64/`
+  (`manifest.json` and `manifest.json.sig`), and prints the commands that publish them:
+  the tag and `gh release create … --prerelease` first, then the commit to the updates
+  site, then copying `work/manifest/` back into the manifest directory.
+
+The manifest directory carries the serial forward: a release prepared from an older
+copy of it gets a serial that copies which saw the published manifest refuse. The
+manifest expires after `--days` (7 by default); `devkit release sign <manifest dir>
+--key <release key>` signs it again with a new serial before then, and its two files
+are published the same way.
