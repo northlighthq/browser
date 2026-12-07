@@ -45,7 +45,7 @@ character from `! = > # ; ~`. Input that starts with the prefix goes to the plug
 without it (`!w berlin` sends `w berlin`); the prefix needs no space after it. The
 capability, its grade and its install-card text stay those of `omnibox.keyword`
 ("What you type in the address bar after `!`"). Prefixes are assigned like keywords: a
-prefix two plugins name goes to the one installed first, and the other is told once,
+prefix two plugins name goes to the one with the lowest id, and the other is told once,
 in the log and with a notice. The set leaves out characters that start addresses,
 paths or the browser's own modes: `/`, `.`, `:`, `?` (search) and `@`.
 
