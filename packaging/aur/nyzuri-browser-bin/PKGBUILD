@@ -16,7 +16,9 @@ optdepends=('libfido2: unlocking saved passwords with a security key'
             'libglvnd: hardware-accelerated OpenGL'
             'ttf-liberation: a font for pages that name none')
 provides=("$_name")
-conflicts=("$_name")
+# The packages under the browser's earlier working name (ADR 0069).
+conflicts=("$_name" 'northlight-browser' 'northlight-browser-bin')
+replaces=('northlight-browser-bin')
 # The tree holds release builds and libcef as they are tested.
 options=('!strip' '!debug')
 source=("$url/releases/download/v$_version/$_name-$_version-x86_64.tar.zst")

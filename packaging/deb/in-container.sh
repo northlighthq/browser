@@ -61,6 +61,9 @@ Architecture: amd64
 Maintainer: $MAINTAINER
 Installed-Size: $installed_size
 Depends: $depends
+Conflicts: $REPLACES
+Replaces: $REPLACES
+Provides: $REPLACES
 Recommends: libfido2-1, libpulse0, libegl1, libgl1, fonts-liberation
 Section: web
 Priority: optional

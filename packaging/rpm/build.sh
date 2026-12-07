@@ -27,7 +27,7 @@ podman run --rm -v "$repo/packaging:/packaging:ro" -v "$out:/out" docker.io/libr
   rpmbuild -bb --quiet /packaging/rpm/browser.spec \
     --define "_topdir /tmp/rpm" --define "pkg_name $NAME" --define "pkg_version $RPM_VERSION" \
     --define "pkg_tree /out/root" --define "pkg_files /tmp/files.list" \
-    --define "pkg_summary $SUMMARY" --define "pkg_homepage $HOMEPAGE" --define "pkg_displayname $DISPLAY_NAME"
+    --define "pkg_summary $SUMMARY" --define "pkg_homepage $HOMEPAGE" --define "pkg_displayname $DISPLAY_NAME" --define "pkg_replaces $REPLACES"
   rpm=$(find /tmp/rpm/RPMS -name "*.rpm")
   cp "$rpm" /out/
   echo "--- requires"; rpm -qp --requires "$rpm"

@@ -4,7 +4,7 @@
 #   pkg_version stage.sh's RPM_VERSION
 #   pkg_tree    the staged tree's root
 #   pkg_files   the tree's paths, one per line, for the files section
-#   pkg_summary, pkg_homepage, pkg_displayname  from packaging/name.env
+#   pkg_summary, pkg_homepage, pkg_displayname, pkg_replaces  from packaging/name.env
 
 # The tree holds release builds and libcef as they are tested: rpmbuild must not strip
 # them, split debug information or add build-id links.
@@ -29,6 +29,9 @@ Summary:        %{pkg_summary}
 License:        GPL-3.0-or-later AND (MIT OR Apache-2.0) AND BSD-3-Clause
 URL:            %{pkg_homepage}
 ExclusiveArch:  x86_64
+# The package under the browser's earlier working name: an upgrade replaces it.
+Obsoletes:      %{pkg_replaces} < %{version}-%{release}
+Provides:       %{pkg_replaces} = %{version}-%{release}
 # Loaded with dlopen when present: security keys, PulseAudio/PipeWire audio, hardware
 # OpenGL; and a font for pages that name none.
 Recommends:     libfido2

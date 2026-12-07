@@ -19,12 +19,14 @@ case "$DISTRO" in
     apt-get install -y -qq "/out/${NAME}_${DEB_VERSION}_amd64.deb" >/dev/null
     owned() { dpkg -L "$NAME"; }
     remove() { apt-get purge -y -qq "$NAME" >/dev/null; }
+    replaced() { dpkg-query -W -f='${Conflicts}\n${Replaces}\n' "$NAME"; }
     ;;
   fedora)
     dnf install -y -q xorg-x11-server-Xvfb curl python3 >/dev/null
     dnf install -y -q /out/"$NAME"-*.x86_64.rpm >/dev/null
     owned() { rpm -ql "$NAME"; }
     remove() { dnf remove -y -q "$NAME" >/dev/null; }
+    replaced() { rpm -q --obsoletes "$NAME"; }
     ;;
   arch)
     pacman -Syu --noconfirm -q xorg-server-xvfb curl python fakeroot binutils >/dev/null
@@ -47,10 +49,17 @@ case "$DISTRO" in
     pacman -U --noconfirm /home/builder/pkg/"$NAME"-bin-*.pkg.tar.zst >/dev/null
     owned() { pacman -Qlq "$NAME-bin"; }
     remove() { pacman -Rns --noconfirm "$NAME-bin" >/dev/null; }
+    replaced() { pacman -Qi "$NAME-bin" | sed -n 's/^\(Conflicts With\|Replaces\) *: //p'; }
     ;;
   *) echo "error: unknown DISTRO '$DISTRO'" >&2; exit 2 ;;
 esac
 owned | sort > /tmp/owned
+# The package under the browser's earlier working name gives way to this one.
+if replaced | tr ' ,' '\n\n' | sed 's/[<>=].*//' | grep -qx "$REPLACES"; then
+  pass "$NAME replaces $REPLACES"
+else
+  fail "$NAME does not replace $REPLACES: $(replaced | tr '\n' ' ')"
+fi
 
 dir="/opt/$NAME"
 step "installed files"
