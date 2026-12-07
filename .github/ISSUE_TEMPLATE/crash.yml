@@ -1,0 +1,86 @@
+name: Crash
+description: The browser, a tab or a part of it closed or stopped unexpectedly.
+labels: ["crash"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. `docs/testing-guide.md`, "Report a problem", explains
+        each step below.
+
+        Do not report security issues here; see `SECURITY.md`.
+
+        Never attach a core dump (`coredumpctl dump`) or paste the memory of a process:
+        it holds the pages you had open, cookies and possibly passwords. Read everything
+        before you paste it and leave out page addresses, user names, passwords and file
+        paths that contain your name.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics or build
+      description: |
+        If the browser still starts: Settings › Advanced › Diagnostics, "Show report",
+        then "Copy". If it does not start: the `version` and `commit` lines of
+        `/opt/northlight-browser/build-info.json` (installed copies), and your
+        distribution and desktop (X11 or Wayland).
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: what
+    attributes:
+      label: What crashed
+      options:
+        - The whole browser closed
+        - One tab showed a crash page or went blank
+        - The browser would not start
+        - Something else (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you were doing
+      description: |
+        The steps just before the crash, one per line, and whether it happens again
+        when you repeat them.
+      placeholder: |
+        1. Opened 30 tabs and left the browser for an hour
+        2. Switched back to the first tab
+        3. The window closed
+    validations:
+      required: true
+  - type: textarea
+    id: coredump
+    attributes:
+      label: Crash report from coredumpctl
+      description: |
+        `coredumpctl list --since today` lists today's crashes; `coredumpctl info <PID>`
+        shows one. Paste the lines from "PID:" to the end of "Stack trace of thread".
+        The browser's main process cannot be dumped by other programs running as you,
+        so its own crashes appear, if at all, only with `sudo coredumpctl list` and
+        `sudo coredumpctl info <PID>` (on systems that let root dump such processes);
+        tabs and helper processes appear without sudo. An empty list does not mean
+        nothing crashed.
+        Without `coredumpctl`, install `systemd-coredump`, or leave this empty.
+      render: text
+  - type: textarea
+    id: output
+    attributes:
+      label: Terminal output
+      description: |
+        Optional: start the browser from a terminal (`northlight-browser`, or the
+        AppImage's path) and paste the last lines it printed, especially those starting
+        with `error:` or `warning:`.
+      render: text
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Profile
+      description: Did it happen on a new, empty profile (`--user-data-dir`) too?
+      options:
+        - Not tried
+        - Yes, also on a new profile
+        - No, only on my usual profile
+    validations:
+      required: true

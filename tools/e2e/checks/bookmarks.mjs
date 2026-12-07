@@ -1,4 +1,4 @@
-// Bookmarks in the sidebar (ADR 0068): folders, filing a tab by dragging it, moving
+// Bookmarks in the sidebar (ADR 0069): folders, filing a tab by dragging it, moving
 // bookmarks between folders by dragging, folding a folder, smart folders and opening a
 // folder as a tab group; importing and exporting a bookmark file through the system's
 // file chooser (the fake portal; skipped without it unless BROWSER_E2E_PORTAL is set).

@@ -1,5 +1,5 @@
 //! Bookmarks: pages the user keeps, kept in `settings.json` (ADR 0028), in folders
-//! with colours, icons, tags and notes (ADR 0068).
+//! with colours, icons, tags and notes (ADR 0069).
 //!
 //! Unlike the session history (`history`), bookmarks persist, so they are readable on
 //! disk like the rest of the settings until an encrypted store holds them. They are
@@ -162,7 +162,7 @@ pub struct Folder {
     pub rule: Option<Rule>,
 }
 
-/// A page kept to read later, with an offline copy in the profile (ADR 0068).
+/// A page kept to read later, with an offline copy in the profile (ADR 0069).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(deny_unknown_fields)]

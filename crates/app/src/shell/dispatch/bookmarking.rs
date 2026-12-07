@@ -1,5 +1,5 @@
 //! Bookmark commands from the UI page: filing tabs' pages, editing, moving and removing
-//! bookmarks and folders, and opening a folder as a group (ADR 0068). The rules are
+//! bookmarks and folders, and opening a folder as a group (ADR 0069). The rules are
 //! `navigation::bookmarks`'; this file carries them out on the shell's lists, saves the
 //! settings and pushes the state.
 

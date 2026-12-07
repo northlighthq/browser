@@ -1,5 +1,5 @@
 //! The folder tree: what is in a folder and in which order, moves, and the repair that
-//! makes any set of bookmarks and folders a tree again (ADR 0068).
+//! makes any set of bookmarks and folders a tree again (ADR 0069).
 //!
 //! Bookmarks and folders arrive from places that do not check one another: the settings
 //! file, another device's records merged field by field, an imported file. Two devices

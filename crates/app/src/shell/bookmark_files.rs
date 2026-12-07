@@ -1,4 +1,4 @@
-//! Importing and exporting bookmark files (ADR 0068). The file is chosen with the UI
+//! Importing and exporting bookmark files (ADR 0069). The file is chosen with the UI
 //! page's file chooser, read or written on a thread of its own so that the UI thread
 //! never waits on the disk, and what was read is placed in a new folder on the UI
 //! thread. An imported file is hostile input: `navigation::bookmarks::netscape` reads

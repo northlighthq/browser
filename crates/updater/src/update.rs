@@ -13,8 +13,9 @@
 //!   delegation serial seen before, so a revoked release key installs nothing.
 //! - **From the network** the manifest is fetched, and must be current and not older
 //!   than the last one accepted (`check_fresh`), whose serials are kept in the
-//!   root-owned state. The AppImage it names is downloaded next to the manifest and
-//!   must have the size and SHA-256 it lists.
+//!   root-owned state. The AppImage it names is downloaded from the release files'
+//!   address ([`Source::file_url`]), following redirects there (ADR 0068), and must
+//!   have the size and SHA-256 it lists.
 //!
 //! Either way only a release newer than the installed one is installed, and the tree's
 //! own `build-info.json` must name the same version.
@@ -303,7 +304,7 @@ pub fn update(
             .create_new(true)
             .open(&path)
             .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
-        let url = source.file_url(&artifact.file);
+        let url = source.file_url(&newest.version, &artifact.file);
         let len = net.get_to(&url, artifact.size + MAX_EMBEDDED_TRAILER as u64, &mut out)?;
         drop(out);
         if len < artifact.size {

@@ -1,8 +1,9 @@
 # Linux packages
 
 Every Linux format is built from one install tree, staged from a release build
-(ADR 0056). Nothing here publishes anything: there is no package repository, release
-download or AUR entry yet.
+(ADR 0056). Nothing here publishes anything: `release.sh` prepares a release and
+prints the commands that publish it (see Releasing); there is no package repository or
+AUR entry yet.
 
 ## The install tree
 
@@ -94,7 +95,16 @@ and the `.rpm`.
   (`CREDITS.html`), which the patched package lacks.
 - **Version.** The app crate's version followed by the commit's time and hash, for
   example `0.0.1+git202612051819.ga92259c50` (Debian `…-1`, RPM `0.0.1^git…`, pacman
-  `0.0.1.git…`). Timestamps in the tree are the commit's time (`SOURCE_DATE_EPOCH`).
+  `0.0.1.git…`). A pre-release such as `0.1.0-alpha.1` must sort before `0.1.0` in
+  every format: Debian and RPM write it `0.1.0~alpha.1` (`~` sorts before anything,
+  even the end of the version; `+` and RPM's `^` sort after it), so the `.deb` is
+  `0.1.0~alpha.1+git…-1` and the `.rpm` `0.1.0~alpha.1^git…`; pacman's pkgver allows
+  no `-` or `~` and is `0.1.0alpha.1.git…` (`vercmp` puts letters that follow a
+  number before the number alone, and a dot after it: `0.1.0alpha.1.git… <
+  0.1.0.git…`, but `0.1.0.alpha.1 > 0.1.0`). `stage.sh` therefore refuses a
+  pre-release that starts with a digit or holds a hyphen. The release manifest and
+  the updater order versions as Semantic Versioning does (ADR 0068).
+  Timestamps in the tree are the commit's time (`SOURCE_DATE_EPOCH`).
   `stage.sh` refuses a working tree with uncommitted changes unless `ALLOW_DIRTY=1`,
   which adds `.dirty` to the version.
 - **Dependencies** are derived from the executables' `NEEDED` entries: `dpkg-shlibdeps`
@@ -172,14 +182,66 @@ the same capabilities and seccomp profile as above, it:
   the AppImage on standard input (what `pkexec` would run), then checks owners, modes,
   `MANIFEST.sha256`, the symlink, the polkit policy, the systemd units, the mode and
   the state, and that the installed browser loads a page with `chrome-sandbox`;
-- serves releases from a local HTTP server and runs the updater against each: the same
-  version again, a tampered AppImage, a wrong signature, an expired manifest and a
-  lower serial are each refused and leave the installation unchanged; `set-mode
-  notify` makes the timer install nothing; in the silent mode the timer installs 0.0.2
-  while the browser runs, which keeps its old tree (without the setuid bit) and still
-  opens a new tab;
+- serves releases from a local HTTP server (`test/release-server.py`, which redirects
+  release file downloads twice, as GitHub does, and in one case the manifest too) and
+  runs the updater against each: the same version again, a tampered AppImage, a wrong
+  signature, an expired manifest, a lower serial and a redirected manifest are each
+  refused and leave the installation unchanged; `set-mode notify` makes the timer
+  install nothing; in the silent mode the timer installs 0.0.2, downloaded through the
+  redirects, while the browser runs, which keeps its old tree (without the setuid bit)
+  and still opens a new tab;
 - uninstalls and checks that nothing named after the browser is left in `/opt`,
   `/usr`, `/etc` or `/var/lib`.
 
 Not covered: polkit and `pkexec` (not in the containers), the systemd timer under a
 running systemd, and the AppArmor restriction of Ubuntu 24.04 and later.
+
+## Releasing
+
+Releases are hosted in two places (ADR 0068): the files (AppImage, `.deb`, `.rpm`,
+tarball) are attached to the GitHub release `v<version>` of `uqlock/browser`, and the
+signed release manifest and its signature are served by the `uqlock/updates`
+repository's site at `https://updates.uqlock.com/stable/x86_64/manifest.json`. The
+updater fetches the AppImage from
+`https://github.com/uqlock/browser/releases/download/v<version>/<file>`, following
+GitHub's redirect; the manifest is never fetched through a redirect.
+
+The release root key and the release key are made once, outside the repository, with
+`devkit key new <file>`, which writes the sealed key with mode 0600 and prints only
+its public half. The root key's public half (64 hex digits) and the manifest's address
+are compiled into the browser (`updates::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`)
+and the updater (`source::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`) before the
+release build.
+
+```sh
+packaging/build.sh && packaging/stage.sh --libcef <dir> --cef-dist <dir>
+packaging/deb/build.sh && packaging/rpm/build.sh && packaging/appimage/build.sh
+packaging/release.sh --root-key <root key file> --release-key <release key file> \
+  --manifest-dir <manifest dir> --minimum <version>
+```
+
+`release.sh` publishes nothing. The root key file must be at hand for every release:
+its public half is read each time, and the key is unsealed only for a new delegation.
+It refuses a staged tree from a dirty working tree, or whose browser or updater lacks
+the root key or the manifest's address, then:
+
+- copies the maintainers' manifest directory (`delegation.json`, `releases.json`,
+  `releases.json.sig`, kept outside the repository between releases; empty for the
+  first release) into `target/packaging/release/<version>/work/manifest/`, and never
+  changes the original;
+- reuses its delegation while it delegates to the release key for at least 30 more
+  days, and otherwise signs a new one with the root key (`devkit release delegate`);
+- names the files `<name>-<version>-x86_64.{AppImage,deb,rpm,tar.zst}` (GitHub renames
+  assets whose names hold special characters such as the staged names' `+`), adds the
+  release to the manifest and signs it (`devkit release add`, which raises the serial),
+  and appends the signed manifest to the AppImage (`devkit release embed`);
+- writes `github/` (the four files and `SHA256SUMS`) and `site/stable/x86_64/`
+  (`manifest.json` and `manifest.json.sig`), and prints the commands that publish them:
+  the tag and `gh release create … --prerelease` first, then the commit to the updates
+  site, then copying `work/manifest/` back into the manifest directory.
+
+The manifest directory carries the serial forward: a release prepared from an older
+copy of it gets a serial that copies which saw the published manifest refuse. The
+manifest expires after `--days` (7 by default); `devkit release sign <manifest dir>
+--key <release key>` signs it again with a new serial before then, and its two files
+are published the same way.

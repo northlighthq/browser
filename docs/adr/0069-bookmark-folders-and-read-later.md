@@ -1,4 +1,4 @@
-# 0068. Bookmark folders, the manager and read later
+# 0069. Bookmark folders, the manager and read later
 
 Status: Proposed (security-sensitive: hostile input in import and sync, page copies on
 disk; needs review by both maintainers)

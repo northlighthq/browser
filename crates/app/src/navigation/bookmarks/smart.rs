@@ -1,4 +1,4 @@
-//! Smart folders, which list bookmarks by tag or site (ADR 0068). A site rule compares
+//! Smart folders, which list bookmarks by tag or site (ADR 0069). A site rule compares
 //! hosts, never text of the address, so that `https://evil.test/?example.org` is not
 //! a page of `example.org`.
 

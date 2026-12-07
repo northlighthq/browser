@@ -65,13 +65,13 @@ pub struct Settings {
     /// Search engines added by the user, validated when loaded (`sanitized`).
     pub custom_engines: Vec<CustomEngine>,
     /// Pages the user bookmarked, newest first, validated when loaded
-    /// (`bookmarks::sanitized`; ADR 0028 and 0068).
+    /// (`bookmarks::sanitized`; ADR 0028 and 0069).
     pub bookmarks: Vec<Bookmark>,
     /// The folders bookmarks are filed in, smart folders included, validated with the
-    /// bookmarks (ADR 0068).
+    /// bookmarks (ADR 0069).
     pub bookmark_folders: Vec<Folder>,
     /// Pages kept to read later; their offline copies are files in the profile's
-    /// `read-later` directory (ADR 0068). Not synced.
+    /// `read-later` directory (ADR 0069). Not synced.
     pub read_later: Vec<ReadLater>,
     /// Ask the search engine for suggestions while typing (see `suggest`). Off unless
     /// the user turns it on: it sends what is typed before Enter is pressed.

@@ -737,7 +737,7 @@ export const blockingAndSecurity = check("Settings › Ad blocking and Settings 
 export const importAndBackups = check("Settings › Import & backups has the importer, backups and snapshots in steps; an export's protection is a choice of two", async () => {
   await openPage("import");
   try {
-    // The importer, then bookmark files (import and export, ADR 0068).
+    // The importer, then bookmark files (import and export, ADR 0069).
     if ((await shownKeys()).join() !== "import/import,import/bookmark-file") throw new Error(`Import shows ${(await shownKeys()).join(", ")}`);
     if (!(await ui.eval(`!!document.querySelector("[data-setting='import/bookmark-file'] #bookmark-file-import") && !!document.querySelector("[data-setting='import/bookmark-file'] #bookmark-file-export")`))) {
       throw new Error("no way to import or export a bookmark file");

@@ -233,12 +233,12 @@ pub enum Command {
         id: TabId,
     },
     /// Bookmarks the page of tab `id` unless it is, and opens the bookmark card for it
-    /// in the UI page, where it is filed or removed (Ctrl+D, ADR 0068).
+    /// in the UI page, where it is filed or removed (Ctrl+D, ADR 0069).
     BookmarkCard {
         id: TabId,
     },
     /// Bookmarks the page of tab `id` at the top of bookmark folder `folder` (none: the
-    /// top level), or moves its bookmark there (ADR 0068).
+    /// top level), or moves its bookmark there (ADR 0069).
     BookmarkTab {
         id: TabId,
         folder: Option<String>,
@@ -291,7 +291,7 @@ pub enum Command {
         id: String,
     },
     /// Asks for a bookmark file (the format every browser exports) and imports it into
-    /// a new folder named `folder` at the end of the top level (ADR 0068).
+    /// a new folder named `folder` at the end of the top level (ADR 0069).
     ImportBookmarkFile {
         folder: String,
     },

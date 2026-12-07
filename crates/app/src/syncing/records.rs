@@ -110,11 +110,11 @@ const VIM: &str = "vim:";
 const VALUE: &str = "v";
 
 /// The start of a bookmark folder's record id, followed by the folder's id. Bookmarks
-/// are keyed by their address, which never starts so (ADR 0068).
+/// are keyed by their address, which never starts so (ADR 0069).
 const FOLDER: &str = "folder:";
 
 /// A bookmark's record: the fields builds before folders read (`u`, whose stamp is
-/// when it was added, `title`, `favicon`) and the fields of ADR 0068, each only when it
+/// when it was added, `title`, `favicon`) and the fields of ADR 0069, each only when it
 /// is not empty, so that bookmarks nobody filed write nothing new.
 fn bookmark_fields(b: &Bookmark) -> BTreeMap<String, Value> {
     let mut f = BTreeMap::from([

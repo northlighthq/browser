@@ -249,7 +249,7 @@ fn settings_of_an_older_build_keep_containers_workspaces_and_bookmarks() {
             ("https://news.example.test/", "News")
         ]
     );
-    // From before folders (ADR 0068): at the top level, in the order they were listed.
+    // From before folders (ADR 0069): at the top level, in the order they were listed.
     let top = crate::navigation::bookmarks::tree::children(
         &settings.bookmarks,
         &settings.bookmark_folders,
@@ -683,7 +683,7 @@ fn sync_of_an_older_build_opens_its_state_and_files() {
     };
     let (applied, warnings) = records::apply(&empty, &state.projection(&kinds), &kinds);
     assert!(warnings.is_empty(), "{warnings:?}");
-    // When each was added is every device's own (ADR 0068).
+    // When each was added is every device's own (ADR 0069).
     let without_added = |list: &[crate::navigation::bookmarks::Bookmark]| {
         list.iter()
             .map(|b| crate::navigation::bookmarks::Bookmark {

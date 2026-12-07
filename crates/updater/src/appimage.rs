@@ -395,7 +395,7 @@ pub fn build_version(text: &str) -> Result<String, Refusal> {
         .get("base_version")
         .and_then(|v| v.as_str())
         .ok_or_else(|| Refusal("build-info.json has no base_version".to_string()))?;
-    package::releases::stable_version(version).map_err(Refusal)?;
+    package::releases::release_version(version).map_err(Refusal)?;
     Ok(version.to_string())
 }
 

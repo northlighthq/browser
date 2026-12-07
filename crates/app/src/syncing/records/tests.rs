@@ -255,7 +255,7 @@ fn a_record_no_device_holds_any_more_is_removed() {
     assert!(mine.shortcuts.is_empty());
 }
 
-// Bookmark folders and filed bookmarks (ADR 0068).
+// Bookmark folders and filed bookmarks (ADR 0069).
 
 const F1: &str = "f00000000000000a1";
 const F2: &str = "f00000000000000a2";

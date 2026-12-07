@@ -259,11 +259,13 @@ pub fn release_appimage(version: &str) -> (Vec<u8>, Vec<u8>) {
     (embed(&image, &m, &release_key()), image)
 }
 
-/// The source of releases the tests use: [`root_key`], an HTTPS address.
+/// The source of releases the tests use: [`root_key`], HTTPS addresses, the files on
+/// another host than the manifest.
 pub fn source() -> crate::source::Source {
     crate::source::Source {
         root: root_key().public_key(),
         url: "https://releases.example.org/stable/releases.json".to_string(),
+        files: "https://files.example.org/download/v{version}/{file}".to_string(),
         arch: Arch::from_name(std::env::consts::ARCH).unwrap(),
         https_only: true,
     }
@@ -341,7 +343,7 @@ pub struct FakeNet {
 
 impl FakeNet {
     /// Serves `manifest` signed by `key` at the test source's address, and each
-    /// `(file name, bytes)` next to it.
+    /// `(file name, bytes)` at the release files' address of the release listing it.
     pub fn serving(manifest: &Manifest, key: &SigningKey, files: &[(&str, &[u8])]) -> FakeNet {
         let source = source();
         let bytes = manifest.to_json();
@@ -351,7 +353,13 @@ impl FakeNet {
         net.files
             .insert(format!("{}.sig", source.url), signature.to_vec());
         for (name, body) in files {
-            net.files.insert(source.file_url(name), body.to_vec());
+            let release = manifest
+                .releases
+                .iter()
+                .find(|r| r.artifacts.iter().any(|a| a.file == *name))
+                .expect("the manifest lists every file served");
+            net.files
+                .insert(source.file_url(&release.version, name), body.to_vec());
         }
         net
     }

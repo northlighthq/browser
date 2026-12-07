@@ -1,4 +1,4 @@
-// The bookmark card, a sheet rising in the sidebar (ADR 0068): Ctrl+D opens it for the
+// The bookmark card, a sheet rising in the sidebar (ADR 0069): Ctrl+D opens it for the
 // shown page once the browser bookmarked it, and the edit button of a bookmark or
 // folder row opens it for that item. A bookmark gets its title, folder, colour, icon,
 // tags, note, favourite tile and workspace; a folder its name, colour, icon, workspace

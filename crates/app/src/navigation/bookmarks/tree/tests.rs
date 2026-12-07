@@ -280,7 +280,7 @@ fn the_subtree_of_a_folder_holds_its_folders_and_their_bookmarks() {
     assert_eq!(held, ["https://3.test/"]);
 }
 
-// The merge rules of ADR 0068: what two devices' records merged field by field can
+// The merge rules of ADR 0069: what two devices' records merged field by field can
 // make, and the one tree every device repairs it to.
 
 #[test]

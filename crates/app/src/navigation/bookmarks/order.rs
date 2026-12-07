@@ -1,4 +1,4 @@
-//! Position keys: the order of bookmarks and folders within a folder (ADR 0068).
+//! Position keys: the order of bookmarks and folders within a folder (ADR 0069).
 //!
 //! Each item carries a key, a string of base-36 digits compared as text. An item placed
 //! between two others gets a key between theirs, so a move changes the moved item's key

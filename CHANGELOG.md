@@ -12,24 +12,33 @@ All notable changes to this project are documented in this file. The format is b
   gets its name, folder, colour, icon (one of 24, or the site's), tags, note, a tile
   above the folders and the workspace it shows in; a folder its name, colour, icon and
   workspace, and a tag or site that makes an empty folder a smart folder. Nothing
-  changes until Save; Remove removes the item (ADR 0068).
+  changes until Save; Remove removes the item (ADR 0069).
 - Bookmark files: Settings, Import can import an HTML bookmark file, as every browser
   exports, into a new folder at the end of the bookmarks, and export the bookmarks as
   one. An imported file is read as data, never shown as a page: only web addresses are
   kept, at most 2000 bookmarks and 500 folders from a file of at most 8 MB, and a
-  message says how many were imported and what was left out (ADR 0068).
+  message says how many were imported and what was left out (ADR 0069).
 - Bookmarks in the sidebar, under the pinned tabs: favourite bookmarks as tiles, then
   the folders as a tree. Drag a tab onto a folder to bookmark it there, drag bookmarks
   and folders to move them (a closed folder opens while a drag rests on it), click a
   folder to fold it (it stays so), double-click it or press F2 to rename it, and open
   a folder as a tab group with the button on its row. Smart folders list the
   bookmarks with a tag or of a site. Bookmarks and folders kept for a workspace show
-  only in it. The compact sidebar keeps the favourite tiles (ADR 0068).
+  only in it. The compact sidebar keeps the favourite tiles (ADR 0069).
 - Sync carries bookmark folders and what each bookmark is filed with (folder, place,
   colour, icon, tags, note, favourite, workspace), merged field by field, so a bookmark
   moved on one device and renamed on another keeps both changes. Which folders are
   closed and the read-later list stay on each device. Builds before this one keep
-  syncing the bookmarks they know and leave folders alone (ADR 0068).
+  syncing the bookmarks they know and leave folders alone (ADR 0069).
+- A testers' guide (`docs/testing-guide.md`): installing each format, backing up the
+  profile, what to test first, the known issues, how updates work and how to report.
+  New issue forms for crashes (with how to get `coredumpctl info` and what never to
+  paste) and ideas; the bug report form asks how the browser was installed.
+- `packaging/release.sh` prepares a release from the built packages without
+  publishing it: it signs the release list (reusing the delegation to the release key
+  while it is valid), embeds it in the AppImage, names the files for GitHub, writes the
+  GitHub release's files with `SHA256SUMS` and the update site's
+  `stable/x86_64/manifest.json` and `.sig`, and prints the commands that publish them.
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer
@@ -295,7 +304,6 @@ All notable changes to this project are documented in this file. The format is b
   leaves a message in the tray. A newer version installed while the browser runs asks
   for a restart there, which can be put off until the next start. Copies installed by a
   package manager say in Settings how they are updated.
-  Installing and updating stay off until the project publishes signed releases.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
@@ -986,7 +994,20 @@ All notable changes to this project are documented in this file. The format is b
   folders, each bookmark's folder, colour, icon, tags, note and workspace, and the
   read-later list, so the profile format moves to generation 3: builds before this one
   refuse to start on a profile this one used. Bookmarks of older profiles keep their
-  order (ADR 0068).
+  order (ADR 0069).
+- The browser's version is `0.1.0-alpha.1`, the first test build's.
+- Packages of a pre-release sort before the release in every package manager: the
+  `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as
+  `0.1.0alpha.1`.
+- The AppImage's updater downloads a new release from the project's GitHub releases
+  (`https://github.com/uqlock/browser/releases/download/v<version>/<file>`), following
+  GitHub's redirect to its download host: at most 5 redirects, each to an HTTPS
+  address. The signed list of releases and its signature come from
+  `updates.uqlock.com` and still follow no redirect. The file is installed only if its
+  size and SHA-256 match the signed list, as before.
+- Releases may be pre-releases such as `0.1.0-alpha.1`: the signed list of releases,
+  `devkit release add` and the AppImage's updater accept them, and order them before
+  the release they precede (`0.1.0-alpha.1` < `0.1.0-alpha.2` < `0.1.0`).
 - Switching an installed plugin's event kind on, or turning its automatic updates on,
   asks to unlock the saved passwords first, as granting already did, so that the
   plugin is not turned off at a later start as changed outside the browser.

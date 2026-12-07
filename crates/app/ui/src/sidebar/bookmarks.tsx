@@ -1,4 +1,4 @@
-// The sidebar's bookmarks (ADR 0068): favourite tiles on top, then the folder tree
+// The sidebar's bookmarks (ADR 0069): favourite tiles on top, then the folder tree
 // with the settings tree's guide lines. Only what belongs to the shown workspace, or to
 // every workspace, is shown; the browser keeps the order and checks every change.
 

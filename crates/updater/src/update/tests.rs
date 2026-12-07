@@ -431,7 +431,10 @@ fn update_refused(root: &Path, net: &FakeNet, now: i64) -> String {
 fn a_tampered_or_cut_release_file_is_refused() {
     let root = installed("1.2.3");
     let (mut net, appimage) = net_with(5, NOW - 3600, "1.3.0");
-    let url = source().file_url(&format!("{NAME}-1.3.0-x86_64.AppImage"));
+    let url = source().file_url(
+        &version("1.3.0").unwrap(),
+        &format!("{NAME}-1.3.0-x86_64.AppImage"),
+    );
     let mut changed = appimage.clone();
     changed[1000] ^= 1;
     net.files.insert(url.clone(), changed);

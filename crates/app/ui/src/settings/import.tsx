@@ -387,7 +387,7 @@ function ImportFlow() {
 
 // Read no state: the settings view draws a page's items again whenever what its
 // `sections` read changes, which would lose what is typed.
-/** Bookmark files, which every browser can import and export (ADR 0068). */
+/** Bookmark files, which every browser can import and export (ADR 0069). */
 export const BOOKMARK_FILE_SECTION: SettingsSection = {
   title: "Bookmark files",
   items: [

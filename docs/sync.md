@@ -107,7 +107,7 @@ settings checks) are left as they were, said in Settings, Sync, and not sent bac
 Bookmarks merge field by field: one device can move a bookmark into a folder while
 another renames it, and both changes stay. A bookmark is one record per address; a
 folder is a record of its own, named by a random id, so renaming or moving it never
-touches what it holds. Each device repairs the merged tree the same way (ADR 0068): a
+touches what it holds. Each device repairs the merged tree the same way (ADR 0069): a
 bookmark or folder whose folder is gone (or became a smart folder) moves to the top
 level, a loop of folders is broken at the folder with the smallest id, a folder nested
 deeper than eight levels moves to the top level, and values that fail the settings checks (an unknown colour or icon, a

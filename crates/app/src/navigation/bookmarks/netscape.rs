@@ -1,4 +1,4 @@
-//! The Netscape bookmark file, which every browser imports and exports (ADR 0068).
+//! The Netscape bookmark file, which every browser imports and exports (ADR 0069).
 //!
 //! An imported file is hostile input: anyone can hand the user one. It is never
 //! rendered or parsed as a document; a tokenizer reads the few elements that carry

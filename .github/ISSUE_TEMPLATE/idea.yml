@@ -1,0 +1,30 @@
+name: Idea
+description: Something the browser could do, or do differently.
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome. Check `README.md` ("What works today") and
+        `docs/known-issues.md` first: what you need may exist or be recorded already.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The task or situation, in your own words, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What the browser could do. Another browser or extension that does it well is a useful reference.
+    validations:
+      required: true
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Privacy, security or memory
+      description: |
+        Optional. The browser's goals are low memory with many tabs and resistance to
+        credential stealers: does the idea touch either, or send anything to a server?

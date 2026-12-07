@@ -64,7 +64,7 @@ body.compact .tab .ribbon {
   display: none;
 }
 
-/* The sidebar's bookmarks (ADR 0068): favourite tiles, a heading, then the folder tree.
+/* The sidebar's bookmarks (ADR 0069): favourite tiles, a heading, then the folder tree.
    The tree keeps at most part of the sidebar's height and scrolls, so the tabs keep
    their room. */
 .bookmarks {

@@ -207,8 +207,11 @@ fn every_kind_but_a_developer_build_says_how_to_update() {
 
 #[test]
 fn the_check_is_off_until_both_key_and_url_are_configured() {
-    // This build: nothing configured, so no source and no request.
-    assert!(Source::configured().unwrap().is_none());
+    // This build: a source, and requests, only once both are compiled in.
+    assert_eq!(
+        Source::configured().unwrap().is_some(),
+        RELEASE_ROOT_KEY.is_some() && RELEASE_MANIFEST_URL.is_some()
+    );
     let hex = root().public_key().to_hex();
     assert!(Source::from_config(None, None).unwrap().is_none());
     assert!(Source::from_config(Some(&hex), None).is_err());

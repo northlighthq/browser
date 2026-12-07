@@ -10,6 +10,16 @@ Chrome's or Google's user interface.
 To try it and report what you find, see `docs/testing-guide.md`; recorded limitations
 are in `docs/known-issues.md`.
 
+## Testers
+
+Test builds are published as pre-releases on the project's GitHub releases page,
+starting with `0.1.0-alpha.1`: an AppImage that installs and updates itself, a `.deb`
+and an `.rpm` for x86_64 Linux. They can lose data, so keep another browser for
+anything important. `docs/testing-guide.md` explains how to install each format and
+back up the profile, what to test first, the known issues, how updates work in these
+builds, and how to report a bug, a crash or an idea through the issue forms. Security
+issues go privately to the maintainers as `SECURITY.md` describes.
+
 ## Goals
 
 - Low memory use with many open tabs, reloading as few of them as possible when the user
@@ -117,8 +127,7 @@ are in `docs/known-issues.md`.
 - Update check (Settings › Privacy & security › Privacy, "Check for updates"): once the project publishes a
   signed release manifest, the browser fetches it once a day and says when a newer
   release exists, and how to update this copy (system package, AppImage); it never
-  downloads or runs a release. Off in this build, which has no release root key
-  configured, and in developer builds. See `docs/adr/0056-distribution-and-updates.md`.
+  downloads or runs a release. Off in developer builds. See `docs/adr/0056-distribution-and-updates.md`.
 
 - Permission requests (camera, microphone, screen, notifications, clipboard, multiple
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once
@@ -222,8 +231,9 @@ from one install tree in `/opt/northlight-browser`, with the project's patched l
 a root-owned setuid `chrome-sandbox`; see `packaging/README.md` and ADR 0056. It also
 builds an AppImage that installs itself through a root-owned updater, which then keeps
 it updated in the mode the user chose (ADR 0058). The release build, the packaging and
-the package tests run in podman containers. No packages are published yet, and
-installing or updating from the AppImage stays off until the project has a release key.
+the package tests run in podman containers. Pre-releases are published on
+GitHub (see `docs/testing-guide.md`); their release manifest is served from
+`updates.uqlock.com` (ADR 0068).
 
 ## Tests
 
