@@ -1,4 +1,4 @@
-# 0068. The new tab page as a widget grid
+# 0069. The new tab page as a widget grid
 
 Status: Proposed
 Date: 2026-12-06

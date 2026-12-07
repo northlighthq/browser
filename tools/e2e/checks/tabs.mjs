@@ -87,7 +87,7 @@ export const newTabPage = check("new tabs show the new tab page with an empty ad
   const s = await uiState();
   if (s.tabs.length !== before + 1) throw new Error("no tab was added");
   if (s.url !== "about:blank") throw new Error(`address is ${s.url}`);
-  // The page and its default photo come from the browser itself (ADR 0068).
+  // The page and its default photo come from the browser itself (ADR 0069).
   const page = new Session((await targets()).find((t) => t.title === "New tab").webSocketDebuggerUrl);
   await waitFor("photo shown", () => page.eval("document.querySelector('.bg-photo')?.complete && document.querySelector('.bg-photo').naturalWidth > 0"));
   page.close();

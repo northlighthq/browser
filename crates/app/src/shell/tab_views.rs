@@ -324,7 +324,7 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
             })),
             _ => None,
         });
-        // The browser's own page (ADR 0068) asks for what it shows once it runs.
+        // The browser's own page (ADR 0069) asks for what it shows once it runs.
         let html = match drawn {
             Some(html) => html,
             None => landing_document()?,

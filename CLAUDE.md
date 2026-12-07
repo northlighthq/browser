@@ -180,7 +180,7 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       and mark); pure, tested
   src/developer/      devtools.rs (DevTools' connection rules), dock.rs (dock size,
                       splitter and motion math); pure, tested
-  src/landing/        the new tab page (ADR 0068, docs/new-tab-page.md): grid.rs
+  src/landing/        the new tab page (ADR 0069, docs/new-tab-page.md): grid.rs
                       (placement, push-down collisions, repair), mod.rs (boards,
                       widgets and their size limits, presets, backgrounds, changes,
                       settings), notes.rs (`landing-notes.json`), image.rs (background

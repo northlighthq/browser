@@ -197,7 +197,7 @@ wrap_resource_request_handler! {
             ReturnValue::CANCEL
         }
 
-        // Serves the new tab page (ADR 0068) and the photo to the browser's own pages: a
+        // Serves the new tab page (ADR 0069) and the photo to the browser's own pages: a
         // tab whose main frame shows a `data:` page, which web content cannot open
         // (Chromium refuses top-level `data:` navigations started by pages). Any other
         // request for these addresses goes to the network and fails like one for any
@@ -351,7 +351,7 @@ fn plugin_rules_cancel(
 
 /// The new tab page's photo (`error_page::PHOTO_URL`), part of the executable.
 const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-cabin.jpg");
-/// The new tab page's code and style (ADR 0068), built by Vite into `ui/dist/landing/`;
+/// The new tab page's code and style (ADR 0069), built by Vite into `ui/dist/landing/`;
 /// `build.rs` refuses a missing or stale build.
 const LANDING_SCRIPT: &[u8] = include_bytes!("../../../ui/dist/landing/landing.js");
 const LANDING_STYLE: &[u8] = include_bytes!("../../../ui/dist/landing/landing.css");

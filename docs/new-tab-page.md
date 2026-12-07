@@ -1,7 +1,7 @@
 # The new tab page
 
 What a new tab shows, how it is edited and what it keeps. The design and its reasons are
-in `docs/adr/0068-new-tab-page-widget-grid.md`; this document describes the behaviour.
+in `docs/adr/0069-new-tab-page-widget-grid.md`; this document describes the behaviour.
 
 ## The board
 

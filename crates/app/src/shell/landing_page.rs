@@ -1,4 +1,4 @@
-//! The new tab page's side in the browser (ADR 0068): the page's `data:` document, the
+//! The new tab page's side in the browser (ADR 0069): the page's `data:` document, the
 //! answers to its calls at `https://new-tab.invalid/landing/`, and what it writes in
 //! the profile (the boards in the settings, the notes in `landing-notes.json`, kept
 //! background images under `landing/`).

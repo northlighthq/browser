@@ -1,4 +1,4 @@
-/* The new tab page's colours (ADR 0068), derived from the theme's tokens, which the
+/* The new tab page's colours (ADR 0069), derived from the theme's tokens, which the
    browser sets on the page's body (`look.css`). Declared on `body` so that they follow
    the theme (a `:root` declaration would resolve the root's values). The other landing
    styles use only these and the theme's tokens. */

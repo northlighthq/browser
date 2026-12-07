@@ -1,4 +1,4 @@
-//! The new tab page's grid: cells, size limits and collisions (ADR 0068).
+//! The new tab page's grid: cells, size limits and collisions (ADR 0069).
 //!
 //! The page shows a preview while the user drags, but the browser decides where every
 //! widget ends up: a move or resize is applied here and the page animates to the

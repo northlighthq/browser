@@ -1,5 +1,5 @@
 // The new tab page's state: what the browser last answered, and what the page shows
-// while the user edits (ADR 0068).
+// while the user edits (ADR 0069).
 
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";

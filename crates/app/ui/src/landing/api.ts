@@ -1,4 +1,4 @@
-// The new tab page's requests to the browser (ADR 0068). The page is a `data:`
+// The new tab page's requests to the browser (ADR 0069). The page is a `data:`
 // document: it has no storage of its own, and everything it shows or changes goes
 // through https://new-tab.invalid/, which only the browser answers, and only to its
 // own pages. Calls carry the run's token from the page's document. Bodies are sent as

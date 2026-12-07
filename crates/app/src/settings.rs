@@ -205,7 +205,7 @@ pub struct Settings {
     /// kept; malformed ones and chords no plugin may bind are dropped alone.
     pub plugin_hotkeys: BTreeMap<String, BTreeMap<String, String>>,
     /// The new tab page: its shared board, the format's version and when animated
-    /// backgrounds move (ADR 0068). A workspace's own board is kept with the workspace.
+    /// backgrounds move (ADR 0069). A workspace's own board is kept with the workspace.
     /// Not synced.
     pub landing: crate::landing::Landing,
     /// Choices `parse` dropped because the file held unknown values, as warnings for

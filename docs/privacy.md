@@ -488,7 +488,7 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
 - Containers follow the global settings. Per-container overrides are not proposed.
 - Private sessions always send GPC and block third-party cookies, whatever the
   settings; they exist to share less.
-- The new tab page (`docs/new-tab-page.md`, ADR 0068) fetches nothing from the
+- The new tab page (`docs/new-tab-page.md`, ADR 0069) fetches nothing from the
   internet: its code, style, data and background images come from the browser itself,
   and its search box asks for suggestions only under the address bar's rules. Its
   notes and to-do lists are kept in the profile in plain text (`landing-notes.json`,

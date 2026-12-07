@@ -64,7 +64,7 @@ its fields), and the load average before and after.
 ## New tab page idle cost (landing-idle.mjs)
 
 `tools/bench/landing-idle.mjs` measures the CPU time of all browser processes while a
-new tab page sits idle (ADR 0068). It launches the browser on a throwaway profile (on a
+new tab page sits idle (ADR 0069). It launches the browser on a throwaway profile (on a
 private Xvfb display when Xvfb is installed, `BROWSER_BENCH_DISPLAY=shared` uses the
 current one), sets animated backgrounds to move always, and runs five phases, `--runs`
 times in turn (default 3): `theme` and `photo` (static backgrounds), `animated` (Drift,

@@ -224,7 +224,7 @@ pub(super) struct Shell {
     /// The first-run flow was finished or skipped (`Settings::onboarded`). While it is
     /// not, the settings are open and the UI page shows the flow in their place.
     pub(super) onboarded: bool,
-    /// The new tab page's shared board and choices (`Settings::landing`, ADR 0068).
+    /// The new tab page's shared board and choices (`Settings::landing`, ADR 0069).
     pub(super) landing: crate::landing::Landing,
     /// What the user wrote on new tab pages, kept in `landing-notes.json`
     /// (`landing_page`); `None` until the file was read, or when it could not be.

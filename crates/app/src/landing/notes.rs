@@ -1,5 +1,5 @@
 //! What the user writes on the new tab page: each notes widget's text and each to-do
-//! widget's items, by widget id (ADR 0068).
+//! widget's items, by widget id (ADR 0069).
 //!
 //! Kept in their own file in the profile ([`FILE_NAME`]), never in `settings.json`,
 //! which holds preferences and is the source of what sync carries. The file is plain

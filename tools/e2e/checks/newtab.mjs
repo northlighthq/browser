@@ -37,7 +37,7 @@ async function openNewTab(privately = false) {
   const target = await waitFor("a new tab page", async () => (await targets()).find((t) => t.title === "New tab" && !earlier.has(t.id)));
   const id = (await uiState()).active;
   const page = new Session(target.webSocketDebuggerUrl);
-  // The browser's page draws its board once its state arrives (ADR 0068); a plugin's
+  // The browser's page draws its board once its state arrives (ADR 0069); a plugin's
   // page is written whole by the browser.
   await waitFor("its document", () =>
     page.eval("document.readyState === 'complete' && (!!document.querySelector('.board .widget') || !!document.querySelector('main.plugin-page'))"),

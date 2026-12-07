@@ -1,4 +1,4 @@
-// The new tab page's entry (ADR 0068), built by `vite.landing.config.ts` into
+// The new tab page's entry (ADR 0069), built by `vite.landing.config.ts` into
 // `dist/landing/landing.js` and `landing.css`, which the browser serves to its own
 // new tab pages only. The page's document is written by the browser
 // (`landing::page::document`): its policy allows these two files, the theme's tokens

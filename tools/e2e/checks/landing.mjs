@@ -1,4 +1,4 @@
-// The browser's own new tab page (ADR 0068): a board of widgets the browser keeps,
+// The browser's own new tab page (ADR 0069): a board of widgets the browser keeps,
 // edited on the page with the keyboard and the pointer, a board per workspace, notes
 // kept in the profile, a quiet page in private tabs, and no request that leaves the
 // browser before the user acts.
