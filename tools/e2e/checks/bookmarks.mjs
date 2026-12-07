@@ -26,7 +26,7 @@ const tree = () => ui.eval(`JSON.stringify([...document.querySelectorAll(".bookm
 
 const folderNamed = async (name) => (await tree()).find((r) => r.folder && r.title === name);
 
-export const bookmarkFolders = check("bookmark folders take dragged tabs and bookmarks, fold, match by site and open as a group", async () => {
+export const bookmarkFolders = check("bookmark folders take dragged tabs and bookmarks, fold, match by site, take a colour and an icon in their card and open as a group", async () => {
   const before = await uiState();
   const url = `${origin}/one.html?bookmark-folders`;
   await command({ cmd: "open_tab", url });
@@ -85,6 +85,32 @@ export const bookmarkFolders = check("bookmark folders take dragged tabs and boo
       const rows = (await tree()).filter((r) => r.url === url);
       return rows.some((r) => r.inside === smart) && rows.some((r) => r.inside === work);
     });
+
+    // The card, opened by the folder's edit button, renames it and gives it a colour
+    // and an icon, which its row shows.
+    await ui.eval(`document.querySelector('.bm-row[data-folder="${work}"] .bm-edit').click(), true`);
+    await waitFor("the folder's card", () => ui.eval(`!!document.querySelector(".bookmark-sheet:not(.closing) #bookmark-card-title")`));
+    await ui.eval(`(() => {
+      const sheet = document.querySelector(".bookmark-sheet");
+      const name = sheet.querySelector("#bookmark-card-title");
+      name.value = "E2E work, renamed";
+      name.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      sheet.querySelector('.color-swatch[data-color="green"]').click();
+      sheet.querySelector('.icon-swatch[aria-label="briefcase"]').click();
+      sheet.querySelector("#bookmark-card-save").click();
+      return true;
+    })()`);
+    const styled = await waitFor("the folder renamed, coloured and with its icon", () => ui.eval(`(() => {
+      const row = document.querySelector('.bm-row[data-folder="${work}"]');
+      const folder = row?.closest(".bm-folder");
+      return row?.querySelector(".bm-title").textContent === "E2E work, renamed" && folder.dataset.color === "green" && row.classList.contains("tinted")
+        && getComputedStyle(row.querySelector(".folder-icon")).color;
+    })()`));
+    const plain = await ui.eval(`getComputedStyle(document.querySelector('.bm-row[data-folder="${reading}"] .folder-icon')).color`);
+    if (styled === plain) throw new Error(`a coloured folder's icon has the plain colour ${plain}`);
+    await waitFor("the card gone", () => ui.eval(`!document.querySelector(".bookmark-sheet")`));
+    await command({ cmd: "edit_bookmark_folder", id: work, name: "E2E work", colour: null, icon: null, workspace: null, rule: null });
+    await waitFor("the folder's name back", async () => (await folderNamed("E2E work"))?.folder === work);
 
     // The work folder opens as a group named after it, with the bookmark's page.
     const tabsBefore = new Set((await uiState()).tabs.map((t) => t.id));

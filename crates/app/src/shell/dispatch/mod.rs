@@ -130,6 +130,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::NewWorkspace => new_workspace(w),
         Command::ToggleBookmark { id } => toggle_bookmark(id),
         Command::BookmarkTab { id, folder } => bookmark_tab(id, folder),
+        Command::BookmarkCard { id } => bookmark_card(w, id),
         Command::EditBookmark {
             url,
             title,

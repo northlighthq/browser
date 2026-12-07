@@ -232,6 +232,11 @@ pub enum Command {
     ToggleBookmark {
         id: TabId,
     },
+    /// Bookmarks the page of tab `id` unless it is, and opens the bookmark card for it
+    /// in the UI page, where it is filed or removed (Ctrl+D, ADR 0068).
+    BookmarkCard {
+        id: TabId,
+    },
     /// Bookmarks the page of tab `id` at the top of bookmark folder `folder` (none: the
     /// top level), or moves its bookmark there (ADR 0068).
     BookmarkTab {
@@ -1656,6 +1661,7 @@ pub fn announced(command: &Command) -> Announced {
         Command::SetPinned { .. } => Emits(&[K::TabPinned]),
         Command::ToggleBookmark { .. }
         | Command::BookmarkTab { .. }
+        | Command::BookmarkCard { .. }
         | Command::EditBookmark { .. }
         | Command::MoveBookmarks { .. }
         | Command::RemoveBookmarks { .. }
@@ -2696,6 +2702,7 @@ mod tests {
                 id: 1,
                 folder: None,
             },
+            Command::BookmarkCard { id: 1 },
             Command::EditBookmark {
                 url: "https://a.test/".into(),
                 title: "A".into(),

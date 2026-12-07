@@ -40,6 +40,7 @@ import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
 import { onBookmarks } from "./sidebar/bookmarks";
+import { onBookmarkCard } from "./sheets/bookmark";
 import { PluginModalLayer, onPluginModal, onPluginModalClosed } from "./plugins/modal";
 import { onPluginMenu, onPluginTree } from "./plugins/state";
 import { applyLook, closeTabs, setFavicons, setStatus, settleClosing, setUi, sidebarRight, ui } from "./app/store";
@@ -90,6 +91,8 @@ subscribe((message) => {
     setStateShown(true);
   } else if (message.type === "bookmarks") {
     onBookmarks(message);
+  } else if (message.type === "bookmark-card") {
+    onBookmarkCard(message);
   } else if (message.type === "favicons") {
     // Sent before the state that first lists a new tab; a closed tab's is null.
     setFavicons(

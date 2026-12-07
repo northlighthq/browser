@@ -56,6 +56,26 @@ pub(super) fn bookmark_tab(id: TabId, folder: Option<String>) -> Result<(), Stri
     .map_err(|e| format!("cannot bookmark tab {id}: {e}"))
 }
 
+/// Bookmarks the page of tab `id` unless it is, then asks the UI page to open the
+/// bookmark card for it: Ctrl+D files a page in one step and never removes a bookmark
+/// by accident.
+pub(super) fn bookmark_card(w: WindowId, id: TabId) -> Result<(), String> {
+    let url = with_shell(|s| s.entries.get(&id).map(|e| e.url.clone()))
+        .ok_or_else(|| format!("no tab {id}"))?;
+    if !with_shell(|s| bookmarks::contains(&s.bookmarks, &url)) {
+        bookmark_tab(id, None)?;
+    }
+    // The card takes the keyboard, so the name can be typed at once.
+    if let Some(view) = with_shell(|s| s.win(w).ui_view.clone()) {
+        View::from(&view).request_focus();
+    }
+    send_to_ui(
+        w,
+        &serde_json::json!({ "type": "bookmark-card", "url": url }),
+    );
+    Ok(())
+}
+
 /// What the user can change of a bookmark, checked as the settings file is.
 pub(super) struct BookmarkEdit {
     pub url: String,

@@ -367,3 +367,101 @@ body.compact .bm-favourites {
     animation: none;
   }
 }
+
+/* Each row's edit button, shown on hover as the folder's "open as a group" is. */
+.bm-edit {
+  opacity: 0;
+  transition: opacity var(--fast) ease;
+}
+
+.bm-row:hover .bm-edit,
+.bm-edit:focus-visible {
+  opacity: 1;
+}
+
+/* The bookmark card (sheets/bookmark.tsx). */
+.bookmark-sheet-body {
+  overflow-y: auto;
+  padding: 2px 12px 12px;
+}
+
+.bm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.bm-field input,
+.bm-field select,
+.bm-field textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.bm-field input:focus-visible,
+.bm-field select:focus-visible,
+.bm-field textarea:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--focus);
+}
+
+.bm-address {
+  margin: -6px 0 0;
+  overflow: hidden;
+  color: var(--text-4);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bm-icons .icon-swatch {
+  color: var(--text-2);
+}
+
+.bm-icons[data-color] .icon-swatch.selected {
+  color: var(--tint);
+}
+
+.bm-icons .favicon {
+  width: 14px;
+  height: 14px;
+}
+
+/* "No colour": the swatch crossed out. */
+.bm-no-colour {
+  width: 14px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--text-3);
+  transform: rotate(-45deg);
+}
+
+.bm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.bm-buttons {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}

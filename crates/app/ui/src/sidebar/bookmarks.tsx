@@ -20,6 +20,7 @@ import {
   CameraIcon,
   ChevronRightIcon,
   CodeIcon,
+  EditIcon,
   DiscIcon,
   FileIcon,
   FolderIcon,
@@ -40,6 +41,7 @@ import {
   StarIcon,
   UserIcon,
 } from "../components/icons";
+import { editItem } from "../sheets/bookmark";
 import { viewedWorkspace } from "./tablist/state";
 
 /** The icons a bookmark or folder can show, by the names `bookmarks::ICONS` allows. */
@@ -200,6 +202,19 @@ function BookmarkRow(props: { bookmark: Bookmark; depth: number; smart?: boolean
       <BookmarkIcon bookmark={props.bookmark} />
       <span class="bm-title">{props.bookmark.title || props.bookmark.url}</span>
       <Show when={props.bookmark.colour}>{(c) => <span class="bm-dot" data-color={c()} aria-hidden="true" />}</Show>
+      <button
+        class="icon small bm-edit"
+        title="Edit"
+        aria-label={`Edit ${props.bookmark.title || props.bookmark.url}`}
+        draggable="false"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          editItem({ kind: "bookmark", url: props.bookmark.url });
+        }}
+      >
+        <EditIcon />
+      </button>
     </div>
   );
 }
@@ -276,6 +291,19 @@ function FolderRow(props: { folder: BookmarkFolder; depth: number }) {
         <span class="bm-title" ref={name}>
           {props.folder.name}
         </span>
+        <button
+          class="icon small bm-edit"
+          title="Edit"
+          aria-label={`Edit ${props.folder.name}`}
+          draggable="false"
+          onPointerDown={stop}
+          onClick={(e) => {
+            stop(e);
+            editItem({ kind: "folder", id: props.folder.id });
+          }}
+        >
+          <EditIcon />
+        </button>
         <button
           class="icon small bm-open-group"
           title="Open as a tab group"
