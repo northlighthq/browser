@@ -60,7 +60,7 @@ the plugin host protocol ([ipc](ipc.md), section 4.3), never through the bus:
 | A control in its widget, modal or menu was used; a tab or workspace was dropped on its widget | `component_action` |
 | Its widget copy was placed, removed, resized, shown or hidden | `widget` |
 | Its modal closed | `modal_closed` |
-| The user typed after its keyword | `omnibox_input` |
+| The user typed after its keyword or prefix | `omnibox_input` |
 | Its agent session changed (stopped, tab parked or resumed, user takeover, download finished, file chooser, page dialog) | `automation` |
 | Its configuration or grants changed | `config_changed`, `grants_changed` |
 

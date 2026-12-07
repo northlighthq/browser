@@ -392,6 +392,7 @@ await runSuite([
     pluginCapabilities.protectedContainerPagesOnlyWhereAllowed,
     pluginCapabilities.pluginScriptsMakeFillsAsk,
     pluginCapabilities.keywordInputReachesOnlyItsPlugin,
+    pluginCapabilities.prefixInputReachesOnlyItsPlugin,
     pluginCapabilities.pluginListsDownloadsButNoPrivateOnes,
     pluginCapabilities.protectedContainerDownloadsReachNoPlugin,
     pluginCapabilities.pluginShortcutRunsOnlyOnceTurnedOn,

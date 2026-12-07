@@ -4,7 +4,7 @@
   "name": "Capabilities fixture",
   "version": "0.1.0",
   "api": 1,
-  "description": "Adds context menu entries, a filter list, request rules, a style sheet, a content script it answers, a script in the page's own world, a theme it applies and an address-bar keyword it answers, and logs every delivery it receives, download events included.",
+  "description": "Adds context menu entries, a filter list, request rules, a style sheet, a content script it answers, a script in the page's own world, a theme it applies and an address-bar keyword and prefix it answers, and logs every delivery it receives, download events included.",
   "publisher": { "name": "End-to-end test" },
   "icon": "icon.png",
   "logic": { "module": "logic.js" },
@@ -15,7 +15,7 @@
   ],
   "scopes": { "page.rules": { "sites": ["*"] }, "page.redirect": { "sites": ["redirect-from.example"] } },
   "contributes": {
-    "omnibox": { "keyword": "fx" },
+    "omnibox": { "keyword": "fx", "prefix": "=" },
     "filter_lists": [
       { "id": "e2e", "title": "Fixture list", "file": "lists/e2e.txt" }
     ],

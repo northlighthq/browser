@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Plugins can answer address-bar input that starts with a prefix character (`!`, `=`,
+  `>`, `#`, `;` or `~`), as with a keyword but with no space needed: `=15% of 240`
+  sends `15% of 240` to the plugin that named `=`, with the plugin's name shown in the
+  field, its rows in place of the list and Enter choosing its first row. The prefix
+  needs the same permission as a keyword, `omnibox.keyword`; a search engine keyword of
+  yours that starts with the same character and is followed by a space still goes to
+  the engine; never in private tabs or protected containers. When two plugins name the
+  same prefix, the one with the lowest id keeps it and the other is told with a notice.
 - Security keys and passkeys ask in the browser's own card under the address bar,
   in the browser's theme, instead of Chrome's dialog over the page: choosing a
   security key, passkey or phone, touching the key, entering or setting its PIN,
@@ -1054,10 +1062,8 @@ All notable changes to this project are documented in this file. The format is b
   name a prefix (`!`, `=`, `>`, `#`, `;` or `~`), suggestion rows may carry a score
   and a package icon, and the permission `omnibox.suggest` (everything typed in the
   address bar) is listed on the install card as critical, asked with hold-to-confirm,
-  and runs the plugin in a host of its own. This version has no prefix mode and
-  delivers no live input yet: a prefix is ignored with a warning in the log, so a
-  plugin with only a prefix is not reachable from the address bar; a plugin's rows are
-  shown in order of their score; package icons are not shown.
+  and runs the plugin in a host of its own. This version delivers no live input yet; a
+  plugin's rows are shown in order of their score; package icons are not shown.
 - The plugin authors' tools moved out of the browser's repository: `devkit`, its
   templates, the JavaScript SDK (`@uqlock/widgets`) and the demo plugin are in
   uqlock/devkit, and the marketplace commands, formerly `devkit marketplace`, are the

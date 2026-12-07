@@ -202,8 +202,9 @@ scripts are declared in the package and run in the plugin's own world (ADR 0035)
 ## 4. Deliveries
 
 As listed in [ipc](ipc.md), section 4.3, including `net_chunk { call, seq, data, done }` for
-streamed fetches, `omnibox_input { input, text, mode }` for keyword-mode input (`mode` is always
-`keyword` in this version; `prefix` and `live` are ADR 0075's, not built yet) and
+streamed fetches, `omnibox_input { input, text, mode }` for address-bar input (`mode` is
+`keyword` or `prefix`, the text after the plugin's keyword or prefix; `live` is ADR 0075's,
+not built yet) and
 `page_message { tab, frame, origin, data }` for what a content script sent. Every
 delivery that results from a user's action on the plugin's own interface carries a
 `gesture` token (random, valid 2 s, single use for requests that need one).

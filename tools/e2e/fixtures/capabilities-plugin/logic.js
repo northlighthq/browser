@@ -5,7 +5,7 @@
 // selected text, and logs the call ("sent theme_apply as call <n>") so that the check
 // can find the answer. It answers each message of its content script with
 // "pong:<path>" in the frame it came from. It answers each address-bar input after its
-// keyword with two rows: one that runs its "suggestion" command, and one that opens an
+// keyword or prefix with two rows: one that runs its "suggestion" command, and one that opens an
 // https address; the input "list-downloads" also asks for the download list, whose
 // reply it logs in pages when it is long (`logDelivery`).
 

@@ -30,7 +30,7 @@ events and shield sections.
 | `workspaces.read`, `workspaces.write` | Medium | Workspace and group names, icons, colours; create, rename, restyle | Install card |
 | `net:<host>` | Medium | HTTPS to that exact host ([storage-and-network](storage-and-network.md)) | Install card, each host listed |
 | `net:user` | Medium | HTTPS to hosts the user enters in the plugin's `url` settings marked `grants_host` (an LLM endpoint, a self-hosted server), each host confirmed in a prompt when the setting is saved | Install card ("hosts you enter in its settings"), then per host |
-| `omnibox.keyword` | Medium | What the user types in the address bar after the plugin's keyword and a space, nothing else | Install card, with the keyword |
+| `omnibox.keyword` | Medium | What the user types in the address bar after the plugin's keyword and a space, or after its prefix character ([ADR 0075](../adr/0075-live-address-bar-suggestions-from-plugins.md)), nothing else | Install card, with the keyword and the prefix |
 | `files.pick` | Medium | A file the user chooses in the system file chooser, read once or written once (ADR 0034) | Install card; each use is the user's choice in the chooser, during a gesture |
 | `device.midi` | Medium | One MIDI device, without system-exclusive messages (ADR 0034) | Per device, in the browser's chooser |
 | `desktop.shortcuts` | Medium | Global shortcuts through the desktop's portal (ADR 0034) | Per shortcut; the portal confirms the binding |

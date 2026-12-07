@@ -40,8 +40,8 @@ export function Omnibox(props: { bar?: boolean }) {
   const [selected, setSelected] = createSignal(-1);
   const [typed, setTyped] = createSignal("");
   // The first row always says what Enter does with the typed text; history, open tabs
-  // and the engine's suggestions follow. In a plugin's keyword mode only that plugin's
-  // rows are listed: the typed text is never opened or searched.
+  // and the engine's suggestions follow. In a plugin's keyword or prefix mode only that
+  // plugin's rows are listed: the typed text is never opened or searched.
   const suggestions = (): Row[] =>
     !editing() || !focused() || typed().trim() === ""
       ? []

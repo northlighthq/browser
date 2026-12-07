@@ -101,11 +101,13 @@ pub enum Command {
     },
     /// A message from one of the plugin's content scripts, mapped by the browser.
     PageMessage(String, PageMessage),
-    /// What the user typed after the plugin's keyword, numbered by the browser.
+    /// What the user typed in the address bar for the plugin, numbered by the browser,
+    /// and how it reached the plugin.
     OmniboxInput {
         plugin: String,
         input: u32,
         text: ipc::text::Text<{ ipc::limits::MAX_OMNIBOX_TEXT }>,
+        mode: ipc::delivery::OmniboxMode,
     },
     /// Whether one of the plugin's widgets is visible.
     SetVisible(String, bool),
@@ -471,7 +473,10 @@ impl Io {
                 plugin,
                 input,
                 text,
-            }) => self.supervisor.omnibox_input(&plugin, input, text, now),
+                mode,
+            }) => self
+                .supervisor
+                .omnibox_input(&plugin, input, text, mode, now),
             Input::Command(Command::SetVisible(plugin, visible)) => {
                 self.supervisor.set_visible(&plugin, visible);
                 Vec::new()

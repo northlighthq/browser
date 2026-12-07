@@ -64,7 +64,7 @@ struct UiState<'a> {
     /// The resolved look of the current variant.
     theme: UiTheme<'a>,
     suggestions: &'a [UiSuggestion],
-    /// The plugin whose keyword mode the address bar is in, by name.
+    /// The plugin whose keyword or prefix mode the address bar is in, by name.
     keyword: Option<String>,
     workspaces: &'a [Workspace],
     groups: &'a [Group],
@@ -720,7 +720,7 @@ pub(super) fn send_pending_state() {
     }
 }
 
-/// The plugin whose keyword mode window `w`'s address bar is in.
+/// The plugin whose keyword or prefix mode window `w`'s address bar is in.
 /// How many plugins change the page `entry` shows (`plugin_hosts::facts_on_page`), not
 /// counting those paused on its site (in a private tab only those granted
 /// `tabs.private`); none on systems without plugins.

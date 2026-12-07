@@ -4,6 +4,7 @@
 use super::*;
 use crate::capabilities::Capability;
 use crate::gesture::token_from;
+use ipc::delivery::OmniboxMode;
 use ipc::names::{Key, StorageKey, Token};
 use ipc::request::{Method, NotifyAction};
 use package::manifest::StorageMode;
@@ -1345,6 +1346,42 @@ fn a_stopped_plugin_added_again_holds_only_the_grants_it_is_added_with() {
 }
 
 #[test]
+fn prefix_input_needs_omnibox_keyword_and_live_input_needs_omnibox_suggest() {
+    let (mut w, _host, _instance) = loaded();
+    let typed = || Text::new("2+2").unwrap();
+    let delivered = |w: &mut World, input: u32, mode: OmniboxMode| {
+        let out = w.sup.omnibox_input(A, input, typed(), mode, w.now);
+        let out = w.run(out);
+        deliveries(&out).iter().any(|d| {
+            matches!(d, Delivery::OmniboxInput { input: i, mode: m, .. } if *i == input && *m == mode)
+        })
+    };
+    // Each mode needs its own capability, and holding one never carries the other.
+    let modes = [OmniboxMode::Keyword, OmniboxMode::Prefix, OmniboxMode::Live];
+    let cases: [(&[Capability], [bool; 3]); 4] = [
+        (&[], [false, false, false]),
+        (&[Capability::OmniboxKeyword], [true, true, false]),
+        (&[Capability::OmniboxSuggest], [false, false, true]),
+        (
+            &[Capability::OmniboxKeyword, Capability::OmniboxSuggest],
+            [true, true, true],
+        ),
+    ];
+    let mut input = 0;
+    for (granted, expected) in cases {
+        grant(&mut w, A, granted, &[]);
+        for (mode, expected) in modes.into_iter().zip(expected) {
+            input += 1;
+            assert_eq!(
+                delivered(&mut w, input, mode),
+                expected,
+                "{granted:?} {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rate() {
     let (mut w, host, instance) = loaded();
     let typed = || Text::new("rust lang").unwrap();
@@ -1361,7 +1398,9 @@ fn keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rat
         .unwrap(),
     };
     // Without the grant input is dropped and reported, and an answer refused.
-    let out = w.sup.omnibox_input(A, 1, typed(), w.now);
+    let out = w
+        .sup
+        .omnibox_input(A, 1, typed(), OmniboxMode::Keyword, w.now);
     let out = w.run(out);
     assert!(deliveries(&out).is_empty());
     assert_eq!(
@@ -1369,16 +1408,24 @@ fn keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rat
         Some(ErrorCode::Denied)
     );
     grant(&mut w, A, &[Capability::OmniboxKeyword], &[]);
-    let out = w.sup.omnibox_input(A, 2, typed(), w.now);
+    let out = w
+        .sup
+        .omnibox_input(A, 2, typed(), OmniboxMode::Keyword, w.now);
     let out = w.run(out);
     assert!(deliveries(&out).iter().any(|d| matches!(
         d,
-        Delivery::OmniboxInput { input: 2, text, mode: ipc::delivery::OmniboxMode::Keyword }
+        Delivery::OmniboxInput { input: 2, text, mode: OmniboxMode::Keyword }
             if text.as_str() == "rust lang"
     )));
     assert!(
         w.sup
-            .omnibox_input("org.example.unknown", 3, typed(), w.now)
+            .omnibox_input(
+                "org.example.unknown",
+                3,
+                typed(),
+                OmniboxMode::Keyword,
+                w.now
+            )
             .is_empty()
     );
     // Twenty answers a second, carried by the browser, which drops stale ones.
@@ -1397,7 +1444,9 @@ fn keyword_input_and_suggestions_need_omnibox_keyword_and_answers_keep_their_rat
     answer_carried(&mut w, instance, &out);
     // Revoked: input stops and answers are refused.
     grant(&mut w, A, &[], &[]);
-    let out = w.sup.omnibox_input(A, 4, typed(), w.now);
+    let out = w
+        .sup
+        .omnibox_input(A, 4, typed(), OmniboxMode::Keyword, w.now);
     let out = w.run(out);
     assert!(deliveries(&out).is_empty());
     assert_eq!(

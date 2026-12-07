@@ -106,7 +106,7 @@ programLink: UiProgramLink | null, light: boolean,
  */
 theme: UiTheme, suggestions: Array<UiSuggestion>, 
 /**
- * The plugin whose keyword mode the address bar is in, by name.
+ * The plugin whose keyword or prefix mode the address bar is in, by name.
  */
 keyword: string | null, workspaces: Array<Workspace>, groups: Array<Group>, settings: UiSettings, 
 /**

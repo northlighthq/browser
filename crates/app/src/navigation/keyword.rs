@@ -1,12 +1,15 @@
-//! Plugins' address-bar keywords (`omnibox.keyword`): which plugin owns each keyword,
-//! and whether what the user typed is in a plugin's keyword mode.
+//! Plugins' address-bar keywords and prefixes (`omnibox.keyword`): which plugin owns
+//! each, and whether what the user typed is in a plugin's keyword or prefix mode.
 //!
-//! Keyword mode is the only way typing reaches a plugin: the user types the keyword and
-//! a space, and only the text after that space is sent (widgets, section 3.4). Anything
-//! else typed in the address bar stays in the browser. The user's own search engine
-//! keywords come first, so that installing a plugin never changes where a search the
-//! user set up goes. Pure: the caller passes the keywords in.
+//! In keyword mode the user typed the keyword and a space, and only the text after that
+//! space is sent (widgets, section 3.4); in prefix mode the input starts with the
+//! plugin's prefix character, and only the text after it is sent (ADR 0075). Anything
+//! else typed in the address bar reaches only plugins granted `omnibox.suggest`
+//! (`navigation::live`). The user's own search engine keywords come first, so that
+//! installing a plugin never changes where a search the user set up goes. Pure: the
+//! caller passes the keywords, prefixes and engine keywords in.
 
+use ipc::delivery::OmniboxMode;
 use ipc::request::SuggestionRow;
 
 /// A plugin's keyword that is in use: typing it and a space enters its keyword mode.
@@ -67,6 +70,72 @@ pub fn split<'a, 'k>(input: &'a str, keywords: &'k [Keyword]) -> Option<(&'k Key
         .iter()
         .find(|k| k.keyword.eq_ignore_ascii_case(first))?;
     Some((keyword, rest))
+}
+
+/// Where address-bar input goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route<'k, 'a> {
+    /// To one plugin only: `text`, in keyword or prefix mode.
+    Plugin {
+        plugin: &'k str,
+        text: &'a str,
+        mode: OmniboxMode,
+    },
+    /// To one of the user's search engines: its keyword and a space start the input.
+    Engine,
+    /// Opened or searched as typed.
+    Plain,
+}
+
+/// Where `input` goes: to a search engine when it starts with one of `engines`'
+/// keywords and whitespace (`engine_keyword_typed`); otherwise to the plugin whose
+/// keyword of `keywords` it starts with, followed by a space (`split`); otherwise to
+/// the plugin whose prefix of `prefixes` is its first character (the text after it as
+/// it is, with no space needed); otherwise nowhere in particular. `keywords` and
+/// `prefixes` are those `assign` kept.
+pub fn route<'k, 'a>(
+    input: &'a str,
+    keywords: &'k [Keyword],
+    prefixes: &'k [Keyword],
+    engines: &[&str],
+) -> Route<'k, 'a> {
+    if engine_keyword_typed(input, engines) {
+        return Route::Engine;
+    }
+    if let Some((keyword, text)) = split(input, keywords) {
+        return Route::Plugin {
+            plugin: &keyword.plugin,
+            text,
+            mode: OmniboxMode::Keyword,
+        };
+    }
+    let Some(first) = input.chars().next() else {
+        return Route::Plain;
+    };
+    let mut buffer = [0u8; 4];
+    let first_str: &str = first.encode_utf8(&mut buffer);
+    match prefixes.iter().find(|p| p.keyword == first_str) {
+        Some(prefix) => Route::Plugin {
+            plugin: &prefix.plugin,
+            text: &input[first.len_utf8()..],
+            mode: OmniboxMode::Prefix,
+        },
+        None => Route::Plain,
+    }
+}
+
+/// Whether `input` starts with one of the search engine keywords `engines` (compared
+/// without case, after leading whitespace) and whitespace: the user is typing a search
+/// for that engine, even before anything follows the keyword.
+pub fn engine_keyword_typed(input: &str, engines: &[&str]) -> bool {
+    input
+        .trim_start()
+        .split_once(char::is_whitespace)
+        .is_some_and(|(word, _)| {
+            engines
+                .iter()
+                .any(|e| e.to_lowercase() == word.to_lowercase())
+        })
 }
 
 /// A plugin's answer in keyword mode as it is shown: its rows ordered by score, highest
@@ -151,6 +220,85 @@ mod tests {
             );
         }
         assert!(split("wp rust", &[]).is_none());
+    }
+
+    #[test]
+    fn prefixes_go_to_the_lowest_plugin_id_whatever_the_order() {
+        let plugins = [
+            ("!", "org.example.z"),
+            ("=", "org.example.c"),
+            ("!", "org.example.b"),
+        ];
+        let (prefixes, taken) = assign(&plugins, &[]);
+        assert_eq!(
+            prefixes,
+            used(&[("!", "org.example.b"), ("=", "org.example.c")])
+        );
+        assert_eq!(
+            taken,
+            [Taken {
+                plugin: "org.example.z".into(),
+                keyword: "!".into(),
+                by: "org.example.b".into(),
+            }]
+        );
+        let mut reversed = plugins;
+        reversed.reverse();
+        assert_eq!(assign(&reversed, &[]), (prefixes, taken));
+    }
+
+    #[test]
+    fn input_goes_to_an_engine_then_a_keyword_then_a_prefix() {
+        let keywords = used(&[("wp", "org.example.k")]);
+        let prefixes = used(&[("!", "org.example.p"), ("=", "org.example.q")]);
+        let engines = ["!g", "DDG"];
+        let plugin = |plugin, text, mode| Route::Plugin { plugin, text, mode };
+        let cases = [
+            // The prefix needs no space, and the text after it goes as it is.
+            (
+                "!w berlin",
+                plugin("org.example.p", "w berlin", OmniboxMode::Prefix),
+            ),
+            (
+                "=15% of 240",
+                plugin("org.example.q", "15% of 240", OmniboxMode::Prefix),
+            ),
+            (
+                "= 2+2",
+                plugin("org.example.q", " 2+2", OmniboxMode::Prefix),
+            ),
+            ("!", plugin("org.example.p", "", OmniboxMode::Prefix)),
+            (
+                "wp rust",
+                plugin("org.example.k", "rust", OmniboxMode::Keyword),
+            ),
+            // An engine keyword that starts with a prefix character is the engine's,
+            // from the moment the space after it is typed.
+            ("!g rust", Route::Engine),
+            ("!G ", Route::Engine),
+            ("ddg rust", Route::Engine),
+            ("  ddg\trust", Route::Engine),
+            // Without the space it may still become a longer word: the prefix's.
+            ("!g", plugin("org.example.p", "g", OmniboxMode::Prefix)),
+            ("ddg", Route::Plain),
+            // A prefix only counts as the first character.
+            (" !w berlin", Route::Plain),
+            ("w! berlin", Route::Plain),
+            ("#tag", Route::Plain),
+            ("example.org", Route::Plain),
+            ("", Route::Plain),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(
+                route(input, &keywords, &prefixes, &engines),
+                expected,
+                "{input:?}"
+            );
+        }
+        // An engine with the plugin's keyword: the engine's (`assign` also leaves the
+        // keyword out).
+        assert_eq!(route("wp rust", &keywords, &[], &["wp"]), Route::Engine);
+        assert_eq!(route("!w berlin", &[], &[], &[]), Route::Plain);
     }
 
     #[test]

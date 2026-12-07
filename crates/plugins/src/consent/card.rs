@@ -280,7 +280,9 @@ pub fn text(capability: Capability) -> &'static str {
         Capability::WorkspacesRead => "See the names of your workspaces and groups",
         Capability::WorkspacesWrite => "Create, rename and restyle workspaces and groups",
         Capability::NetUser => "Connect to hosts you enter in its settings",
-        Capability::OmniboxKeyword => "Read what you type in the address bar after its keyword",
+        Capability::OmniboxKeyword => {
+            "Read what you type in the address bar after its keyword or prefix"
+        }
         Capability::OmniboxSuggest => {
             "See everything you type in the address bar, as you type it: searches, addresses \
              and anything pasted there"
@@ -594,7 +596,12 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
                         .contributes
                         .omnibox
                         .iter()
-                        .filter_map(|o| o.keyword.clone())
+                        .flat_map(|o| {
+                            o.keyword
+                                .clone()
+                                .into_iter()
+                                .chain(o.prefix.map(String::from))
+                        })
                         .collect(),
                     (Capability::PageScriptsMain, None) => patterns_text(
                         manifest

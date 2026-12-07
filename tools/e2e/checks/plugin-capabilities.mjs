@@ -784,6 +784,69 @@ export const keywordInputReachesOnlyItsPlugin = check("a plugin's address-bar ke
   await ok({ cmd: "suggest", input: "" });
 });
 
+export const prefixInputReachesOnlyItsPlugin = check("a plugin's address-bar prefix sends only the text after it, while granted and never from private tabs", async () => {
+  const name = "Capabilities fixture";
+  // Not granted: the prefix is ordinary text.
+  let mark = stderr.length;
+  await suggest("=2+2");
+  if ((await uiState()).keyword !== null || inputsSince(mark).length) throw new Error("prefix mode without the grant");
+  await grant("omnibox.keyword", true);
+  try {
+    // The prefix anywhere but first is not prefix mode.
+    mark = stderr.length;
+    for (const text of [" =2+2", "2=2", "a = b"]) await suggest(text);
+    if (inputsSince(mark).length) throw new Error(`input outside prefix mode: ${JSON.stringify(inputsSince(mark))}`);
+
+    // The prefix and text, no space needed: the text after it alone, in mode "prefix",
+    // and the plugin's rows replace the list.
+    mark = stderr.length;
+    await ok({ cmd: "suggest", input: "=15% of 240" });
+    const input = await waitFor("the input delivered", () => inputsSince(mark)[0], 15000);
+    if (input.text !== "15% of 240" || input.mode !== "prefix") throw new Error(`delivered ${JSON.stringify(input)}`);
+    const state = await waitFor("the plugin's rows", async () => {
+      const s = await uiState();
+      return s.suggestions.length === 2 && s;
+    }, 15000);
+    if (state.keyword !== name) throw new Error(`prefix mode shown as ${JSON.stringify(state.keyword)}`);
+    if (!state.suggestions.every((s) => s.kind === "plugin" && s.from === name)) throw new Error(`rows ${JSON.stringify(state.suggestions)}`);
+    if (state.suggestions[0].title !== "Find 15% of 240") throw new Error(`first row ${JSON.stringify(state.suggestions[0])}`);
+
+    // In the field, Enter chooses the first row; the typed text is not opened or searched.
+    const url = (await uiState()).url;
+    await command({ cmd: "focus_address_bar" });
+    await waitFor("address bar focused", async () => (await ui.eval("document.activeElement?.getAttribute('aria-label')")) === "Address and search bar");
+    mark = stderr.length;
+    await ui.eval(`(() => { const i = document.querySelector(".omnibox input"); i.value = "=typed words";
+      i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await waitFor("the chip and the rows drawn", () => ui.eval(`(() => {
+      const chip = document.querySelector(".omnibox .keyword-chip")?.textContent;
+      return chip === ${JSON.stringify(name)} && document.querySelectorAll(".suggestion").length === 2; })()`), 15000);
+    await ui.eval(`document.querySelector(".omnibox input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))`);
+    await commandSince(mark, "suggestion");
+    await ui.eval(`document.querySelector(".omnibox input").blur()`);
+    await new Promise((r) => setTimeout(r, 500));
+    if ((await uiState()).url !== url) throw new Error("the typed text was opened or searched");
+
+    // A private tab: nothing typed there reaches the plugin.
+    const opened = await openPage(`${origin}/menu.html`, true);
+    try {
+      mark = stderr.length;
+      await suggest("=private words");
+      if ((await uiState()).keyword !== null) throw new Error("prefix mode in a private tab");
+      if (inputsSince(mark).length) throw new Error("input from a private tab");
+    } finally {
+      await closePage(opened);
+    }
+  } finally {
+    await grant("omnibox.keyword", false);
+    await ok({ cmd: "suggest", input: "" });
+  }
+  mark = stderr.length;
+  await suggest("=after revoking");
+  if ((await uiState()).keyword !== null || inputsSince(mark).length) throw new Error("prefix mode after revoking");
+  await ok({ cmd: "suggest", input: "" });
+});
+
 export const pluginListsDownloadsButNoPrivateOnes = check("a plugin lists this session's downloads by name and origin, never a private tab's", async () => {
   const stamp = Date.now();
   const visible = `plugin-visible-${stamp}.txt`;

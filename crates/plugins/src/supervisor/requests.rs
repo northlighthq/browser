@@ -594,36 +594,40 @@ impl Supervisor {
         out
     }
 
-    /// What the user typed after the plugin's keyword in the address bar, numbered by
-    /// the browser. Dropped, with a report, when the plugin does not hold
-    /// `omnibox.keyword`: the browser checks the grant before keyword mode starts, and
-    /// this keeps a revoke that raced the input from reaching the plugin.
+    /// What the user typed in the address bar for the plugin, numbered by the browser,
+    /// in `mode`: the text after its keyword or prefix, which needs `omnibox.keyword`,
+    /// or the whole input, which needs `omnibox.suggest` (ADR 0075). Dropped, with a
+    /// report, when the plugin does not hold that capability: the browser checks the
+    /// grant before it sends, and this keeps a revoke that raced the input from reaching
+    /// the plugin.
     pub fn omnibox_input(
         &mut self,
         plugin: &str,
         input: u32,
         text: ipc::text::Text<{ ipc::limits::MAX_OMNIBOX_TEXT }>,
+        mode: OmniboxMode,
         now: Instant,
     ) -> Vec<Action> {
         let mut out = Vec::new();
         let Some(p) = self.plugins.get(plugin) else {
             return out;
         };
-        if !p.grants.capabilities.contains(&Capability::OmniboxKeyword) {
+        let needs = match mode {
+            OmniboxMode::Keyword | OmniboxMode::Prefix => Capability::OmniboxKeyword,
+            OmniboxMode::Live => Capability::OmniboxSuggest,
+        };
+        if !p.grants.capabilities.contains(&needs) {
             out.push(report(
                 Some(plugin),
                 Severity::Warning,
-                "address-bar input came without omnibox.keyword and was dropped".to_string(),
+                format!(
+                    "address-bar input came without {} and was dropped",
+                    needs.name()
+                ),
             ));
             return out;
         }
-        // Prefixes and live input (ADR 0075) are not built yet: every input the browser
-        // sends comes from keyword mode.
-        let delivery = Delivery::OmniboxInput {
-            input,
-            text,
-            mode: OmniboxMode::Keyword,
-        };
+        let delivery = Delivery::OmniboxInput { input, text, mode };
         self.deliver(plugin, delivery, WakeReason::OmniboxInput, now, &mut out);
         out
     }

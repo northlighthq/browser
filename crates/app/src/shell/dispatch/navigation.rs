@@ -156,8 +156,8 @@ pub(super) fn zoom_active_tab(w: WindowId, step: Option<bool>) -> Result<(), Str
 
 /// Suggests open tabs and history for address-bar `input`, then asks the search engine.
 pub(super) fn update_suggestions(w: WindowId, input: String) -> Result<(), String> {
-    // A plugin's keyword mode: only that plugin gets the text, and the search engine
-    // is not asked (the empty input supersedes a pending request).
+    // A plugin's keyword or prefix mode: only that plugin gets the text, and the search
+    // engine is not asked (the empty input supersedes a pending request).
     #[cfg(target_os = "linux")]
     {
         let hidden = with_shell(|s| super::super::plugin_omnibox::typing_is_hidden(s, w));

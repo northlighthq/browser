@@ -689,4 +689,18 @@ fn the_keyword_is_listed_on_its_line() {
         .find(|l| l.capability == "omnibox.keyword")
         .unwrap();
     assert_eq!(line.details, ["tr"]);
+    // A prefix is listed beside the keyword, or alone (ADR 0075).
+    for (omnibox, details) in [
+        (json!({ "keyword": "tr", "prefix": "=" }), vec!["tr", "="]),
+        (json!({ "prefix": "!" }), vec!["!"]),
+    ] {
+        let mut value = value.clone();
+        value["contributes"]["omnibox"] = omnibox;
+        let shown = super::card(&manifest(&value), &facts());
+        let line = lines(&shown)
+            .into_iter()
+            .find(|l| l.capability == "omnibox.keyword")
+            .unwrap();
+        assert_eq!(line.details, details);
+    }
 }

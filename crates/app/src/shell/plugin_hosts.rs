@@ -92,8 +92,9 @@ struct Plugin {
     /// (`settings::Settings::plugin_lists`), by `lists/<id>` and `rules/<id>`.
     blocking: Blocking,
     list_switches: BTreeMap<String, bool>,
-    /// Its address-bar keyword, from its manifest.
+    /// Its address-bar keyword and prefix, from its manifest.
     keyword: Option<String>,
+    prefix: Option<char>,
     /// The shortcuts its manifest suggests for its commands.
     hotkeys: Vec<Hotkey>,
     /// The pieces of the interface its manifest says it replaces (ADR 0032); it draws
@@ -540,6 +541,7 @@ fn plugin_of(
             .omnibox
             .as_ref()
             .and_then(|o| o.keyword.clone()),
+        prefix: manifest.contributes.omnibox.as_ref().and_then(|o| o.prefix),
         hotkeys: hotkeys_of(manifest),
         // The manifest's check refused unknown pieces.
         replaces: manifest
@@ -986,17 +988,30 @@ pub(super) fn keywords() -> Vec<(String, String)> {
     })
 }
 
-/// What the user typed after `plugin`'s keyword, numbered `input`; false when
-/// `plugin-io` stopped.
+/// The address-bar prefixes of the plugins holding `omnibox.keyword`, with their ids.
+pub(super) fn prefixes() -> Vec<(char, String)> {
+    PLUGINS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|(_, plugin)| plugin.grants.contains(&Capability::OmniboxKeyword))
+            .filter_map(|(id, plugin)| Some((plugin.prefix?, id.clone())))
+            .collect()
+    })
+}
+
+/// What the user typed in the address bar for `plugin`, numbered `input`, in `mode`;
+/// false when `plugin-io` stopped.
 pub(super) fn omnibox_input(
     plugin: &str,
     input: u32,
     text: ipc::text::Text<{ ipc::limits::MAX_OMNIBOX_TEXT }>,
+    mode: ipc::delivery::OmniboxMode,
 ) -> bool {
     send(HostCommand::OmniboxInput {
         plugin: plugin.to_string(),
         input,
         text,
+        mode,
     })
 }
 
@@ -2242,6 +2257,7 @@ mod tests {
             blocking: Blocking::default(),
             list_switches: BTreeMap::new(),
             keyword: None,
+            prefix: None,
             hotkeys: Vec::new(),
             replaces: Vec::new(),
         }
