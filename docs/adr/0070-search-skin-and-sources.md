@@ -42,9 +42,25 @@ Evidence, gathered before deciding:
 
 ## Decision
 
-The browser's default engine for new profiles is **Search**: DuckDuckGo's own results
-page, loaded in the tab like any site, wearing the browser's look, with a card of
-answers from other sources beside it. The browser never extracts DuckDuckGo's results.
+The browser offers **Search** as one of the built-in engines in Settings, Search &
+address bar, "Search engine": DuckDuckGo's own results page, loaded in the tab like any
+site, wearing the browser's look, with a card of answers from other sources beside it.
+The browser never extracts DuckDuckGo's results. DuckDuckGo stays the default engine;
+Search is the user's choice.
+
+Making Search the default for new profiles is a later step, taken in an amendment or a
+new ADR once all of these hold:
+
+- the user can choose the card's sources, or turn the card off, in settings and in the
+  first-run flow, so that a new profile does not send every search to five more hosts
+  without being asked;
+- the claims about the card that no test covers yet (`docs/security/claims.md`,
+  "Search": private tabs, DuckDuckGo's own searches, the request flags, the answer cap)
+  have tests;
+- the skin has kept up with DuckDuckGo's markup for at least one release cycle of
+  testers' builds, without reports of the page falling back to DuckDuckGo's own look
+  that a release did not fix;
+- the end-to-end checks of the address bar pass with Search as the default engine.
 
 ### Why DuckDuckGo's own page
 
@@ -144,7 +160,7 @@ is locked the source is skipped and the card says why.
   own look until a release updates it. The veil never stays up.
 - An isolated world and a DevTools session exist in a tab only while it shows Search's
   results pages.
-- The card adds requests to every search: one per enabled source.
+- The card adds requests to every search made with Search: one per source.
 
 Rejected alternatives:
 

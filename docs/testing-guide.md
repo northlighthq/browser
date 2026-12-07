@@ -56,6 +56,11 @@ default `~/.local/share/northlight-browser`. Before you use it day to day:
   each change from the user's side.
 - Your own habits: the sites you use, with many tabs open for a long time, on your
   desktop (X11 or Wayland, your compositor or window manager).
+- Search, DuckDuckGo's results in the browser's look with a card of other sources
+  beside them (off by default): choose "Search" in Settings › Search & address bar ›
+  Search engine, then search from the address bar. Each search then also sends the
+  query to the card's five sources (`docs/privacy.md`, "Defaults", exception 7);
+  private tabs show no card. Choose another engine to turn it off.
 
 Before reporting, check `docs/known-issues.md`.
 
