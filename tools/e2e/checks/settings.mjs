@@ -200,8 +200,8 @@ export const themeSwitch = check("a theme switch changes every surface at once a
     await command({ cmd: "new_tab" });
     const page = new Session((await waitFor("new tab page", async () => (await targets()).find((t) => t.title === "New tab" && !earlier.has(t.id)))).webSocketDebuggerUrl);
     try {
-      const pageGround = "getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()";
-      await waitFor("the new tab page in Ember", async () => (await page.eval(pageGround)) === `#${ember[0]}`);
+      // The page registers its colour tokens (tokens.css), which then serialise as rgb().
+      await waitFor("the new tab page in Ember", async () => (await page.eval(ground)).trim() === ember[1]);
     } finally {
       page.close();
       await command({ cmd: "close_tab", id: null });
@@ -462,7 +462,7 @@ export const settingsTree = check("the settings' sidebar lists the browser's sec
       const p = (await treeRows()).filter((r) => r.kind === "page" && r.section === "appearance").map((r) => r.page);
       return p.length ? p : null;
     });
-    if (pages.join() !== "themes,layout,accessibility") throw new Error(`Appearance's pages: ${pages.join(", ")}`);
+    if (pages.join() !== "themes,layout,new-tab-page,accessibility") throw new Error(`Appearance's pages: ${pages.join(", ")}`);
     if ((await shownPage()) !== "themes") throw new Error(`opening Appearance shows ${await shownPage()}`);
     await leftClick(ui, await centerOf(ui, '.settings-page-row[data-page="layout"]'));
     await waitFor("Layout shown", async () => (await shownPage()) === "layout" && (await activeRow()) === "p:layout");

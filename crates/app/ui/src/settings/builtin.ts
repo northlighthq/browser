@@ -5,6 +5,7 @@
 
 import "./sections";
 import "./appearance";
+import "./newtab";
 import "./general";
 import "./search";
 import "./privacy";

@@ -413,7 +413,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             widget,
             placement,
             size,
-        } => plugin_widgets::place(&plugin, &widget, &placement, &size),
+        } => plugin_widgets::place(&plugin, &widget, &placement, &size).map(|_| ()),
         Command::ChangePluginWidget {
             instance_key,
             placement,
@@ -478,6 +478,8 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::UnbindShortcut { action, chord } => unbind_chord(action, chord),
         Command::SetCaretBrowsing { on } => set_caret_browsing(on),
         Command::SetCaretBrowsingAsk { ask } => set_caret_browsing_ask(ask),
+        Command::SetLandingMotion { motion } => set_landing_motion(motion),
+        Command::CustomizeNewTab => open_landing_editor(w),
         Command::SetVimMode { on } => set_vim_mode(on),
         Command::BindVimKeys {
             action,

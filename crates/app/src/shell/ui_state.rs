@@ -224,6 +224,8 @@ struct UiSettings<'a> {
     caret_browsing_ask: bool,
     /// Vim mode is on (`vim_mode`).
     vim_mode: bool,
+    /// When animated new tab page backgrounds move.
+    landing_motion: crate::landing::Motion,
     dock_side: DockSide,
     /// The appearance controls' choices; `None` where the theme editor set values no
     /// choice of the control gives.
@@ -271,6 +273,7 @@ struct UiDefaults {
     caret_browsing: bool,
     caret_browsing_ask: bool,
     vim_mode: bool,
+    landing_motion: crate::landing::Motion,
     dock_side: DockSide,
     restore_session: crate::workspace::saved_session::files::RestoreMode,
     auto_lock_minutes: u32,
@@ -323,6 +326,7 @@ fn ui_defaults(base: &theme::Look, variant: theme::Variant) -> UiDefaults {
         caret_browsing: d.caret_browsing,
         caret_browsing_ask: d.caret_browsing_ask,
         vim_mode: d.vim_mode,
+        landing_motion: d.landing.motion,
         dock_side: d.dock_side,
         restore_session: d.restore_session,
         auto_lock_minutes: d.auto_lock_minutes,
@@ -862,6 +866,7 @@ fn send_state(w: WindowId) {
                 caret_browsing: s.caret_browsing,
                 caret_browsing_ask: s.caret_browsing_ask,
                 vim_mode: s.vim_mode,
+                landing_motion: s.landing.motion,
                 dock_side: s.win(w).dock.setting,
                 accent: appearance.accent,
                 density: appearance.density,

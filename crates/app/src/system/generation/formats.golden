@@ -1,8 +1,10 @@
-generation 4
+generation 5
 chromium 158
 constant app/src/backup/format.rs::ARCHIVE_MAGIC ARCHIVE_MAGIC: &[u8; 8] = b"NLBKLIST";
 constant app/src/backup/format.rs::MAGIC MAGIC: &[u8; 8] = b"NLBACKUP";
 constant app/src/backup/format.rs::VERSION VERSION: u16 = 1;
+constant app/src/landing/mod.rs::LANDING_FORMAT_VERSION LANDING_FORMAT_VERSION: u32 = 1;
+constant app/src/landing/notes.rs::NOTES_FORMAT_VERSION NOTES_FORMAT_VERSION: u32 = 1;
 constant app/src/passwords/logins/hints.rs::HINT_MAGIC HINT_MAGIC: &[u8; 8] = b"NLHINT\0\0";
 constant app/src/passwords/logins/hints.rs::SALT_MAGIC SALT_MAGIC: &[u8; 8] = b"NLHSALT\0";
 constant app/src/passwords/logins/hints.rs::VERSION VERSION: u16 = 1;
@@ -58,6 +60,17 @@ settings type FileChooser = "menu" | "system";
 settings type FilterList = "easy_list" | "easy_privacy" | "ublock_filters" | "ublock_quick_fixes" | "easy_list_germany" | "liste_fr" | "easy_list_spanish" | "easy_list_italian" | "easy_list_dutch" | "phishing_filter" | "urlhaus_filter" | "hagezi_threats";
 settings type Icon = "home" | "briefcase" | "book" | "code" | "star" | "heart";
 settings type KeyringRef = string;
+settings type LandingAlign = "centre" | "top" | "start";
+settings type LandingAnimation = "drift" | "tide" | "glow";
+settings type LandingBackground = { "kind": "theme" } | { "kind": "gradient", style: LandingGradient, } | { "kind": "animated", style: LandingAnimation, } | { "kind": "photo" } | { "kind": "image", file: string, blur: number, dim: number, };
+settings type LandingBoard = { widgets: Array<LandingWidget>, background: LandingBackground, density: LandingDensity, align: LandingAlign, };
+settings type LandingCell = { x: number, y: number, w: number, h: number, };
+settings type LandingDensity = "compact" | "comfortable" | "spacious";
+settings type LandingGradient = "dawn" | "dusk" | "mist";
+settings type LandingKind = "clock" | "search" | "favourites" | "recent" | "workspaces" | "notes" | "todo" | "stats" | "plugin";
+settings type LandingMotion = "always" | "on_mains" | "never";
+settings type LandingSettings = { version: number, board: LandingBoard, motion: LandingMotion, };
+settings type LandingWidget = { id: number, kind: LandingKind, plugin?: string, cell: LandingCell, };
 settings type LinkTabs = "in_group" | "next_to_opener" | "at_end";
 settings type NewTabPosition = "top" | "bottom";
 settings type Overrides = { dark: Record<string, string>, light: Record<string, string>, };
@@ -65,10 +78,10 @@ settings type ProgramLinks = "ask" | "open" | "refuse";
 settings type Protection = "passwords" | "cookies" | "everything";
 settings type ReadLater = { id: string, url: string, title: string, added: number, read?: boolean, copy?: number | null, };
 settings type RestoreMode = "every_start" | "after_crash" | "never";
-settings type SavedWorkspace = { name: string, icon: Icon, color: Color, container?: number | null, };
+settings type SavedWorkspace = { name: string, icon: Icon, color: Color, container?: number | null, landing?: LandingBoard | null, };
 settings type ScamChoices = { password_reuse: boolean, clipboard_commands: boolean, lookalikes: boolean, dialog_floods: boolean, disguised_downloads: boolean, };
 settings type SearchEngine = "duck_duck_go" | "search" | "brave" | "startpage" | "ecosia" | "google" | "bing";
-settings type Settings = { light: boolean, follow_system: boolean, reduced_motion: boolean, system_contrast: boolean, follow_system_contrast: boolean, compact: boolean, search: EngineId, custom_engines: Array<CustomEngine>, bookmarks: Array<Bookmark>, bookmark_folders: Array<BookmarkFolder>, read_later: Array<ReadLater>, remote_suggestions: boolean, ad_blocking: boolean, filter_lists: Array<FilterList>, scriptlets: boolean, download_dir: string | null, memory_budget_mb: bigint | null, workspaces: Array<SavedWorkspace>, shortcuts: { [key in string]: Array<string> }, gestures: { [key in string]: string | null }, caret_browsing: boolean, caret_browsing_ask: boolean, vim_mode: boolean, vim_keys: { [key in string]: Array<string> }, sync: SyncChoices, containers: Array<Container>, deleted_containers: Array<number>, address_bar: AddressBar, sidebar_side: SidebarSide, new_tab_position: NewTabPosition, link_tabs: LinkTabs, file_chooser: FileChooser, address_colours: boolean, theme: string, theme_overrides: Overrides, auto_lock_minutes: number, restore_session: RestoreMode, program_links: ProgramLinks, program_links_per_minute: number, onboarded: boolean, dock_side: DockSide, dock_width: number, dock_height: number, privacy: Choices, scam: ScamChoices, sponsorblock: SponsorBlockChoices, sponsorblock_stats: SponsorBlockStats, update_check: boolean, blocked_permissions: Array<string>, chromium: { [key in string]: boolean }, replacements: boolean, replaced_pieces: { [key in string]: Array<string> }, plugin_widgets: Array<unknown>, plugin_lists: { [key in string]: { [key in string]: boolean } }, plugin_paused: { [key in string]: Array<string> }, plugin_hotkeys: { [key in string]: { [key in string]: string } }, };
+settings type Settings = { light: boolean, follow_system: boolean, reduced_motion: boolean, system_contrast: boolean, follow_system_contrast: boolean, compact: boolean, search: EngineId, custom_engines: Array<CustomEngine>, bookmarks: Array<Bookmark>, bookmark_folders: Array<BookmarkFolder>, read_later: Array<ReadLater>, remote_suggestions: boolean, ad_blocking: boolean, filter_lists: Array<FilterList>, scriptlets: boolean, download_dir: string | null, memory_budget_mb: bigint | null, workspaces: Array<SavedWorkspace>, shortcuts: { [key in string]: Array<string> }, gestures: { [key in string]: string | null }, caret_browsing: boolean, caret_browsing_ask: boolean, vim_mode: boolean, vim_keys: { [key in string]: Array<string> }, sync: SyncChoices, containers: Array<Container>, deleted_containers: Array<number>, address_bar: AddressBar, sidebar_side: SidebarSide, new_tab_position: NewTabPosition, link_tabs: LinkTabs, file_chooser: FileChooser, address_colours: boolean, theme: string, theme_overrides: Overrides, auto_lock_minutes: number, restore_session: RestoreMode, program_links: ProgramLinks, program_links_per_minute: number, onboarded: boolean, dock_side: DockSide, dock_width: number, dock_height: number, privacy: Choices, scam: ScamChoices, sponsorblock: SponsorBlockChoices, sponsorblock_stats: SponsorBlockStats, update_check: boolean, blocked_permissions: Array<string>, chromium: { [key in string]: boolean }, replacements: boolean, replaced_pieces: { [key in string]: Array<string> }, plugin_widgets: Array<unknown>, plugin_lists: { [key in string]: { [key in string]: boolean } }, plugin_paused: { [key in string]: Array<string> }, plugin_hotkeys: { [key in string]: { [key in string]: string } }, landing: LandingSettings, };
 settings type SidebarSide = "left" | "right";
 settings type SmartRule = { tag: string | null, site: string | null, };
 settings type SponsorBlockBehaviour = "skip" | "button" | "bar" | "off";

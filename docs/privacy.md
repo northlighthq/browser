@@ -514,6 +514,13 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
 - Containers follow the global settings. Per-container overrides are not proposed.
 - Private sessions always send GPC and block third-party cookies, whatever the
   settings; they exist to share less.
+- The new tab page (`docs/new-tab-page.md`, ADR 0071) fetches nothing from the
+  internet: its code, style, data and background images come from the browser itself,
+  and its search box asks for suggestions only under the address bar's rules. Its
+  notes and to-do lists are kept in the profile in plain text (`landing-notes.json`,
+  readable only by the user's account), never synced. A private tab or a container
+  shows only the clock and search: no bookmarks, tabs, workspaces, notes, counts,
+  plugins' widgets or the user's background image.
 - File choosers (ADR 0041) start in the folder of the last file chosen, which Chromium
   remembers per profile. A private session's profile is in memory, so its folders are
   forgotten with it and never offered to other tabs; a profile on disk keeps the last

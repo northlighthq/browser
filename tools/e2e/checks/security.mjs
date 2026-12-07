@@ -41,24 +41,26 @@ export const noFedCm = check("federated sign-in (FedCM) is not exposed to pages"
   if (type !== "undefined") throw new Error(`IdentityCredential is ${type}`);
 });
 
-export const newTabPhotoHidden = check("web pages cannot load the new tab page's photo", async () => {
+export const newTabFilesHidden = check("web pages cannot load the new tab page's files or call it", async () => {
   const page = (await targets()).find((t) => t.url.startsWith(origin));
   const s = new Session(page.webSocketDebuggerUrl);
   // Directly, and from a data: frame, which looks most like the browser's own pages.
+  // The calls carry a token of the right form: only the browser's pages hold the real one.
+  const urls = ["cabin.jpg", "landing.js", "landing.css", "look.css", `landing/state?t=${"0".repeat(32)}`].map((p) => `https://new-tab.invalid/${p}`);
   const results = await s.eval(`(async () => {
-    const load = (doc) => new Promise((r) => { const i = doc.createElement("img"); i.onload = () => r("loaded");
-      i.onerror = () => r("failed"); i.src = "https://new-tab.invalid/photo.jpg"; doc.body.append(i); });
-    const direct = await load(document);
+    const urls = ${JSON.stringify(urls)};
+    const direct = await Promise.all(urls.map((u) => fetch(u).then(() => "loaded", () => "failed")));
     const frame = document.createElement("iframe");
-    frame.src = "data:text/html,<img src='https://new-tab.invalid/photo.jpg' onload='parent.postMessage(\\"loaded\\", \\"*\\")' onerror='parent.postMessage(\\"failed\\", \\"*\\")'>";
+    frame.src = "data:text/html," + encodeURIComponent("<script>Promise.all(" + JSON.stringify(urls) + ".map((u) => fetch(u).then(() => 'loaded', () => 'failed'))).then((r) => parent.postMessage(r.join(), '*'))</" + "script>");
     const framed = new Promise((r) => addEventListener("message", (e) => r(e.data), { once: true }));
     document.body.append(frame);
     const inFrame = await Promise.race([framed, new Promise((r) => setTimeout(() => r("no answer"), 10000))]);
     frame.remove();
-    return [direct, inFrame];
+    return [direct.join(), inFrame];
   })()`);
   s.close();
-  if (results.join() !== "failed,failed") throw new Error(`photo from a web page: ${results.join(", ")}`);
+  const failed = urls.map(() => "failed").join();
+  if (results[0] !== failed || results[1] !== failed) throw new Error(`the new tab page's files from a web page: ${results.join(" / ")}`);
 });
 
 export const webStoreCannotInstall = check("the Chrome Web Store gets no install bindings and the browser says Chrome extensions cannot be installed", async () => {

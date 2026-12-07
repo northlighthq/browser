@@ -884,6 +884,12 @@ pub enum Command {
     SetCaretBrowsingAsk {
         ask: bool,
     },
+    /// When animated new tab page backgrounds move (ADR 0071).
+    SetLandingMotion {
+        motion: crate::landing::Motion,
+    },
+    /// Opens a new tab whose page starts in edit mode, closing the settings.
+    CustomizeNewTab,
     /// Turns Vim mode on or off (see `vim`).
     SetVimMode {
         on: bool,
@@ -1629,9 +1635,10 @@ pub fn announced(command: &Command) -> Announced {
         Command::SetProgramLinks { .. } | Command::SetProgramLinksPerMinute { .. } => Silent(
             "what other programs may open is not in the event catalog: plugins have no say in it",
         ),
-        Command::NewTab | Command::OpenTab { .. } | Command::ReopenClosedTab => {
-            Emits(&[K::TabCreated, K::TabActivated])
-        }
+        Command::NewTab
+        | Command::OpenTab { .. }
+        | Command::ReopenClosedTab
+        | Command::CustomizeNewTab => Emits(&[K::TabCreated, K::TabActivated]),
         Command::CloseTab { .. } | Command::CloseTabUnprompted => Emits(&[K::TabClosed]),
         Command::CloseTabs { .. } => Emits(&[K::TabClosed, K::TabActivated]),
         Command::ClearTabs => Emits(&[K::TabClosed, K::TabCreated, K::TabActivated]),
@@ -1796,6 +1803,7 @@ pub fn announced(command: &Command) -> Announced {
         | Command::BindShortcut { .. }
         | Command::SetCaretBrowsing { .. }
         | Command::SetCaretBrowsingAsk { .. }
+        | Command::SetLandingMotion { .. }
         | Command::SetVimMode { .. }
         | Command::BindVimKeys { .. }
         | Command::UnbindVimKeys { .. }
@@ -2929,6 +2937,10 @@ mod tests {
             Command::RecordShortcut { action: None },
             Command::SetCaretBrowsing { on: true },
             Command::SetCaretBrowsingAsk { ask: false },
+            Command::SetLandingMotion {
+                motion: crate::landing::Motion::Never,
+            },
+            Command::CustomizeNewTab,
             Command::SetVimMode { on: true },
             Command::BindVimKeys {
                 action: Action::Reload,

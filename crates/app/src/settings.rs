@@ -210,6 +210,10 @@ pub struct Settings {
     /// chord later is asked about again. Entries of plugins that are not loaded are
     /// kept; malformed ones and chords no plugin may bind are dropped alone.
     pub plugin_hotkeys: BTreeMap<String, BTreeMap<String, String>>,
+    /// The new tab page: its shared board, the format's version and when animated
+    /// backgrounds move (ADR 0071). A workspace's own board is kept with the workspace.
+    /// Not synced.
+    pub landing: crate::landing::Landing,
     /// Choices `parse` dropped because the file held unknown values, as warnings for
     /// `sanitized` to report; never written back.
     #[serde(skip)]
@@ -301,6 +305,7 @@ impl Default for Settings {
             plugin_lists: BTreeMap::new(),
             plugin_paused: BTreeMap::new(),
             plugin_hotkeys: BTreeMap::new(),
+            landing: crate::landing::Landing::default(),
             rejected: Vec::new(),
             shortcuts: BTreeMap::new(),
             gestures: BTreeMap::new(),
@@ -340,6 +345,14 @@ impl Settings {
                 dir.display()
             ));
             self.download_dir = None;
+        }
+        let (landing, landing_warnings) = std::mem::take(&mut self.landing).sanitized();
+        self.landing = landing;
+        warnings.extend(landing_warnings);
+        for workspace in &mut self.workspaces {
+            if let Some(board) = &mut workspace.landing {
+                warnings.extend(std::mem::take(&mut board.rejected));
+            }
         }
         let (sponsorblock, warning) = self.sponsorblock.sanitized();
         self.sponsorblock = sponsorblock;
@@ -1277,6 +1290,7 @@ mod tests {
                 icon: crate::workspace::spaces::Icon::Book,
                 color: crate::workspace::spaces::Color::Green,
                 container: Some(2),
+                landing: None,
             }],
             containers: vec![Container {
                 id: 2,
@@ -1367,6 +1381,21 @@ mod tests {
                 [("save-note".to_string(), "Ctrl+Alt+N".to_string())].into(),
             )]
             .into(),
+            landing: crate::landing::Landing {
+                board: {
+                    let mut ids = 0;
+                    crate::landing::Board::preset(
+                        crate::landing::Preset::Dashboard,
+                        crate::landing::Background::Theme,
+                        &mut || {
+                            ids += 1;
+                            ids
+                        },
+                    )
+                },
+                motion: crate::landing::Motion::Never,
+                ..crate::landing::Landing::default()
+            },
             rejected: Vec::new(),
             shortcuts: [("reload".to_string(), vec!["Ctrl+R".to_string()])].into(),
             gestures: [("sidebar_empty_middle_click".to_string(), None)].into(),

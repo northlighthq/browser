@@ -181,47 +181,6 @@ impl<'a> Template<'a> {
     pub fn origin(&self) -> &'a str {
         &self.text[..self.origin_len]
     }
-
-    /// The template as a plain HTML search form, when one can express it: `%s` must be
-    /// the whole value of one query parameter and the other parameters must need no
-    /// decoding. `None` otherwise (for example a placeholder in the path).
-    pub fn form(&self) -> Option<Form<'a>> {
-        if self.part != Part::Query || self.text.contains('#') {
-            return None;
-        }
-        let (action, query) = self.text.split_once('?')?;
-        let mut param = None;
-        let mut hidden = Vec::new();
-        for pair in query.split('&') {
-            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-            if name.is_empty() || name.contains(['%', '+']) {
-                return None;
-            }
-            if value == PLACEHOLDER {
-                param = Some(name);
-            } else if value.contains(['%', '+']) {
-                // Either the placeholder inside a longer value, or an escape the form
-                // would encode a second time.
-                return None;
-            } else {
-                hidden.push((name, value));
-            }
-        }
-        Some(Form {
-            action,
-            param: param?,
-            hidden,
-        })
-    }
-}
-
-/// A search template as an HTML form: `action`, the query's parameter name, and fixed
-/// parameters sent as hidden fields.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Form<'a> {
-    pub action: &'a str,
-    pub param: &'a str,
-    pub hidden: Vec<(&'a str, &'a str)>,
 }
 
 /// Checks `host[:port]`: a DNS name, an IPv4 address or a bracketed IPv6 address.
@@ -628,28 +587,6 @@ mod tests {
         assert_eq!(t.origin(), "https://s.example:8443");
         let t = Template::parse("https://s.example?q=%s").unwrap();
         assert_eq!(t.origin(), "https://s.example");
-    }
-
-    #[test]
-    fn forms_only_for_a_whole_query_value() {
-        let t = Template::parse("https://s.example/search?lang=en&q=%s&safe").unwrap();
-        assert_eq!(
-            t.form(),
-            Some(Form {
-                action: "https://s.example/search",
-                param: "q",
-                hidden: vec![("lang", "en"), ("safe", "")],
-            })
-        );
-        for t in [
-            "https://s.example/wiki/%s",
-            "https://s.example/?q=site:x+%s",
-            "https://s.example/?q=%s#top",
-            "https://s.example/?q=%s&x=%2F",
-            "https://s.example/?x=1#q=%s",
-        ] {
-            assert_eq!(Template::parse(t).unwrap().form(), None, "{t}");
-        }
     }
 
     #[test]

@@ -197,38 +197,65 @@ wrap_resource_request_handler! {
             ReturnValue::CANCEL
         }
 
-        // Serves the new tab page's photo to the browser's own pages: a main frame that
-        // shows a `data:` page, which web content cannot open (Chromium refuses top-level
-        // `data:` navigations started by pages). Any other request for the address goes
-        // to the network and fails like one for any unknown host, so a page cannot tell
-        // this browser apart by it.
+        // Serves the new tab page (ADR 0071) and the photo to the browser's own pages: a
+        // tab whose main frame shows a `data:` page, which web content cannot open
+        // (Chromium refuses top-level `data:` navigations started by pages). Any other
+        // request for these addresses goes to the network and fails like one for any
+        // unknown host, so a page cannot tell this browser apart by them.
         //
-        // The new tab page's search box asks for suggestions the same way
-        // (`error_page::SUGGEST_URL`); the answer comes from `suggestions::answer_new_tab`.
+        // The page's code, style and the theme's tokens are also served to the plugins'
+        // tiles, `srcdoc` frames of such a page; the calls that read or change the
+        // user's things only to the main frame, and they carry the page's token
+        // (`landing_page::answer_call`). The search box's suggestions
+        // (`error_page::SUGGEST_URL`) come from `suggestions::answer_new_tab`.
         fn resource_handler(
             &self,
             browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
         ) -> Option<ResourceHandler> {
+            use crate::landing::page::{Asset, Route};
             let url = CefString::from(&request?.url()).to_string();
             let query = error_page::suggest_query(&url);
-            if url != error_page::PHOTO_URL && query.is_none() {
+            let route = crate::landing::page::route(&url);
+            if route.is_none() && query.is_none() {
                 return None;
             }
+            let browser = browser?;
             let frame = frame?;
-            let own_page = frame.is_main() == 1 && CefString::from(&frame.url()).to_string().starts_with("data:");
-            if !own_page {
+            let main = frame.is_main() == 1;
+            let shows_data = |frame: &Frame| CefString::from(&frame.url()).to_string().starts_with("data:");
+            let own_page = browser.main_frame().is_some_and(|top| shows_data(&top));
+            let tile = !main && CefString::from(&frame.url()).to_string() == "about:srcdoc";
+            if !own_page || !(main || tile) {
                 return None;
             }
-            match query {
-                None => Some(PhotoHandler::new(Arc::new(AtomicUsize::new(0)))),
-                Some(input) => Some(SuggestHandler::new(
-                    browser?.identifier(),
+            let pending = || (Arc::new(Mutex::new(None)), Arc::new(AtomicUsize::new(0)));
+            match (route, query) {
+                (Some(Route::Asset(asset)), _) => {
+                    let (body, mime) = match asset {
+                        Asset::Script => (LANDING_SCRIPT, "text/javascript"),
+                        Asset::Style => (LANDING_STYLE, "text/css"),
+                        Asset::Photo => (PHOTO, "image/jpeg"),
+                    };
+                    Some(StaticHandler::new(body, mime, Arc::new(AtomicUsize::new(0))))
+                }
+                (Some(Route::Look), _) => {
+                    let (answer, sent) = pending();
+                    Some(LandingHandler::new(browser.identifier(), None, answer, sent))
+                }
+                (Some(Route::Private { token, call }), _) if main => {
+                    let (answer, sent) = pending();
+                    Some(LandingHandler::new(browser.identifier(), Some((token, call)), answer, sent))
+                }
+                (Some(Route::Private { .. }), _) => None,
+                (None, Some(input)) if main => Some(SuggestHandler::new(
+                    browser.identifier(),
                     input,
                     Arc::new(Mutex::new(None)),
                     Arc::new(AtomicUsize::new(0)),
                 )),
+                (None, _) => None,
             }
         }
     }
@@ -324,16 +351,81 @@ fn plugin_rules_cancel(
 
 /// The new tab page's photo (`error_page::PHOTO_URL`), part of the executable.
 const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-cabin.jpg");
+/// The new tab page's code and style (ADR 0071), built by Vite into `ui/dist/landing/`;
+/// `build.rs` refuses a missing or stale build.
+const LANDING_SCRIPT: &[u8] = include_bytes!("../../../ui/dist/landing/landing.js");
+const LANDING_STYLE: &[u8] = include_bytes!("../../../ui/dist/landing/landing.css");
+
+/// Copies what is left of `body` after `sent` bytes into CEF's buffer `data_out` of
+/// `bytes_to_read` bytes; returns whether anything was copied (0 bytes: the response is
+/// complete).
+fn copy_out(
+    body: &[u8],
+    sent: &AtomicUsize,
+    data_out: *mut u8,
+    bytes_to_read: i32,
+    bytes_read: &mut i32,
+) -> bool {
+    *bytes_read = 0;
+    let start = sent.load(Ordering::Relaxed);
+    let count = body
+        .len()
+        .saturating_sub(start)
+        .min(usize::try_from(bytes_to_read).unwrap_or(0));
+    if count == 0 || data_out.is_null() {
+        return false;
+    }
+    // SAFETY: CEF hands a buffer of `bytes_to_read` bytes at `data_out` (checked not
+    // null) and `count` is at most that; `start + count` is at most `body.len()`, so the
+    // source range is inside `body`, which is ours (or read-only data of the
+    // executable) and cannot overlap CEF's buffer.
+    unsafe { std::ptr::copy_nonoverlapping(body.as_ptr().add(start), data_out, count) };
+    sent.store(start + count, Ordering::Relaxed);
+    // `count` is at most `bytes_to_read`, an i32.
+    *bytes_read = i32::try_from(count).unwrap_or(0);
+    true
+}
+
+/// The body of `request`, a POST of the new tab page: its bytes elements joined, at
+/// most `landing::page::MAX_BODY` bytes. A file element or a larger body is refused.
+fn post_body(request: &Request) -> Result<Vec<u8>, String> {
+    let Some(data) = request.post_data() else {
+        return Ok(Vec::new());
+    };
+    if data.has_excluded_elements() == 1 {
+        return Err("the request is too large".to_string());
+    }
+    let mut elements = vec![None; data.element_count()];
+    data.elements(Some(&mut elements));
+    let mut body = Vec::new();
+    for element in elements.into_iter().flatten() {
+        if element.get_type() != PostdataelementType::BYTES {
+            return Err("the request holds a file".to_string());
+        }
+        let count = element.bytes_count();
+        if body.len() + count > crate::landing::page::MAX_BODY {
+            return Err("the request is too large".to_string());
+        }
+        let start = body.len();
+        body.resize(start + count, 0);
+        // `bytes` writes at most `count` bytes, the room just made after `start`.
+        let written = element.bytes(count, body[start..].as_mut_ptr());
+        body.truncate(start + written.min(count));
+    }
+    Ok(body)
+}
 
 wrap_resource_handler! {
-    struct PhotoHandler {
-        // How many bytes of `PHOTO` were read so far.
+    struct StaticHandler {
+        // The file, its type and how many of its bytes were read so far.
+        body: &'static [u8],
+        mime: &'static str,
         sent: Arc<AtomicUsize>,
     }
 
     impl ResourceHandler {
         fn open(&self, _request: Option<&mut Request>, handle_request: Option<&mut i32>, _callback: Option<&mut Callback>) -> i32 {
-            // The photo is in memory: answer at once.
+            // The file is in memory: answer at once.
             if let Some(handle_request) = handle_request {
                 *handle_request = 1;
             }
@@ -343,36 +435,125 @@ wrap_resource_handler! {
         fn response_headers(&self, response: Option<&mut Response>, response_length: Option<&mut i64>, _redirect_url: Option<&mut CefString>) {
             if let Some(response) = response {
                 response.set_status(200);
-                response.set_mime_type(Some(&CefString::from("image/jpeg")));
+                response.set_mime_type(Some(&CefString::from(self.mime)));
+                // The pages are `data:` documents with opaque origins: their module
+                // and style loads are cross-origin requests.
+                response.set_header_by_name(
+                    Some(&CefString::from("Access-Control-Allow-Origin")),
+                    Some(&CefString::from("*")),
+                    1,
+                );
+                response.set_header_by_name(
+                    Some(&CefString::from("X-Content-Type-Options")),
+                    Some(&CefString::from("nosniff")),
+                    1,
+                );
             }
             if let Some(length) = response_length {
-                *length = i64::try_from(PHOTO.len()).unwrap_or(-1);
+                *length = i64::try_from(self.body.len()).unwrap_or(-1);
             }
         }
 
-        // CEF's raw output buffer is only written inside the `unsafe` block below.
+        // CEF's raw output buffer is only written inside `copy_out`.
+        #[allow(clippy::not_unsafe_ptr_arg_deref)]
+        fn read(&self, data_out: *mut u8, bytes_to_read: i32, bytes_read: Option<&mut i32>, _callback: Option<&mut ResourceReadCallback>) -> i32 {
+            let Some(bytes_read) = bytes_read else { return 0 };
+            i32::from(copy_out(self.body, &self.sent, data_out, bytes_to_read, bytes_read))
+        }
+    }
+}
+
+wrap_resource_handler! {
+    struct LandingHandler {
+        // The tab asking; its call and token (`None`: the theme's tokens); the answer
+        // once it is there and how many of its bytes were read so far.
+        browser_id: i32,
+        call: Option<(String, crate::landing::page::Call)>,
+        answer: Arc<Mutex<Option<Answer>>>,
+        sent: Arc<AtomicUsize>,
+    }
+
+    impl ResourceHandler {
+        fn open(&self, request: Option<&mut Request>, handle_request: Option<&mut i32>, callback: Option<&mut Callback>) -> i32 {
+            // Answered later, from the UI thread or a worker: the handler waits for
+            // `callback`.
+            let Some(callback) = callback else { return 0 };
+            let Some(request) = request else { return 0 };
+            let post = CefString::from(&request.method()).to_string() == "POST";
+            let body = match post.then(|| post_body(request)).transpose() {
+                Ok(body) => body,
+                Err(why) => {
+                    // Refused at once: the answer is there before `open` returns.
+                    if let Ok(mut answer) = self.answer.lock() {
+                        *answer = Some(Answer::refused(413, &why));
+                    }
+                    if let Some(handle_request) = handle_request {
+                        *handle_request = 1;
+                    }
+                    return 1;
+                }
+            };
+            if let Some(handle_request) = handle_request {
+                *handle_request = 0;
+            }
+            let reply = LandingReply { answer: self.answer.clone(), callback: callback.clone() };
+            let mut task = LandingCallTask::new(self.browser_id, self.call.clone(), body, reply);
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                eprintln!("error: cannot answer the new tab page");
+                return 0;
+            }
+            1
+        }
+
+        fn response_headers(&self, response: Option<&mut Response>, response_length: Option<&mut i64>, _redirect_url: Option<&mut CefString>) {
+            let Ok(answer) = self.answer.lock() else { return };
+            let Some(answer) = answer.as_ref() else { return };
+            if let Some(response) = response {
+                response.set_status(answer.status);
+                response.set_mime_type(Some(&CefString::from(answer.mime)));
+                for (name, value) in [
+                    // The page's origin is opaque (see `StaticHandler`).
+                    ("Access-Control-Allow-Origin", "*"),
+                    ("X-Content-Type-Options", "nosniff"),
+                    ("Cache-Control", "no-store"),
+                ] {
+                    response.set_header_by_name(Some(&CefString::from(name)), Some(&CefString::from(value)), 1);
+                }
+            }
+            if let Some(response_length) = response_length {
+                *response_length = i64::try_from(answer.body.len()).unwrap_or(-1);
+            }
+        }
+
+        // CEF's raw output buffer is only written inside `copy_out`.
         #[allow(clippy::not_unsafe_ptr_arg_deref)]
         fn read(&self, data_out: *mut u8, bytes_to_read: i32, bytes_read: Option<&mut i32>, _callback: Option<&mut ResourceReadCallback>) -> i32 {
             let Some(bytes_read) = bytes_read else { return 0 };
             *bytes_read = 0;
-            let start = self.sent.load(Ordering::Relaxed);
-            let count = PHOTO
-                .len()
-                .saturating_sub(start)
-                .min(usize::try_from(bytes_to_read).unwrap_or(0));
-            if count == 0 || data_out.is_null() {
-                // All read: the response is complete.
-                return 0;
+            let Ok(answer) = self.answer.lock() else { return 0 };
+            let Some(answer) = answer.as_ref() else { return 0 };
+            i32::from(copy_out(&answer.body, &self.sent, data_out, bytes_to_read, bytes_read))
+        }
+    }
+}
+
+// Hands one of the new tab page's calls to the UI thread.
+wrap_task! {
+    struct LandingCallTask {
+        browser_id: i32,
+        call: Option<(String, crate::landing::page::Call)>,
+        body: Option<Vec<u8>>,
+        reply: LandingReply,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            match self.call.clone() {
+                None => answer_look(self.reply.clone()),
+                Some((token, call)) => {
+                    answer_call(self.browser_id, token, call, self.body.clone(), self.reply.clone())
+                }
             }
-            // SAFETY: CEF hands a buffer of `bytes_to_read` bytes at `data_out` (checked
-            // not null) and `count` is at most that; `start + count` is at most
-            // `PHOTO.len()`, so the source range is inside `PHOTO`. The two cannot overlap:
-            // `PHOTO` is read-only data of the executable.
-            unsafe { std::ptr::copy_nonoverlapping(PHOTO.as_ptr().add(start), data_out, count) };
-            self.sent.store(start + count, Ordering::Relaxed);
-            // `count` is at most `bytes_to_read`, an i32.
-            *bytes_read = i32::try_from(count).unwrap_or(0);
-            1
         }
     }
 }

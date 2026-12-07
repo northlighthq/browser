@@ -471,7 +471,14 @@ pub(super) fn send_all_trees() {
 }
 
 /// Places a copy of `plugin`'s widget `widget` in `placement` at `size`.
-pub(super) fn place(plugin: &str, widget: &str, placement: &str, size: &str) -> Result<(), String> {
+/// Places a copy of `plugin`'s `widget` at `placement` and `size`; returns its
+/// instance key.
+pub(super) fn place(
+    plugin: &str,
+    widget: &str,
+    placement: &str,
+    size: &str,
+) -> Result<String, String> {
     let size = size_class(size)?;
     let file = LOADED
         .with(|l| {
@@ -484,7 +491,7 @@ pub(super) fn place(plugin: &str, widget: &str, placement: &str, size: &str) -> 
     let copy = Placed {
         plugin: plugin.to_string(),
         widget: widget.to_string(),
-        instance_key,
+        instance_key: instance_key.clone(),
         placement: placement.to_string(),
         size,
     };
@@ -492,7 +499,7 @@ pub(super) fn place(plugin: &str, widget: &str, placement: &str, size: &str) -> 
     widgets::check_place(&all, &copy, &file)?;
     PLACED.with(|p| p.borrow_mut().push(copy));
     placements_changed(plugin);
-    Ok(())
+    Ok(instance_key)
 }
 
 /// Moves copy `instance_key` to `placement` at `size`.
@@ -538,7 +545,7 @@ pub(super) fn remove(instance_key: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn size_class(name: &str) -> Result<SizeClass, String> {
+pub(super) fn size_class(name: &str) -> Result<SizeClass, String> {
     serde_json::from_value(serde_json::Value::String(name.to_string()))
         .map_err(|_| format!("{name:?} is not a widget size"))
 }
@@ -1203,9 +1210,63 @@ pub(super) fn set_new_tab_page(plugin: Option<&str>) {
 pub(super) struct NewTabFromPlugins {
     /// The chosen plugin's name and what of its page can be shown.
     pub(super) page: Option<(String, plugins::newtab::Page)>,
-    /// Per grid copy: its plugin's name, its title, its size, and its HTML or why it is
-    /// not shown.
-    pub(super) tiles: Vec<(String, String, SizeClass, Result<String, String>)>,
+    /// The grid's copies, in placing order.
+    pub(super) tiles: Vec<NewTabTile>,
+}
+
+/// One copy in the new tab page's grid.
+pub(super) struct NewTabTile {
+    /// The copy's instance key.
+    pub(super) key: String,
+    /// Its plugin's name.
+    pub(super) plugin: String,
+    /// The widget's title.
+    pub(super) title: String,
+    /// Its HTML, or why it is not shown.
+    pub(super) body: Result<String, String>,
+}
+
+/// The copies placed in the new tab page's grid: instance key and the cells their size
+/// takes on the page's board (`landing::plugin_cells`).
+pub(super) fn new_tab_copies() -> Vec<(String, (u8, u8))> {
+    PLACED.with(|p| {
+        p.borrow()
+            .iter()
+            .filter(|c| c.placement == "newtab.grid")
+            .map(|c| (c.instance_key.clone(), crate::landing::plugin_cells(c.size)))
+            .collect()
+    })
+}
+
+/// The loaded plugins' widgets that can be placed in the new tab page's grid now, with
+/// the sizes they offer there.
+pub(super) fn new_tab_offers() -> Vec<crate::landing::page::Offer> {
+    let placed = PLACED.with(|p| p.borrow().clone());
+    LOADED.with(|loaded| {
+        loaded
+            .borrow()
+            .iter()
+            .flat_map(|(id, plugin)| {
+                plugin.files.iter().filter_map(|file| {
+                    let sizes = file.sizes_in("newtab.grid");
+                    let taken = !file.multiple
+                        && placed
+                            .iter()
+                            .any(|c| c.plugin == *id && c.widget == file.id);
+                    (!sizes.is_empty() && !taken).then(|| crate::landing::page::Offer {
+                        plugin: id.clone(),
+                        plugin_name: plugin.name.clone(),
+                        widget: file.id.clone(),
+                        title: file.title.clone(),
+                        sizes: sizes
+                            .iter()
+                            .map(|s| widgets::size_name(*s).to_string())
+                            .collect(),
+                    })
+                })
+            })
+            .collect()
+    })
 }
 
 pub(super) fn new_tab_from_plugins(now: Instant) -> NewTabFromPlugins {
@@ -1265,7 +1326,12 @@ pub(super) fn new_tab_from_plugins(now: Instant) -> NewTabFromPlugins {
                 }
                 None => Err("the new tab page has no room left for it".to_string()),
             });
-            Some((name_of(&copy.plugin), file.title, copy.size, body))
+            Some(NewTabTile {
+                key: copy.instance_key.clone(),
+                plugin: name_of(&copy.plugin),
+                title: file.title,
+                body,
+            })
         })
         .collect();
     NewTabFromPlugins { page, tiles }

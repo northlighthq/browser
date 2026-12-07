@@ -7,6 +7,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- New tab page with widgets. A new tab shows a board of widgets on a grid: clock,
+  search (which searches exactly as the address bar does), favourites, recent and
+  recently closed tabs, workspaces, notes, a to-do list, blocked requests and sleeping
+  tabs, and plugins' widgets. **Customize** enters edit mode: drag widgets to move or
+  resize them, or use the keyboard (arrows move, Shift and the arrows resize, Delete
+  removes); presets Classic, Minimal, Focus and Dashboard; density and alignment. The
+  background can be the theme's colour, a gradient from the theme, a slow animated
+  background (still when the tab is hidden, under reduced motion and by default on
+  battery), the photo, or an image of your own with blur and dim. Each workspace can
+  have a page of its own. Notes and to-do lists stay on this device, unencrypted, and
+  are never synced. Private tabs show only the clock and search. Nothing on the page
+  is fetched from the internet. Settings › Appearance › New tab page. See
+  `docs/new-tab-page.md`.
 - "Search", a built-in search engine: DuckDuckGo's own results page
   (`html.duckduckgo.com`) in the browser's look. The address bar shows DuckDuckGo's
   real address. A skeleton of the results covers the page the moment a search starts,
@@ -1030,9 +1043,12 @@ All notable changes to this project are documented in this file. The format is b
   removes in one click.
 - Up to 2000 bookmarks are kept (500 before). The settings file now also holds bookmark
   folders, each bookmark's folder, colour, icon, tags, note and workspace, and the
-  read-later list, and the search engine may be Search, so the profile format moves
-  to generation 4: builds before this one refuse to start on a profile this one used.
-  Bookmarks of older profiles keep their order (ADR 0069).
+  read-later list, the search engine may be Search, and the settings file holds the
+  new tab page's boards (shared and per workspace) and when its backgrounds move, with
+  its notes in `landing-notes.json` and chosen background images in `landing/`, so the
+  profile format moves to generation 5: builds before this one refuse to start on a
+  profile this one used. Bookmarks of older profiles keep their order (ADR 0069), and
+  older profiles get the new tab page they showed (ADR 0071).
 - The browser's version is `0.1.0-alpha.1`, the first test build's.
 - Packages of a pre-release sort before the release in every package manager: the
   `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as

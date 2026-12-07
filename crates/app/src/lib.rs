@@ -10,6 +10,7 @@ mod diagnostics;
 mod importing;
 mod input;
 mod installed;
+mod landing;
 mod media;
 mod memory;
 mod navigation;

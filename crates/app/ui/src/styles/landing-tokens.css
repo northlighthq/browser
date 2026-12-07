@@ -1,0 +1,53 @@
+/* The new tab page's colours (ADR 0071), derived from the theme's tokens, which the
+   browser sets on the page's body (`look.css`). Declared on `body` so that they follow
+   the theme (a `:root` declaration would resolve the root's values). The other landing
+   styles use only these and the theme's tokens. */
+
+body {
+  --landing-card: color-mix(in srgb, var(--surface) 74%, transparent);
+  --landing-card-solid: var(--surface);
+  --landing-card-edge: color-mix(in srgb, var(--text) 10%, transparent);
+  --landing-card-hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --landing-chip: color-mix(in srgb, var(--text) 9%, transparent);
+  --landing-field: color-mix(in srgb, var(--surface) 86%, transparent);
+  --landing-shadow: 0 12px 32px rgb(0 0 0 / calc(0.24 * var(--shadow-strength, 1)));
+  --landing-held-shadow: 0 22px 48px rgb(0 0 0 / calc(0.36 * var(--shadow-strength, 1)));
+  --landing-ghost: color-mix(in srgb, var(--ui-accent) 16%, transparent);
+  --landing-ghost-edge: color-mix(in srgb, var(--ui-accent) 70%, transparent);
+  --landing-scrim: rgb(0 0 0 / 0.26);
+  --landing-dim: rgb(0 0 0);
+  --landing-on-image: rgb(255 255 255 / 0.96);
+  --landing-on-image-2: rgb(255 255 255 / 0.78);
+  --landing-text-shadow: 0 1px 14px rgb(0 0 0 / 0.42);
+
+  /* Gradients: the theme's ground lit by its accent and two of its tints. */
+  --landing-dawn: linear-gradient(
+    160deg,
+    color-mix(in oklab, var(--ui-accent) 46%, var(--ground)) 0%,
+    var(--ground) 58%,
+    color-mix(in oklab, var(--tint-orange) 30%, var(--ground)) 100%
+  );
+  --landing-dusk: radial-gradient(
+      ellipse at 18% 12%,
+      color-mix(in oklab, var(--tint-purple) 42%, var(--ground)) 0%,
+      transparent 62%
+    ),
+    radial-gradient(ellipse at 86% 88%, color-mix(in oklab, var(--ui-accent) 38%, var(--ground)) 0%, transparent 58%),
+    var(--ground);
+  --landing-mist: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--surface) 78%, var(--ui-accent)) 0%,
+    var(--ground) 72%
+  );
+
+  /* Animated backgrounds: three soft lights per style, drawn once and moved. */
+  --landing-drift-a: color-mix(in oklab, var(--ui-accent) 55%, transparent);
+  --landing-drift-b: color-mix(in oklab, var(--tint-purple) 45%, transparent);
+  --landing-drift-c: color-mix(in oklab, var(--tint-blue) 40%, transparent);
+  --landing-tide-a: color-mix(in oklab, var(--tint-blue) 50%, transparent);
+  --landing-tide-b: color-mix(in oklab, var(--tint-green) 42%, transparent);
+  --landing-tide-c: color-mix(in oklab, var(--ui-accent) 36%, transparent);
+  --landing-glow-a: color-mix(in oklab, var(--tint-orange) 46%, transparent);
+  --landing-glow-b: color-mix(in oklab, var(--tint-pink) 40%, transparent);
+  --landing-glow-c: color-mix(in oklab, var(--ui-accent) 34%, transparent);
+}

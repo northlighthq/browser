@@ -67,7 +67,7 @@ test("the approved order: General, Appearance, Search, Privacy & security, Keybo
     ["General", "Appearance", "Search & address bar", "Privacy & security", "Keyboard", "Sync", "Import & backups", "Advanced", "Plugins"],
   );
   const titles = (section: string) => pages.filter((p) => p.section === section).map((p) => p.title);
-  assert.deepEqual(titles("appearance"), ["Themes", "Layout", "Accessibility"]);
+  assert.deepEqual(titles("appearance"), ["Themes", "Layout", "New tab page", "Accessibility"]);
   assert.deepEqual(titles("privacy-security"), ["Privacy", "Security", "Sites", "Ad blocking", "SponsorBlock", "Passwords & keys", "Containers"]);
   assert.deepEqual(titles("keyboard"), ["Shortcuts", "Vim mode"]);
   assert.deepEqual(titles("advanced"), ["Chromium", "Diagnostics"]);

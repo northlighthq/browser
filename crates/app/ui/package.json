@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && npm test && vite build",
+    "build": "tsc --noEmit && npm test && vite build && vite build -c vite.landing.config.ts",
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.ts"
   },

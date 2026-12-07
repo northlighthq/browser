@@ -61,6 +61,24 @@ current one). `run.json` holds `phases` (states, all messages by type, character
 seconds), `finalChars` and `finalCharsByField` (the size of the last state and of each of
 its fields), and the load average before and after.
 
+## New tab page idle cost (landing-idle.mjs)
+
+`tools/bench/landing-idle.mjs` measures the CPU time of all browser processes while a
+new tab page sits idle (ADR 0071). It launches the browser on a throwaway profile (on a
+private Xvfb display when Xvfb is installed, `BROWSER_BENCH_DISPLAY=shared` uses the
+current one), sets animated backgrounds to move always, and runs five phases, `--runs`
+times in turn (default 3): `theme` and `photo` (static backgrounds), `animated` (Drift,
+the tab in front), `animated-hidden` (the same page behind another tab) and
+`animated-reduced-motion` (DevTools emulates `prefers-reduced-motion: reduce`). Each
+phase sets its background, opens a fresh new tab page (a page draws the board it was
+given and cannot reload itself), closes the previous one and waits `--settle` seconds
+(default 5); the CPU ticks
+of every process descended from the browser are then counted over `--phase` seconds
+(default 20), split by process type. `run.json` holds every sample
+(`cpuPercentOfOneCore`, `byType`, and whether the page's background was moving) and
+per phase the median, minimum and maximum. On Xvfb Chromium composites in software, so
+the animated figures there are an upper bound for a machine with a working GPU.
+
 ## Browser benchmarks (run.mjs)
 
 `tools/bench/run.mjs` compares builds of our browser with each other and with stock

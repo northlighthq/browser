@@ -6,6 +6,7 @@
 //! file and therefore external input. Groups are not kept between sessions: they only
 //! exist through their tabs, and tabs are browsing data (see ADR 0003).
 
+use crate::landing::Board;
 use crate::workspace::session::{self, ContainerId, PrivateId, Session};
 use crate::workspace::tabs::{self, TabId};
 use serde::{Deserialize, Serialize};
@@ -78,6 +79,11 @@ pub struct Workspace {
     pub color: Color,
     /// The container new tabs of this workspace open in; `None`: the default session.
     pub container: Option<ContainerId>,
+    /// The new tab page of this workspace when it has one of its own (ADR 0071);
+    /// `None`: the shared one. Not sent to the UI page.
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub landing: Option<Board>,
 }
 
 /// Tabs of one workspace shown together under a header that can be collapsed.
@@ -105,6 +111,9 @@ pub struct SavedWorkspace {
     /// `settings::Settings::sanitized`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<ContainerId>,
+    /// See `Workspace::landing`; repaired as it is read (`landing::Board`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landing: Option<Board>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +149,7 @@ impl Spaces {
                     icon: entry.icon,
                     color: entry.color,
                     container: entry.container,
+                    landing: entry.landing.clone(),
                 });
             }
         }
@@ -151,6 +161,7 @@ impl Spaces {
                 icon: ICONS[0],
                 color: COLORS[0],
                 container: None,
+                landing: None,
             });
         }
         spaces
@@ -165,6 +176,7 @@ impl Spaces {
                 icon: w.icon,
                 color: w.color,
                 container: w.container,
+                landing: w.landing.clone(),
             })
             .collect()
     }
@@ -229,6 +241,7 @@ impl Spaces {
             icon: unused_icon.unwrap_or(ICONS[n % ICONS.len()]),
             color: unused_color.unwrap_or(COLORS[n % COLORS.len()]),
             container: None,
+            landing: None,
         });
         Ok(id)
     }
@@ -250,6 +263,35 @@ impl Spaces {
     ) -> Result<(), String> {
         self.workspace_mut(id)?.container = container;
         Ok(())
+    }
+
+    /// The new tab page `id` has of its own, if any (ADR 0071).
+    pub fn landing_of(&self, id: WorkspaceId) -> Option<&Board> {
+        self.workspaces
+            .iter()
+            .find(|w| w.id == id)
+            .and_then(|w| w.landing.as_ref())
+    }
+
+    /// Gives `id` a new tab page of its own, or takes it away (`None`).
+    pub fn set_landing(&mut self, id: WorkspaceId, board: Option<Board>) -> Result<(), String> {
+        self.workspace_mut(id)?.landing = board;
+        Ok(())
+    }
+
+    /// The workspaces' own new tab pages, mutably.
+    pub fn landings_mut(&mut self) -> impl Iterator<Item = &mut Board> {
+        self.workspaces
+            .iter_mut()
+            .filter_map(|w| w.landing.as_mut())
+    }
+
+    /// Workspace `id`'s own new tab board, if it has one.
+    pub fn landings_mut_of(&mut self, id: WorkspaceId) -> Option<&mut Board> {
+        self.workspaces
+            .iter_mut()
+            .find(|w| w.id == id)
+            .and_then(|w| w.landing.as_mut())
     }
 
     /// Unbinds every workspace from a container that was deleted.
@@ -722,6 +764,7 @@ mod tests {
             icon: Icon::Code,
             color: Color::Red,
             container: None,
+            landing: None,
         }
     }
 

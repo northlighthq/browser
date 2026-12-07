@@ -1,0 +1,262 @@
+{
+  "label": "landing-idle",
+  "date": "2026-12-07T00:14:13.490Z",
+  "binary": "target/debug/browser",
+  "runs": 3,
+  "phaseSec": 20,
+  "settleSec": 5,
+  "display": "Xvfb :194",
+  "extraSwitches": [],
+  "loadAvgBefore": [
+    3.65,
+    4.86,
+    5.31
+  ],
+  "samples": [
+    {
+      "run": 0,
+      "phase": "theme",
+      "moving": false,
+      "cpuPercentOfOneCore": 3.6500000000000004,
+      "byType": {
+        "browser": 3.1,
+        "zygote": 0,
+        "gpu-process": 0.2,
+        "utility": 0,
+        "renderer": 0.35000000000000003
+      }
+    },
+    {
+      "run": 0,
+      "phase": "photo",
+      "moving": false,
+      "cpuPercentOfOneCore": 4,
+      "byType": {
+        "browser": 3.2,
+        "zygote": 0,
+        "gpu-process": 0.25,
+        "utility": 0,
+        "renderer": 0.5499999999999999
+      }
+    },
+    {
+      "run": 0,
+      "phase": "animated",
+      "moving": true,
+      "cpuPercentOfOneCore": 47.400000000000006,
+      "byType": {
+        "browser": 3.2,
+        "zygote": 0,
+        "gpu-process": 39.75,
+        "utility": 0,
+        "renderer": 4.45
+      }
+    },
+    {
+      "run": 0,
+      "phase": "animated-hidden",
+      "moving": false,
+      "cpuPercentOfOneCore": 2.9499999999999997,
+      "byType": {
+        "browser": 2.8000000000000003,
+        "zygote": 0,
+        "gpu-process": 0.05,
+        "utility": 0.05,
+        "renderer": 0.05
+      }
+    },
+    {
+      "run": 0,
+      "phase": "animated-reduced-motion",
+      "moving": false,
+      "cpuPercentOfOneCore": 37.5,
+      "byType": {
+        "browser": 3,
+        "zygote": 0,
+        "gpu-process": 30.049999999999997,
+        "utility": 0,
+        "renderer": 4.45
+      }
+    },
+    {
+      "run": 1,
+      "phase": "theme",
+      "moving": false,
+      "cpuPercentOfOneCore": 3.55,
+      "byType": {
+        "browser": 2.7,
+        "zygote": 0,
+        "gpu-process": 0.3,
+        "utility": 0,
+        "renderer": 0.5499999999999999
+      }
+    },
+    {
+      "run": 1,
+      "phase": "photo",
+      "moving": false,
+      "cpuPercentOfOneCore": 3.5999999999999996,
+      "byType": {
+        "browser": 3,
+        "zygote": 0,
+        "gpu-process": 0.3,
+        "utility": 0,
+        "renderer": 0.3
+      }
+    },
+    {
+      "run": 1,
+      "phase": "animated",
+      "moving": true,
+      "cpuPercentOfOneCore": 47.650000000000006,
+      "byType": {
+        "browser": 3.1,
+        "zygote": 0,
+        "gpu-process": 39.95,
+        "utility": 0,
+        "renderer": 4.6
+      }
+    },
+    {
+      "run": 1,
+      "phase": "animated-hidden",
+      "moving": false,
+      "cpuPercentOfOneCore": 2.9499999999999997,
+      "byType": {
+        "browser": 2.9,
+        "zygote": 0,
+        "gpu-process": 0,
+        "utility": 0,
+        "renderer": 0.05
+      }
+    },
+    {
+      "run": 1,
+      "phase": "animated-reduced-motion",
+      "moving": false,
+      "cpuPercentOfOneCore": 37.7,
+      "byType": {
+        "browser": 3.1,
+        "zygote": 0,
+        "gpu-process": 30.15,
+        "utility": 0,
+        "renderer": 4.45
+      }
+    },
+    {
+      "run": 2,
+      "phase": "theme",
+      "moving": false,
+      "cpuPercentOfOneCore": 3.5500000000000003,
+      "byType": {
+        "browser": 2.8000000000000003,
+        "zygote": 0,
+        "gpu-process": 0.25,
+        "utility": 0,
+        "renderer": 0.5
+      }
+    },
+    {
+      "run": 2,
+      "phase": "photo",
+      "moving": false,
+      "cpuPercentOfOneCore": 3.8,
+      "byType": {
+        "browser": 3.1,
+        "zygote": 0,
+        "gpu-process": 0.3,
+        "utility": 0,
+        "renderer": 0.4
+      }
+    },
+    {
+      "run": 2,
+      "phase": "animated",
+      "moving": true,
+      "cpuPercentOfOneCore": 47.5,
+      "byType": {
+        "browser": 2.9,
+        "zygote": 0,
+        "gpu-process": 40,
+        "utility": 0,
+        "renderer": 4.6
+      }
+    },
+    {
+      "run": 2,
+      "phase": "animated-hidden",
+      "moving": false,
+      "cpuPercentOfOneCore": 2.9000000000000004,
+      "byType": {
+        "browser": 2.8000000000000003,
+        "zygote": 0,
+        "gpu-process": 0,
+        "utility": 0,
+        "renderer": 0.1
+      }
+    },
+    {
+      "run": 2,
+      "phase": "animated-reduced-motion",
+      "moving": false,
+      "cpuPercentOfOneCore": 37.449999999999996,
+      "byType": {
+        "browser": 2.8000000000000003,
+        "zygote": 0,
+        "gpu-process": 30.15,
+        "utility": 0,
+        "renderer": 4.5
+      }
+    }
+  ],
+  "medians": {
+    "theme": {
+      "cpuPercentOfOneCore": 3.5500000000000003,
+      "min": 3.55,
+      "max": 3.6500000000000004,
+      "n": 3
+    },
+    "photo": {
+      "cpuPercentOfOneCore": 3.8,
+      "min": 3.5999999999999996,
+      "max": 4,
+      "n": 3
+    },
+    "animated": {
+      "cpuPercentOfOneCore": 47.5,
+      "min": 47.400000000000006,
+      "max": 47.650000000000006,
+      "n": 3
+    },
+    "animated-hidden": {
+      "cpuPercentOfOneCore": 2.9499999999999997,
+      "min": 2.9000000000000004,
+      "max": 2.9499999999999997,
+      "n": 3
+    },
+    "animated-reduced-motion": {
+      "cpuPercentOfOneCore": 37.5,
+      "min": 37.449999999999996,
+      "max": 37.7,
+      "n": 3
+    }
+  },
+  "loadAvgAfter": [
+    2.34,
+    3.7,
+    4.68
+  ],
+  "environment": {
+    "kernel": "7.3.7-2-cachyos",
+    "cpu": "AMD Ryzen AI 7 350 w/ Radeon 860M",
+    "cores": 16,
+    "governor": "powersave",
+    "power": [
+      "ACAD:1",
+      "BAT0",
+      "ucsi-source-psy-USBC000:001:0"
+    ],
+    "commit": "02faa092"
+  },
+  "stderrErrors": []
+}

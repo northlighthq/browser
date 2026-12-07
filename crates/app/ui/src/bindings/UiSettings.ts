@@ -9,6 +9,7 @@ import type { DockSide } from "./DockSide";
 import type { EngineId } from "./EngineId";
 import type { FileChooser } from "./FileChooser";
 import type { FilterStatus } from "./FilterStatus";
+import type { LandingMotion } from "./LandingMotion";
 import type { LinkTabs } from "./LinkTabs";
 import type { NewTabPosition } from "./NewTabPosition";
 import type { Permission } from "./Permission";
@@ -95,7 +96,11 @@ caretBrowsing: boolean, caretBrowsingAsk: boolean,
 /**
  * Vim mode is on (`vim_mode`).
  */
-vimMode: boolean, dockSide: DockSide, 
+vimMode: boolean, 
+/**
+ * When animated new tab page backgrounds move.
+ */
+landingMotion: LandingMotion, dockSide: DockSide, 
 /**
  * The appearance controls' choices; `None` where the theme editor set values no
  * choice of the control gives.

@@ -18,7 +18,7 @@ function inputFiles(): string[] {
     readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
       e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
     );
-  const top = ["devtools-theme.css", "divider.html", "index.html", "package-lock.json", "tsconfig.json", "vite.config.ts"];
+  const top = ["devtools-theme.css", "divider.html", "index.html", "package-lock.json", "tsconfig.json", "vite.config.ts", "vite.landing.config.ts"];
   return [...top.map((f) => join(root, f)), ...walk(join(root, "src"))]
     .map((f) => relative(root, f).split("\\").join("/"))
     .sort();
@@ -109,7 +109,7 @@ function singleFile(): Plugin {
 }
 
 /** The style files that may write colours: every other one uses their tokens. */
-const COLOUR_FILES = ["tokens.css", "appearance.css"];
+const COLOUR_FILES = ["tokens.css", "appearance.css", "landing-tokens.css"];
 
 // CSS named colours (CSS Color 4) and system colours. `transparent` and `currentColor`
 // are not listed: they name no colour a theme could set.

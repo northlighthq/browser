@@ -40,6 +40,8 @@ const PROFILE: &[&str] = &[
     "app/src/backup/format.rs::ARCHIVE_MAGIC",
     "app/src/backup/format.rs::MAGIC",
     "app/src/backup/format.rs::VERSION",
+    "app/src/landing/mod.rs::LANDING_FORMAT_VERSION",
+    "app/src/landing/notes.rs::NOTES_FORMAT_VERSION",
     "app/src/passwords/logins/hints.rs::HINT_MAGIC",
     "app/src/passwords/logins/hints.rs::SALT_MAGIC",
     "app/src/passwords/logins/hints.rs::VERSION",

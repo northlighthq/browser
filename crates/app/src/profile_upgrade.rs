@@ -317,6 +317,57 @@ fn settings_of_an_older_build_keep_containers_workspaces_and_bookmarks() {
 }
 
 #[test]
+fn a_generation_2_profile_keeps_its_bookmarks_and_gets_the_new_tab_page_it_had() {
+    use crate::landing::{Background, Kind, Landing};
+    use crate::navigation::bookmarks::{Node, tree};
+    use crate::system::generation::{self, GENERATION};
+    // Generation 3 added bookmark folders (ADR 0069), 4 the Search engine and 5 the new
+    // tab page's board (ADR 0071) to `settings.json`. The fixture's settings have none of
+    // them, as every build up to generation 2 wrote them: stamped as such, the profile
+    // opens in this build, is raised to its generation, and the bookmarks and the new
+    // tab page start from what the profile held.
+    let copy = Copy::new("generation-2");
+    let root = copy.profile();
+    generation::write(&root, 2).unwrap();
+    assert_eq!(generation::check(&root, GENERATION), Ok(2));
+    crate::raise_generation(&root).unwrap();
+    assert_eq!(generation::check(&root, GENERATION), Ok(GENERATION));
+    let settings = start_settings(&root);
+    // The bookmarks stay at the top level, in their order, with no folders.
+    let top = tree::children(&settings.bookmarks, &settings.bookmark_folders, None);
+    assert_eq!(
+        top,
+        [
+            Node::Bookmark("https://docs.example.test/guide".to_string()),
+            Node::Bookmark("https://news.example.test/".to_string())
+        ]
+    );
+    assert!(settings.bookmark_folders.is_empty());
+    // The new tab page is the one these builds showed: clock, search, favourites and
+    // the shield's counts over the photo, shared by every workspace.
+    assert_eq!(settings.landing, Landing::default());
+    let kinds: Vec<Kind> = settings
+        .landing
+        .board
+        .widgets
+        .iter()
+        .map(|w| w.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [Kind::Clock, Kind::Search, Kind::Favourites, Kind::Stats]
+    );
+    assert_eq!(settings.landing.board.background, Background::Photo);
+    assert_eq!(settings.workspaces.len(), 2);
+    assert!(settings.workspaces.iter().all(|w| w.landing.is_none()));
+    // Saved by this build, both read back.
+    settings::save(&settings::path(&root), &settings).unwrap();
+    let (again, warnings) = settings::load(&settings::path(&root)).unwrap().sanitized();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(again, settings);
+}
+
+#[test]
 fn keyrings_and_the_saved_login_of_an_older_build_unlock() {
     let copy = Copy::new("logins");
     let root = copy.profile();

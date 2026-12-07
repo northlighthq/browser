@@ -32,7 +32,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 /// The format generation of this build's profile files.
-pub const GENERATION: u64 = 4;
+pub const GENERATION: u64 = 5;
 /// The generation of a profile written before the stamp existed.
 pub const LEGACY: u64 = 0;
 /// The stamp, in the profile's root: the generation in decimal, and a newline.

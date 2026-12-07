@@ -8,9 +8,6 @@
 
 use super::*;
 
-/// Bookmarks shown on the new tab page: two rows at common window widths.
-const NEW_TAB_SITES: usize = 8;
-
 pub(super) const NEW_TAB_URL: &str = "about:blank";
 
 /// Opens a blank tab (in the session `open` calls for, and in `group` if given) and
@@ -284,10 +281,9 @@ pub(super) fn link_tab(opener: TabId, url: &str, show: bool) -> Result<(), Strin
 
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.
 fn create_view(id: TabId, url: &str) -> Result<(), String> {
-    let (w, content, layout, session) = with_shell(|s| {
+    let (content, layout, session) = with_shell(|s| {
         let w = s.window_of_tab(id).unwrap_or_default();
         (
-            w,
             s.win(w).content.clone(),
             s.win(w).content_layout.clone(),
             s.entries.get(&id).map(|e| e.session),
@@ -322,104 +318,17 @@ fn create_view(id: TabId, url: &str) -> Result<(), String> {
         // container shows nothing plugins drew.
         let from_plugins = (session == Session::Default)
             .then(|| plugin_widgets::new_tab_from_plugins(Instant::now()));
-        let html = with_shell(|s| {
-            if let Some((name, plugins::newtab::Page::Drawn(body))) =
-                from_plugins.as_ref().and_then(|p| p.page.as_ref())
-            {
-                return Ok(error_page::plugin_new_tab(name, body, &look_of(s)));
-            }
-            let engine = default_engine(s);
-            let template = Template::parse(engine.search_url)
-                .map_err(|e| format!("cannot show the new tab page: the search URL {e}"))?;
-            // Only the profile's own session lists bookmarks and pinned tabs: a private
-            // tab or a container must not show what was browsed elsewhere.
-            let (marks, pinned) = if session == Session::Default {
-                let pinned: Vec<error_page::Pinned> = s
-                    .win(w)
-                    .tabs
-                    .ids()
-                    .iter()
-                    .filter_map(|t| s.entries.get(t))
-                    .filter(|e| {
-                        e.pinned
-                            && e.session == Session::Default
-                            && e.workspace == s.win(w).active_workspace
-                    })
-                    .map(|e| error_page::Pinned {
-                        title: &e.title,
-                        url: &e.url,
-                        favicon: e.favicon.as_deref(),
-                    })
-                    .collect();
-                // A bookmark saved before it kept a favicon shows the one of an open tab
-                // of the profile's session on the same host, if any.
-                let favicon_of = |url: &str| {
-                    let host = history::host_of(url);
-                    s.entries
-                        .values()
-                        .filter(|e| {
-                            e.session == Session::Default && history::host_of(&e.url) == host
-                        })
-                        .find_map(|e| e.favicon.as_deref())
-                };
-                let marks = s
-                    .bookmarks
-                    .iter()
-                    .take(NEW_TAB_SITES)
-                    .map(|b| error_page::Pinned {
-                        title: &b.title,
-                        url: &b.url,
-                        // The one kept with the bookmark, else an open tab's.
-                        favicon: b.favicon.as_deref().or_else(|| favicon_of(&b.url)),
-                    })
-                    .collect();
-                (marks, pinned)
-            } else {
-                (Vec::new(), Vec::new())
-            };
-            Ok::<_, String>(error_page::new_tab(
-                template,
-                engine.name,
-                &marks,
-                &pinned,
-                error_page::NewTabStats {
-                    blocked: s
-                        .entries
-                        .values()
-                        .filter_map(|e| e.browser.as_ref())
-                        .map(|b| shield::blocked(b.identifier()))
-                        .sum(),
-                    asleep: s
-                        .entries
-                        .values()
-                        .filter(|e| e.frozen || e.discarded() || e.discarded_in_place)
-                        .count(),
-                    tabs: s.entries.len(),
-                },
-                &from_plugins
-                    .as_ref()
-                    .map(|p| error_page::FromPlugins {
-                        instead: p.page.as_ref().and_then(|(name, page)| match page {
-                            plugins::newtab::Page::Instead(why) => {
-                                Some((name.as_str(), why.as_str()))
-                            }
-                            plugins::newtab::Page::Drawn(_) => None,
-                        }),
-                        tiles: p
-                            .tiles
-                            .iter()
-                            .map(|(plugin, title, size, body)| error_page::PluginTile {
-                                plugin,
-                                title,
-                                size: *size,
-                                body: body.as_deref().map_err(String::as_str),
-                            })
-                            .collect(),
-                    })
-                    .unwrap_or_default(),
-                &look_of(s),
-            ))
-        })?;
+        let drawn = from_plugins.as_ref().and_then(|p| match p.page.as_ref() {
+            Some((name, plugins::newtab::Page::Drawn(body))) => Some(with_shell(|s| {
+                error_page::plugin_new_tab(name, body, &look_of(s))
+            })),
+            _ => None,
+        });
+        // The browser's own page (ADR 0071) asks for what it shows once it runs.
+        let html = match drawn {
+            Some(html) => html,
+            None => landing_document()?,
+        };
         data_url(&html)
     } else {
         url.to_string()
