@@ -1,0 +1,5 @@
+{"total_count": 3, "incomplete_results": false, "items": [
+ {"id": 724712, "name": "rust", "full_name": "rust-lang/rust", "owner": {"login": "rust-lang"}, "html_url": "https://github.com/rust-lang/rust", "description": "Empowering everyone to build reliable and efficient software.", "fork": false, "stargazers_count": 104512, "watchers_count": 104512, "language": "Rust", "score": 1.0},
+ {"id": 2, "name": "book", "full_name": "rust-lang/book", "html_url": "https://github.com/rust-lang/book", "description": null, "stargazers_count": 1543, "language": null, "score": 1.0},
+ {"id": 3, "name": "rustlings", "full_name": "rust-lang/rustlings", "html_url": "https://github.com/rust-lang/rustlings", "description": "Small exercises to get you used to reading and writing Rust code!", "stargazers_count": 999, "language": "Rust", "score": 1.0}
+]}

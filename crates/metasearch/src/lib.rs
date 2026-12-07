@@ -5,8 +5,9 @@
 //! values without any `unsafe` code of its own (`forbid(unsafe_code)`), with size,
 //! count and depth limits, and keeps only what the results page needs: cleaned
 //! http(s) addresses, plain text and the names of the sources. It does no I/O and
-//! knows nothing of CEF: the browser fetches, and calls in here on a worker thread,
-//! never on CEF's UI or IO thread.
+//! knows nothing of CEF: the browser fetches and calls in here. Results pages are read
+//! on a worker thread; the sources card's answers ([`card`]), bounded to 256 KB like
+//! the search suggestions', are read on CEF's UI thread as those are.
 //!
 //! The design rests on the search being the user's own act: one request per enabled
 //! source for each search the user makes, the next page only when the user asks, no
@@ -14,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod card;
 pub mod html;
 pub mod link;
 pub mod merge;
