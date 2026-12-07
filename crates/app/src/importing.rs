@@ -8,7 +8,7 @@
 //! nothing that would weaken a protection is mapped (the source's flags, its security
 //! and privacy settings, are never read).
 
-use crate::navigation::bookmarks::{self, Bookmark, MAX_BOOKMARKS};
+use crate::navigation::bookmarks::{self, Bookmark, Folder, MAX_BOOKMARKS};
 use crate::navigation::omnibox::SearchEngine;
 use crate::navigation::search::Template;
 use crate::passwords::keys::{ImportedLogin, Secret};
@@ -32,9 +32,14 @@ pub struct BookmarkCounts {
     pub full: usize,
 }
 
-/// Appends the bookmarks `read` from another browser after the user's own, in their
-/// order, keeping each address once. Folders are not kept: bookmarks here are one list.
-pub fn merge_bookmarks(existing: &mut Vec<Bookmark>, read: &[import::Bookmark]) -> BookmarkCounts {
+/// Appends the bookmarks `read` from another browser at the end of the top level of the
+/// user's own (in `folders`), in their order, keeping each address once. The other
+/// browser's folders are not kept.
+pub fn merge_bookmarks(
+    existing: &mut Vec<Bookmark>,
+    folders: &mut [Folder],
+    read: &[import::Bookmark],
+) -> BookmarkCounts {
     let mut counts = BookmarkCounts::default();
     for bookmark in read {
         if bookmarks::refusal(&bookmark.url).is_some() {
@@ -44,11 +49,14 @@ pub fn merge_bookmarks(existing: &mut Vec<Bookmark>, read: &[import::Bookmark]) 
         } else if existing.len() >= MAX_BOOKMARKS {
             counts.full += 1;
         } else {
+            let order = bookmarks::tree::key_for_new(existing, folders, None, true);
             existing.push(Bookmark {
                 url: bookmark.url.clone(),
                 title: bookmarks::clean_title(&bookmark.title),
                 // Kept once the site is visited (`bookmarks::set_favicon`).
                 favicon: None,
+                order,
+                ..Bookmark::default()
             });
             counts.added += 1;
         }
@@ -254,10 +262,12 @@ mod tests {
         let mut existing = vec![Bookmark {
             url: "https://kept.test/".into(),
             title: "Mine".into(),
-            favicon: None,
+            order: "i".into(),
+            ..Bookmark::default()
         }];
         let counts = merge_bookmarks(
             &mut existing,
+            &mut [],
             &[
                 bookmark("https://kept.test/", "Theirs"),
                 bookmark("https://new.test/", "New\u{7}"),
@@ -293,12 +303,12 @@ mod tests {
         let mut existing: Vec<Bookmark> = (0..MAX_BOOKMARKS - 1)
             .map(|i| Bookmark {
                 url: format!("https://{i}.test/"),
-                title: String::new(),
-                favicon: None,
+                ..Bookmark::default()
             })
             .collect();
         let counts = merge_bookmarks(
             &mut existing,
+            &mut [],
             &[
                 bookmark("https://a.test/", ""),
                 bookmark("https://b.test/", ""),

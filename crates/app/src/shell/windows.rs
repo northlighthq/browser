@@ -614,6 +614,7 @@ fn window_browsers(s: &Shell, w: WindowId) -> Vec<Browser> {
             &win.dock.splitter_browser,
             &win.top_bar_browser,
             &win.surface_browser,
+            &win.search_card_browser,
         ]
         .into_iter()
         .flatten()

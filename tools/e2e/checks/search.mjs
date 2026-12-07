@@ -109,11 +109,14 @@ export const remoteSuggestions = check("search suggestions are opt-in, cookieles
   // The answer set a cookie; the next request must not carry it.
   await suggest("beta");
   await waitFor("beta suggestions", async () => (await searches())[0]?.title === "beta one");
-  const allowed = ["accept", "accept-encoding", "accept-language", "connection", "host", "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "user-agent"];
+  // Global Privacy Control is on by default, and the browser's own requests carry it
+  // like the tabs' do.
+  const allowed = ["accept", "accept-encoding", "accept-language", "connection", "host", "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site", "sec-gpc", "user-agent"];
   for (const { q, headers } of suggestLog) {
     const names = Object.keys(headers).sort();
     if (names.join() !== allowed.join()) throw new Error(`request for ${q} sent headers ${names}`);
     if (headers.accept !== "application/x-suggestions+json, application/json") throw new Error(`accept: ${headers.accept}`);
+    if (headers["sec-gpc"] !== "1") throw new Error(`sec-gpc: ${headers["sec-gpc"]}`);
   }
 
   // Addresses, credentials, paths and numbers are never sent; neither is the keyword.

@@ -4,4 +4,4 @@
  * The search engines that come with the browser. Users can add their own
  * (`search::CustomEngine`); these stay available whatever the profile says.
  */
-export type SearchEngine = "duck_duck_go" | "brave" | "startpage" | "ecosia" | "google" | "bing";
+export type SearchEngine = "duck_duck_go" | "search" | "brave" | "startpage" | "ecosia" | "google" | "bing";

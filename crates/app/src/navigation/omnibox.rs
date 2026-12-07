@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 pub enum SearchEngine {
     #[default]
     DuckDuckGo,
+    /// DuckDuckGo's HTML results page in the browser's look, with a card of other
+    /// sources beside it (`navigation::search_skin`, ADR 0070).
+    Search,
     Brave,
     Startpage,
     Ecosia,
@@ -22,8 +25,9 @@ impl SearchEngine {
     /// Every engine, so rules over all of them are tested for each and the importer
     /// can match another browser's engine against them.
     #[cfg(any(test, target_os = "linux"))]
-    pub const ALL: [SearchEngine; 6] = [
+    pub const ALL: [SearchEngine; 7] = [
         SearchEngine::DuckDuckGo,
+        SearchEngine::Search,
         SearchEngine::Brave,
         SearchEngine::Startpage,
         SearchEngine::Ecosia,
@@ -34,6 +38,7 @@ impl SearchEngine {
     pub fn name(self) -> &'static str {
         match self {
             SearchEngine::DuckDuckGo => "DuckDuckGo",
+            SearchEngine::Search => "Search",
             SearchEngine::Brave => "Brave Search",
             SearchEngine::Startpage => "Startpage",
             SearchEngine::Ecosia => "Ecosia",
@@ -46,6 +51,13 @@ impl SearchEngine {
     pub fn template(self) -> &'static str {
         match self {
             SearchEngine::DuckDuckGo => "https://duckduckgo.com/?q=%s",
+            // The HTML endpoint: its whole page, results included, is one document
+            // without scripts (results/search-ddg-page-2026-12-06). `kd=-1` (DuckDuckGo's
+            // documented "Redirect" setting off) links results straight to their
+            // targets instead of through its click redirect. No other parameter: colours
+            // or a theme in the address would set the user's searches apart, and the
+            // look comes from the skin.
+            SearchEngine::Search => "https://html.duckduckgo.com/html/?kd=-1&q=%s",
             SearchEngine::Brave => "https://search.brave.com/search?q=%s",
             SearchEngine::Startpage => "https://www.startpage.com/do/search?q=%s",
             SearchEngine::Ecosia => "https://www.ecosia.org/search?q=%s",
@@ -60,7 +72,9 @@ impl SearchEngine {
     /// checked on 2026-11-29.
     pub fn suggest_template(self) -> &'static str {
         match self {
-            SearchEngine::DuckDuckGo => "https://duckduckgo.com/ac/?q=%s&type=list",
+            SearchEngine::DuckDuckGo | SearchEngine::Search => {
+                "https://duckduckgo.com/ac/?q=%s&type=list"
+            }
             SearchEngine::Brave => "https://search.brave.com/api/suggest?q=%s",
             SearchEngine::Startpage => "https://www.startpage.com/osuggestions?q=%s",
             SearchEngine::Ecosia => "https://ac.ecosia.org/autocomplete?q=%s&type=list",
@@ -75,6 +89,7 @@ impl SearchEngine {
     pub fn home_url(self) -> &'static str {
         match self {
             SearchEngine::DuckDuckGo => "https://duckduckgo.com/",
+            SearchEngine::Search => "https://html.duckduckgo.com/html/",
             SearchEngine::Brave => "https://search.brave.com/",
             SearchEngine::Startpage => "https://www.startpage.com/",
             SearchEngine::Ecosia => "https://www.ecosia.org/",

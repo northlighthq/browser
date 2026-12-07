@@ -12,7 +12,19 @@
 
 use cef::*;
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+/// Whether requests carry `Sec-GPC: 1`, as the tabs of the profile's own session do
+/// (the Global Privacy Control choice, Settings, Privacy). Chromium adds the header to
+/// pages' requests from the context's preference, but not to the browser's own URL
+/// requests, so it is set on each one here.
+static SEND_GPC: AtomicBool = AtomicBool::new(true);
+
+/// Sets whether requests carry `Sec-GPC: 1` (see [`SEND_GPC`]).
+pub fn set_gpc(on: bool) {
+    SEND_GPC.store(on, Ordering::Relaxed);
+}
 
 thread_local! {
     /// The request context, created on first use on the UI thread.
@@ -53,7 +65,14 @@ pub type Done = Box<dyn FnOnce(Outcome) + Send>;
 /// The request carries no cookies, credentials or referrer, does not use or fill a
 /// cache and does not follow redirects. Chromium adds its User-Agent (the same as the
 /// tabs send, so it does not single the request out), `Accept-Language`,
-/// `Accept-Encoding` and `Sec-Fetch-*`; nothing else is added.
+/// `Accept-Encoding` and `Sec-Fetch-*`; `Sec-GPC: 1` is added while the user sends
+/// Global Privacy Control, and nothing else.
+///
+/// Chromium computes `Sec-Fetch-Site` from the request's initiator, which CEF sets to
+/// the origin of the address requested, so these requests say `same-origin` where a
+/// request the user started from the browser itself would say `none`. Neither a header
+/// set on the request nor its first party for cookies changes that (CEF 158, tested
+/// against an echo server: `tools/spike-metasearch/headers.mjs`).
 pub fn get(url: &str, accept: &str, limit: usize, done: Done) -> Result<Urlrequest, String> {
     let context = context().ok_or("cannot create the request context")?;
     let request = cookieless_request(url, accept)?;
@@ -82,6 +101,13 @@ fn cookieless_request(url: &str, accept: &str) -> Result<Request, String> {
         Some(&CefString::from(accept)),
         1,
     );
+    if SEND_GPC.load(Ordering::Relaxed) {
+        request.set_header_by_name(
+            Some(&CefString::from("Sec-GPC")),
+            Some(&CefString::from("1")),
+            1,
+        );
+    }
     Ok(request)
 }
 

@@ -241,14 +241,6 @@ body.light .list.moving .tabs > .row.active {
   color: var(--text-4);
 }
 
-/* A tab another program opened: a small window symbol after its title. */
-.tab .program-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: var(--text-3);
-}
-
 .tab.waiting::after {
   content: "";
   position: absolute;
@@ -398,6 +390,25 @@ body.compact .new-tab-row .new-container {
   right: -6px;
   display: grid;
   place-items: center;
+  animation: badge-in 200ms var(--spring);
+}
+
+/* A tab another program opened: a window symbol on the icon's lower left corner, the one
+   corner no other mark uses (the bolt is top right, the container's dot bottom right).
+   On the icon it never takes room from the title nor moves when the bookmark ribbon or
+   the close button shows, and in the compact sidebar the icon stays in its column. A
+   plate in the ground's colour separates it from the favicon. */
+.program-mark {
+  position: absolute;
+  bottom: -4px;
+  left: -5px;
+  display: grid;
+  place-items: center;
+  padding: 1px;
+  border-radius: 4px;
+  background: var(--ground);
+  color: var(--text-2);
+  pointer-events: none;
   animation: badge-in 200ms var(--spring);
 }
 

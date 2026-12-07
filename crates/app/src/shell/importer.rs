@@ -483,7 +483,9 @@ fn apply(profile: Profile, arrived: Arrived) {
 }
 
 fn bookmarks_line(read: &Read<import::Bookmark>) -> String {
-    let counts = with_shell(|s| importing::merge_bookmarks(&mut s.bookmarks, &read.items));
+    let counts = with_shell(|s| {
+        importing::merge_bookmarks(&mut s.bookmarks, &mut s.bookmark_folders, &read.items)
+    });
     if counts.added > 0 {
         save_settings();
     }

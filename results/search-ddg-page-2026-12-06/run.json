@@ -1,0 +1,398 @@
+[
+  {
+    "variant": "html",
+    "query": 0,
+    "responseStart": 754,
+    "domContentLoaded": 775,
+    "load": 1021,
+    "fcp": null,
+    "documentBytes": 5374,
+    "requests": 10,
+    "resourceBytes": 0,
+    "scripts": 0,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      }
+    ],
+    "background": "rgb(255, 255, 255)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 1064
+  },
+  {
+    "variant": "html",
+    "query": 1,
+    "responseStart": 681,
+    "domContentLoaded": 700,
+    "load": 796,
+    "fcp": null,
+    "documentBytes": 6008,
+    "requests": 13,
+    "resourceBytes": 0,
+    "scripts": 0,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      }
+    ],
+    "background": "rgb(255, 255, 255)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 807
+  },
+  {
+    "variant": "html",
+    "query": 2,
+    "responseStart": 668,
+    "domContentLoaded": 685,
+    "load": 782,
+    "fcp": null,
+    "documentBytes": 5153,
+    "requests": 14,
+    "resourceBytes": 0,
+    "scripts": 0,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      },
+      {
+        "host": "duckduckgo.com",
+        "path": "/l/",
+        "wrapped": true
+      }
+    ],
+    "background": "rgb(255, 255, 255)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 792
+  },
+  {
+    "variant": "html-params",
+    "query": 0,
+    "responseStart": 680,
+    "domContentLoaded": 699,
+    "load": 719,
+    "fcp": null,
+    "documentBytes": 4759,
+    "requests": 13,
+    "resourceBytes": 0,
+    "scripts": 0,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "rust-lang.org",
+        "path": "/",
+        "wrapped": false
+      },
+      {
+        "host": "en.wikipedia.org",
+        "path": "/wiki/Rust_(programming_",
+        "wrapped": false
+      },
+      {
+        "host": "rust-lang.org",
+        "path": "/tools/install/",
+        "wrapped": false
+      },
+      {
+        "host": "doc.rust-lang.org",
+        "path": "/book/",
+        "wrapped": false
+      },
+      {
+        "host": "www.w3schools.com",
+        "path": "/rust/",
+        "wrapped": false
+      }
+    ],
+    "background": "rgb(255, 255, 255)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 741
+  },
+  {
+    "variant": "html-params",
+    "query": 1,
+    "responseStart": 770,
+    "domContentLoaded": 787,
+    "load": 989,
+    "fcp": null,
+    "documentBytes": 5329,
+    "requests": 13,
+    "resourceBytes": 0,
+    "scripts": 0,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "en.wikipedia.org",
+        "path": "/wiki/Eiffel_Tower",
+        "wrapped": false
+      },
+      {
+        "host": "www.britannica.com",
+        "path": "/topic/Eiffel-Tower-Pari",
+        "wrapped": false
+      },
+      {
+        "host": "www.toureiffel.paris",
+        "path": "/en/the-monument/key-fig",
+        "wrapped": false
+      },
+      {
+        "host": "www.worldatlas.com",
+        "path": "/articles/how-tall-is-th",
+        "wrapped": false
+      },
+      {
+        "host": "en.wikipedia.org",
+        "path": "/wiki/List_of_tallest_bu",
+        "wrapped": false
+      }
+    ],
+    "background": "rgb(255, 255, 255)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 1000
+  },
+  {
+    "variant": "html-params",
+    "query": 2,
+    "responseStart": 646,
+    "domContentLoaded": 662,
+    "load": 722,
+    "fcp": null,
+    "documentBytes": 4905,
+    "requests": 14,
+    "resourceBytes": 0,
+    "scripts": 0,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "sqlite.org",
+        "path": "/foreignkeys.html",
+        "wrapped": false
+      },
+      {
+        "host": "www.geeksforgeeks.org",
+        "path": "/sqlite/sqlite-foreign-k",
+        "wrapped": false
+      },
+      {
+        "host": "www.sqlitetutorial.net",
+        "path": "/sqlite-foreign-key/",
+        "wrapped": false
+      },
+      {
+        "host": "stackoverflow.com",
+        "path": "/questions/1884818/how-d",
+        "wrapped": false
+      },
+      {
+        "host": "www.w3schools.com",
+        "path": "/sqlite/sqlite_foreignke",
+        "wrapped": false
+      }
+    ],
+    "background": "rgb(255, 255, 255)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 732
+  },
+  {
+    "variant": "main-params",
+    "query": 0,
+    "responseStart": 241,
+    "domContentLoaded": 863,
+    "load": 1565,
+    "fcp": null,
+    "documentBytes": 12779,
+    "requests": 85,
+    "resourceBytes": 1802576,
+    "scripts": 29,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "rust-lang.org",
+        "path": "/",
+        "wrapped": false
+      },
+      {
+        "host": "en.wikipedia.org",
+        "path": "/wiki/Rust_(programming_",
+        "wrapped": false
+      },
+      {
+        "host": "rust-lang.org",
+        "path": "/tools/install/",
+        "wrapped": false
+      },
+      {
+        "host": "doc.rust-lang.org",
+        "path": "/book/",
+        "wrapped": false
+      },
+      {
+        "host": "www.w3schools.com",
+        "path": "/rust/",
+        "wrapped": false
+      }
+    ],
+    "background": "rgb(32, 48, 64)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 1627
+  },
+  {
+    "variant": "main-params",
+    "query": 1,
+    "responseStart": 198,
+    "domContentLoaded": 410,
+    "load": 1302,
+    "fcp": null,
+    "documentBytes": 12234,
+    "requests": 79,
+    "resourceBytes": 1403,
+    "scripts": 29,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "en.wikipedia.org",
+        "path": "/wiki/Eiffel_Tower",
+        "wrapped": false
+      },
+      {
+        "host": "www.toureiffel.paris",
+        "path": "/en/the-monument/key-fig",
+        "wrapped": false
+      },
+      {
+        "host": "www.britannica.com",
+        "path": "/topic/Eiffel-Tower-Pari",
+        "wrapped": false
+      },
+      {
+        "host": "www.worldatlas.com",
+        "path": "/articles/how-tall-is-th",
+        "wrapped": false
+      },
+      {
+        "host": "en.wikipedia.org",
+        "path": "/wiki/List_of_tallest_bu",
+        "wrapped": false
+      }
+    ],
+    "background": "rgb(32, 48, 64)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 1352
+  },
+  {
+    "variant": "main-params",
+    "query": 2,
+    "responseStart": 199,
+    "domContentLoaded": 349,
+    "load": 1080,
+    "fcp": null,
+    "documentBytes": 12193,
+    "requests": 80,
+    "resourceBytes": 8208,
+    "scripts": 29,
+    "results": 10,
+    "ads": 0,
+    "links": [
+      {
+        "host": "sqlite.org",
+        "path": "/foreignkeys.html",
+        "wrapped": false
+      },
+      {
+        "host": "www.geeksforgeeks.org",
+        "path": "/sqlite/sqlite-foreign-k",
+        "wrapped": false
+      },
+      {
+        "host": "www.sqlitetutorial.net",
+        "path": "/sqlite-foreign-key/",
+        "wrapped": false
+      },
+      {
+        "host": "stackoverflow.com",
+        "path": "/questions/1884818/how-d",
+        "wrapped": false
+      },
+      {
+        "host": "sqldocs.org",
+        "path": "/sqlite-foreign-keys/",
+        "wrapped": false
+      }
+    ],
+    "background": "rgb(32, 48, 64)",
+    "color": "rgb(34, 34, 34)",
+    "resultsAt": 1124
+  }
+]

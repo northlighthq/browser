@@ -1,0 +1,5 @@
+{"searchinfo": {"search": "rust"}, "search": [
+ {"id": "Q575650", "title": "Q575650", "pageid": 543290, "concepturi": "http://www.wikidata.org/entity/Q575650", "repository": "wikidata", "url": "//www.wikidata.org/wiki/Q575650", "display": {"label": {"value": "Rust", "language": "en"}}, "label": "Rust", "description": "general-purpose programming language", "match": {"type": "label", "language": "en", "text": "Rust"}},
+ {"id": "Q11211", "title": "Q11211", "pageid": 12345, "concepturi": "http://www.wikidata.org/entity/Q11211", "repository": "wikidata", "url": "//www.wikidata.org/wiki/Q11211", "label": "rust", "description": "iron oxide, usually red oxide formed by the redox reaction of iron and oxygen", "match": {"type": "label", "language": "en", "text": "rust"}},
+ {"id": "Q107375", "title": "Q107375", "pageid": 104000, "url": "//www.wikidata.org/wiki/Q107375", "label": "Rust", "match": {"type": "alias", "language": "en", "text": "Rust"}}
+], "search-continue": 3, "success": 1}

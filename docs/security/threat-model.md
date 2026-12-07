@@ -210,6 +210,24 @@ except the ones the user allowed, one by one, for a plugin granted `containers.p
 | A hostile or compromised plugin granted `containers.protected` (always with hold-to-confirm) | In each protected container the user allowed for it, what it gets in ordinary tabs within its other grants, which it can keep after the container locks (the sheet says so). | The protected containers the user did not allow for it, as above; the address-bar keyword and `tab_open` in allowed ones. Once the user turns a container off, revokes the grant or deletes the container: events already queued about it, requests from the next one, lists and rules from the next request, scripts and styles from the next document; revoking forgets every allowed container (`docs/security/claims.md`, "Plugin host"). Code already running in a document keeps running until the document goes. |
 | Resident as the user, able to write the profile | Can add a container to an installed plugin's record, which takes effect until the Passwords keyring is unlocked and the plugin-set seal is checked, and for good when there is no Passwords keyring, as an added grant does. Can narrow a record (remove grants or containers, turn a plugin or an event kind off) or revoke a sensitive grant without being noticed: the browser accepts such changes without the keyring, because it makes them itself while the keyring is locked (`docs/adr/0067-plugin-changes-while-the-keyring-is-locked.md`). | Nothing more once the seal is checked: a record that adds anything to the one last sealed disables the plugin; the unsealed copy of the sealed records counts only when the seal's digest proves it, and a tombstone of revoked grants can only take grants away. |
 
+## Search: the skin and the sources card
+
+Source: `docs/adr/0070-search-skin-and-sources.md`. With the Search engine (not the
+default), the browser adds a stylesheet and a script to DuckDuckGo's HTML results pages
+(`html.duckduckgo.com/html/`) in an isolated world, through a DevTools session of its
+own, and sends each address-bar search's query to five more hosts for its sources card
+(`docs/privacy.md`, Defaults, exception 7). The card is a popup of the UI page, so its
+document is the UI page's, with the same bridge.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| DuckDuckGo, or a page served at `html.duckduckgo.com` (also a network attacker who could break its TLS) | Whatever DuckDuckGo gets from any browser for the search (address, query, headers). Its markup decides what the skin draws: it can make the skin give up (the page keeps its own look) or style its own content with the skin's rules. Through the skin's binding it can at most send the "painted" signal early or not at all, which hides the veil early or after its 6 s deadline. | The skin's world, its functions and the binding's name (random per session, defined only in that world), nothing the browser holds, and anything from the sources card, which is drawn outside the page. No main-world script is added. |
+| One of the card's sources (`<language>.wikipedia.org`, `www.wikidata.org`, `api.stackexchange.com`, `api.github.com`, `hn.algolia.com`), or whoever answers in its name | The query of each address-bar search with Search, the IP address, the tabs' User-Agent, `Accept-Language`, the locale's language (Wikipedia, Wikidata) and `Sec-GPC` per the user's choice; never a cookie, a referrer, the DuckDuckGo results or other sources' answers. Its answer, at most 256 KB, decides the card's items for it: up to three titles, texts and links. | Code or markup in the UI page: items are plain text, without control, bidirectional or invisible characters, and links only `http(s)` without credentials, opened through the browser's commands as if typed; identifiers are checked before they are put in a link. A redirect is not followed; an answer over the limit or not the expected JSON shows as "Not available". A query from a private tab, a request before the search, a retry (`docs/security/claims.md`, "Search"). |
+| Resident as the user | What it gets anyway: it can watch the screen and the network. | Nothing new: the card keeps no state on disk and the skin's world exists only while the tab shows the results. |
+
+The card's answers are read on CEF's UI thread, as search suggestions are: the readers
+are pure Rust without `unsafe` (`metasearch::card`), bounded by the 256 KB cap.
+
 ## Not covered
 
 - Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,

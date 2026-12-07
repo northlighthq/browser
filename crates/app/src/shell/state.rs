@@ -179,8 +179,13 @@ pub(super) struct Shell {
     /// Settings the UI shows and changes (see `settings::Settings`).
     pub(super) search: EngineId,
     pub(super) custom_engines: Vec<CustomEngine>,
-    /// The user's bookmarks, newest first (see `bookmarks`).
+    /// The user's bookmarks, their folders and the read-later list (see `bookmarks`).
     pub(super) bookmarks: Vec<bookmarks::Bookmark>,
+    pub(super) bookmark_folders: Vec<bookmarks::Folder>,
+    pub(super) read_later: Vec<bookmarks::ReadLater>,
+    /// Goes up each time the settings are saved, which every change to the bookmarks
+    /// does: the UI page is sent the bookmarks again when it changed.
+    pub(super) bookmarks_rev: u64,
     pub(super) remote_suggestions: bool,
     pub(super) follow_system: bool,
     /// Use the high contrast theme while the system asks for more contrast
@@ -393,6 +398,11 @@ pub(super) struct WindowState {
     pub(super) surface: Option<OverlayController>,
     pub(super) surface_browser: Option<Browser>,
     pub(super) surface_request: Option<i32>,
+    /// Search's sources card beside the page (see `search_card::adopt`): a view of the
+    /// page area, hidden but where no card is shown.
+    pub(super) search_card: Option<BrowserView>,
+    pub(super) search_card_browser: Option<Browser>,
+    pub(super) search_card_request: Option<i32>,
     /// The windows the UI page is opening, in order, from `on_before_popup` until their
     /// views exist: at startup it may open the top bar and the surface back to back.
     pub(super) opening: std::collections::VecDeque<Popup>,
@@ -468,6 +478,7 @@ pub(super) enum Popup {
     Surface,
     DockHeader,
     DockSplitter,
+    SearchCard,
 }
 
 pub(super) struct TabEntry {
@@ -735,6 +746,7 @@ impl Shell {
                     || is(&win.divider_browser)
                     || is(&win.dock.header_browser)
                     || is(&win.dock.splitter_browser)
+                    || is(&win.search_card_browser)
             })
             .map(|(&w, _)| w)
     }
