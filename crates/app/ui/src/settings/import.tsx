@@ -397,19 +397,26 @@ export const BOOKMARK_FILE_SECTION: SettingsSection = {
       label: "Import or export a bookmark file",
       keywords: "bookmarks html netscape file import export favorites",
       render: () => (
-        <div class="flow-file">
-          <span class="setting-note">An HTML bookmark file, as every browser exports.</span>
-          <button
-            type="button"
-            class="button"
-            id="bookmark-file-import"
-            onClick={() => send({ cmd: "import_bookmark_file", folder: `Imported ${new Date().toLocaleDateString()}` })}
-          >
-            Import…
-          </button>
-          <button type="button" class="button" id="bookmark-file-export" onClick={() => send({ cmd: "export_bookmark_file" })}>
-            Export…
-          </button>
+        <div class="flow">
+          <div class="flow-head">
+            <span class="setting-text">
+              <span class="setting-label">An HTML bookmark file</span>
+              <span class="setting-note">The file every browser can export and import</span>
+            </span>
+            <span class="flow-buttons">
+              <button
+                type="button"
+                class="button"
+                id="bookmark-file-import"
+                onClick={() => send({ cmd: "import_bookmark_file", folder: `Imported ${new Date().toLocaleDateString()}` })}
+              >
+                Import…
+              </button>
+              <button type="button" class="button" id="bookmark-file-export" onClick={() => send({ cmd: "export_bookmark_file" })}>
+                Export…
+              </button>
+            </span>
+          </div>
         </div>
       ),
     },
