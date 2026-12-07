@@ -196,13 +196,17 @@ and the signed files are committed. A marketplace must be signed again at least 
 
 ## 7. The official marketplace
 
-The GitHub repository `uqlock/plugins`, read at
-`https://raw.githubusercontent.com/uqlock/plugins/HEAD/`. Its URL and key are
-compiled in (`plugins::install::marketplaces::OFFICIAL_URL`, `OFFICIAL_KEY`), so it
-needs no fingerprint and cannot be removed; its plugins' cards say "From the official
-marketplace". Until its maintainers publish it and its key is set in a release, the
-build has no key: the entry is listed as not available and never fetched. Rotating its
-key ships in a browser release.
+The GitHub repository `uqlock/registry`, read at
+`https://raw.githubusercontent.com/uqlock/registry/HEAD/`, with index format 2 and its
+packages as assets of its releases (ADR 0076). Its URL and key are compiled in
+(`plugins::install::marketplaces::OFFICIAL_URL`, `OFFICIAL_KEY`; key fingerprint
+`ZTBU-TPCC-L37L-BJUP-SSIR`), so it needs no fingerprint and cannot be removed; its
+plugins' cards say "From the official marketplace". A build without the key lists the
+entry as not available and never fetches it. Rotating its key ships in a browser
+release. A user who added the same address by hand before finds it listed once, as the
+official marketplace: with what was last accepted from it when it was added with the
+official key, and otherwise with a notice saying the key it was added with was
+dropped.
 
 It uses the layout of section 2 and the commands of section 5. How entries are reviewed
 before a maintainer runs `marketmaker add` (for example the checks ADR 0020
@@ -231,7 +235,9 @@ without opening their marketplace; search and filters over a marketplace's list.
   `packages`, package addresses for both locations and the GitHub base they need,
   redirect targets (relative, downgrades, user names, length, a sixth hop).
 - unit (`plugins::install::marketplaces`): the list file read strictly, adding and
-  removing, the official URL refused as an added one, downloads that differ from the
+  removing, the official URL refused as an added one and merged into the official entry
+  when a list has it, the compiled-in key's fingerprint, the published official index
+  verified with it and its release addresses, downloads that differ from the
   listed size or digest, packages of another id, version or publisher, an index with
   release assets at a base that is not GitHub's, package redirects (HTTPS only, at most
   5, messages naming only hosts).

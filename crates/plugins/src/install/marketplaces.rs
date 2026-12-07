@@ -27,14 +27,16 @@ use package::version::Version;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The official marketplace: the GitHub repository `uqlock/plugins`, read at its
-/// default branch.
-pub const OFFICIAL_URL: &str = "https://raw.githubusercontent.com/uqlock/plugins/HEAD/";
+/// The official marketplace: the GitHub repository `uqlock/registry`, read at its
+/// default branch; its packages are assets of its releases (ADR 0076).
+pub const OFFICIAL_URL: &str = "https://raw.githubusercontent.com/uqlock/registry/HEAD/";
 
 /// The official marketplace's key (64 lowercase hex digits), compiled in so that its
-/// index needs no fingerprint from the user. `None` until the maintainers publish the
-/// marketplace: the official entry is then listed as not available and never fetched.
-pub const OFFICIAL_KEY: Option<&str> = None;
+/// index needs no fingerprint from the user (short fingerprint
+/// `ZTBU-TPCC-L37L-BJUP-SSIR`). `None` would list the official entry as not available
+/// and never fetch it.
+pub const OFFICIAL_KEY: Option<&str> =
+    Some("84a58a1de9ec656d67b3060f669a8ead4007b3576d6decad2aa0578a1db11a5f");
 
 /// The format this browser writes and reads.
 pub const FORMAT: u32 = 1;
@@ -61,6 +63,8 @@ pub struct Marketplace {
 pub struct List {
     pub added: Vec<Marketplace>,
     pub official: Option<Accepted>,
+    /// What reading the file changed, for the user to be told; never written.
+    pub notes: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -137,6 +141,7 @@ pub fn parse(bytes: &[u8]) -> Result<List, String> {
     let mut list = List {
         added: Vec::new(),
         official: file.official.as_ref().map(accepted).transpose()?,
+        notes: Vec::new(),
     };
     for raw in &file.marketplaces {
         let url = index::base_url(&raw.url).map_err(|e| e.to_string())?;
@@ -150,6 +155,25 @@ pub fn parse(bytes: &[u8]) -> Result<List, String> {
             serial: raw.serial,
             index_sha256: raw.index_sha256.clone(),
         })?;
+        if url == OFFICIAL_URL {
+            // Added by hand before it became the official marketplace: the official
+            // entry, always listed, takes its place.
+            if official_key() == Some(key) {
+                // With what was last accepted from it, so that an older index is still
+                // refused.
+                if list.official.is_none_or(|o| o.serial < last.serial) {
+                    list.official = Some(last);
+                }
+            } else {
+                list.notes.push(format!(
+                    "The marketplace you added at {url} is now the official marketplace, \
+                     whose key is not the one you added it with ({}); it is listed once, \
+                     as the official marketplace with its own key.",
+                    key.fingerprint()
+                ));
+            }
+            continue;
+        }
         list.add(Marketplace {
             url,
             key,

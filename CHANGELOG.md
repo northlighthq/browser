@@ -1030,6 +1030,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The official plugin marketplace is available: `uqlock/registry` on GitHub, with its
+  key built in (fingerprint `ZTBU-TPCC-L37L-BJUP-SSIR`), so it can be browsed and
+  installed from without entering a fingerprint. If you had added it by hand, it is
+  now listed once, as the official marketplace.
 - Plugin marketplaces may keep their packages as GitHub release assets instead of in
   their repository (index format 2). Installing from such a marketplace downloads the
   package from the marketplace's own GitHub releases and follows GitHub's redirect to

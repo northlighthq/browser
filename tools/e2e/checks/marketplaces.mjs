@@ -137,8 +137,11 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
     const d = await drawn();
     return d.rows.some((r) => r.official === "yes") ? d : null;
   });
+  // Listed with its compiled-in key, and never opened here: it is on GitHub.
   const official = start.rows.find((r) => r.official === "yes");
-  if (!official.text.includes("not available")) throw new Error(`the official marketplace has no key yet but reads: ${official.text}`);
+  if (official.url !== "https://raw.githubusercontent.com/uqlock/registry/HEAD/" || !official.text.includes("ZTBU-TPCC-L37L-BJUP-SSIR")) {
+    throw new Error(`the official marketplace reads: ${official.url} ${official.text}`);
+  }
   if (marketplace.log.length > 0) throw new Error(`the marketplace was fetched before the user acted: ${JSON.stringify(marketplace.log.map((r) => r.path))}`);
 
   // A fingerprint that is not the marketplace key's: refused, and nothing is added.

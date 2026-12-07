@@ -54,10 +54,15 @@ fn now_secs() -> i64 {
 }
 
 /// The list read at start-up; a file that cannot be read or does not validate is
-/// reported, and the list starts empty.
+/// reported, and the list starts empty. What reading it changed is reported too.
 pub(super) fn loaded(read: Result<List, String>) {
     match read {
-        Ok(list) => with_plugins(|p| p.market.list = list),
+        Ok(mut list) => {
+            for note in std::mem::take(&mut list.notes) {
+                notice(note);
+            }
+            with_plugins(|p| p.market.list = list);
+        }
         Err(e) => notice(format!(
             "The list of marketplaces could not be read, so it is empty: {e}"
         )),

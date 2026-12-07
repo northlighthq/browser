@@ -1,0 +1,41 @@
+{
+  "format": 2,
+  "packages": "github-releases",
+  "name": "Nyzuri Browser plugins",
+  "key": "84a58a1de9ec656d67b3060f669a8ead4007b3576d6decad2aa0578a1db11a5f",
+  "serial": 4,
+  "generated": "2026-12-07T14:23:27Z",
+  "expires": "2027-03-07T14:23:27Z",
+  "plugins": [
+    {
+      "id": "com.uqlock.bangs",
+      "name": "Bangs",
+      "description": "Search a site straight from the address bar: !w berlin searches Wikipedia, !gh, !yt, !maps and more than a hundred others, plus your own. Nothing leaves the browser until you choose a site.",
+      "publisher": "uqLock",
+      "key": "8a5a347ef7651afcfc38d2a8453541d844dd554069c79b169afc81cebff6bac1",
+      "version": "0.1.0",
+      "sha256": "d0421bf9341bd43d3126d4c30b0a3737aca8dc63ae6c0624ed15a9a12e2b42af",
+      "size": 81763
+    },
+    {
+      "id": "com.uqlock.calculator",
+      "name": "Calculator",
+      "description": "Answers in the address bar: 15% of 240, 5 km in miles, 100 °F in °C, 2^64, 20 usd in eur, days until 2027-01-01, 255 in hex. English and Spanish. Choose an answer to copy it.",
+      "publisher": "uqLock",
+      "key": "8a5a347ef7651afcfc38d2a8453541d844dd554069c79b169afc81cebff6bac1",
+      "version": "0.1.0",
+      "sha256": "50d030819bc9853f4f951def0d6d94744447624a9a89ffd2e8a00dcfc2dbc7ae",
+      "size": 117713
+    },
+    {
+      "id": "com.uqlock.themes",
+      "name": "Theme Pack",
+      "description": "Five themes, each with a light and a dark variant: Dune, Abyss, Plum, Graphite and Solstice. Themes only change how the browser draws itself; they run no code and read nothing.",
+      "publisher": "uqLock",
+      "key": "8a5a347ef7651afcfc38d2a8453541d844dd554069c79b169afc81cebff6bac1",
+      "version": "0.1.0",
+      "sha256": "04e7805ccb769dc33c9cee4fdef04fb24913c1e33ef3f34afcc055886265e41d",
+      "size": 14005
+    }
+  ]
+}

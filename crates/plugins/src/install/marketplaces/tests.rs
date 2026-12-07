@@ -103,9 +103,6 @@ fn refuses_a_file_that_is_not_what_the_browser_writes() {
     let first = repeated["marketplaces"][0].clone();
     repeated["marketplaces"] = json!([first.clone(), first]);
     cases.push(repeated);
-    let mut official_listed = file();
-    official_listed["marketplaces"][0]["url"] = json!(OFFICIAL_URL);
-    cases.push(official_listed);
     let mut as_array = file();
     as_array["marketplaces"] = json!([[URL, key(1).to_hex(), "Example", 3, "ab".repeat(32)]]);
     cases.push(as_array);
@@ -171,6 +168,99 @@ fn records_what_was_accepted_only_for_listed_marketplaces() {
     assert_eq!(list.added.len(), 1);
     list.accepted(OFFICIAL_URL, "Official", newer);
     assert_eq!(list.official, Some(newer));
+}
+
+#[test]
+fn the_official_marketplace_added_by_hand_is_listed_once_as_the_official_one() {
+    let official = official_key().unwrap();
+    // Added with the official key: the official entry takes its place, with the newer
+    // of the two accepted indexes, so that rollback is still refused.
+    let mut value = file();
+    value["marketplaces"][0]["url"] = json!(OFFICIAL_URL);
+    value["marketplaces"][0]["key"] = json!(official.to_hex());
+    value["marketplaces"][0]["serial"] = json!(20);
+    let list = parse_value(&value).unwrap();
+    assert!(list.added.is_empty());
+    assert!(list.notes.is_empty());
+    assert_eq!(
+        list.official,
+        Some(Accepted {
+            serial: 20,
+            sha256: [0xab; 32]
+        })
+    );
+    value["marketplaces"][0]["serial"] = json!(5);
+    assert_eq!(
+        parse_value(&value).unwrap().official,
+        Some(Accepted {
+            serial: 12,
+            sha256: [0xcd; 32]
+        })
+    );
+    value["official"] = json!(null);
+    assert_eq!(parse_value(&value).unwrap().official.unwrap().serial, 5);
+    // Added with another key: dropped, and the user is told; the rest of the list stays.
+    let mut value = file();
+    let mut other = value["marketplaces"][0].clone();
+    other["url"] = json!(OFFICIAL_URL);
+    value["marketplaces"] = json!([other, file()["marketplaces"][0].clone()]);
+    let list = parse_value(&value).unwrap();
+    assert_eq!(list.added, vec![example()]);
+    assert_eq!(list.official.unwrap().serial, 12);
+    assert_eq!(list.notes.len(), 1);
+    assert!(
+        list.notes[0].contains(&key(1).fingerprint().to_string()),
+        "{}",
+        list.notes[0]
+    );
+    // Written back without it, and without the notes.
+    let written = parse(&serialize(&list).unwrap()).unwrap();
+    assert_eq!(written.added, list.added);
+    assert!(written.notes.is_empty());
+}
+
+#[test]
+fn the_official_key_has_the_published_fingerprint() {
+    assert_eq!(
+        official_key().unwrap().fingerprint().to_string(),
+        "ZTBU-TPCC-L37L-BJUP-SSIR"
+    );
+}
+
+/// The official marketplace's index as it was published (serial 4), with its signature.
+const OFFICIAL_INDEX: &[u8] =
+    include_bytes!("../../../tests/fixtures/official-marketplace/index.json");
+const OFFICIAL_SIGNATURE: &[u8] =
+    include_bytes!("../../../tests/fixtures/official-marketplace/index.json.sig");
+
+#[test]
+fn the_published_official_index_verifies_with_the_compiled_in_key_and_gives_release_addresses() {
+    let key = official_key().unwrap();
+    let index = package::index::open(
+        OFFICIAL_INDEX,
+        OFFICIAL_SIGNATURE,
+        package::index::Pin::Key(&key),
+    )
+    .unwrap();
+    assert_eq!(index.packages, package::index::Packages::GithubReleases);
+    // A day after it was signed (2026-12-07T14:23:27Z), with nothing accepted before.
+    let now = package::index::parse_time("2026-12-08T14:23:27Z").unwrap();
+    let digest = super::super::seal::sha256(OFFICIAL_INDEX);
+    package::index::check_fresh(&index, &digest, None, now).unwrap();
+    assert_eq!(check_locations(&index, OFFICIAL_URL), Ok(()));
+    let addresses: Vec<String> = index
+        .plugins
+        .iter()
+        .map(|e| index.package_url(OFFICIAL_URL, e).unwrap())
+        .collect();
+    assert_eq!(
+        addresses,
+        [
+            "https://github.com/uqlock/registry/releases/download/com.uqlock.bangs-0.1.0/com.uqlock.bangs-0.1.0.nlplugin",
+            "https://github.com/uqlock/registry/releases/download/com.uqlock.calculator-0.1.0/com.uqlock.calculator-0.1.0.nlplugin",
+            "https://github.com/uqlock/registry/releases/download/com.uqlock.themes-0.1.0/com.uqlock.themes-0.1.0.nlplugin",
+        ]
+    );
 }
 
 #[test]
