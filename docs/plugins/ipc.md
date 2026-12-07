@@ -225,7 +225,7 @@ non-zero code.
   and answers nothing; started as a dedicated host, it exits non-zero on a second
   `load`; a host that stops reading is killed.
 
-## 10. Implementation (`crates/ipc`)
+## 10. Implementation (`crates/ipc` in uqlock/commons)
 
 | Module | Holds |
 |---|---|
@@ -237,9 +237,9 @@ non-zero code.
 | `limits` | Every limit, with the document it comes from |
 | `text`, `names`, `json`, `url` | Bounded text and lists, names of fixed forms, 53-bit integers and strict free-form JSON, canonical web addresses |
 
-The TypeScript types are generated into `crates/ipc/bindings/` by `cargo test`. A fuzz
-target for both directions' decoders lives in `crates/ipc/fuzz` (outside the workspace;
-`cargo +nightly fuzz run frames` there).
+The TypeScript types are generated into `crates/ipc/bindings/` by `cargo test` in
+uqlock/commons. A fuzz target for both directions' decoders lives in `crates/ipc/fuzz`
+there (outside the workspace; `cargo +nightly fuzz run frames` in it).
 
 ### 10.1 Where the text left a choice
 

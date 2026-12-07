@@ -139,7 +139,8 @@ needs events so far.
   `redact`; `capabilities.rs` holds the capabilities that events and shield card
   sections need, and their grades. `bus.rs` holds subscriptions, the per-kind flags, the
   queues and the flush logic, with the clock passed in. `ts-rs` writes `Event`,
-  `EventKind`, `Capability`, `Location` and `Setting` to `crates/ipc/bindings/`.
+  `EventKind`, `Location` and `Setting` to `crates/ipc/bindings/` in uqlock/commons, and
+  `Capability` to `crates/plugins/bindings/`.
 - The catalog contains only kinds the browser emits. Of the table in 9.2, these are
   not emitted yet: `download.failed` (the browser does not tell interrupted downloads
   apart yet; the downloads sheet shows them as running),

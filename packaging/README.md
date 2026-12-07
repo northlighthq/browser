@@ -126,11 +126,11 @@ and the `.rpm`.
   into `target/packaging/appimage-tools/`, run only in a container. The image is
   gzip-compressed, without extended attributes and owned by root: appimagetool's
   bundled `mksquashfs` writes only zstd, so Debian's replaces it, and the updater's
-  reader accepts only gzip. The result carries no release manifest: `devkit release
-  add` lists it and `devkit release embed <dir> <AppImage> --out <file>` appends the
-  signed manifest, which the installer checks before anything else. Started, the
-  AppImage offers to install itself; where the system allows no sandbox without root
-  it asks to be installed before the browser starts (ADR 0058).
+  reader accepts only gzip. The result carries no release manifest: `maintainer
+  release add` lists it and `maintainer release embed <dir> <AppImage> --out <file>`
+  appends the signed manifest, which the installer checks before anything else.
+  Started, the AppImage offers to install itself; where the system allows no sandbox
+  without root it asks to be installed before the browser starts (ADR 0058).
 - **Icons** in `icons/` reproduce the window's placeholder icon (`ui/icon.rs`) as SVG;
   the PNGs were rendered from it with
   `rsvg-convert -w N -h N icons/icon.svg -o icons/icon-N.png`.
@@ -209,9 +209,9 @@ updater fetches the AppImage from
 GitHub's redirect; the manifest is never fetched through a redirect.
 
 The release root key and the release key are made once, outside the repository, with
-`devkit key new <file>`, which writes the sealed key with mode 0600 and prints only
-its public half. The root key's public half (64 hex digits) and the manifest's address
-are compiled into the browser (`updates::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`)
+`devkit key new <file>` (uqlock/devkit), which writes the sealed key with mode 0600 and
+prints only its public half. The root key's public half (64 hex digits) and the
+manifest's address are compiled into the browser (`updates::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`)
 and the updater (`source::RELEASE_ROOT_KEY`, `RELEASE_MANIFEST_URL`) before the
 release build.
 
@@ -232,11 +232,12 @@ the root key or the manifest's address, then:
   first release) into `target/packaging/release/<version>/work/manifest/`, and never
   changes the original;
 - reuses its delegation while it delegates to the release key for at least 30 more
-  days, and otherwise signs a new one with the root key (`devkit release delegate`);
+  days, and otherwise signs a new one with the root key
+  (`maintainer release delegate`);
 - names the files `<name>-<version>-x86_64.{AppImage,deb,rpm,tar.zst}` (GitHub renames
   assets whose names hold special characters such as the staged names' `+`), adds the
-  release to the manifest and signs it (`devkit release add`, which raises the serial),
-  and appends the signed manifest to the AppImage (`devkit release embed`);
+  release to the manifest and signs it (`maintainer release add`, which raises the
+  serial), and appends the signed manifest to the AppImage (`maintainer release embed`);
 - writes `github/` (the four files and `SHA256SUMS`) and `site/stable/x86_64/`
   (`manifest.json` and `manifest.json.sig`), and prints the commands that publish them:
   the tag and `gh release create … --prerelease` first, then the commit to the updates
@@ -244,6 +245,6 @@ the root key or the manifest's address, then:
 
 The manifest directory carries the serial forward: a release prepared from an older
 copy of it gets a serial that copies which saw the published manifest refuse. The
-manifest expires after `--days` (7 by default); `devkit release sign <manifest dir>
---key <release key>` signs it again with a new serial before then, and its two files
+manifest expires after `--days` (7 by default);
+`maintainer release sign <manifest dir> --key <release key>` signs it again with a new serial before then, and its two files
 are published the same way.

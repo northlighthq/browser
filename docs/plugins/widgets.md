@@ -95,8 +95,8 @@ export const now = widget<Weather>(
   ));
 ```
 
-The static half is implemented in the JavaScript SDK (`sdk/js/`, package name
-provisional, taken from its `package.json`); the example is its fixture
+The static half is implemented in the JavaScript SDK (`sdk/js/` in uqlock/devkit,
+package name provisional, taken from its `package.json`); the example is its fixture
 `test/fixtures/weather.tsx`, whose expected widget file is `test/fixtures/now.json`.
 
 - **Build**: `node sdk/js/bin/build.mjs --out <dir> <widget.tsx>...` bundles each file
@@ -129,7 +129,7 @@ provisional, taken from its `package.json`); the example is its fixture
   elements, unknown components or props, functions as props, arithmetic, comparisons,
   string building, iteration or method calls on a binding, the item of an outer `<For>`
   inside an inner one, several root elements, duplicate keys. Most are type errors too:
-  the component types derive from the Rust types (`crates/ipc/bindings/`), and a
+  the component types derive from the Rust types (`crates/plugins/bindings/`), and a
   binding is typed so that `+`, `>`, `===` and `.map` do not type-check. `===` on a
   binding (always `false` at build time) is seen only by the type checker, so a plugin
   should type-check its widgets (`tsc`) before building them. `&&`, `||`, `?:` or `if`
@@ -140,7 +140,8 @@ provisional, taken from its `package.json`); the example is its fixture
   `Toggle`, `Select` and `TextInput`, `onSubmit` on `TextInput`) makes it a logic
   widget: without `--logic` the build reports "logic widget, which needs the plugin's
   logic: pass --logic <module>" with the place it was found; packing logic is
-  `devkit build`'s (J4). `examples/plugins/demo-counter` is a plugin built this way.
+  `devkit build`'s (J4). `examples/plugins/demo-counter` in uqlock/devkit is a plugin
+  built this way.
 - **Logic runtime** (`sdk/js/src/logic.ts`): a plugin's module exports
   `const { start, handle } = logic([widget, ...])`, the exports of the JavaScript ABI
   ([host-api](host-api.md), section 1.1); `bundleLogic` in `bin/build.mjs` bundles it

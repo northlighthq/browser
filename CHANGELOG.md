@@ -1025,6 +1025,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The plugin authors' tools moved out of the browser's repository: `devkit`, its
+  templates, the JavaScript SDK (`@uqlock/widgets`) and the demo plugin are in
+  uqlock/devkit, and the marketplace commands, formerly `devkit marketplace`, are the
+  `marketmaker` tool in uqlock/marketmaker. The SDK now carries the types it needs, so
+  it installs as an ordinary npm package. The browser's own release and scriptlet
+  commands are `maintainer release` and `maintainer scriptlets`. A marketplace whose
+  index has expired is now reported with "marketmaker sign" as the command that renews
+  it. See ADR 0074.
 - The browser is now called Nyzuri Browser, made by uqLock. Its command and packages
   are `nyzuri-browser` (AUR `nyzuri-browser-bin`), installed in `/opt/nyzuri-browser`,
   and its application id is `com.uqlock.Nyzuri`; the new packages replace the

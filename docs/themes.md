@@ -27,7 +27,7 @@ chosen theme, without your overrides, which could take contrast away again. The 
 theme stays chosen and comes back when the system stops asking. "High contrast when the
 system asks" turns this off. High contrast goes beyond the rules: body text reaches 7:1
 against both grounds, and white text on its accent 4.5:1 (a test in
-`crates/theme/src/builtin.rs` checks both).
+`crates/theme/src/builtin.rs` of uqlock/commons checks both).
 
 The accent colour, density, corners and glass controls are overrides of the theme:
 
@@ -96,7 +96,7 @@ your machine: before a theme is published, give it an id under a domain you own
 ### Tokens
 
 Every token a variant leaves out is the Default theme's value
-(`crates/theme/src/builtin.rs`).
+(`crates/theme/src/builtin.rs` in uqlock/commons).
 
 | Token | Value |
 |---|---|
@@ -141,17 +141,17 @@ A refusal reads like `light: text-2 has a contrast of 2.10:1 against ground, bel
 
 Text on the accent (link hints, drag badges) is not a token: the browser writes it
 white where white has 4.5:1 against the accent, black otherwise, so every accent gets
-readable text (`Look::on_accent` in `crates/theme/src/resolve.rs`).
+readable text (`Look::on_accent` in uqlock/commons `crates/theme/src/resolve.rs`).
 
 ## Layouts
 
 A theme may also arrange the window: `layout` in `theme.json` is a tree of regions
 holding the pieces the browser draws, chosen per layout setting
 ([ADR 0031](adr/0031-theme-layouts-and-part-styles.md)). A theme without a layout, the
-Default theme included, uses the browser's own (`crates/theme/layouts/default.json`),
-which arranges the window as it was before layouts existed. No built-in theme has a
-layout of its own yet, and an installed theme's layout will apply only once you accept
-it, so today the window always has the browser's own layout.
+Default theme included, uses the browser's own (`crates/theme/layouts/default.json` in
+uqlock/commons), which arranges the window as it was before layouts existed. No built-in
+theme has a layout of its own yet, and an installed theme's layout will apply only once
+you accept it, so today the window always has the browser's own layout.
 
 The window follows the layout as the settings change and as the window's width moves
 from one class to another. Pieces the layout does not place are not drawn.
@@ -252,11 +252,11 @@ place it is written. The rules above are the browser's to check, when the theme 
 
 ## Where the code is
 
-- `crates/theme`: the token catalog, the `theme.json` parser, the rules and the
+- `crates/theme` (uqlock/commons): the token catalog, the `theme.json` parser, the rules and the
   built-in themes (`themes/*.json`); layouts and their checks (`src/layout.rs`) and the
   browser's own layout (`layouts/default.json`); no I/O.
-- `sdk/js/src/layout.ts`: the JSX layout components; `sdk/js/src/compile.ts` compiles
-  them.
+- `sdk/js/src/layout.ts` (uqlock/devkit): the JSX layout components;
+  `sdk/js/src/compile.ts` compiles them.
 - `crates/app/src/ui/theme.rs`: the overrides, the appearance controls, the settings
   migration, the editor's rows, the export, and a look as custom properties and as
   DevTools' design tokens.

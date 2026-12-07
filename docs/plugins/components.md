@@ -56,7 +56,7 @@ pointer.
 ### 1.1 Widget layouts as implemented
 
 `plugins::layout` validates widget layouts (`WidgetNode`, exported to
-`crates/ipc/bindings/` for the JavaScript SDK). It is a type of its own: the shield
+`crates/plugins/bindings/` for the JavaScript SDK). It is a type of its own: the shield
 card keeps `components::Node`, so its renderer and bindings are unchanged until the UI
 page renders widgets (U2). Choices the design above left open:
 
@@ -110,9 +110,9 @@ animate insertions, removals and moves like the tab list does.
 
 ### 1.2 Keyed patches (proposal)
 
-Proposed by the JavaScript SDK's logic runtime (`sdk/js/src/patch.ts`) and applied by
-the browser (`plugins::patch`); the format still awaits both maintainers' review. A
-`widget_patch` carries a JSON array of JSON Patch operations (RFC 6902), applied in
+Proposed by the JavaScript SDK's logic runtime (`sdk/js/src/patch.ts` in uqlock/devkit)
+and applied by the browser (`plugins::patch`); the format still awaits both maintainers'
+review. A `widget_patch` carries a JSON array of JSON Patch operations (RFC 6902), applied in
 order to the last tree of that widget copy:
 
 - Only `add`, `remove`, `replace` and `move`; paths are JSON pointers into the tree
@@ -134,7 +134,7 @@ operations), validates the result as a whole tree (section 1.1) and refuses the 
 the plugin, which is told, sends the next tree whole. A refusal's message never quotes
 the plugin's text. Tested: `plugins::patch` and `supervisor::tests::widgets` (section 7),
 the SDK's round trips through an applier written from RFC 6902
-(`sdk/js/test/logic.test.mjs`), and the counter fixture in the JavaScript host
+(`sdk/js/test/logic.test.mjs` in uqlock/devkit), and the counter fixture in the JavaScript host
 (`crates/host/tests/js.rs`, `widget_*`).
 
 ## 2. Anti-spoofing rules

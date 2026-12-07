@@ -107,7 +107,7 @@ Made by the product owner; the design works within them.
    authorization dialog before anything is downloaded, designed against abuse.
 5. Marketplaces without servers: a Git repository whose index, signed offline by the
    marketplace's key, and packages are read over HTTPS; anyone can run one with
-   `devkit marketplace`; users add one by address and key fingerprint; the official one
+   `marketmaker`; users add one by address and key fingerprint; the official one
    (`uqlock/plugins`) is listed by default (ADR 0039).
 6. Sensitive permissions are granted after the user reads them and holds to confirm;
    after that the responsibility is the user's. An "agent in control" indicator and a

@@ -29,8 +29,9 @@ CEF_PATH=~/.cache/cef tools/upgrade-fixture/generate.sh [commit]
 ```
 
 The script checks the commit out in a temporary worktree, builds its UI page, `devkit`
-and `app` unit tests (sharing this checkout's target directory, at nice 19 with four
-jobs), signs the event fixture plugin of that commit, and runs
+(commits after the plugin tools moved to uqlock/devkit use `DEVKIT` or the one on
+`PATH`) and `app` unit tests (sharing this checkout's target directory, at nice 19 with
+four jobs), signs the event fixture plugin of that commit, and runs
 `tools/upgrade-fixture/generator.rs` there, which writes `profile-<commit>/` with that
 commit's own writers. The worktree is removed afterwards. With another commit, update
 `FIXTURE` in the test; the generator only has to compile against the commit it runs in.

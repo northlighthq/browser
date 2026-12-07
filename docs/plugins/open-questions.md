@@ -33,7 +33,7 @@ their number, since other documents cite them by number.
    already carry them. All but the ABI prefix live in `package::names`.
 3. **Registry key custody**: a GitHub Actions secret in a protected environment,
    offline signing by a maintainer, or a hardware key? **Settled** (ADR 0039): offline
-   signing by a maintainer with a devkit key file; the signed index is committed
+   signing by a maintainer with a `marketmaker` key file; the signed index is committed
    ([marketplaces](marketplaces.md), section 5). Who holds the official marketplace's
    key, and its review process, are open until it is published.
 4. **A separate host for sensitive plugins**: should plugins holding `automation` or

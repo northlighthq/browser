@@ -8,6 +8,11 @@ not listed yet and must be added with their tests.
 The threat model these claims are judged against is `docs/security/threat-model.md`; it
 covers the vault and saved passwords only so far.
 
+The crates `ipc`, `package` and `theme` live in uqlock/commons, at the tag the workspace
+`Cargo.toml` names: their tests (`cargo test -p package` and the like below) run in that
+repository. The `devkit` and `marketmaker` tests run in uqlock/devkit and
+uqlock/marketmaker.
+
 ## Vault (`crates/vault`)
 
 These claims describe the crate; its use in the browser follows in "Saved passwords and
@@ -367,10 +372,10 @@ Plugins installed from a signed package file in Settings, Plugins (Linux). Unit 
 
 ## Marketplaces (`docs/adr/0039-marketplaces-as-signed-git-repositories.md`, `docs/plugins/marketplaces.md`)
 
-Marketplaces in Settings, Plugins (Linux) and `devkit marketplace`. Unit tests:
+Marketplaces in Settings, Plugins (Linux) and `marketmaker`. Unit tests:
 `cargo test -p package --lib index::`, `cargo test -p plugins --lib install::marketplaces`
-and `cargo test -p app --lib installed::`; integration: `cargo test -p devkit --test cli
-marketplace`; the end-to-end checks are in `tools/e2e/checks/marketplaces.mjs`.
+and `cargo test -p app --lib installed::`; integration: `cargo test -p marketmaker --test
+cli`; the end-to-end checks are in `tools/e2e/checks/marketplaces.mjs`.
 
 | Claim | Status | Tests |
 | --- | --- | --- |
@@ -571,7 +576,7 @@ test proves it harmless.
 | Scriptlet code is used only if every file's SHA-256 is the reviewed one (built in for uBlock Origin 1.77.4, or listed by a manifest signed with the project's key); one wrong file refuses the whole set, keeps the previous set and is shown in the settings; stored files are checked again each time they are read. | Verified | `scriptlets::tests::files_are_accepted_only_with_their_reviewed_hash`, `a_download_with_one_wrong_file_stores_nothing_and_keeps_the_previous_set`, `stored_files_are_checked_again_when_read`, `a_refused_download_is_shown_and_leaves_scriptlets_off`; "a scriptlet file that is not the reviewed one is refused, and the settings say why" |
 | Files are fetched by commit, over HTTPS, from uBlock Origin's repository only; the end-to-end test's other source is refused on the real profile. | Verified | `scriptlets::tests::the_pinned_release_lists_every_file_once_with_a_hash`, `the_test_source_replaces_the_pinned_release`; `guard::tests::refuses_every_dangerous_switch_on_real_profile` (`--test-scriptlet-resources`) |
 | A manifest of reviewed releases is accepted only with a valid signature by the key built into the browser, with strictly parsed fields, unexpired, and never older than one accepted before; none is fetched while no key is configured. | Verified (no key is configured in this build) | `package::resources::tests::a_signed_manifest_opens_with_the_project_key_only`, `refuses_hostile_fields`, `freshness_refuses_expired_and_rolled_back_manifests`; `scriptlets::tests::manifest::*` |
-| A manifest authorizes releases only while it is current: an expired one, stored or still served by its host, and any manifest on a clock set before 1970 accept nothing beyond the release built into the browser, and a loaded release that no current manifest lists any longer (expired, or dropped by a newer manifest) is unloaded, even when its replacement cannot be downloaded; the settings say why. | Verified (no key is configured yet: unit tests only) | `scriptlets::tests::manifest::an_expired_manifest_authorizes_nothing_beyond_the_pinned_release`, `a_release_a_newer_manifest_drops_is_unloaded_even_if_its_replacement_fails`, `a_clock_before_1970_is_an_error_not_time_zero`; `devkit` `scriptlets_remove_revokes_a_release_and_signs_the_rest_again` |
+| A manifest authorizes releases only while it is current: an expired one, stored or still served by its host, and any manifest on a clock set before 1970 accept nothing beyond the release built into the browser, and a loaded release that no current manifest lists any longer (expired, or dropped by a newer manifest) is unloaded, even when its replacement cannot be downloaded; the settings say why. | Verified (no key is configured yet: unit tests only) | `scriptlets::tests::manifest::an_expired_manifest_authorizes_nothing_beyond_the_pinned_release`, `a_release_a_newer_manifest_drops_is_unloaded_even_if_its_replacement_fails`, `a_clock_before_1970_is_an_error_not_time_zero`; `maintainer` `scriptlets_remove_revokes_a_release_and_signs_the_rest_again` |
 | Scriptlets that uBlock Origin marks as needing trust (and any named `trusted-`) run only from rules in uBlock Origin's own lists (uBlock filters, Quick fixes), never from another list. | Verified | `scriptlets::tests::trusted_scriptlets_run_only_from_ublock_origins_own_lists`; the end-to-end fixture's EasyList rule for a trusted scriptlet does not run |
 | A filter rule's arguments reach the scriptlet as string values only, whatever quotes, backslashes, backticks, script tags or line separators they contain. | Verified | `scriptlets::tests::hostile_arguments_stay_strings`; `modules::tests::refuses_a_scriptlet_that_is_not_a_plain_function` (the engine's escaping applies only to plain functions, so nothing else is accepted) |
 | Scriptlets run only in frames of the sites their rules name, never when blocking is off or the site is allowed, never in the UI page, DevTools or the browser's own pages, and leave none of their functions or variables in the page's global scope. | Verified | `scriptlets::tests::scriptlets_are_selected_per_site`, `scriptlets::index::tests::the_index_gives_a_renderer_what_the_browser_engine_gives`; "scriptlets run in the page's world, before its first script while its renderer stays and late in a new one of an older tab, only on the site their rules name", "a tab's scriptlet index stops being used when blocking, a site's exception or scriptlets change", "allowing a site or turning scriptlets off stops them from the next page" |

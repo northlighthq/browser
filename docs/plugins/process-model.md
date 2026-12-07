@@ -404,6 +404,9 @@ user's choice, so that authors and other tools can use them whatever the browser
 licence. The licence of `plugins` and the rest of the browser is not decided yet
 (`README.md`).
 
+`ipc` and `package` now live in uqlock/commons, and `devkit` in uqlock/devkit, with its
+marketplace commands in uqlock/marketmaker (ADR 0074).
+
 `plugins` holds one capability catalog (`capabilities.rs`), shared by events and
 components ([permissions](permissions.md)). `menus.rs`,
 `actions.rs` and `keymap.rs` stay in `app` (they depend on `commands::Command`) and

@@ -4,6 +4,10 @@ Status: proposed design. Crates: `sdk` (for authors), `devkit` (CLI), both licen
 or Apache-2.0 at the user's choice, like the crates they depend on (`ipc`, `package`);
 published crate and binary names follow the product name (provisional).
 
+The JavaScript SDK, the CLI, its templates and the demo plugin live in uqlock/devkit, and
+the marketplace commands in uqlock/marketmaker (ADR 0074): the paths `sdk/js/`,
+`crates/devkit/` and `examples/plugins/` below are in uqlock/devkit.
+
 ## 1. SDK (`sdk`)
 
 - **Target**: `wasm32-unknown-unknown` with `std`; no WASI. Release profile advice in the
@@ -56,11 +60,13 @@ published crate and binary names follow the product name (provisional).
   imports of the plugin), `bin/build.mjs`, which writes widget files and bundles a
   plugin's logic, and the logic runtime with hooks and requests. The sources
   are TypeScript that esbuild bundles into each widget at build time; the build script
-  is plain JavaScript so Node runs it from an installed package. Its types import the
-  generated `crates/ipc/bindings/`, which in turn import `Tone`, `Gap`, `Direction` and
-  `TextSize` from the UI page's bindings (`crates/app/ui/src/bindings/`, where
-  `components` exports them), so the package is not yet self-contained: packing it for
-  npm (J4) copies those files in. Dependencies: esbuild (bundling TSX with the
+  is plain JavaScript so Node runs it from an installed package. Its types import
+  copies of the generated bindings kept in the package (`sdk/js/bindings/`): the plugin
+  protocol's from uqlock/commons, the widget layouts' from this repository's
+  `crates/plugins/bindings/`, and `Tone`, `Gap`, `Direction` and `TextSize` from the UI
+  page's bindings (`crates/app/ui/src/bindings/`, where `components` exports them), so
+  the installed package is self-contained; devkit's tests check the protocol's copies
+  against commons. Dependencies: esbuild (bundling TSX with the
   source position of each element) and, for development, TypeScript, both exact and
   locked, with `ignore-scripts`. Commands:
 
@@ -68,8 +74,8 @@ published crate and binary names follow the product name (provisional).
   npm --prefix sdk/js ci          # dependencies (once, and after lockfile changes)
   npm --prefix sdk/js run check   # type-check the SDK and its fixtures
   npm --prefix sdk/js test        # golden and error tests of the build, the logic runtime
-  cargo test -p plugins           # the browser's validator on the expected widget files
-  cargo test -p host --test js widget_   # the logic fixture in the JavaScript host
+  cargo test -p plugins           # here: the browser's validator on the SDK's widget files
+  cargo test -p host --test js widget_   # here: the logic fixture in the JavaScript host
   ```
 - **Other languages**: `ipc`'s types are exported as TypeScript with `ts-rs` (already used
   for the UI page's bindings) for AssemblyScript and for documentation; a JSON Schema
@@ -90,17 +96,16 @@ published crate and binary names follow the product name (provisional).
 | `test` | Runs the plugin's tests against `sdk::testing` |
 | `link <package URL>` | Prints the install link and a plain HTML snippet for a website |
 | `port analyse`, `port scaffold` | [porting-chrome-extensions](porting-chrome-extensions.md) |
-| `marketplace init`, `marketplace add`, `marketplace sign`, `marketplace check` | A marketplace repository: its signed index and the packages it lists ([marketplaces](marketplaces.md)) |
+| `marketplace init`, `marketplace add`, `marketplace sign`, `marketplace check` | A marketplace repository: its signed index and the packages it lists ([marketplaces](marketplaces.md)); now `marketmaker init`, `add`, `sign`, `check` |
 
 Implemented so far (crate `devkit`): `new <dir> --id <id> --template
 js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`,
 `key new <key-file>`, `key show <key-file>`,
 `key rotate --old <key-file> --new <key-file> --id <id> --out <file>`,
-`pack <dir> [--out <file>]`, `sign --key <key-file> <package>`, and
-`marketplace init <dir> --name <name> --key <key-file>`,
-`marketplace add <dir> <package> --key <key-file>`,
-`marketplace sign <dir> --key <key-file>` (each with `--days <n>`) and
-`marketplace check <dir> [--fingerprint <fingerprint>]`.
+`pack <dir> [--out <file>]` and `sign --key <key-file> <package>`. `marketmaker`
+implements `init <dir> --name <name> --key <key-file>`,
+`add <dir> <package> --key <key-file>`, `sign <dir> --key <key-file>` (each with
+`--days <n>`) and `check <dir> [--fingerprint <fingerprint>]`.
 
 - `new` writes a project from a template embedded in the tool: `js-widget` (a static
   JSX widget, `package.json` and an `.npmrc` that keeps npm from running install
@@ -166,14 +171,15 @@ js-widget|wasm-rust [--name <name>]`, `build <dir> [--sdk <dir>]`, `check <dir>`
 
   `devkit build <copy of the demo> --sdk sdk/js` builds the same files into the copy's
   `dist/`, which `devkit pack` and `devkit sign` turn into a package that installs
-  through Settings, Plugins (the end-to-end check `demoPackage` in
-  `tools/e2e/checks/install.mjs` does this).
+  through Settings, Plugins (the end-to-end check `demoPackage` in this repository's
+  `tools/e2e/checks/install.mjs` does this with a copy of the build,
+  `tools/e2e/fixtures/demo-plugin`).
 
   Run it on a throwaway profile; the counter is placed at the top of the sidebar:
 
   ```sh
   cargo run -p app -- --user-data-dir="$(mktemp -d /tmp/browser-dev-XXXX)" \
-    --load-plugin=examples/plugins/demo-counter https://example.org
+    --load-plugin=tools/e2e/fixtures/demo-plugin https://example.org
   ```
 
   Grant `tabs.read` and `notify` with the switches in the plugin's settings category
@@ -233,7 +239,7 @@ requests and the audit counts, but no payloads.
 `devkit check`, `build --release`, `pack`, `sign`, then either host the package and put
 an install link on a website (`devkit link`), or ask a marketplace's maintainers to list
 it, usually with a pull request that adds the signed package; they run
-`devkit marketplace add` ([marketplaces](marketplaces.md), section 5).
+`marketmaker add` ([marketplaces](marketplaces.md), section 5).
 
 ## 8. Tests
 

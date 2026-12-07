@@ -94,8 +94,8 @@ capability names other than `net:<host>`, event kinds, menu contexts, `when` pre
 and hotkeys. The browser's vocabulary (`app::manifests`) calls the run-time code for
 each: the capability catalog and event kinds of `plugins`, the contexts and predicate
 parser of `menus`, `keymap`'s chord parser and `plugin_may_bind`. Product-name strings are
-in `package::names`. A fuzz target for the parser is in `crates/package/fuzz/` (its own
-Cargo workspace; `cargo +nightly fuzz run manifest` there).
+in `package::names`. A fuzz target for the parser is in uqlock/commons'
+`crates/package/fuzz/` (its own Cargo workspace; `cargo +nightly fuzz run manifest` there).
 
 Where the table above is silent or ambiguous, the stricter reading was taken:
 
@@ -286,7 +286,8 @@ package
 order of section 4.3), and `Package::check_manifest` the files against the parsed
 manifest. `write` makes an unsigned package and `sign` signs it; both run the reader's
 checks on what they produce. Fuzz targets for the reader and the rotation file are in
-`crates/package/fuzz/` (`cargo +nightly fuzz run container`, `... run rotation`).
+`crates/package/fuzz/` in uqlock/commons (`cargo +nightly fuzz run container`,
+`... run rotation`).
 
 Where the format above is silent or ambiguous, the stricter reading was taken:
 

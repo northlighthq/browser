@@ -4,7 +4,8 @@ Status: proposed design, implemented on Linux except where section 8 says otherw
 Decision record: `docs/adr/0039-marketplaces-as-signed-git-repositories.md` (it
 supersedes the marketplace part of ADR 0020). Index format and checks: crate `package`
 (`package::index`). The user's list: `plugins::install::marketplaces`. Browser side:
-`app::shell::plugin_install::market`. Maintainers' tool: `devkit marketplace`.
+`app::shell::plugin_install::market`. Maintainers' tool: `marketmaker`
+(uqlock/marketmaker).
 
 ## 1. Model
 
@@ -24,10 +25,10 @@ supersedes the marketplace part of ADR 0020). Index format and checks: crate `pa
 ## 2. Repository layout
 
 ```
-index.json                                  the index (section 3), written by devkit
+index.json                                  the index (section 3), written by marketmaker
 index.json.sig                              64 bytes: its Ed25519 signature
 packages/<id>/<id>-<version>.nlplugin       one signed package per listed plugin
-README.md                                   written by devkit: the address and fingerprint
+README.md                                   written by marketmaker: the address and fingerprint
 ```
 
 A package's path is derived from the plugin's id and version, never read from the
@@ -88,7 +89,7 @@ Settings › Plugins › Install, under Marketplaces:
   marketplace keeps the plugins installed from it.
 - **Add**: the user enters the address (a base URL, or a GitHub repository's page,
   which becomes its raw-file URL at the default branch) and the key fingerprint, in
-  the short or full form `devkit key show` prints. The form says that anyone can run a
+  the short or full form `marketmaker key show` prints. The form says that anyone can run a
   marketplace and that the browser's maintainers have not reviewed its plugins. The
   browser fetches the index and its signature and adds the marketplace only if the
   fingerprint names the index's key and that key signed it (never trust on first use);
@@ -119,11 +120,11 @@ reported and the list starts empty.
 ## 5. Maintaining a marketplace
 
 ```sh
-devkit key new market.key                       # the marketplace's key; keep it offline
-devkit marketplace init <dir> --name "Example plugins" --key market.key
-devkit marketplace add <dir> <signed package> --key market.key
-devkit marketplace sign <dir> --key market.key  # after hand edits, and before it expires
-devkit marketplace check <dir> [--fingerprint <fingerprint>]
+marketmaker key new market.key                  # the marketplace's key; keep it offline
+marketmaker init <dir> --name "Example plugins" --key market.key
+marketmaker add <dir> <signed package> --key market.key
+marketmaker sign <dir> --key market.key         # after hand edits, and before it expires
+marketmaker check <dir> [--fingerprint <fingerprint>]
 ```
 
 - `init` writes an empty index signed by the key, valid for `--days` (default 90, at
@@ -172,7 +173,7 @@ build has no key: the entry is listed as not available and never fetched. Rotati
 key ships in a browser release.
 
 It uses the layout of section 2 and the commands of section 5. How entries are reviewed
-before a maintainer runs `devkit marketplace add` (for example the checks ADR 0020
+before a maintainer runs `marketmaker add` (for example the checks ADR 0020
 proposed for the registry: confusable names, permission differences, reproducible
 builds for sensitive plugins) is open.
 
@@ -193,14 +194,14 @@ without opening their marketplace; search and filters over a marketplace's list.
   fingerprint in every form and near misses; unknown, duplicate, missing and `null`
   fields, arrays for objects, other formats; every limit; times in one form only; base
   URLs, including GitHub pages and hostile ones; expiry and rollback. A fuzz target
-  (`cargo +nightly fuzz run index` in `crates/package`).
+  (`cargo +nightly fuzz run index` in uqlock/commons `crates/package`).
 - unit (`plugins::install::marketplaces`): the list file read strictly, adding and
   removing, the official URL refused as an added one, downloads that differ from the
   listed size or digest, packages of another id, version or publisher.
-- integration (`devkit`): init, add, replace, refusals (older or equal versions,
+- integration (uqlock/marketmaker): init, add, replace, refusals (older or equal versions,
   another publisher key, unsigned packages, the wrong marketplace key), a changed
   package, unlisted files, hand edits, an expired index, usage errors.
-- e2e (`tools/e2e/checks/marketplaces.mjs`, against a marketplace built with devkit and
+- e2e (`tools/e2e/checks/marketplaces.mjs`, against a marketplace built with marketmaker and
   served by the HTTPS fixture): nothing fetched before the user acts or at start-up;
   a wrong fingerprint refused; adding, browsing without a second fetch, installing
   through the card with the third-party notice; no cookie or referrer on any request;

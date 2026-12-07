@@ -241,7 +241,7 @@ GitHub (see `docs/testing-guide.md`); their release manifest is served from
 
 ```sh
 cargo test                    # unit tests
-node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs a display)
+node tools/e2e/smoke.mjs      # end-to-end test against the real browser (needs a display, devkit and marketmaker)
 node tools/e2e/governor.mjs   # end-to-end test of freezing, discarding and service workers (about a minute)
 node tools/e2e/wayland-drag.mjs [--hyprland]   # a tab dragged out of the window on Wayland, on a headless mutter
 ```
@@ -272,8 +272,11 @@ repository that does not say otherwise.
 
 The pieces plugin and theme authors build on are under `MIT OR Apache-2.0`
 ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)), so plugins and themes
-can use any license: the crates `ipc`, `package`, `devkit`, `theme` and `host`, the
-JavaScript SDK in `sdk/js` and the example plugins in `examples/plugins`.
+can use any license: the crates `host` and `maintainer` here, and the
+repositories [uqlock/commons](https://github.com/uqlock/commons) (the crates `ipc`,
+`package` and `theme`), [uqlock/devkit](https://github.com/uqlock/devkit) (the `devkit`
+CLI, the JavaScript SDK and the example plugins) and
+[uqlock/marketmaker](https://github.com/uqlock/marketmaker).
 
-Each crate's `Cargo.toml` (and `sdk/js/package.json`) states its license. See
+Each crate's `Cargo.toml` states its license. See
 `docs/adr/0053-gpl-for-the-browser.md` for the reasons.
