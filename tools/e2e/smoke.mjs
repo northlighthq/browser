@@ -406,6 +406,7 @@ await runSuite([
     install.offKeepsCategory,
     install.demoPackage,
     marketplaces.addBrowseInstall,
+    marketplaces.installFromReleases,
   ]),
   chromium.optionWaitsForRestart,
   shutdown.secondBrowserOpens,

@@ -1030,6 +1030,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Plugin marketplaces may keep their packages as GitHub release assets instead of in
+  their repository (index format 2). Installing from such a marketplace downloads the
+  package from the marketplace's own GitHub releases and follows GitHub's redirect to
+  its asset host, which then learns which package was installed and the IP address;
+  at most five redirects, HTTPS only, each checked before it is followed. The index
+  and its signature still follow no redirect. See
+  `docs/adr/0076-marketplace-packages-as-release-assets.md`.
 - Plugins built with the 0.2.0 tools load: a manifest's address-bar contribution may
   name a prefix (`!`, `=`, `>`, `#`, `;` or `~`), suggestion rows may carry a score
   and a package icon, and the permission `omnibox.suggest` (everything typed in the

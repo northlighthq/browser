@@ -1,8 +1,10 @@
 # Plugins: marketplaces as signed Git repositories
 
 Status: proposed design, implemented on Linux except where section 8 says otherwise.
-Decision record: `docs/adr/0039-marketplaces-as-signed-git-repositories.md` (it
-supersedes the marketplace part of ADR 0020). Index format and checks: crate `package`
+Decision records: `docs/adr/0039-marketplaces-as-signed-git-repositories.md` (it
+supersedes the marketplace part of ADR 0020) and
+`docs/adr/0076-marketplace-packages-as-release-assets.md` (packages as GitHub release
+assets, and the redirects their downloads follow). Index format and checks: crate `package`
 (`package::index`). The user's list: `plugins::install::marketplaces`. Browser side:
 `app::shell::plugin_install::market`. Maintainers' tool: `marketmaker`
 (uqlock/marketmaker).
@@ -27,13 +29,25 @@ supersedes the marketplace part of ADR 0020). Index format and checks: crate `pa
 ```
 index.json                                  the index (section 3), written by marketmaker
 index.json.sig                              64 bytes: its Ed25519 signature
-packages/<id>/<id>-<version>.nlplugin       one signed package per listed plugin
+packages/<id>/<id>-<version>.nlplugin       one signed package per listed plugin (tree only)
 README.md                                   written by marketmaker: the address and fingerprint
 ```
 
-A package's path is derived from the plugin's id and version, never read from the
-index, so every request stays under the base URL. Only the current version of each
-plugin is listed and kept; earlier versions remain in the repository's history.
+The index says where the packages are (`packages`, section 3):
+
+- **`tree`**: in the repository, at `packages/<id>/<id>-<version>.nlplugin` under the
+  base URL. Only the current version of each plugin is listed and kept; earlier
+  versions remain in the repository's history.
+- **`github-releases`** (ADR 0076): as the asset `<id>-<version>.nlplugin` of the
+  release tagged `<id>-<version>` of the same GitHub repository, at
+  `https://github.com/<owner>/<repo>/releases/download/<id>-<version>/<id>-<version>.nlplugin`.
+  Accepted only when the base URL is `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/`;
+  an index that says so at any other base is refused when the marketplace is added or
+  opened. The repository then holds no `packages/` directory.
+
+A package's address is derived from the base URL the user added, the plugin's id and
+its version, never read from the index, so an index cannot send the browser to another
+host or repository.
 
 ## 3. Index format
 
@@ -42,7 +56,8 @@ plugin is listed and kept; earlier versions remain in the repository's history.
 
 ```json
 {
-  "format": 1,
+  "format": 2,
+  "packages": "github-releases",
   "name": "Example plugins",
   "key": "<64 lowercase hex: the marketplace's public key>",
   "serial": 7,
@@ -65,7 +80,8 @@ plugin is listed and kept; earlier versions remain in the repository's history.
 
 | Field | Rules |
 |---|---|
-| `format` | `1`; others refused |
+| `format` | `2`, or `1`, which has no `packages` and keeps them in the tree; others refused |
+| `packages` | `tree` or `github-releases` (section 2); required in format 2, refused in format 1. An index with its packages in the tree is written in format 1, so that browsers reading only format 1 still read it |
 | `name` | Plain text (the manifest's rules), 1 to 48 characters |
 | `key` | A canonical Ed25519 key of large order; must be the pinned key |
 | `serial` | 1 to 2^53 - 1; raised by every signing |
@@ -98,8 +114,9 @@ Settings › Plugins › Install, under Marketplaces:
 - **Browse**: the marketplace's plugins with name, version, description, publisher and
   key; installed ones say so, and a newer version offers "Update to <version>". The
   index is fetched once per session; Refresh fetches it again.
-- **Install**: the browser downloads `packages/<id>/<id>-<version>.nlplugin`, checks it
-  is exactly the listed file (size and SHA-256), runs every check of a package file,
+- **Install**: the browser downloads the package from its derived address (section 2),
+  following redirects as section 6 says, checks it is exactly the listed file (size and
+  SHA-256), runs every check of a package file,
   and checks that its id and version are the listed ones and that it is signed by the
   listed publisher key. Then the install card, the update decision and the pinned-key
   rules apply as for a package file. The card names the source: "From the official
@@ -121,7 +138,7 @@ reported and the list starts empty.
 
 ```sh
 marketmaker key new market.key                  # the marketplace's key; keep it offline
-marketmaker init <dir> --name "Example plugins" --key market.key
+marketmaker init <dir> --name "Example plugins" --key market.key [--packages github-releases]
 marketmaker add <dir> <signed package> --key market.key
 marketmaker sign <dir> --key market.key         # after hand edits, and before it expires
 marketmaker check <dir> [--fingerprint <fingerprint>]
@@ -136,6 +153,11 @@ marketmaker check <dir> [--fingerprint <fingerprint>]
   ([packages](packages.md), section 3), copies it to its path, removes the previous
   version's file, raises the serial and signs. Publishers usually send the signed
   package in a pull request; a maintainer reviews it and runs `add`.
+- With `--packages github-releases`, `add` leaves the package in an upload directory
+  outside the tree (`<dir>/upload/<tag>/` unless `--upload` names another), for the
+  maintainer to attach to the release of that tag (`gh release create <tag> <file>`);
+  it never uploads. `check --remote <url>` downloads every listed package from where
+  the browser will and checks it against its entry.
 - `sign` checks every listed package and that no unlisted file is in `packages/`,
   raises the serial, renews `expires` and signs. Removing a plugin is a hand edit of
   `index.json` and its file, followed by `sign`.
@@ -155,12 +177,22 @@ and the signed files are committed. A marketplace must be signed again at least 
   opens a marketplace.
 - **How**: `navigation::fetch`, the request search suggestions use: Chromium's network
   stack in a separate in-memory request context, no cookies, credentials, cache or
-  referrer, redirects end the request, Chromium's user agent, the system's proxy.
-  Bounded bodies: 4 MiB for the index, 64 bytes for the signature, the listed size for a
-  package. One fetch at a time.
+  referrer, Chromium's user agent, the system's proxy. Bounded bodies: 4 MiB for the
+  index, 64 bytes for the signature, the listed size for a package. One fetch at a time.
+- **Redirects**: a redirect ends the request for the index or its signature, and the
+  marketplace is refused. Package downloads, and only they, follow redirects (ADR
+  0076): each request stops at a redirect, and the browser checks its `Location`
+  (`package::index::redirect_target`: an absolute `https://` address with a host and no
+  user name, printable ASCII, at most 8 KiB; never `http://`) before requesting it; at
+  most 5 are followed, and a relative one, a downgrade and a sixth are refused. A
+  redirect cannot change what is installed: the package must still be the listed file.
+  Errors name only the scheme, host and port of a redirected address, never its path or
+  its query, which on GitHub's asset host is signed.
 - **What a host learns**: the user's IP address and the time of each request, and which
-  packages were downloaded. The browser sends nothing else: no identifiers, no list of
-  installed plugins.
+  packages were downloaded. For a marketplace whose packages are GitHub release assets,
+  `github.com` and GitHub's asset host (`release-assets.githubusercontent.com`, earlier
+  `objects.githubusercontent.com`) learn the same of each package download. The browser
+  sends nothing else: no identifiers, no list of installed plugins.
 
 ## 7. The official marketplace
 
@@ -195,9 +227,14 @@ without opening their marketplace; search and filters over a marketplace's list.
   fields, arrays for objects, other formats; every limit; times in one form only; base
   URLs, including GitHub pages and hostile ones; expiry and rollback. A fuzz target
   (`cargo +nightly fuzz run index` in uqlock/commons `crates/package`).
+- unit (`package::index`, in uqlock/commons): format 1 read as `tree`, format 2's
+  `packages`, package addresses for both locations and the GitHub base they need,
+  redirect targets (relative, downgrades, user names, length, a sixth hop).
 - unit (`plugins::install::marketplaces`): the list file read strictly, adding and
   removing, the official URL refused as an added one, downloads that differ from the
-  listed size or digest, packages of another id, version or publisher.
+  listed size or digest, packages of another id, version or publisher, an index with
+  release assets at a base that is not GitHub's, package redirects (HTTPS only, at most
+  5, messages naming only hosts).
 - integration (uqlock/marketmaker): init, add, replace, refusals (older or equal versions,
   another publisher key, unsigned packages, the wrong marketplace key), a changed
   package, unlisted files, hand edits, an expired index, usage errors.
@@ -205,4 +242,8 @@ without opening their marketplace; search and filters over a marketplace's list.
   served by the HTTPS fixture): nothing fetched before the user acts or at start-up;
   a wrong fingerprint refused; adding, browsing without a second fetch, installing
   through the card with the third-party notice; no cookie or referrer on any request;
-  an older index and a forged signature refused on Refresh.
+  an older index and a forged signature refused on Refresh, and a redirect of the index
+  not followed; a marketplace whose packages are release assets, with GitHub's hosts
+  mapped to the fixture: added by its repository's page, a package download following
+  GitHub's redirect and four more to the asset host, a downgrade to http and a sixth
+  redirect refused without asking for their targets, errors naming only hosts.

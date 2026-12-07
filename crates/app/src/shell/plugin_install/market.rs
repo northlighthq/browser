@@ -4,13 +4,17 @@
 //! the install card, which names the marketplace.
 //!
 //! Nothing is fetched unless the user adds, opens or installs from a marketplace, and
-//! one fetch runs at a time. Files come from the marketplace's base URL only (the
-//! index, its signature and packages at the paths their id and version give) through
-//! `navigation::fetch`, which keeps nothing and sends no cookies or referrer. Indexes
-//! and packages are checked on the plugin store's thread; an index that fails any check
-//! is reported and not used, and a package must be exactly what the signed index lists
-//! before the install card, the update decision and the pinned keys judge it as they
-//! judge a package file.
+//! one fetch runs at a time. The index and its signature come from the marketplace's
+//! base URL and follow no redirect; each package comes from the address derived from
+//! the base URL, its id and its version, in the tree under the base URL or in the
+//! GitHub releases of the same repository, as the signed index says (ADR 0076). Only
+//! package downloads follow redirects, at most `package::index::MAX_REDIRECTS`, each
+//! checked before it is requested (`marketplaces::package_redirect`). Everything goes
+//! through `navigation::fetch`, which keeps nothing and sends no cookies or referrer.
+//! Indexes and packages are checked on the plugin store's thread; an index that fails
+//! any check is reported and not used, and a package must be exactly what the signed
+//! index lists before the install card, the update decision and the pinned keys judge
+//! it as they judge a package file.
 
 use super::*;
 use crate::navigation::fetch;
@@ -117,6 +121,45 @@ fn get(url: String, accept: &'static str, limit: usize, reply: Reply<Vec<u8>>) {
     }
 }
 
+/// Downloads the package at `url`, at most `limit` bytes, following redirects:
+/// each one is checked (`marketplaces::package_redirect`, which counts `hops`) before
+/// where it leads is requested, so none is followed unchecked. `reply` runs on the UI
+/// thread, in a task of its own. Errors name only the scheme, host and port of the
+/// address that failed: a redirected address may carry a signed query.
+fn get_package(url: String, limit: usize, hops: usize, reply: Reply<Vec<u8>>) {
+    let once = Once::new(reply);
+    let later = once.clone();
+    let from = url.clone();
+    let started = fetch::get_stopping_at_redirects(
+        &url,
+        "application/octet-stream",
+        limit,
+        Box::new(move |answer| {
+            to_ui(Box::new(move || {
+                let shown = index::origin_of(&from).to_string();
+                match answer {
+                    Ok(fetch::Answer::Body(body)) => later.send(Ok(body)),
+                    Ok(fetch::Answer::Redirect { location, .. }) => {
+                        match marketplaces::package_redirect(&from, location.as_deref(), hops) {
+                            Ok(next) => get_package(
+                                next,
+                                limit,
+                                hops + 1,
+                                Box::new(move |result| later.send(result)),
+                            ),
+                            Err(e) => later.send(Err(e)),
+                        }
+                    }
+                    Err(e) => later.send(Err(format!("{shown}: {e}"))),
+                }
+            }));
+        }),
+    );
+    if let Err(e) = started {
+        once.send(Err(format!("{}: {e}", index::origin_of(&url))));
+    }
+}
+
 /// Fetches and checks the index at the base URL `base`; `reply` runs on the UI thread
 /// with the index and what to remember of it.
 fn fetch_index(
@@ -148,7 +191,8 @@ fn fetch_index(
                     };
                     let now = now_secs();
                     on_worker(Box::new(move || {
-                        let checked = check_index(&bytes, &signature, &trust, last.as_ref(), now);
+                        let checked =
+                            check_index(&base, &bytes, &signature, &trust, last.as_ref(), now);
                         to_ui(Box::new(move || reply(checked)));
                     }));
                 }),
@@ -158,6 +202,7 @@ fn fetch_index(
 }
 
 fn check_index(
+    base: &str,
     bytes: &[u8],
     signature: &[u8],
     trust: &Trust,
@@ -171,6 +216,7 @@ fn check_index(
     let index = index::open(bytes, signature, pin).map_err(|e| e.to_string())?;
     let digest = sha256(bytes);
     index::check_fresh(&index, &digest, last, now).map_err(|e| e.to_string())?;
+    marketplaces::check_locations(&index, base)?;
     let accepted = Accepted {
         serial: index.serial,
         sha256: digest,
@@ -335,7 +381,7 @@ pub(super) fn close() -> Result<(), String> {
 /// Downloads the package the marketplace at `url` lists for `plugin`, checks it is
 /// exactly that package, and shows its install card.
 pub(super) fn install(url: &str, plugin: &str) -> Result<(), String> {
-    let (entry, name, expires) = with_plugins(|p| {
+    let (entry, name, expires, address) = with_plugins(|p| {
         let index = p
             .market
             .indexes
@@ -344,7 +390,8 @@ pub(super) fn install(url: &str, plugin: &str) -> Result<(), String> {
         let entry = index
             .entry(plugin)
             .ok_or_else(|| format!("{} does not list {plugin}", index.name))?;
-        Ok::<_, String>((entry.clone(), index.name.clone(), index.expires))
+        let address = index.package_url(url, entry).map_err(|e| e.to_string())?;
+        Ok::<_, String>((entry.clone(), index.name.clone(), index.expires, address))
     })?;
     if expires <= now_secs() {
         return Err(format!(
@@ -359,10 +406,10 @@ pub(super) fn install(url: &str, plugin: &str) -> Result<(), String> {
     begin(format!("downloading {} {}", entry.name, entry.version))?;
     let known = known();
     let size = usize::try_from(entry.size).map_err(|_| "the package is too large")?;
-    get(
-        format!("{url}{}", entry.package_path()),
-        "application/octet-stream",
+    get_package(
+        address,
         size,
+        0,
         Box::new(move |fetched| {
             let bytes = match fetched {
                 Ok(bytes) => bytes,

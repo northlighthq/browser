@@ -233,3 +233,97 @@ fn a_verified_package_must_be_the_listed_plugin_version_and_publisher() {
     let e = check_package(&listed, "org.example.weather", &version, &key(3)).unwrap_err();
     assert!(e.contains("signed by"), "{e}");
 }
+
+fn index_with(packages: Option<&str>, plugins: usize) -> Index {
+    let mut value = json!({
+        "format": 1, "name": "Example plugins", "key": key(1).to_hex(), "serial": 1,
+        "generated": "2026-12-03T10:00:00Z", "expires": "2027-03-03T10:00:00Z",
+        "plugins": (0..plugins).map(|n| json!({
+            "id": format!("org.example.p{n}"), "name": "Weather", "description": "Weather.",
+            "publisher": "Example Org", "key": key(2).to_hex(), "version": "1.2.0",
+            "sha256": "ab".repeat(32), "size": 1
+        })).collect::<Vec<_>>()
+    });
+    if let Some(packages) = packages {
+        value["format"] = json!(2);
+        value["packages"] = json!(packages);
+    }
+    package::index::parse(&serde_json::to_vec(&value).unwrap()).unwrap()
+}
+
+#[test]
+fn packages_in_github_releases_need_a_github_repositorys_base() {
+    let elsewhere = "https://plugins.example.org/market/";
+    let releases = index_with(Some("github-releases"), 2);
+    assert_eq!(check_locations(&releases, URL), Ok(()));
+    let refused = check_locations(&releases, elsewhere).unwrap_err();
+    assert!(refused.contains("not a GitHub repository"), "{refused}");
+    // Packages in the tree live under any base, in both formats.
+    assert_eq!(
+        check_locations(&index_with(Some("tree"), 2), elsewhere),
+        Ok(())
+    );
+    assert_eq!(check_locations(&index_with(None, 2), elsewhere), Ok(()));
+    // An index that lists nothing has no address to check.
+    assert_eq!(
+        check_locations(&index_with(Some("github-releases"), 0), elsewhere),
+        Ok(())
+    );
+    // The address is derived from the base the user added and the entry, never read.
+    let entry = &releases.plugins[0];
+    assert_eq!(
+        releases.package_url(URL, entry).unwrap(),
+        "https://github.com/example/plugins/releases/download/org.example.p0-1.2.0/org.example.p0-1.2.0.nlplugin"
+    );
+}
+
+#[test]
+fn package_redirects_go_only_to_https_addresses_at_most_five_times() {
+    let from = "https://github.com/example/plugins/releases/download/t-1.0.0/t-1.0.0.nlplugin";
+    let asset = "https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sig=SECRET";
+    assert_eq!(
+        package_redirect(from, Some(asset), 0),
+        Ok(asset.to_string())
+    );
+    // The fifth redirect is followed, a sixth is not.
+    assert_eq!(
+        package_redirect(asset, Some(asset), 4),
+        Ok(asset.to_string())
+    );
+    let too_many = package_redirect(asset, Some(asset), 5).unwrap_err();
+    assert!(too_many.contains("more than 5"), "{too_many}");
+    for (location, why) in [
+        (None, "without a Location"),
+        (Some("/elsewhere/t.nlplugin"), "relative"),
+        (Some("//release-assets.githubusercontent.com/x"), "relative"),
+        (
+            Some("http://release-assets.githubusercontent.com/x?sig=SECRET"),
+            "not HTTPS",
+        ),
+        (
+            Some("ftp://release-assets.githubusercontent.com/x"),
+            "relative or non-HTTPS",
+        ),
+        (
+            Some("https://user@release-assets.githubusercontent.com/x"),
+            "user name",
+        ),
+        (Some("https:///x"), "without a host"),
+        (
+            Some("https://release-assets.githubusercontent.com/a b"),
+            "printable ASCII",
+        ),
+    ] {
+        let refused = package_redirect(from, location, 0).unwrap_err();
+        assert!(refused.contains(why), "{location:?}: {refused}");
+        // Only the scheme, host and port are named: never a path or a signed query.
+        assert!(
+            !refused.contains("SECRET") && !refused.contains("/releases/"),
+            "{refused}"
+        );
+        assert!(refused.contains("https://github.com"), "{refused}");
+    }
+    // Never http, even from an http address.
+    let local = "http://127.0.0.1:8080/packages/t.nlplugin";
+    assert!(package_redirect(local, Some("http://127.0.0.1:8080/moved"), 0).is_err());
+}

@@ -7,9 +7,17 @@
 // Refresh is refused, and so is a redirect, which is not followed. After a restart it
 // is still listed and nothing was fetched at start-up; it is then removed.
 //
+// A second marketplace keeps the same package as a GitHub release asset (ADR 0076),
+// added by its repository's page: GitHub's hosts are the HTTPS fixture
+// (`githubMarket` in lib/fixtures.mjs). Its package download follows GitHub's redirect
+// to the asset host, refuses a downgrade to http and a sixth redirect, and names only
+// hosts in its errors, never the signed query.
+//
 // Order: after the install checks (the Passwords keyring exists; installing may ask to
-// unlock it). `addBrowseInstall` uninstalls the plugin it installed; `notFetchedAtStart`
-// runs after a restart and removes the marketplace. Each leaves the settings closed.
+// unlock it). `addBrowseInstall` uninstalls the plugin it installed; `installFromReleases`
+// runs after it (its keys and package), installs the plugin again, uninstalls it and
+// removes its marketplace; `notFetchedAtStart` runs after a restart and removes the
+// first marketplace. Each leaves the settings closed.
 // They need `devkit` and `marketmaker` (see `authorTool` in lib/harness.mjs).
 // Linux only (plugin hosts).
 
@@ -17,7 +25,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { certProblem, marketplace, secure } from "../lib/fixtures.mjs";
+import { certProblem, githubMarket, marketplace, secure, signedQuery } from "../lib/fixtures.mjs";
 import { authorTool, check, pluginFixture, profile, ui, waitFor } from "../lib/harness.mjs";
 import { closeSettings, openPlugins, unlockIfAsked } from "./install.mjs";
 
@@ -33,6 +41,8 @@ let wrongFingerprint = null;
 let firstIndex = null;
 /** Requests logged when the checks before the restart ended. */
 let loggedAtRestart = null;
+/** The signed package's file name in `work`. */
+let packageFile = null;
 
 const base = () => `${secure}/marketplace/`;
 
@@ -63,6 +73,7 @@ function buildMarketplace() {
   const name = readdirSync(work).find((f) => f.startsWith(`${ID}-`));
   if (!name) throw new Error(`devkit pack wrote no package in ${work}`);
   run("sign", "--key", "publisher.key", name, ...pass);
+  packageFile = name;
   const market = join(work, "market");
   maker("init", market, "--name", MARKET, "--key", "market.key", ...pass);
   firstIndex = {
@@ -233,6 +244,96 @@ export const addBrowseInstall = check("a third-party marketplace is added with i
   await waitFor("the plugin uninstalled", () => !existsSync(join(profile, "plugins", ID)));
   // Nothing fetches the marketplace from here until the check after the restart.
   loggedAtRestart = marketplace.log.length;
+}));
+
+/** Clicks Install on the listed plugin and waits for the card, or for an error other
+ * than `previous`; returns which with its text. */
+async function installListed(previous) {
+  await ui.eval(`document.querySelector('.listed-plugin[data-plugin="${ID}"] .listed-install').click(), 1`);
+  return waitFor("the install card or an error", async () => {
+    const card = await ui.eval(`document.querySelector(".plugin-card")?.innerText ?? null`);
+    if (card) return { card };
+    const error = (await drawn()).error;
+    return error && error !== previous ? { error } : null;
+  }, 15000);
+}
+
+export const installFromReleases = check("a marketplace on GitHub is installed from its releases, following GitHub's redirects to its asset host and refusing a downgrade or a sixth", tidy(async () => {
+  if (!secure) throw new Error(certProblem);
+  if (!work || !packageFile) throw new Error("the marketplace check before it did not run");
+  const pass = ["--passphrase-file", "passphrase"];
+  const maker = (...args) => execFileSync(authorTool("marketmaker"), args, { cwd: work, stdio: ["ignore", "pipe", "pipe"] }).toString();
+  const repo = join(work, "github");
+  maker("init", repo, "--name", "E2E releases", "--key", "market.key", "--packages", "github-releases", ...pass);
+  maker("add", repo, packageFile, "--key", "market.key", ...pass);
+  const index = JSON.parse(readFileSync(join(repo, "index.json"), "utf8"));
+  if (index.format !== 2 || index.packages !== "github-releases") throw new Error(`index: ${JSON.stringify(index).slice(0, 200)}`);
+  if (existsSync(join(repo, "packages"))) throw new Error("marketmaker kept the package in the tree");
+  Object.assign(githubMarket, { dir: repo, assets: join(repo, "upload"), hops: 0, location: null, log: [] });
+  const base = `https://raw.githubusercontent.com/${githubMarket.owner}/${githubMarket.repo}/HEAD/`;
+  const tag = `${ID}-${index.plugins[0].version}`;
+  const download = `/${githubMarket.owner}/${githubMarket.repo}/releases/download/${tag}/${tag}.nlplugin`;
+
+  // Added by its repository's page, which becomes its raw-file address.
+  await openPlugins("add-plugins");
+  await addThroughForm(`https://github.com/${githubMarket.owner}/${githubMarket.repo}`, fingerprint);
+  await waitFor("the marketplace added and open", async () => (await drawn()).view?.url === base, 15000);
+  if (githubMarket.log.some((r) => r.host !== "raw.githubusercontent.com")) {
+    throw new Error(`requests while adding: ${JSON.stringify(githubMarket.log.map((r) => r.host + r.path))}`);
+  }
+  const shown = (r) => `${r.host}${r.path}`;
+
+  // GitHub's redirect to plain http: refused, the http address never asked for.
+  githubMarket.location = `http://release-assets.githubusercontent.com/hop/0/${tag}/${tag}.nlplugin?${signedQuery}`;
+  let from = githubMarket.log.length;
+  const downgraded = await installListed(null);
+  if (!downgraded.error) throw new Error(`a redirect to http was followed: ${downgraded.card}`);
+  const asked = githubMarket.log.slice(from).map(shown);
+  if (JSON.stringify(asked) !== JSON.stringify([`github.com${download}`])) throw new Error(`requests: ${JSON.stringify(asked)}`);
+  for (const expected of ["https://github.com", "not HTTPS"]) {
+    if (!downgraded.error.includes(expected)) throw new Error(`the refusal lacks ${JSON.stringify(expected)}: ${downgraded.error}`);
+  }
+
+  // Six redirects (GitHub's and five on the asset host): the sixth is not followed.
+  Object.assign(githubMarket, { location: null, hops: 5 });
+  from = githubMarket.log.length;
+  const looped = await installListed(downgraded.error);
+  if (!looped.error) throw new Error(`a sixth redirect was followed: ${looped.card}`);
+  const hops = githubMarket.log.slice(from).map(shown);
+  const expectedHops = [`github.com${download}`, ...[5, 4, 3, 2, 1].map((n) => `release-assets.githubusercontent.com/hop/${n}/${tag}/${tag}.nlplugin`)];
+  if (JSON.stringify(hops) !== JSON.stringify(expectedHops)) throw new Error(`requests: ${JSON.stringify(hops)}`);
+  if (!looped.error.includes("more than 5")) throw new Error(`refusal: ${looped.error}`);
+  for (const error of [downgraded.error, looped.error]) {
+    if (error.includes(signedQuery) || error.includes("/hop/") || error.includes("/releases/")) throw new Error(`an error names more than a host: ${error}`);
+  }
+
+  // Five redirects, as GitHub's one and four more: installed through the card.
+  githubMarket.hops = 4;
+  from = githubMarket.log.length;
+  const installed = await installListed(looped.error);
+  if (!installed.card) throw new Error(`not installed through five redirects: ${installed.error}`);
+  for (const expected of [`Install ${NAME}?`, "third-party marketplace", "raw.githubusercontent.com", "E2E releases"]) {
+    if (!installed.card.includes(expected)) throw new Error(`the card lacks ${JSON.stringify(expected)}: ${installed.card}`);
+  }
+  const fetched = githubMarket.log.slice(from).map(shown);
+  if (fetched.length !== 6 || fetched[5] !== `release-assets.githubusercontent.com/hop/0/${tag}/${tag}.nlplugin`) throw new Error(`requests: ${JSON.stringify(fetched)}`);
+  if (githubMarket.log.some((r) => r.headers.cookie || r.headers.referer)) throw new Error("a request carried a cookie or referrer");
+  await waitFor("Install armed", () => ui.eval(`document.querySelector("#plugin-install")?.disabled === false`));
+  await ui.eval(`document.querySelector("#plugin-install").click(), 1`);
+  await openPlugins();
+  const state = () => ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"]')?.dataset.state ?? null`);
+  await unlockIfAsked(async () => (await state()) === "on");
+  await waitFor("the plugin installed and on", async () => (await state()) === "on", 15000);
+
+  // Uninstalled, and the marketplace removed.
+  await ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-uninstall').click(), 1`);
+  await waitFor("the confirmation", () => ui.eval(`!!document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-uninstall-confirm')`));
+  await ui.eval(`document.querySelector('.plugin-page[data-plugin="${ID}"] .plugin-uninstall-confirm').click(), 1`);
+  await waitFor("the plugin uninstalled", () => !existsSync(join(profile, "plugins", ID)));
+  await openPlugins("add-plugins");
+  if (!(await clickIn(".marketplace", base, ".marketplace-remove"))) throw new Error("no Remove button");
+  await waitFor("the marketplace removed", async () => !(await drawn()).rows.some((r) => r.url === base));
+  Object.assign(githubMarket, { dir: null, assets: null, hops: 0, location: null });
 }));
 
 export const notFetchedAtStart = check("an added marketplace stays listed after a restart and is not fetched at start-up", tidy(async () => {

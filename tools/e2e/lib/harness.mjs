@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { origin, redirectFrom, redirectLanding, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures, uploadHost } from "./fixtures.mjs";
+import { githubHosts, origin, redirectFrom, redirectLanding, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures, uploadHost } from "./fixtures.mjs";
 import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 import { SOURCE_HOSTS } from "./sources-fixture.mjs";
 import { DEVTOOLS_PORT_SWITCH, forgetEndpoint, ownEndpoint } from "./devtools-endpoint.mjs";
@@ -180,7 +180,9 @@ function spawnBrowser(url, extra = [], more = [], env = {}) {
       // (checks/plugin-capabilities.mjs). DuckDuckGo's hosts are the HTTPS fixture too,
       // so no search of any check reaches the real DuckDuckGo (lib/ddg-fixture.mjs), and
       // so are the hosts of the sources Search's card asks (lib/sources-fixture.mjs).
-      ...(secure ? [`--host-resolver-rules=MAP duckduckgo.com ${new URL(secure).host}, MAP html.duckduckgo.com ${new URL(secure).host}, ${SOURCE_HOSTS.map((h) => `MAP ${h} ${new URL(secure).host}`).join(", ")},MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}, MAP ${redirectFrom} ${new URL(origin).host}, MAP ${new URL(redirectLanding).hostname} ${new URL(secure).host}`] : []),
+      // GitHub's raw-file, release and asset hosts are the HTTPS fixture as well, for
+      // a marketplace whose packages are release assets (checks/marketplaces.mjs).
+      ...(secure ? [`--host-resolver-rules=MAP duckduckgo.com ${new URL(secure).host}, MAP html.duckduckgo.com ${new URL(secure).host}, ${SOURCE_HOSTS.map((h) => `MAP ${h} ${new URL(secure).host}`).join(", ")},MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}, MAP ${redirectFrom} ${new URL(origin).host}, MAP ${new URL(redirectLanding).hostname} ${new URL(secure).host}, ${githubHosts.map((h) => `MAP ${h} ${new URL(secure).host}`).join(", ")}`] : []),
       // Scriptlets come from the fixture server, never uBlock Origin's repository
       // (checks/shield.mjs); downloaded only once they are turned on.
       `--test-scriptlet-resources=${scriptletSource}`,

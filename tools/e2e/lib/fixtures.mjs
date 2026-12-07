@@ -613,8 +613,65 @@ export const suggestLog = [];
 // A plugin marketplace served from a directory under /marketplace/ on the HTTPS server
 // (the marketplace checks build it with marketmaker), with each request logged. `overrides`
 // serves other bytes for a file, as a host serving an old or forged copy would;
-// `redirects` answers a file with a redirect to another path under /marketplace/.
+// `redirects` answers a file with a redirect to another path under /marketplace/, as an
+// absolute https address on the same host.
 export const marketplace = { dir: null, log: [], overrides: new Map(), redirects: new Map() };
+/** A marketplace on GitHub whose packages are release assets (ADR 0076): GitHub's
+ * raw-file host, github.com and GitHub's asset host resolve to the HTTPS fixture
+ * (lib/harness.mjs), so installing from it never reaches GitHub. `dir` holds the
+ * repository's files (index.json and its signature), `assets` the release assets as
+ * marketmaker leaves them (`<tag>/<file>`). A release download answers, as GitHub does,
+ * with a redirect to the asset host carrying a signed query; that host redirects `hops`
+ * more times before serving the asset, and `location`, when set, replaces the first
+ * redirect's address. Every request is logged with its host. */
+export const githubMarket = { owner: "e2e-owner", repo: "e2e-market", dir: null, assets: null, hops: 0, location: null, log: [] };
+/** The hosts `githubMarket` answers for. */
+export const githubHosts = ["raw.githubusercontent.com", "github.com", "release-assets.githubusercontent.com"];
+/** The query GitHub's asset addresses carry in place of a signature. */
+export const signedQuery = "sig=e2e-signed-query-never-shown";
+
+/** Answers a request for one of `githubHosts`; false for any other host. */
+function githubAnswer(req, res, url) {
+  const host = req.headers.host;
+  if (!githubHosts.includes(host)) return false;
+  githubMarket.log.push({ host, path: url.pathname, headers: req.headers });
+  const plain = (name) => /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== "..";
+  const read = (dir, ...names) => {
+    if (!dir || !names.every(plain)) return null;
+    try {
+      return readFileSync(join(dir, ...names));
+    } catch {
+      return null;
+    }
+  };
+  const redirect = (location) => {
+    res.writeHead(302, { location });
+    res.end();
+  };
+  const asset = (hops, tag, file) => `https://release-assets.githubusercontent.com/hop/${hops}/${tag}/${file}?${signedQuery}`;
+  const repo = `/${githubMarket.owner}/${githubMarket.repo}`;
+  let body = null;
+  if (host === "raw.githubusercontent.com" && url.pathname.startsWith(`${repo}/HEAD/`)) {
+    body = read(githubMarket.dir, url.pathname.slice(`${repo}/HEAD/`.length));
+  } else if (host === "github.com" && url.pathname.startsWith(`${repo}/releases/download/`)) {
+    const [tag, file, ...rest] = url.pathname.slice(`${repo}/releases/download/`.length).split("/");
+    // Only the asset named after its release's tag exists, as marketmaker attaches it.
+    if (rest.length === 0 && file === `${tag}.nlplugin` && read(githubMarket.assets, tag, file)) {
+      redirect(githubMarket.location ?? asset(githubMarket.hops, tag, file));
+      return true;
+    }
+  } else if (host === "release-assets.githubusercontent.com" && url.pathname.startsWith("/hop/")) {
+    const [hops, tag, file] = url.pathname.slice("/hop/".length).split("/");
+    if (url.search === `?${signedQuery}` && Number(hops) > 0) {
+      redirect(asset(Number(hops) - 1, tag, file));
+      return true;
+    }
+    if (url.search === `?${signedQuery}`) body = read(githubMarket.assets, tag, file);
+  }
+  res.writeHead(body ? 200 : 404, body ? { "content-type": "application/octet-stream" } : {});
+  res.end(body ?? undefined);
+  return true;
+}
 /** The host the upload menu's links name; mapped to the HTTPS fixture (lib/harness.mjs). */
 export const uploadHost = "uploads.e2e.example";
 /** The site the capabilities fixture may redirect from, mapped to the HTTP fixture, and
@@ -660,11 +717,14 @@ export async function startFixtures() {
       if (ddgAnswer(req, res, url)) return;
       // So do the hosts of the sources Search's card asks (lib/sources-fixture.mjs).
       if (sourcesAnswer(req, res, url)) return;
+      // GitHub's hosts resolve here too (lib/harness.mjs): a marketplace whose packages
+      // are release assets (`githubMarket`, checks/marketplaces.mjs).
+      if (githubAnswer(req, res, url)) return;
       if (url.pathname.startsWith("/marketplace/")) {
         const path = url.pathname.slice("/marketplace/".length);
         marketplace.log.push({ path, headers: req.headers });
         if (marketplace.redirects.has(path)) {
-          res.writeHead(302, { location: `/marketplace/${marketplace.redirects.get(path)}` });
+          res.writeHead(302, { location: `${secure}/marketplace/${marketplace.redirects.get(path)}` });
           res.end();
           return;
         }

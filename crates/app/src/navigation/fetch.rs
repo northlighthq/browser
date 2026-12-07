@@ -63,7 +63,8 @@ pub type Done = Box<dyn FnOnce(Outcome) + Send>;
 /// which can complete the request at once.
 ///
 /// The request carries no cookies, credentials or referrer, does not use or fill a
-/// cache and does not follow redirects. Chromium adds its User-Agent (the same as the
+/// cache and does not follow redirects ([`get_stopping_at_redirects`] hands them to the
+/// caller). Chromium adds its User-Agent (the same as the
 /// tabs send, so it does not single the request out), `Accept-Language`,
 /// `Accept-Encoding` and `Sec-Fetch-*`; `Sec-GPC: 1` is added while the user sends
 /// Global Privacy Control, and nothing else.
@@ -300,11 +301,64 @@ pub fn get_for_page(
     start(request, context, limit, done)
 }
 
+/// The answer to a request that stops at redirects.
+#[derive(Debug)]
+pub enum Answer {
+    /// The body of a 200 answer.
+    Body(Vec<u8>),
+    /// A redirect, not followed: its HTTP status and `Location`, unresolved.
+    Redirect {
+        status: i32,
+        location: Option<String>,
+    },
+}
+
+/// What runs when a request that stops at redirects ends, on the CEF UI thread.
+pub type Answered = Box<dyn FnOnce(Result<Answer, String>) + Send>;
+
+/// Starts a GET request for `url` exactly as [`get`] does (no cookies, credentials,
+/// cache or referrer, a body over `limit` bytes refused, in the same request context),
+/// except that a redirect ends it with [`Answer::Redirect`] instead of an error. For a
+/// caller that checks each redirect itself and requests where it leads, so that no
+/// redirect is followed unchecked. Must run on the CEF UI thread; `done` is called
+/// there, once.
+pub fn get_stopping_at_redirects(
+    url: &str,
+    accept: &str,
+    limit: usize,
+    done: Answered,
+) -> Result<Urlrequest, String> {
+    let context = context().ok_or("cannot create the request context")?;
+    let request = cookieless_request(url, accept)?;
+    start_answering(request, context, limit, done)
+}
+
 fn start(
+    request: Request,
+    context: RequestContext,
+    limit: usize,
+    done: Done,
+) -> Result<Urlrequest, String> {
+    start_answering(
+        request,
+        context,
+        limit,
+        Box::new(move |answer| {
+            done(answer.and_then(|answer| match answer {
+                Answer::Body(body) => Ok(body),
+                Answer::Redirect { status, .. } => Err(format!(
+                    "the server answered with a redirect (HTTP status {status}), which is not followed"
+                )),
+            }))
+        }),
+    )
+}
+
+fn start_answering(
     mut request: Request,
     mut context: RequestContext,
     limit: usize,
-    done: Done,
+    done: Answered,
 ) -> Result<Urlrequest, String> {
     let mut client = OneShot::new(
         Arc::new(Mutex::new(Some(Vec::new()))),
@@ -321,7 +375,7 @@ wrap_urlrequest_client! {
         body: Arc<Mutex<Option<Vec<u8>>>>,
         limit: usize,
         // Taken when the request completes.
-        done: Arc<Mutex<Option<Done>>>,
+        done: Arc<Mutex<Option<Answered>>>,
     }
 
     impl UrlrequestClient {
@@ -360,20 +414,28 @@ wrap_urlrequest_client! {
             let outcome = match request {
                 None => Err("CEF reported no request".to_string()),
                 Some(request) => {
-                    let http = request.response().map_or(0, |r| r.status());
+                    let response = request.response();
+                    let http = response.as_ref().map_or(0, |r| r.status());
                     match body {
                         None => Err(format!("the answer is larger than {} bytes", self.limit)),
                         // UR_FLAG_STOP_ON_REDIRECT ends the request at the redirect, which
                         // CEF reports as aborted (network error -3) with the 3xx response.
-                        Some(_) if (300..400).contains(&http) => Err(format!(
-                            "the server answered with a redirect (HTTP status {http}), which is not followed"
-                        )),
+                        Some(_) if (300..400).contains(&http) => {
+                            let location = response.as_ref().and_then(|r| {
+                                let value = CefString::from(
+                                    &r.header_by_name(Some(&CefString::from("Location"))),
+                                )
+                                .to_string();
+                                (!value.is_empty()).then_some(value)
+                            });
+                            Ok(Answer::Redirect { status: http, location })
+                        }
                         Some(_) if request.request_status() != UrlrequestStatus::SUCCESS => Err(format!(
                             "the request failed with network error {}",
                             request.request_error().get_raw()
                         )),
                         Some(_) if http != 200 => Err(format!("the server answered with HTTP status {http}")),
-                        Some(body) => Ok(body),
+                        Some(body) => Ok(Answer::Body(body)),
                     }
                 }
             };

@@ -21,7 +21,7 @@
 //! ```
 
 use super::records::{digest, hex};
-use package::index::{self, Accepted, Entry, MAX_BASE_URL, MAX_SERIAL};
+use package::index::{self, Accepted, Entry, Index, MAX_BASE_URL, MAX_SERIAL};
 use package::key::PublicKey;
 use package::version::Version;
 use serde::{Deserialize, Serialize};
@@ -249,6 +249,26 @@ impl List {
             m.name = name.to_string();
         }
     }
+}
+
+/// Checks that `index`, fetched from the marketplace at `base`, gives an address for
+/// each package it lists (`package::index::package_url`): an index that keeps its
+/// packages in GitHub releases is refused unless `base` is a GitHub repository's
+/// raw-file URL, so that such a marketplace is refused when it is added or opened, not
+/// at each install. An index that lists nothing has no address to check.
+pub fn check_locations(index: &Index, base: &str) -> Result<(), String> {
+    for entry in &index.plugins {
+        index.package_url(base, entry).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Where a package download from `from` goes after it answered with a redirect to
+/// `location`, when `hops` redirects were followed before it: the checks of
+/// `package::index::redirect_target` (ADR 0076), never allowing `http://`. Errors name
+/// only the scheme, host and port of an address, never its path or query.
+pub fn package_redirect(from: &str, location: Option<&str>, hops: usize) -> Result<String, String> {
+    index::redirect_target(from, location, hops, false).map_err(|e| e.to_string())
 }
 
 /// Checks a package downloaded for `entry` before anything reads it: exactly the size
