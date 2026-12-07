@@ -347,3 +347,9 @@
     transition: none;
   }
 }
+
+/* Buttons that sit together at the end of a row (bookmark files). */
+.flow-buttons {
+  display: flex;
+  gap: 8px;
+}

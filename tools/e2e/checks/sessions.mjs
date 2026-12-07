@@ -56,9 +56,13 @@ export const privateTabCookies = check("a private tab keeps its cookies from oth
   });
   await waitFor("private glyph where the close button is", () =>
     ui.eval(`!!document.querySelector('.tab[data-id="${priv.id}"] .private-close .incognito')`));
-  // The browser refuses to bookmark a private page even when asked directly.
+  // The browser refuses to bookmark a private page even when asked directly, by the
+  // ribbon's command, Ctrl+D's or a drop on a bookmark folder's.
   await command({ cmd: "toggle_bookmark", id: priv.id });
+  await command({ cmd: "bookmark_card", id: priv.id });
+  await command({ cmd: "bookmark_tab", id: priv.id, folder: null });
   await sleep(300);
+  if (await ui.eval(`!!document.querySelector(".bookmark-sheet")`)) throw new Error("the bookmark card opened for a private page");
   if ((await uiState()).tabs.find((t) => t.id === priv.id)?.bookmarked) throw new Error("a private page was bookmarked");
   await command({ cmd: "open_tab", url: `${origin}/echo?normal` });
   const outside = await echoed("echo?normal");

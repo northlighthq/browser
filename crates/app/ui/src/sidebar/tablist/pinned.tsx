@@ -47,7 +47,7 @@ function PinnedTile(props: { tab: UiTab }) {
       role="tab"
       aria-selected={props.tab.id === ui.active}
       aria-label={label()}
-      title={`${label()}\nCtrl+click to select, Shift+click to select a range, right-click for more`}
+      title={`${label()}${props.tab.from_program ? "\nOpened by another program" : ""}\nCtrl+click to select, Shift+click to select a range, right-click for more`}
       onPointerDown={pointer.onPointerDown}
       onClick={pointer.onClick}
       onMouseDown={pointer.onMouseDown}

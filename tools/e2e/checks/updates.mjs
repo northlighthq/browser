@@ -28,7 +28,8 @@ const ARCH = { x64: "x86_64", arm64: "aarch64" }[process.arch];
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 /** This copy's version: the `app` crate's. */
 const running = /^version = "([^"]+)"/m.exec(readFileSync(resolve(repo, "crates/app/Cargo.toml"), "utf8"))[1];
-const [major, minor, patch] = running.split(".").map(Number);
+// The next patch version: newer than the running one, also when that is a pre-release.
+const [major, minor, patch] = running.split("-")[0].split(".").map(Number);
 const newer = `${major}.${minor}.${patch + 1}`;
 
 const keyOf = () => {

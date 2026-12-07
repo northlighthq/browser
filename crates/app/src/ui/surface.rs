@@ -173,6 +173,9 @@ pub const CARD_ICON_MARGIN: i32 = 12;
 /// towards the field's other end, else from the icon the other way, else is centred on
 /// the icon within the window. It moves up only when the window is shorter than the
 /// card. `from_right` tells the side it grows from.
+///
+/// `icon` has its edges rounded to whole DIP, so the icon's real centre may lie up to
+/// half a DIP either side of `icon`'s: the margin is kept from all of those centres.
 pub fn place_card(
     field: Area,
     icon: Area,
@@ -181,24 +184,28 @@ pub fn place_card(
 ) -> Placed {
     let (window_width, window_height) = window;
     let center = icon.x + icon.width / 2;
+    // The real centre is within half a DIP of `icon`'s, which is `twice / 2`: these are
+    // the whole DIP at or beyond either end of that range.
+    let twice = 2 * icon.x + icon.width;
+    let (lowest, highest) = ((twice - 1).div_euclid(2), (twice + 2).div_euclid(2));
     let fits = |x: i32| {
         x >= EDGE
             && x + width <= window_width - EDGE
-            && center >= x + CARD_ICON_MARGIN
-            && center <= x + width - CARD_ICON_MARGIN
+            && lowest >= x + CARD_ICON_MARGIN
+            && highest <= x + width - CARD_ICON_MARGIN
     };
     let on_right = center > field.x + field.width / 2;
     let candidates = if on_right {
         [
             (field.right() - width, true),
-            (center + CARD_ICON_MARGIN - width, true),
-            (center - CARD_ICON_MARGIN, false),
+            (highest + CARD_ICON_MARGIN - width, true),
+            (lowest - CARD_ICON_MARGIN, false),
         ]
     } else {
         [
             (field.x, false),
-            (center - CARD_ICON_MARGIN, false),
-            (center + CARD_ICON_MARGIN - width, true),
+            (lowest - CARD_ICON_MARGIN, false),
+            (highest + CARD_ICON_MARGIN - width, true),
         ]
     };
     let (x, from_right) = candidates
@@ -575,8 +582,8 @@ mod tests {
         // instead of taking the lock card's place.
         let shield = area(200, 149, 30, 18);
         let placed = place_card(SIDEBAR_FIELD, shield, (344, 400), WINDOW);
-        // 215 - 12
-        assert_eq!(placed.area.x, 203);
+        // The centre is 215 within half a DIP: 214 - 12.
+        assert_eq!(placed.area.x, 202);
         assert!(!placed.from_right && spans(&placed, shield));
         let lock = place_card(SIDEBAR_FIELD, area(13, 146, 22, 22), (344, 400), WINDOW);
         assert_ne!(placed.area.x, lock.area.x);
@@ -622,6 +629,30 @@ mod tests {
             let placed = place_card(field, icon, (344, 400), WINDOW);
             assert!(spans(&placed, icon), "icon at {x}: {:?}", placed.area);
             assert!(placed.area.x >= EDGE && placed.area.right() <= WINDOW.0 - EDGE);
+        }
+    }
+
+    #[test]
+    fn a_card_keeps_its_margin_from_every_centre_a_rounded_icon_may_have() {
+        // Icons of odd and even widths all along a field, so that cards hang from them
+        // on either side: the icon's real centre may be half a DIP either side of the
+        // rounded one, and neither comes nearer to the card's edges than the margin.
+        let field = area(250, 8, 740, 34);
+        let margin = f64::from(CARD_ICON_MARGIN);
+        for width in [21, 22, 33, 34] {
+            for x in field.x..field.right() - width {
+                let icon = area(x, 14, width, 22);
+                let placed = place_card(field, icon, (344, 400), WINDOW);
+                let (left, right) = (f64::from(placed.area.x), f64::from(placed.area.right()));
+                let middle = f64::from(2 * x + width) / 2.0;
+                for center in [middle - 0.5, middle + 0.5] {
+                    assert!(
+                        center - left >= margin && right - center >= margin,
+                        "icon at {x}, {width} wide, centre {center}: {:?}",
+                        placed.area
+                    );
+                }
+            }
         }
     }
 

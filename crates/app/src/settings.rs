@@ -8,7 +8,7 @@
 use crate::developer::dock::{self, DockSide};
 use crate::input::keymap::{Gestures, Keymap};
 use crate::input::vim::VimMap;
-use crate::navigation::bookmarks::{self, Bookmark};
+use crate::navigation::bookmarks::{self, Bookmark, Folder, ReadLater};
 use crate::navigation::search::{self, CustomEngine, CustomRef, EngineId};
 use crate::security::relaunch::{self, ProgramLinks};
 use crate::security::shield::lists::FilterList;
@@ -65,8 +65,14 @@ pub struct Settings {
     /// Search engines added by the user, validated when loaded (`sanitized`).
     pub custom_engines: Vec<CustomEngine>,
     /// Pages the user bookmarked, newest first, validated when loaded
-    /// (`bookmarks::sanitized`; ADR 0028).
+    /// (`bookmarks::sanitized`; ADR 0028 and 0069).
     pub bookmarks: Vec<Bookmark>,
+    /// The folders bookmarks are filed in, smart folders included, validated with the
+    /// bookmarks (ADR 0069).
+    pub bookmark_folders: Vec<Folder>,
+    /// Pages kept to read later; their offline copies are files in the profile's
+    /// `read-later` directory (ADR 0069). Not synced.
+    pub read_later: Vec<ReadLater>,
     /// Ask the search engine for suggestions while typing (see `suggest`). Off unless
     /// the user turns it on: it sends what is typed before Enter is pressed.
     pub remote_suggestions: bool,
@@ -255,6 +261,8 @@ impl Default for Settings {
             search: EngineId::default(),
             custom_engines: Vec::new(),
             bookmarks: Vec::new(),
+            bookmark_folders: Vec::new(),
+            read_later: Vec::new(),
             remote_suggestions: false,
             ad_blocking: true,
             filter_lists: FilterList::DEFAULT.to_vec(),
@@ -313,8 +321,16 @@ impl Settings {
     /// profile, which other programs can write.
     pub fn sanitized(mut self) -> (Self, Vec<String>) {
         let mut warnings = std::mem::take(&mut self.rejected);
-        let (kept, bookmark_warnings) = bookmarks::sanitized(std::mem::take(&mut self.bookmarks));
+        let (kept, folders, bookmark_warnings) = bookmarks::sanitized(
+            std::mem::take(&mut self.bookmarks),
+            std::mem::take(&mut self.bookmark_folders),
+        );
         self.bookmarks = kept;
+        self.bookmark_folders = folders;
+        warnings.extend(bookmark_warnings);
+        let (read_later, bookmark_warnings) =
+            bookmarks::sanitized_read_later(std::mem::take(&mut self.read_later));
+        self.read_later = read_later;
         warnings.extend(bookmark_warnings);
         if let Some(dir) = &self.download_dir
             && let Some(problem) = crate::navigation::downloads::spelling_problem(dir)
@@ -1218,6 +1234,43 @@ mod tests {
                 url: "https://docs.test/".to_string(),
                 title: "Docs".to_string(),
                 favicon: Some("data:image/png;base64,iVBORw0KGgo=".to_string()),
+                order: "i".to_string(),
+                folder: Some("f0123456789abcdef".to_string()),
+                colour: Some("green".to_string()),
+                icon: Some("book".to_string()),
+                tags: vec!["docs".to_string()],
+                note: "Read first".to_string(),
+                favourite: true,
+                workspace: Some("Reading".to_string()),
+                added: 1_700_000_000_000,
+            }],
+            bookmark_folders: vec![
+                Folder {
+                    id: "f0123456789abcdef".to_string(),
+                    name: "Manuals".to_string(),
+                    order: "i".to_string(),
+                    colour: Some("blue".to_string()),
+                    collapsed: true,
+                    ..Folder::default()
+                },
+                Folder {
+                    id: "f1123456789abcdef".to_string(),
+                    name: "Rust".to_string(),
+                    order: "r".to_string(),
+                    rule: Some(bookmarks::Rule {
+                        tag: Some("rust".to_string()),
+                        site: Some("rust-lang.org".to_string()),
+                    }),
+                    ..Folder::default()
+                },
+            ],
+            read_later: vec![ReadLater {
+                id: "0123456789abcdef".to_string(),
+                url: "https://news.test/story".to_string(),
+                title: "Story".to_string(),
+                added: 1_700_000_000_000,
+                read: true,
+                copy: Some(1234),
             }],
             workspaces: vec![SavedWorkspace {
                 name: "Reading".to_string(),

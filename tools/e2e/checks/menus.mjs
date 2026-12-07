@@ -3,7 +3,8 @@
 //
 // Order: "settings items have menus" leaves the settings closed and the dark theme,
 // whatever failed. "pages get the browser's menus" closes every tab that shows
-// /two.html or /menu.html when it ends, not only the ones it opened, so it needs a tab
+// /two.html or /menu.html when it ends, whatever failed, not only the ones it opened, and
+// waits until they are gone, so it needs a tab
 // that shows neither, or closing the last tab ends the browser. "the page's source" closes the
 // tabs it opens, the private one included.
 
@@ -114,6 +115,7 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
   const target = await waitFor("menu page", async () => (await targets()).find((x) => x.url === url));
   const tab = await waitFor("menu tab active", async () => { const st = await uiState(); return st.url === url && st.active; });
   const page = new Session(target.webSocketDebuggerUrl);
+  let failure;
   try {
     await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
     const linked = async () => (await uiState()).tabs.filter((x) => x.url === `${origin}/two.html`).length;
@@ -136,9 +138,14 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
     await waitFor("back on the menu page", async () => (await uiState()).active === tab);
 
     // "Copy link address" goes through the UI page to the clipboard; pasting it into
-    // the page's text field proves it arrived.
+    // the page's text field proves it arrived. The browser asks the UI page to copy
+    // after the menu closed: paste only once the UI page has copied, or the page gets
+    // what the clipboard held before.
+    await ui.eval(`window.__linkCopied = false; document.addEventListener("copy", () => { window.__linkCopied = true; },
+      { capture: true, once: true }); true`);
     await rightClick(page, await centerOf(page, "#l"));
     await chooseItem(await openMenu("link"), "Copy link address");
+    await waitFor("link address copied", () => ui.eval("window.__linkCopied"));
     await page.eval("document.getElementById('t').focus(); true");
     for (const type of ["keyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", { type, key: "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: 2, commands: type === "keyDown" ? ["paste"] : [] });
@@ -181,10 +188,24 @@ export const pageMenus = check("pages get the browser's menus, never Chromium's"
     }
     await command({ cmd: "close_menu", menu: menu.token });
     await menuClosed();
+  } catch (e) {
+    failure = e;
+    throw e;
   } finally {
     page.close();
+    // Also when a step failed: the link's tab forms a group with the menu page's tab,
+    // and the group checks need none left. Waited for, so the next check counts tabs
+    // without these.
+    const ours = (x) => x.url === url || x.url === `${origin}/two.html`;
+    try {
+      for (const t of (await uiState()).tabs.filter(ours)) await command({ cmd: "close_tab", id: t.id });
+      await waitFor("its tabs closed", async () => !(await uiState()).tabs.some(ours));
+    } catch (e) {
+      // Reported after the failed step's own error, which a throw here would replace.
+      if (!failure) throw e;
+      failure.message += `; then closing its tabs failed: ${e.message}`;
+    }
   }
-  for (const t of (await uiState()).tabs.filter((x) => x.url === url || x.url === `${origin}/two.html`)) await command({ cmd: "close_tab", id: t.id });
 });
 
 export const pageSource = check("the page menu shows the page's source in a new tab of the page's session", async () => {

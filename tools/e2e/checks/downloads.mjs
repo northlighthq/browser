@@ -287,7 +287,7 @@ export const savePageMhtml = check("the page menu saves the page as one MHTML fi
   await waitFor("menu page closed", async () => !(await uiState()).tabs.some((t) => t.id === tab));
 });
 
-export const pageKeepsSaveAndBookmarkChords = check("Ctrl+S saves the page and Ctrl+D bookmarks it unless the page takes the key first", async () => {
+export const pageKeepsSaveAndBookmarkChords = check("Ctrl+S saves the page and Ctrl+D bookmarks it and opens its card unless the page takes the key first", async () => {
   // Pressed in a tab, these chords reach the page first (keymap::PAGE_FIRST).
   const url = `${origin}/menu.html`;
   const name = "Fixture Menu.mhtml";
@@ -312,10 +312,17 @@ export const pageKeepsSaveAndBookmarkChords = check("Ctrl+S saves the page and C
   try {
     await waitFor("loaded", () => page.eval("document.readyState === 'complete'"));
     if (await bookmarked()) throw new Error("the fixture page starts bookmarked");
+    const card = () => ui.eval(`(() => { const s = document.querySelector(".bookmark-sheet:not(.closing)"); return s ? s.querySelector("#bookmark-card-title")?.value ?? "" : null; })()`);
     await chord("d", 0x44);
     await waitFor("bookmarked by Ctrl+D", bookmarked);
+    await waitFor("the bookmark card open", async () => (await card()) !== null);
+    // Pressed again, it keeps the bookmark and the card; the card's Remove removes it.
     await chord("d", 0x44);
-    await waitFor("bookmark removed by Ctrl+D", async () => (await bookmarked()) === false);
+    await sleep(500);
+    if (!(await bookmarked()) || (await card()) === null) throw new Error("a second Ctrl+D removed the bookmark or closed the card");
+    await ui.eval(`document.querySelector("#bookmark-card-remove").click(), true`);
+    await waitFor("bookmark removed by the card", async () => (await bookmarked()) === false);
+    await waitFor("the bookmark card closed", async () => (await card()) === null);
     const saved = copies();
     const listed = async () => (await uiState()).downloads.filter((d) => d.name.startsWith("Fixture Menu")).length;
     const listedBefore = await listed();

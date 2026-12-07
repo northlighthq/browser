@@ -519,6 +519,19 @@ struct UiTab<'a> {
     from_program: bool,
 }
 
+/// The bookmarks and their folders, sent before the state when they changed (compared
+/// each time the settings are saved, `Shell::bookmarks_rev`): with their favicons they
+/// are too large to go with every state.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+struct UiBookmarks<'a> {
+    #[serde(rename = "type")]
+    #[cfg_attr(test, ts(type = "\"bookmarks\""))]
+    kind: &'static str,
+    bookmarks: &'a [bookmarks::Bookmark],
+    folders: &'a [bookmarks::Folder],
+}
+
 /// Tabs' favicons that changed since the last push, sent before the state: a tab's
 /// favicon is `None` when it has none any more or the tab is gone.
 #[derive(Serialize)]
@@ -577,6 +590,10 @@ struct Pushes {
     last_state: Option<u64>,
     /// Hash of each tab's favicon as last sent; tabs without one are absent.
     favicons: HashMap<TabId, u64>,
+    /// `Shell::bookmarks_rev` when the bookmarks were last compared with those sent.
+    bookmarks_rev: Option<u64>,
+    /// Hash of the bookmarks last sent; `None` until the current subscriber got them.
+    bookmarks: Option<u64>,
 }
 
 impl Pushes {
@@ -594,6 +611,19 @@ impl Pushes {
     /// Whether the state with `hash` differs from the last one sent; it counts as sent.
     fn state_changed(&mut self, hash: u64) -> bool {
         self.last_state.replace(hash) != Some(hash)
+    }
+
+    /// Whether the settings were saved since the bookmarks were last compared at
+    /// `Shell::bookmarks_rev` `rev`, so they may have changed; they count as compared.
+    fn bookmarks_saved(&mut self, rev: u64) -> bool {
+        self.bookmarks_rev.replace(rev) != Some(rev)
+    }
+
+    /// Whether the bookmarks with `hash` differ from those last sent; they count as sent.
+    /// Any save asks for a comparison, and resending an unchanged library before the
+    /// state would delay the state behind a large message.
+    fn bookmarks_changed(&mut self, hash: u64) -> bool {
+        self.bookmarks.replace(hash) != Some(hash)
     }
 
     /// The tabs whose favicon differs from the one last sent, given each current
@@ -621,6 +651,8 @@ impl Pushes {
     fn restart(&mut self) {
         self.last_state = None;
         self.favicons.clear();
+        self.bookmarks_rev = None;
+        self.bookmarks = None;
     }
 }
 
@@ -990,17 +1022,44 @@ fn send_state(w: WindowId) {
                 favicons,
             })
         });
+        let rev = s.bookmarks_rev;
+        let library = PUSHES
+            .with(|p| p.borrow_mut().entry(w).or_default().bookmarks_saved(rev))
+            .then(|| {
+                serde_json::to_string(&UiBookmarks {
+                    kind: "bookmarks",
+                    bookmarks: &s.bookmarks,
+                    folders: &s.bookmark_folders,
+                })
+            });
+        let library = match library.transpose() {
+            Ok(library) => library.filter(|json| {
+                PUSHES.with(|p| {
+                    p.borrow_mut()
+                        .entry(w)
+                        .or_default()
+                        .bookmarks_changed(hash_of(json))
+                })
+            }),
+            Err(e) => {
+                eprintln!("error: cannot serialize the bookmarks for the UI: {e}");
+                None
+            }
+        };
         match (serde_json::to_string(&state), favicons.transpose()) {
-            (Ok(json), Ok(favicons)) => Some((subscriber, json, favicons)),
+            (Ok(json), Ok(favicons)) => Some((subscriber, json, favicons, library)),
             (Err(e), _) | (_, Err(e)) => {
                 eprintln!("error: cannot serialize UI state: {e}");
                 None
             }
         }
     });
-    let Some((subscriber, json, favicons)) = message else {
+    let Some((subscriber, json, favicons, library)) = message else {
         return;
     };
+    if let Some(library) = library {
+        deliver(&subscriber, &library);
+    }
     if let Some(favicons) = favicons {
         deliver(&subscriber, &favicons);
     }
@@ -1079,6 +1138,24 @@ mod tests {
         pushes.restart();
         assert!(pushes.state_changed(1));
         assert!(!pushes.state_changed(1));
+    }
+
+    #[test]
+    fn bookmarks_are_sent_only_when_saved_and_different() {
+        let mut pushes = Pushes::default();
+        assert!(pushes.bookmarks_saved(1));
+        assert!(pushes.bookmarks_changed(10));
+        // Nothing saved since: not even compared.
+        assert!(!pushes.bookmarks_saved(1));
+        // Another setting was saved: the same bookmarks are not sent again.
+        assert!(pushes.bookmarks_saved(2));
+        assert!(!pushes.bookmarks_changed(10));
+        assert!(pushes.bookmarks_saved(3));
+        assert!(pushes.bookmarks_changed(11));
+        // A new subscriber gets them even if unchanged.
+        pushes.restart();
+        assert!(pushes.bookmarks_saved(3));
+        assert!(pushes.bookmarks_changed(11));
     }
 
     #[test]

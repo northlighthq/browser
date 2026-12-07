@@ -219,7 +219,8 @@ fn host_name() -> Option<String> {
     None
 }
 
-fn now_ms() -> u64 {
+/// Milliseconds since the epoch on the wall clock; 0 if the clock is before it.
+pub(super) fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
@@ -970,6 +971,9 @@ fn apply(
         }
         if next.bookmarks != before.bookmarks {
             s.bookmarks = next.bookmarks.clone();
+        }
+        if next.bookmark_folders != before.bookmark_folders {
+            s.bookmark_folders = next.bookmark_folders.clone();
         }
     });
     if next.vim_mode != before.vim_mode

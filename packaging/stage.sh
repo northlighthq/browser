@@ -73,6 +73,24 @@ if [ -n "$(git -C "$repo" status --porcelain --untracked-files=normal)" ]; then
 fi
 base_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$repo/crates/app/Cargo.toml" | head -n1)"
 [ -n "$base_version" ] || fail "no version in crates/app/Cargo.toml"
+# A pre-release (0.1.0-alpha.1) must sort before its release in every package format:
+# Debian and RPM write it 0.1.0~alpha.1, pacman 0.1.0alpha.1 (vercmp sorts letters
+# right after the number before the number alone, and a dot after it). So pre-release
+# identifiers start with a letter and hold no hyphen, which pacman's pkgver forbids.
+core_version="${base_version%%-*}"
+pre_release=""
+case "$base_version" in
+  *-*)
+    pre_release="${base_version#*-}"
+    case "$pre_release" in
+      [A-Za-z]*) ;;
+      *) fail "the pre-release of $base_version must start with a letter" ;;
+    esac
+    case "$pre_release" in
+      *-*) fail "the pre-release of $base_version must not contain a hyphen" ;;
+    esac
+    ;;
+esac
 # The commit's time, not the build's: the same commit stages the same version and
 # timestamps.
 SOURCE_DATE_EPOCH="$(git -C "$repo" show -s --format=%ct HEAD)"
@@ -332,14 +350,23 @@ tar -C "$root" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE
   --transform "s|^\./|$top/|" -cf - ./opt ./usr | zstd -q -19 -T0 -o "$tarball"
 
 # The same version in each format's syntax: Debian and RPM sort "+" and "^" after the
-# base version (a snapshot after it); pacman's pkgver allows no "+" or "-".
+# base version (a snapshot after it) and "~" before it (a pre-release before its
+# release); pacman's pkgver allows no "+" or "-".
+if [ -n "$pre_release" ]; then
+  deb_rpm_base="$core_version~$pre_release"
+  pacman_base="$core_version$pre_release"
+else
+  deb_rpm_base="$base_version"
+  pacman_base="$base_version"
+fi
 cat > "$out/version.env" <<EOF
 NAME="$NAME"
 VERSION="$version"
+BASE_VERSION="$base_version"
 SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH"
-DEB_VERSION="$version-1"
-RPM_VERSION="$base_version^$snapshot"
-ARCH_PKGVER="$base_version.$snapshot"
+DEB_VERSION="$deb_rpm_base+$snapshot-1"
+RPM_VERSION="$deb_rpm_base^$snapshot"
+ARCH_PKGVER="$pacman_base.$snapshot"
 TARBALL="$(basename "$tarball")"
 EOF
 echo "staged $NAME $version into $root"

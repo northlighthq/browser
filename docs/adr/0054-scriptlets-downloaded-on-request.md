@@ -43,7 +43,12 @@ What the engine and CEF offer (cef 158.0.0, adblock 0.13.6):
 - `adblock` does not read uBlock Origin's current resource format. Since 2024 the
   resources are ES modules (`src/js/resources/*.js`) in which each scriptlet is a
   function passed to `registerScriptlet(fn, { name, aliases, dependencies, world,
-  requiresTrust })`; the crate's assembler reads the old single-file format.
+  requiresTrust })`, except 31 in `scriptlets.js` (1.77.4) that are still registered
+  the older way, `builtinScriptlets.push({ name, aliases, fn, dependencies, world,
+  requiresTrust })` with dependencies named by their resource names
+  (`trusted-replace-xhr-response.js`, `trusted-replace-fetch-response.js`,
+  `adjust-setTimeout.js` among them); the crate's assembler reads the old single-file
+  format.
 - CEF has no synchronous message from a renderer to the browser. A message the browser
   sends to a frame is delivered once CEF has connected the frame to its renderer, and
   CEF connects a frame created in a new renderer (a navigation to another site, a new
@@ -94,13 +99,15 @@ scripts where CEF allows it.
 
 3. **Loader.** `shield::scriptlets::modules` reads the module files as text: a small
    tokenizer (strings, templates, comments, regular expressions, brackets) finds the
-   top-level `function`, `async function` and `class` declarations and the
-   `registerScriptlet` calls, and turns each registered function into an engine
-   resource, its source untouched. It refuses duplicate names, unknown dependencies,
-   names outside `[A-Za-z0-9._-]` and details that are not plain literals. Scriptlets
-   registered for the isolated world (15 in 1.77.4, none used by a YouTube rule) are
-   left out and counted in a warning. No uBlock Origin code is in the repository; the
-   tests use hand-written modules in the same layout.
+   top-level `function`, `async function` and `class` declarations, the
+   `registerScriptlet` calls and the top-level `builtinScriptlets.push` calls, and turns
+   each registered function into an engine resource, its source untouched. It refuses
+   duplicate names, unknown dependencies, names outside `[A-Za-z0-9._-]` and details
+   that are not plain literals. Scriptlets registered for the isolated world (22 in
+   1.77.4) are left out and counted in a warning; with the lists of 2026-12-06 two
+   YouTube rules of Quick fixes name one (`rmnt`, `rpnt`) and do nothing. No uBlock
+   Origin code is in the repository; the tests use hand-written modules in the same
+   layout.
 
 4. **Arguments and trust.** Every scriptlet resource starts with `function name(`, so
    the engine always uses its JSON escaping, and arguments reach the function as string
@@ -218,7 +225,8 @@ scripts where CEF allows it.
   exists, and when a gate message has not yet reached a renderer that starts a
   document (a few milliseconds after the change). Whether this holds on YouTube today
   is UNVERIFIED by any repeatable test: the end-to-end test checks the mechanism with
-  fixture scriptlets only.
+  fixture scriptlets only. One manual visit on 2026-12-06 is in
+  `docs/spikes/youtube-scriptlets.md`.
 - The index costs memory in every live tab and time at a document start: one
   compressed copy per tab in the browser process (CEF copies `extra_info` into each
   browser; discarding a tab frees its copy), one per renderer process that holds a
@@ -228,10 +236,14 @@ scripts where CEF allows it.
   the index is 87,433 bytes compressed; the browser process grew by a median 56 KiB per
   tab (27-90 KiB over three rounds) and each renderer by a median 172 KiB (78-233 KiB);
   decoding and matching took 18-22 ms in a debug build, and the release figure is
-  UNVERIFIED (`results/scriptlet-index-2026-12-05`). A renderer could keep the decoded
-  engine to decode once, at a memory cost that is not measured. A per-tab cost that
-  grows with the lists is the observation that would make us revisit this (a read-only
-  dictionary shared by all browsers would need a libcef change).
+  UNVERIFIED (`results/scriptlet-index-2026-12-05`). Those figures predate the loader
+  reading `builtinScriptlets.push`: with the lists of 2026-12-06 and those scriptlets
+  too, `index::build` makes an index of 91,284 bytes compressed (computed from the
+  stored lists, not a run in `results/`), and the memory and time figures were not
+  measured again. A renderer could keep the decoded engine to decode once, at a memory
+  cost that is not measured. A per-tab cost that grows with the lists is the
+  observation that would make us revisit this (a read-only dictionary shared by all
+  browsers would need a libcef change).
 - Revisit when CEF can deliver a message to a frame before it commits: the index and
   the gate would then not be needed.
 - Code from another project runs in the main world of many sites. The hashes make the
@@ -240,7 +252,8 @@ scripts where CEF allows it.
   it is pinned or signed is therefore the security boundary, and it is a manual step.
 - A page can detect that scriptlets ran (their effects, wrapped functions), as it can
   with any content blocker.
-- Memory and CPU cost (60 KB of script for a YouTube page with 1.77.4, a copy kept per
+- Memory and CPU cost (70 KB of script for a YouTube page with 1.77.4 and the lists of
+  2026-12-06, 61 KB before the loader read `builtinScriptlets.push`; a copy kept per
   site in each renderer, at most 32) are UNVERIFIED: not measured in `results/`.
 - The scriptlet files are requests the user chose: they go to
   `raw.githubusercontent.com` when the feature is turned on and when a new release is

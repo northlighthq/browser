@@ -21,5 +21,5 @@ The threat model (`docs/security/threat-model.md`) says what the browser defends
 against, and `docs/security/claims.md` lists every public security claim with the
 test that backs it. Programs running as root or administrator are out of scope.
 
-The browser is pre-alpha: there are no supported releases yet, and fixes go to the
-`main` branch.
+The browser is in alpha: only the latest pre-release is supported, and fixes go to
+the `main` branch and the next pre-release.

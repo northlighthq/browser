@@ -73,6 +73,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       fullscreen.rs (a page's fullscreen takes the window, ADR 0047),
                       suggestions.rs, shortcuts.rs, preferences.rs, privacy.rs,
                       backups.rs (Settings › Backups and its worker thread),
+                      bookmark_files.rs (bookmark file import and export),
+                      dispatch/bookmarking.rs (bookmark and folder commands),
                       upload_menu.rs (the menu a page's file chooser shows: link
                       fetches, recent downloads, its worker thread, ADR 0061),
                       upload_remote.rs (its "From <storage>…" file browser),
@@ -160,7 +162,10 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       memstat.rs (Linux), workers.rs (service workers of discarded tabs)
   src/navigation/     omnibox.rs (input to URL), search.rs (custom engines, templates,
                       keywords), suggest.rs (remote suggestions), history.rs (session
-                      history, memory only), bookmarks.rs, error_page.rs (error and new
+                      history, memory only), bookmarks/ (bookmarks, folders and their
+                      checks; tree.rs moves and repair, order.rs position keys,
+                      smart.rs smart folders, netscape.rs bookmark files),
+                      error_page.rs (error and new
                       tab pages), downloads.rs, printing.rs (paper and file name of
                       print jobs, which are saved as PDFs), uploads.rs (the upload
                       menu's rules: accept lists, recent downloads, links; pure, tested),
@@ -204,7 +209,9 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
   ui/src/components/  icons.tsx, enginelogos.tsx (the engines' favicons in assets/)
   ui/src/sidebar/     sidebar.tsx and footer.tsx, findbar.tsx, spaces.tsx (workspaces),
                       tablist/ (state: shown tabs, selection, drops; rows, pinned tiles,
-                      the new tab row, glides; keys.ts the list's keyboard)
+                      the new tab row, glides; keys.ts the list's keyboard),
+                      bookmarks.tsx (favourite tiles and the folder tree; the card is
+                      sheets/bookmark.tsx)
   ui/src/omnibox/     address bar, its controls and suggestions (dropdown.tsx draws them
                       on the surface)
   ui/src/sheets/      sheets rising in the sidebar: downloads, workspaces, prompts,

@@ -249,6 +249,22 @@ fn settings_of_an_older_build_keep_containers_workspaces_and_bookmarks() {
             ("https://news.example.test/", "News")
         ]
     );
+    // From before folders (ADR 0069): at the top level, in the order they were listed.
+    let top = crate::navigation::bookmarks::tree::children(
+        &settings.bookmarks,
+        &settings.bookmark_folders,
+        None,
+    );
+    assert_eq!(
+        top,
+        [
+            crate::navigation::bookmarks::Node::Bookmark(
+                "https://docs.example.test/guide".to_string()
+            ),
+            crate::navigation::bookmarks::Node::Bookmark("https://news.example.test/".to_string())
+        ]
+    );
+    assert!(settings.bookmark_folders.is_empty() && settings.read_later.is_empty());
     // The containers, validated as the window takes them; the protected one keeps its
     // keyring, which the vault has.
     let (containers, warnings) = Containers::restore(&settings.containers, &[]);
@@ -667,7 +683,19 @@ fn sync_of_an_older_build_opens_its_state_and_files() {
     };
     let (applied, warnings) = records::apply(&empty, &state.projection(&kinds), &kinds);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(applied.bookmarks, settings.bookmarks);
+    // When each was added is every device's own (ADR 0069).
+    let without_added = |list: &[crate::navigation::bookmarks::Bookmark]| {
+        list.iter()
+            .map(|b| crate::navigation::bookmarks::Bookmark {
+                added: 0,
+                ..b.clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        without_added(&applied.bookmarks),
+        without_added(&settings.bookmarks)
+    );
 }
 
 #[test]

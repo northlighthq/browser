@@ -213,6 +213,8 @@ use link_hints::*;
 use vim_mode::*;
 // Snapshots, export and import of the profile's state.
 mod backups;
+// Bookmark files: import and export.
+mod bookmark_files;
 pub use backups::finish_backups;
 // Settings, Sync and the sync rounds.
 mod syncing;
@@ -378,6 +380,8 @@ pub fn open(
         s.search = prefs.search;
         s.custom_engines = prefs.custom_engines.clone();
         s.bookmarks = prefs.bookmarks.clone();
+        s.bookmark_folders = prefs.bookmark_folders.clone();
+        s.read_later = prefs.read_later.clone();
         s.remote_suggestions = prefs.remote_suggestions;
         s.follow_system = prefs.follow_system;
         s.follow_system_contrast = prefs.follow_system_contrast;

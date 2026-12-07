@@ -80,6 +80,8 @@ pub(crate) enum Topic {
     /// A page's request for the screen that the browser cannot give
     /// (`permissions::Permission::unavailable_in`).
     ScreenSharing,
+    /// Importing or exporting a bookmark file.
+    Bookmarks,
 }
 
 impl Topic {
@@ -100,7 +102,8 @@ impl Topic {
             | Topic::Protection
             | Topic::Installation
             | Topic::Accessibility
-            | Topic::OtherPrograms => Placement::Tray,
+            | Topic::OtherPrograms
+            | Topic::Bookmarks => Placement::Tray,
         }
     }
 }

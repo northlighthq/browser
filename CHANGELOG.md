@@ -30,6 +30,38 @@ All notable changes to this project are documented in this file. The format is b
   show no card. A source that cannot answer says why (GitHub allows ten searches a
   minute without an account). The card shows only with Search's results and hides in
   split view and fullscreen.
+- A bookmark card, rising in the sidebar: Ctrl+D bookmarks the shown page and opens it,
+  and the edit button of a bookmark or folder row opens it for that item. A bookmark
+  gets its name, folder, colour, icon (one of 24, or the site's), tags, note, a tile
+  above the folders and the workspace it shows in; a folder its name, colour, icon and
+  workspace, and a tag or site that makes an empty folder a smart folder. Nothing
+  changes until Save; Remove removes the item (ADR 0069).
+- Bookmark files: Settings, Import can import an HTML bookmark file, as every browser
+  exports, into a new folder at the end of the bookmarks, and export the bookmarks as
+  one. An imported file is read as data, never shown as a page: only web addresses are
+  kept, at most 2000 bookmarks and 500 folders from a file of at most 8 MB, and a
+  message says how many were imported and what was left out (ADR 0069).
+- Bookmarks in the sidebar, under the pinned tabs: favourite bookmarks as tiles, then
+  the folders as a tree. Drag a tab onto a folder to bookmark it there, drag bookmarks
+  and folders to move them (a closed folder opens while a drag rests on it), click a
+  folder to fold it (it stays so), double-click it or press F2 to rename it, and open
+  a folder as a tab group with the button on its row. Smart folders list the
+  bookmarks with a tag or of a site. Bookmarks and folders kept for a workspace show
+  only in it. The compact sidebar keeps the favourite tiles (ADR 0069).
+- Sync carries bookmark folders and what each bookmark is filed with (folder, place,
+  colour, icon, tags, note, favourite, workspace), merged field by field, so a bookmark
+  moved on one device and renamed on another keeps both changes. Which folders are
+  closed and the read-later list stay on each device. Builds before this one keep
+  syncing the bookmarks they know and leave folders alone (ADR 0069).
+- A testers' guide (`docs/testing-guide.md`): installing each format, backing up the
+  profile, what to test first, the known issues, how updates work and how to report.
+  New issue forms for crashes (with how to get `coredumpctl info` and what never to
+  paste) and ideas; the bug report form asks how the browser was installed.
+- `packaging/release.sh` prepares a release from the built packages without
+  publishing it: it signs the release list (reusing the delegation to the release key
+  while it is valid), embeds it in the AppImage, names the files for GitHub, writes the
+  GitHub release's files with `SHA256SUMS` and the update site's
+  `stable/x86_64/manifest.json` and `.sig`, and prints the commands that publish them.
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer
@@ -295,7 +327,6 @@ All notable changes to this project are documented in this file. The format is b
   leaves a message in the tray. A newer version installed while the browser runs asks
   for a restart there, which can be put off until the next start. Copies installed by a
   package manager say in Settings how they are updated.
-  Installing and updating stay off until the project publishes signed releases.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
@@ -979,6 +1010,27 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Ctrl+D no longer removes a bookmark when pressed again: it opens the bookmark card,
+  where the bookmark is filed or removed. The ribbon on a tab row still bookmarks and
+  removes in one click.
+- Up to 2000 bookmarks are kept (500 before). The settings file now also holds bookmark
+  folders, each bookmark's folder, colour, icon, tags, note and workspace, and the
+  read-later list, and the search engine may be Search, so the profile format moves
+  to generation 4: builds before this one refuse to start on a profile this one used.
+  Bookmarks of older profiles keep their order (ADR 0069).
+- The browser's version is `0.1.0-alpha.1`, the first test build's.
+- Packages of a pre-release sort before the release in every package manager: the
+  `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as
+  `0.1.0alpha.1`.
+- The AppImage's updater downloads a new release from the project's GitHub releases
+  (`https://github.com/uqlock/browser/releases/download/v<version>/<file>`), following
+  GitHub's redirect to its download host: at most 5 redirects, each to an HTTPS
+  address. The signed list of releases and its signature come from
+  `updates.uqlock.com` and still follow no redirect. The file is installed only if its
+  size and SHA-256 match the signed list, as before.
+- Releases may be pre-releases such as `0.1.0-alpha.1`: the signed list of releases,
+  `devkit release add` and the AppImage's updater accept them, and order them before
+  the release they precede (`0.1.0-alpha.1` < `0.1.0-alpha.2` < `0.1.0`).
 - Switching an installed plugin's event kind on, or turning its automatic updates on,
   asks to unlock the saved passwords first, as granting already did, so that the
   plugin is not turned off at a later start as changed outside the browser.
@@ -1322,6 +1374,21 @@ All notable changes to this project are documented in this file. The format is b
 - Requests the browser makes itself (search suggestions, plugin marketplaces, files the
   upload menu fetches from a link) now send Global Privacy Control (`Sec-GPC: 1`) while
   it is on, as the tabs do; they sent none before.
+- The mark of a tab opened by another program now sits on the tab's icon. In the compact
+  sidebar it pushed the icon out of the column of the other tabs, next to the bookmark
+  ribbon it jumped sideways whenever the ribbon showed on hover, and a pinned tab lost
+  it altogether; pinned tiles now show it, and their tooltip says so.
+- Scriptlets ignored the 31 resources uBlock Origin still registers the older way (29
+  scriptlets and 2 shared functions), so every rule naming one of those scriptlets did
+  nothing: on YouTube the rules that rewrite the player's ad data in its network
+  responses (`trusted-replace-xhr-response`, `trusted-rpfr`), stop the page from taking
+  an untouched `fetch` from a new frame (`trusted-prevent-dom-bypass`) and speed up a
+  17-second timer (`nano-stb`). They are now loaded; 7 of them need an isolated world
+  and are still left out.
+- The shield and lock cards opened up to a pixel to one side of their usual place when
+  the icon was held down a moment, which could leave the shield's card edge less than
+  its margin from the icon's centre.
+
 - An installed plugin was turned off as "added or changed outside the browser" after a
   restart when, in a session in which the saved passwords stayed locked, one of its
   grants was revoked, a protected container was turned off for it or deleted, or it or

@@ -251,7 +251,14 @@ pub(super) fn toggle_bookmark(id: TabId) -> Result<(), String> {
             entry.title.clone(),
             entry.favicon.clone(),
         );
-        bookmarks::toggle(&mut s.bookmarks, &url, &title, favicon.as_deref())
+        bookmarks::toggle(
+            &mut s.bookmarks,
+            &mut s.bookmark_folders,
+            &url,
+            &title,
+            favicon.as_deref(),
+            syncing::now_ms(),
+        )
     });
     match toggled {
         Ok(_) => {

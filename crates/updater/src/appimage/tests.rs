@@ -175,8 +175,8 @@ fn build_info_must_name_the_product_and_a_release_version() {
             "version",
         ),
         (
-            format!(r#"{{"name":"{NAME}","base_version":"1.2.3-rc1"}}"#).as_str(),
-            "pre-release",
+            format!(r#"{{"name":"{NAME}","base_version":"1.2.3-rc.01"}}"#).as_str(),
+            "leading zero",
         ),
         ("not json", "not valid JSON"),
     ] {

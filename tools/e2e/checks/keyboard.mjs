@@ -18,9 +18,11 @@ import { openSettingsPage } from "../lib/settings.mjs";
 /** Opens `path` of the fixture server in a new tab and returns its page's session. */
 const openPage = async (path, title) => {
   const url = `${origin}${path}`;
-  const before = (await uiState()).tabs.length;
+  // A new tab, not a longer list: the tab a previous check closed may still be listed,
+  // and its removal would cancel out the one opened here.
+  const before = new Set((await uiState()).tabs.map((t) => t.id));
   await command({ cmd: "open_tab", url });
-  await waitFor("the tab opened", async () => (await uiState()).tabs.length > before);
+  await waitFor("the tab opened", async () => (await uiState()).tabs.some((t) => !before.has(t.id)));
   await waitFor(`${title} loaded`, async () => (await activeTitle()) === title);
   const target = await waitFor("its page", async () => (await targets()).find((t) => t.url === url));
   return new Session(target.webSocketDebuggerUrl);

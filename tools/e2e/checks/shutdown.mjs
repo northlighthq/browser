@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { origin, privateToken, loginPassword, loginUser, lockedPassword, lockedUser, vaultPassword, sealedToken, sealedPage } from "../lib/fixtures.mjs";
-import { allTargets, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command, noticeMatching, ui, useProfile } from "../lib/harness.mjs";
+import { allTargets, atRest, binary, display, sleep, profile, child, exited, stderr, waitFor, check, step, relaunch, uiState, command, noticeMatching, ui, useProfile } from "../lib/harness.mjs";
 
 // Links from other programs: a second start on the profile in use is handed to the running
 // browser, which checks its command line as hostile input (`security::relaunch`). The
@@ -40,6 +40,8 @@ export const secondBrowserOpens = check("with \"Open\", links from a second star
     const notice = await waitFor("the notice of the refused links", () => noticeMatching("2 links from other programs were refused"));
     await command({ cmd: "dismiss_notice", id: notice.id });
     if (!notice.text.includes("limit of 2 a minute")) throw new Error(`the notice does not give the rate: ${notice.text}`);
+    // Once the notice is gone: a notice shows the compact sidebar wide over the pages.
+    await checkMarkPlacement(fresh.map((t) => t.id));
   } finally {
     for (const id of opened) await command({ cmd: "close_tab", id });
     await command({ cmd: "set_program_links_per_minute", limit: 10 });
@@ -250,6 +252,63 @@ async function checkMarkedInGroup(state, ids) {
   // The row says so, and so does its tooltip (the active one is shown in its collapsed group).
   const row = await ui.eval(`(() => { const r = document.querySelector('.row.tab[data-id="${state.active}"]'); return r ? { mark: !!r.querySelector('.program-mark'), title: r.title } : null; })()`);
   if (ids.includes(state.active) && (!row?.mark || !row.title.includes("Opened by another program"))) throw new Error(`the row is ${JSON.stringify(row)}`);
+}
+
+/**
+ * The mark of tabs `ids` (two, opened by another program) sits on their icon, inside the
+ * row or tile, clear of the title and the bookmark ribbon, wide and compact; in the
+ * compact sidebar a marked row's icon stays in the column of the others (wide, rows in a
+ * group are indented). One of them is
+ * bookmarked and the other pinned for the while; their group is opened, and everything
+ * is put back. The pointer is not moved: hovering the compact sidebar widens it.
+ */
+async function checkMarkPlacement(ids) {
+  const [rowId, tileId] = ids;
+  const before = await uiState();
+  const tab = before.tabs.find((t) => t.id === rowId);
+  const bookmarked = tab.bookmarked;
+  if (!bookmarked) await command({ cmd: "toggle_bookmark", id: rowId });
+  await command({ cmd: "set_group_collapsed", id: tab.group, collapsed: false });
+  await command({ cmd: "set_pinned", id: tileId, pinned: true });
+  const boxes = () => ui.eval(`(() => {
+    const box = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const row = document.querySelector('.row.tab[data-id="${rowId}"]');
+    const tile = document.querySelector('.tile[data-id="${tileId}"]');
+    const plain = [...document.querySelectorAll('.row.tab')].find((r) => !r.querySelector('.program-mark'));
+    return JSON.stringify({
+      row: box(row), rowMark: box(row?.querySelector('.program-mark')), rowIcon: box(row?.querySelector('.tab-icon')),
+      title: box(row?.querySelector('.title')), ribbon: box(row?.querySelector('.ribbon')),
+      tile: box(tile), tileMark: box(tile?.querySelector('.program-mark')),
+      plainIcon: box(plain?.querySelector('.tab-icon')),
+    });
+  })()`).then(JSON.parse);
+  const inside = (a, b) => a.l >= b.l && a.r <= b.r && a.t >= b.t && a.b <= b.b;
+  const overlap = (a, b) => a && b && b.r - b.l > 0 && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+  const centre = (a) => (a.l + a.r) / 2;
+  const measure = async (mode) => {
+    // Rows and tiles land with a short animation; measure once they are at rest.
+    await atRest(ui);
+    const m = await boxes();
+    for (const k of ["row", "rowMark", "rowIcon", "tile", "tileMark", "plainIcon"]) if (!m[k]) throw new Error(`${mode}: no ${k}: ${JSON.stringify(m)}`);
+    if (!inside(m.rowMark, m.row)) throw new Error(`${mode}: the mark leaves its row: ${JSON.stringify(m)}`);
+    if (!inside(m.tileMark, m.tile)) throw new Error(`${mode}: the mark leaves its pinned tile: ${JSON.stringify(m)}`);
+    if (overlap(m.rowMark, m.title) || overlap(m.rowMark, m.ribbon)) throw new Error(`${mode}: the mark covers the title or the bookmark ribbon: ${JSON.stringify(m)}`);
+    if (mode === "compact" && Math.abs(centre(m.rowIcon) - centre(m.plainIcon)) > 0.5) throw new Error(`${mode}: the marked row's icon is out of the column of the others: ${JSON.stringify(m)}`);
+  };
+  const compact = before.compact;
+  try {
+    await command({ cmd: "set_compact", compact: false });
+    await waitFor("wide", async () => (await uiState()).compact === false && !(await ui.eval("document.body.classList.contains('compact')")));
+    await measure("wide");
+    await command({ cmd: "set_compact", compact: true });
+    await waitFor("compact", async () => (await uiState()).compact === true && (await ui.eval("document.body.classList.contains('compact')")));
+    await measure("compact");
+  } finally {
+    await command({ cmd: "set_compact", compact });
+    await command({ cmd: "set_pinned", id: tileId, pinned: false });
+    await command({ cmd: "set_group_collapsed", id: tab.group, collapsed: true });
+    if (!bookmarked) await command({ cmd: "toggle_bookmark", id: rowId });
+  }
 }
 
 /** Starts a second browser on the profile with `args` and waits for it to hand them over. */
