@@ -8,8 +8,9 @@
 #                             --minimum VERSION [--notes URL] [--date YYYY-MM-DD]
 #                             [--delegation-days N] [--days N] [--out DIR]
 #                             [--root-passphrase-file FILE] [--release-passphrase-file FILE]
-#   --root-key FILE      the offline release root key (devkit key new); read only when
-#                        a new delegation is needed
+#   --root-key FILE      the offline release root key (devkit key new): its public half
+#                        is read on every run, to check the build and the delegation;
+#                        it is unsealed only when a new delegation is signed
 #   --release-key FILE   the online release key, which signs the manifest
 #   --manifest-dir DIR   the maintainers' manifest directory, kept between releases:
 #                        delegation.json, releases.json and releases.json.sig as the

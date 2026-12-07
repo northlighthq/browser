@@ -220,8 +220,10 @@ packaging/release.sh --root-key <root key file> --release-key <release key file>
   --manifest-dir <manifest dir> --minimum <version>
 ```
 
-`release.sh` publishes nothing. It refuses a staged tree from a dirty working tree,
-or whose browser or updater lacks the root key or the manifest's address, then:
+`release.sh` publishes nothing. The root key file must be at hand for every release:
+its public half is read each time, and the key is unsealed only for a new delegation.
+It refuses a staged tree from a dirty working tree, or whose browser or updater lacks
+the root key or the manifest's address, then:
 
 - copies the maintainers' manifest directory (`delegation.json`, `releases.json`,
   `releases.json.sig`, kept outside the repository between releases; empty for the
