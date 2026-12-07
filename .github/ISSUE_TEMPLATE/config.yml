@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security issue
-    url: https://github.com/northlighthq/browser/blob/main/SECURITY.md
+    url: https://github.com/uqlock/browser/blob/main/SECURITY.md
     about: Report security issues privately as SECURITY.md describes, never in a public issue.
+  - name: Testing guide
+    url: https://github.com/uqlock/browser/blob/main/docs/testing-guide.md
+    about: How to install the test builds, what to try first and what to put in a report.

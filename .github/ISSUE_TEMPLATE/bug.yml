@@ -8,7 +8,8 @@ body:
         Thank you for testing. Before you write, check `docs/known-issues.md`: the
         problem may already be recorded there.
 
-        Do not report security issues here; see `SECURITY.md`.
+        Do not report security issues here; see `SECURITY.md`. For a crash, use the
+        "Crash" form instead.
 
         Leave out anything private: addresses of pages you were signed in to, user
         names, passwords, file paths that contain your name.
@@ -21,6 +22,19 @@ body:
         you paste it: it names this build and what the browser found on your system, and
         lists plugin ids only if you ticked "Include plugin ids".
       render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - AppImage, installed
+        - AppImage, run without installing
+        - .deb package
+        - .rpm package
+        - Built from source
+        - Other (say below)
     validations:
       required: true
   - type: textarea

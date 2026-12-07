@@ -10,6 +10,16 @@ Chrome's or Google's user interface.
 To try it and report what you find, see `docs/testing-guide.md`; recorded limitations
 are in `docs/known-issues.md`.
 
+## Testers
+
+Test builds are published as pre-releases on the project's GitHub releases page,
+starting with `0.1.0-alpha.1`: an AppImage that installs and updates itself, a `.deb`
+and an `.rpm` for x86_64 Linux. They can lose data, so keep another browser for
+anything important. `docs/testing-guide.md` explains how to install each format and
+back up the profile, what to test first, the known issues, how updates work in these
+builds, and how to report a bug, a crash or an idea through the issue forms. Security
+issues go privately to the maintainers as `SECURITY.md` describes.
+
 ## Goals
 
 - Low memory use with many open tabs, reloading as few of them as possible when the user

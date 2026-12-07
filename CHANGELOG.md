@@ -7,6 +7,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- A testers' guide (`docs/testing-guide.md`): installing each format, backing up the
+  profile, what to test first, the known issues, how updates work and how to report.
+  New issue forms for crashes (with how to get `coredumpctl info` and what never to
+  paste) and ideas; the bug report form asks how the browser was installed.
 - `packaging/release.sh` prepares a release from the built packages without
   publishing it: it signs the release list (reusing the delegation to the release key
   while it is valid), embeds it in the AppImage, names the files for GitHub, writes the
