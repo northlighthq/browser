@@ -13,6 +13,7 @@ import { EditIcon, PlusIcon, TrashIcon } from "../components/icons";
 import { ui } from "../app/store";
 
 export const BUILT_IN: { value: SearchEngine; label: string; note: string }[] = [
+  { value: "search", label: "Search", note: "DuckDuckGo in the browser's look" },
   { value: "duck_duck_go", label: "DuckDuckGo", note: "No search history kept" },
   { value: "brave", label: "Brave Search", note: "Own independent index" },
   { value: "startpage", label: "Startpage", note: "Google results without tracking" },

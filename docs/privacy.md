@@ -294,6 +294,33 @@ Exceptions, each justified:
 6. **Spell checking: off by default**, because enabling it downloads the dictionary of
    each language from Google (with the client's IP address in the redirect). When the
    user turns it on, the note says so.
+7. **Search's sources card**, only while the search engine is Search (not the default;
+   ADR 0070). Each search the user sends from the address bar sends its query, once,
+   to five hosts besides DuckDuckGo:
+
+   | Host | Request |
+   |------|---------|
+   | `<language>.wikipedia.org` | `/w/api.php`, `list=search`, 3 results |
+   | `www.wikidata.org` | `/w/api.php`, `wbsearchentities`, 3 items, `language=<language>` |
+   | `api.stackexchange.com` | `/2.3/search/advanced`, `site=stackoverflow`, 3 questions |
+   | `api.github.com` | `/search/repositories`, 3 repositories |
+   | `hn.algolia.com` | `/api/v1/search`, `tags=story`, 3 stories |
+
+   `<language>` is the two- or three-letter code of the system locale (`LC_ALL`,
+   `LC_MESSAGES`, `LANG`), `en` when there is none; Wikipedia and Wikidata therefore
+   learn the locale's language. Each request is a GET in the request context of
+   `navigation::fetch`, which keeps nothing and shares nothing with the tabs: no
+   cookies, credentials, cache or referrer, no redirect followed, no retry. Chromium
+   adds the tabs' User-Agent, `Accept-Language`, `Accept-Encoding` and `Sec-Fetch-*`;
+   `Sec-GPC: 1` follows the user's Global Privacy Control choice. Each host therefore
+   sees the query, the IP address and those headers, nothing else. Nothing is sent
+   before the search is submitted, for DuckDuckGo's next page, for a search typed into
+   DuckDuckGo's own field, or from private tabs, which show no card (container tabs
+   do). To turn it off, choose another engine in Settings, Search & address bar,
+   "Search engine"; no setting turns off only the card or single sources yet. The skin
+   added to
+   DuckDuckGo's page sends nothing: its only message, through a binding in its own
+   world, tells the browser the page has painted.
 
 Settings defaults: GPC on, DNT off, third-party cookies blocked, WebRTC
 "default route only", tracking parameters removed, campaign (`utm_*`) parameters
@@ -519,6 +546,10 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
   other devices' last tabs whenever any device of the group sends them, even on a
   device that has open tabs off; it is removed with the rest of sync's data when sync
   stops.
+- Pages of private tabs and protected containers are never bookmarked, whether by
+  the ribbon, Ctrl+D or a tab dragged onto a bookmark folder (ADR 0069): a bookmark is
+  kept in the settings file and synced. Importing and exporting a bookmark file reads
+  and writes only the file the user chose; nothing is sent anywhere.
 - Snapshots of the profile's settings and remembered site permissions (ADR 0049) keep
   a removed bookmark, a forgotten site permission or a deleted container's name in
   `backups/snapshots/` for up to 30 days after the change, in plain form like the files

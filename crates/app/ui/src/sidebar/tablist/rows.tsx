@@ -6,7 +6,7 @@ import type { Group } from "../../bindings/Group";
 import type { UiTab } from "../../bindings/UiTab";
 import { send } from "../../app/bridge";
 import { editInline } from "../../app/editinline";
-import { AppWindowIcon, ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, IncognitoIcon, MutedIcon, PlusIcon, SpeakerIcon } from "../../components/icons";
+import { ChevronDownIcon, CloseIcon, FolderIcon, FolderOpenIcon, IncognitoIcon, MutedIcon, PlusIcon, SpeakerIcon } from "../../components/icons";
 import { draggable, target } from "../../app/interact";
 import { closeTab, closing, ui } from "../../app/store";
 import {
@@ -90,12 +90,6 @@ function Tab(props: { tab: UiTab }) {
     >
       <TabIcon tab={props.tab} />
       <span class="title">{label()}</span>
-      {/* Another program handed its address over: said for as long as the tab is open. */}
-      <Show when={props.tab.from_program}>
-        <span class="program-mark" role="img" aria-label="Opened by another program" title="Opened by another program">
-          <AppWindowIcon size={12} />
-        </span>
-      </Show>
       <Show when={props.tab.audible || props.tab.muted}>
         <button
           class="icon small audio"

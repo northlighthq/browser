@@ -10,6 +10,7 @@ import type { UiState } from "./bindings/UiState";
 import { send, subscribe } from "./app/bridge";
 import { bodyClass } from "./app/childdoc";
 import { mountDock } from "./layout/dock";
+import { mountSearchCard, setSearchCard } from "./layout/searchcard";
 import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
 import { focusRegion, reportRegions } from "./app/regions";
@@ -39,6 +40,8 @@ import "./settings/plugins";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
+import { onBookmarks } from "./sidebar/bookmarks";
+import { onBookmarkCard } from "./sheets/bookmark";
 import { PluginModalLayer, onPluginModal, onPluginModalClosed } from "./plugins/modal";
 import { onPluginMenu, onPluginTree } from "./plugins/state";
 import { applyLook, closeTabs, setFavicons, setStatus, settleClosing, setUi, sidebarRight, ui } from "./app/store";
@@ -87,6 +90,10 @@ subscribe((message) => {
     // A closed tab's row, collapsed while the browser closed it, goes with it.
     settleClosing();
     setStateShown(true);
+  } else if (message.type === "bookmarks") {
+    onBookmarks(message);
+  } else if (message.type === "bookmark-card") {
+    onBookmarkCard(message);
   } else if (message.type === "favicons") {
     // Sent before the state that first lists a new tab; a closed tab's is null.
     setFavicons(
@@ -162,6 +169,8 @@ subscribe((message) => {
     endHints();
   } else if (message.type === "hints-none") {
     noHints();
+  } else if (message.type === "search_card") {
+    setSearchCard(message.card);
   } else if (message.type === "vim-insert") {
     // Vim mode's insert mode, in the status line while it lasts.
     if (message.on) setStatus(INSERT_MODE);
@@ -270,3 +279,4 @@ render(
 mountTopBar((doc) => <TopBar doc={doc} />);
 mountSurface((doc) => <Surface doc={doc} />);
 mountDock();
+mountSearchCard();

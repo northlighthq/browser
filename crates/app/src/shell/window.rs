@@ -663,6 +663,7 @@ wrap_window_delegate! {
                     all.extend(win.dock.splitter_browser.clone());
                     all.extend(win.top_bar_browser.clone());
                     all.extend(win.surface_browser.clone());
+                    all.extend(win.search_card_browser.clone());
                     // Its DevTools observers are CEF objects: released here, not after
                     // CEF shut down with the thread-local shell.
                     win.surface_use = None;

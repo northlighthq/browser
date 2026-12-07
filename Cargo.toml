@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault", "crates/winmain"]
+members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/metasearch", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault", "crates/winmain"]
 # The Windows DLL is built explicitly (`cargo xwin build -p winmain --target
 # x86_64-pc-windows-msvc`); everywhere else it would be an empty library.
-default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault"]
+default-members = ["crates/app", "crates/devkit", "crates/host", "crates/import", "crates/ipc", "crates/metasearch", "crates/package", "crates/plugins", "crates/sealer", "crates/sync", "crates/theme", "crates/updater", "crates/vault"]
 
 [workspace.package]
 edition = "2024"

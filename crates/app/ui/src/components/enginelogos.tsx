@@ -12,6 +12,8 @@ import startpage from "../assets/engines/startpage.png";
 
 const LOGOS: Record<SearchEngine, string> = {
   duck_duck_go: duckDuckGo,
+  // Search is DuckDuckGo's page in the browser's look.
+  search: duckDuckGo,
   brave,
   startpage,
   ecosia,

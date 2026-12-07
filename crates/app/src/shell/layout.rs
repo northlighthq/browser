@@ -287,6 +287,8 @@ pub(super) fn layout_pages(w: WindowId) {
     let (Some(content), Some(layout)) = (content, layout) else {
         return;
     };
+    // Search's sources card, after the pages, hides in split view and fullscreen.
+    search_card::fit(w);
     // The pages' frames are the page area's children.
     let mut pages: Vec<View> = visible_pages(w)
         .iter()

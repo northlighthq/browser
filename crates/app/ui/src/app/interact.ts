@@ -28,10 +28,15 @@
 // new window there.
 
 import { createSignal } from "solid-js";
+import type { BookmarkNode } from "../bindings/BookmarkNode";
 import { send } from "./bridge";
 import { ui } from "./store";
 
-export type Payload = { kind: "tab"; ids: number[] } | { kind: "group"; id: number } | { kind: "workspace"; id: number };
+export type Payload =
+  | { kind: "tab"; ids: number[] }
+  | { kind: "group"; id: number }
+  | { kind: "workspace"; id: number }
+  | { kind: "bookmarks"; nodes: BookmarkNode[] };
 
 export interface Target {
   accepts(payload: Payload): boolean;
@@ -62,6 +67,7 @@ const MIME: Record<Payload["kind"], string> = {
   tab: TAB_MIME,
   group: "application/x-northlight-group",
   workspace: "application/x-northlight-workspace",
+  bookmarks: "application/x-northlight-bookmarks",
 };
 
 const [current, setCurrent] = createSignal<Drag | null>(null);

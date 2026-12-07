@@ -99,7 +99,8 @@ pub enum Action {
     FindPrevious,
     /// Saves the shown page in the download folder (see `saved_page`).
     SavePage,
-    /// Bookmarks the shown page, or removes its bookmark.
+    /// Bookmarks the shown page and opens its bookmark card, where it is filed or
+    /// removed. The stable name is older than the card.
     ToggleBookmark,
     /// Makes the window fill the screen, or gives it back its size; the browser's
     /// interface stays. A page that has the window gives it back instead.

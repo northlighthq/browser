@@ -149,6 +149,7 @@ dependencies = [
  "import",
  "ipc",
  "libc",
+ "metasearch",
  "miniz_oxide",
  "package",
  "plugins",
@@ -1319,6 +1320,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "metasearch"
+version = "0.0.1"
+dependencies = [
+ "idna",
+ "serde",
+ "serde_json",
+ "ts-rs",
 ]
 
 [[package]]

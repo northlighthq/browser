@@ -108,7 +108,7 @@ pub(super) fn run_action(w: WindowId, action: actions::Action) -> Result<(), Str
         }
         (actions::Action::ToggleBookmark, None) => {
             let id = active_tab(w).ok_or("no page is shown")?;
-            run(w, Command::ToggleBookmark { id });
+            run(w, Command::BookmarkCard { id });
             Ok(())
         }
         (actions::Action::SearchTabs, None) => {

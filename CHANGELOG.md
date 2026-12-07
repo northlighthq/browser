@@ -20,6 +20,52 @@ All notable changes to this project are documented in this file. The format is b
   are never synced. Private tabs show only the clock and search. Nothing on the page
   is fetched from the internet. Settings › Appearance › New tab page. See
   `docs/new-tab-page.md`.
+- "Search", a built-in search engine: DuckDuckGo's own results page
+  (`html.duckduckgo.com`) in the browser's look. The address bar shows DuckDuckGo's
+  real address. A skeleton of the results covers the page the moment a search starts,
+  and the page takes its place when it is ready; the page gets the theme's colours
+  and font, a results column that
+  rises into place one result after another, a highlight that the arrow keys (or j
+  and k) move and Enter opens, `/` for the search field, and a fade when DuckDuckGo's
+  own buttons leave for the next page. Results link straight to their sites
+  (DuckDuckGo's "Redirect" setting is off). The look is added in a world of its own
+  that the page's scripts cannot reach, and nothing is read out of the page. When
+  DuckDuckGo's page changes in a way the look does not know, the page keeps
+  DuckDuckGo's own look. Reduced motion turns the animations off. Not the default
+  engine yet. See `docs/adr/0070-search-skin-and-sources.md`.
+- Search's sources card, beside the results: what Wikipedia, Wikidata, Stack
+  Overflow, GitHub and Hacker News have on the same query, three items each, filling
+  in as each answers, with each source's credit (Stack Overflow's items name their
+  author and licence). Each search from the address bar with Search sends the query
+  to `<language>.wikipedia.org`, `www.wikidata.org`, `api.stackexchange.com`,
+  `api.github.com` and `hn.algolia.com`, once, without cookies or a referrer; nothing
+  is sent before the search, for DuckDuckGo's next page or from private tabs, which
+  show no card. A source that cannot answer says why (GitHub allows ten searches a
+  minute without an account). The card shows only with Search's results and hides in
+  split view and fullscreen.
+- A bookmark card, rising in the sidebar: Ctrl+D bookmarks the shown page and opens it,
+  and the edit button of a bookmark or folder row opens it for that item. A bookmark
+  gets its name, folder, colour, icon (one of 24, or the site's), tags, note, a tile
+  above the folders and the workspace it shows in; a folder its name, colour, icon and
+  workspace, and a tag or site that makes an empty folder a smart folder. Nothing
+  changes until Save; Remove removes the item (ADR 0069).
+- Bookmark files: Settings, Import can import an HTML bookmark file, as every browser
+  exports, into a new folder at the end of the bookmarks, and export the bookmarks as
+  one. An imported file is read as data, never shown as a page: only web addresses are
+  kept, at most 2000 bookmarks and 500 folders from a file of at most 8 MB, and a
+  message says how many were imported and what was left out (ADR 0069).
+- Bookmarks in the sidebar, under the pinned tabs: favourite bookmarks as tiles, then
+  the folders as a tree. Drag a tab onto a folder to bookmark it there, drag bookmarks
+  and folders to move them (a closed folder opens while a drag rests on it), click a
+  folder to fold it (it stays so), double-click it or press F2 to rename it, and open
+  a folder as a tab group with the button on its row. Smart folders list the
+  bookmarks with a tag or of a site. Bookmarks and folders kept for a workspace show
+  only in it. The compact sidebar keeps the favourite tiles (ADR 0069).
+- Sync carries bookmark folders and what each bookmark is filed with (folder, place,
+  colour, icon, tags, note, favourite, workspace), merged field by field, so a bookmark
+  moved on one device and renamed on another keeps both changes. Which folders are
+  closed and the read-later list stay on each device. Builds before this one keep
+  syncing the bookmarks they know and leave folders alone (ADR 0069).
 - A testers' guide (`docs/testing-guide.md`): installing each format, backing up the
   profile, what to test first, the known issues, how updates work and how to report.
   New issue forms for crashes (with how to get `coredumpctl info` and what never to
@@ -977,6 +1023,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- Ctrl+D no longer removes a bookmark when pressed again: it opens the bookmark card,
+  where the bookmark is filed or removed. The ribbon on a tab row still bookmarks and
+  removes in one click.
+- Up to 2000 bookmarks are kept (500 before). The settings file now also holds bookmark
+  folders, each bookmark's folder, colour, icon, tags, note and workspace, and the
+  read-later list, the search engine may be Search, and the settings file holds the
+  new tab page's boards (shared and per workspace) and when its backgrounds move, with
+  its notes in `landing-notes.json` and chosen background images in `landing/`, so the
+  profile format moves to generation 5: builds before this one refuse to start on a
+  profile this one used. Bookmarks of older profiles keep their order (ADR 0069), and
+  older profiles get the new tab page they showed (ADR 0071).
 - The browser's version is `0.1.0-alpha.1`, the first test build's.
 - Packages of a pre-release sort before the release in every package manager: the
   `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as
@@ -1330,6 +1387,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- Requests the browser makes itself (search suggestions, plugin marketplaces, files the
+  upload menu fetches from a link) now send Global Privacy Control (`Sec-GPC: 1`) while
+  it is on, as the tabs do; they sent none before.
+- The mark of a tab opened by another program now sits on the tab's icon. In the compact
+  sidebar it pushed the icon out of the column of the other tabs, next to the bookmark
+  ribbon it jumped sideways whenever the ribbon showed on hover, and a pinned tab lost
+  it altogether; pinned tiles now show it, and their tooltip says so.
 - Scriptlets ignored the 31 resources uBlock Origin still registers the older way (29
   scriptlets and 2 shared functions), so every rule naming one of those scriptlets did
   nothing: on YouTube the rules that rewrite the player's ad data in its network

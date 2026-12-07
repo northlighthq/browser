@@ -45,10 +45,7 @@ pub(super) fn show_veil(
     jpeg: &str,
     scale: f32,
 ) -> bool {
-    let Some(veil) = with_shell(|s| s.win(w).veil.clone()) else {
-        return false;
-    };
-    let shown = (|| {
+    let image = (|| {
         let jpeg = veil_bytes(jpeg)?;
         let size = surface::jpeg_size(&jpeg).ok_or("not a JPEG")?;
         if !surface::snapshot_fits(size, cover, scale) {
@@ -57,10 +54,33 @@ pub(super) fn show_veil(
                 size.0, size.1, cover.width, cover.height
             ));
         }
-        let mut image = image_create().ok_or("cannot create an image")?;
+        let image = image_create().ok_or("cannot create an image")?;
         if image.add_jpeg(scale, Some(&jpeg)) == 0 {
             return Err("cannot decode the image".to_string());
         }
+        Ok(image)
+    })();
+    let shown = image.and_then(|mut image| veil_image(w, token, cover, &mut image));
+    if let Err(e) = shown {
+        eprintln!(
+            "warning: cannot show the menu surface's veil: {e}; the menu may flicker as it opens"
+        );
+        return false;
+    }
+    schedule(VeilDeadlineTask::new(w, token), VEIL_DEADLINE_MS);
+    true
+}
+
+/// Shows the veil over `cover` with `image` for use `token` (a surface use, or another
+/// owner's token such as Search's skeleton).
+pub(in crate::shell) fn veil_image(
+    w: WindowId,
+    token: u32,
+    cover: &surface::Area,
+    image: &mut Image,
+) -> Result<(), String> {
+    let veil = with_shell(|s| s.win(w).veil.clone()).ok_or("there is no veil")?;
+    let shown = (|| {
         let button = veil
             .contents_view()
             .and_then(|v| v.as_button())
@@ -72,7 +92,7 @@ pub(super) fn show_veil(
             ButtonState::PRESSED,
             ButtonState::DISABLED,
         ] {
-            button.set_image(state, Some(&mut image));
+            button.set_image(state, Some(&mut *image));
         }
         let size = Size {
             width: cover.width,
@@ -82,12 +102,7 @@ pub(super) fn show_veil(
         button.set_maximum_size(Some(&size));
         Ok::<_, String>(())
     })();
-    if let Err(e) = shown {
-        eprintln!(
-            "warning: cannot show the menu surface's veil: {e}; the menu may flicker as it opens"
-        );
-        return false;
-    }
+    shown?;
     veil.set_bounds(Some(&Rect {
         x: cover.x,
         y: cover.y,
@@ -96,8 +111,7 @@ pub(super) fn show_veil(
     }));
     veil.set_visible(1);
     with_shell(|s| s.win_mut(w).veil_token = Some(token));
-    schedule(VeilDeadlineTask::new(w, token), VEIL_DEADLINE_MS);
-    true
+    Ok(())
 }
 
 /// The bytes of `jpeg`, a veil's `data:` URL.

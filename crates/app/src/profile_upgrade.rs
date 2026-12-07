@@ -249,6 +249,22 @@ fn settings_of_an_older_build_keep_containers_workspaces_and_bookmarks() {
             ("https://news.example.test/", "News")
         ]
     );
+    // From before folders (ADR 0069): at the top level, in the order they were listed.
+    let top = crate::navigation::bookmarks::tree::children(
+        &settings.bookmarks,
+        &settings.bookmark_folders,
+        None,
+    );
+    assert_eq!(
+        top,
+        [
+            crate::navigation::bookmarks::Node::Bookmark(
+                "https://docs.example.test/guide".to_string()
+            ),
+            crate::navigation::bookmarks::Node::Bookmark("https://news.example.test/".to_string())
+        ]
+    );
+    assert!(settings.bookmark_folders.is_empty() && settings.read_later.is_empty());
     // The containers, validated as the window takes them; the protected one keeps its
     // keyring, which the vault has.
     let (containers, warnings) = Containers::restore(&settings.containers, &[]);
@@ -294,6 +310,57 @@ fn settings_of_an_older_build_keep_containers_workspaces_and_bookmarks() {
     assert!(cleanup.warnings.is_empty(), "{:?}", cleanup.warnings);
     assert!(cleanup.pending.is_empty() && cleanup.reserved.is_empty());
     // Saved again by this build, the settings read back the same.
+    settings::save(&settings::path(&root), &settings).unwrap();
+    let (again, warnings) = settings::load(&settings::path(&root)).unwrap().sanitized();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(again, settings);
+}
+
+#[test]
+fn a_generation_2_profile_keeps_its_bookmarks_and_gets_the_new_tab_page_it_had() {
+    use crate::landing::{Background, Kind, Landing};
+    use crate::navigation::bookmarks::{Node, tree};
+    use crate::system::generation::{self, GENERATION};
+    // Generation 3 added bookmark folders (ADR 0069), 4 the Search engine and 5 the new
+    // tab page's board (ADR 0071) to `settings.json`. The fixture's settings have none of
+    // them, as every build up to generation 2 wrote them: stamped as such, the profile
+    // opens in this build, is raised to its generation, and the bookmarks and the new
+    // tab page start from what the profile held.
+    let copy = Copy::new("generation-2");
+    let root = copy.profile();
+    generation::write(&root, 2).unwrap();
+    assert_eq!(generation::check(&root, GENERATION), Ok(2));
+    crate::raise_generation(&root).unwrap();
+    assert_eq!(generation::check(&root, GENERATION), Ok(GENERATION));
+    let settings = start_settings(&root);
+    // The bookmarks stay at the top level, in their order, with no folders.
+    let top = tree::children(&settings.bookmarks, &settings.bookmark_folders, None);
+    assert_eq!(
+        top,
+        [
+            Node::Bookmark("https://docs.example.test/guide".to_string()),
+            Node::Bookmark("https://news.example.test/".to_string())
+        ]
+    );
+    assert!(settings.bookmark_folders.is_empty());
+    // The new tab page is the one these builds showed: clock, search, favourites and
+    // the shield's counts over the photo, shared by every workspace.
+    assert_eq!(settings.landing, Landing::default());
+    let kinds: Vec<Kind> = settings
+        .landing
+        .board
+        .widgets
+        .iter()
+        .map(|w| w.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [Kind::Clock, Kind::Search, Kind::Favourites, Kind::Stats]
+    );
+    assert_eq!(settings.landing.board.background, Background::Photo);
+    assert_eq!(settings.workspaces.len(), 2);
+    assert!(settings.workspaces.iter().all(|w| w.landing.is_none()));
+    // Saved by this build, both read back.
     settings::save(&settings::path(&root), &settings).unwrap();
     let (again, warnings) = settings::load(&settings::path(&root)).unwrap().sanitized();
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -667,7 +734,19 @@ fn sync_of_an_older_build_opens_its_state_and_files() {
     };
     let (applied, warnings) = records::apply(&empty, &state.projection(&kinds), &kinds);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(applied.bookmarks, settings.bookmarks);
+    // When each was added is every device's own (ADR 0069).
+    let without_added = |list: &[crate::navigation::bookmarks::Bookmark]| {
+        list.iter()
+            .map(|b| crate::navigation::bookmarks::Bookmark {
+                added: 0,
+                ..b.clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        without_added(&applied.bookmarks),
+        without_added(&settings.bookmarks)
+    );
 }
 
 #[test]

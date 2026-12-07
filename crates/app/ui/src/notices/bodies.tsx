@@ -50,6 +50,7 @@ import {
   BoxIcon,
   FileIcon,
   WarningIcon,
+  BookIcon,
 } from "../components/icons";
 import { showSettingsCategory } from "../settings/view";
 import { NoticeActions, NoticeCard, NoticeHead, NoticeText } from "./card";
@@ -113,6 +114,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   accessibility: { title: "Keyboard navigation", icon: () => <KeyboardIcon /> },
   other_programs: { title: "Links from other programs", icon: () => <AppWindowIcon /> },
   screen_sharing: { title: "Screen sharing", icon: () => <MonitorIcon /> },
+  bookmarks: { title: "Bookmarks", icon: () => <BookIcon /> },
 };
 
 /** The buttons of a page's dialog or request: the answer that refuses first, when there is one. */

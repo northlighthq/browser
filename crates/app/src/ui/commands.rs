@@ -5,6 +5,7 @@ use crate::input::actions::Action;
 use crate::input::keymap::Gesture;
 use crate::input::menus::MenuTarget;
 use crate::input::regions::Region;
+use crate::navigation::bookmarks::{Node, Rule};
 use crate::navigation::search::EngineId;
 use crate::security::permissions::Permission;
 use crate::security::relaunch::ProgramLinks;
@@ -231,6 +232,71 @@ pub enum Command {
     ToggleBookmark {
         id: TabId,
     },
+    /// Bookmarks the page of tab `id` unless it is, and opens the bookmark card for it
+    /// in the UI page, where it is filed or removed (Ctrl+D, ADR 0069).
+    BookmarkCard {
+        id: TabId,
+    },
+    /// Bookmarks the page of tab `id` at the top of bookmark folder `folder` (none: the
+    /// top level), or moves its bookmark there (ADR 0069).
+    BookmarkTab {
+        id: TabId,
+        folder: Option<String>,
+    },
+    /// Sets what the user can change of the bookmark of `url`; values that cannot be
+    /// kept are dropped as when the settings are read.
+    EditBookmark {
+        url: String,
+        title: String,
+        colour: Option<String>,
+        icon: Option<String>,
+        tags: Vec<String>,
+        note: String,
+        favourite: bool,
+        workspace: Option<String>,
+    },
+    /// Moves bookmarks and folders, in their order, into `folder` (none: the top level)
+    /// before `before` (none: at the end).
+    MoveBookmarks {
+        nodes: Vec<Node>,
+        folder: Option<String>,
+        before: Option<Node>,
+    },
+    /// Removes bookmarks, and folders with everything in them.
+    RemoveBookmarks {
+        nodes: Vec<Node>,
+    },
+    /// Makes a bookmark folder at the end of `parent`, or a smart folder with `rule`.
+    NewBookmarkFolder {
+        name: String,
+        parent: Option<String>,
+        rule: Option<Rule>,
+    },
+    /// Sets what the user can change of bookmark folder `id`.
+    EditBookmarkFolder {
+        id: String,
+        name: String,
+        colour: Option<String>,
+        icon: Option<String>,
+        workspace: Option<String>,
+        rule: Option<Rule>,
+    },
+    /// Closes or opens bookmark folder `id` in the sidebar.
+    SetBookmarkFolderCollapsed {
+        id: String,
+        collapsed: bool,
+    },
+    /// Opens the bookmarks of folder `id` as a new tab group named after it.
+    OpenBookmarkFolder {
+        id: String,
+    },
+    /// Asks for a bookmark file (the format every browser exports) and imports it into
+    /// a new folder named `folder` at the end of the top level (ADR 0069).
+    ImportBookmarkFile {
+        folder: String,
+    },
+    /// Asks where to save the bookmarks as a bookmark file, and saves them there.
+    ExportBookmarkFile,
     /// Adds a workspace named and coloured after `container`, whose new tabs open in
     /// it, and switches to it.
     NewContainerWorkspace {
@@ -1600,9 +1666,25 @@ pub fn announced(command: &Command) -> Announced {
             "a selection changes nothing until an action runs on it, which reports its own events",
         ),
         Command::SetPinned { .. } => Emits(&[K::TabPinned]),
-        Command::ToggleBookmark { .. } => {
+        Command::ToggleBookmark { .. }
+        | Command::BookmarkTab { .. }
+        | Command::BookmarkCard { .. }
+        | Command::EditBookmark { .. }
+        | Command::MoveBookmarks { .. }
+        | Command::RemoveBookmarks { .. }
+        | Command::NewBookmarkFolder { .. }
+        | Command::EditBookmarkFolder { .. }
+        | Command::SetBookmarkFolderCollapsed { .. }
+        | Command::ImportBookmarkFile { .. }
+        | Command::ExportBookmarkFile => {
             Silent("bookmarks are not in the event catalog: an event would carry the address")
         }
+        Command::OpenBookmarkFolder { .. } => Emits(&[
+            K::TabCreated,
+            K::TabActivated,
+            K::GroupCreated,
+            K::GroupRenamed,
+        ]),
         Command::NewWorkspace | Command::NewContainerWorkspace { .. } => {
             Emits(&[K::WorkspaceCreated, K::WorkspaceSwitched])
         }
@@ -2624,6 +2706,51 @@ mod tests {
             Command::NewWorkspace,
             Command::NewContainerWorkspace { container: 1 },
             Command::ToggleBookmark { id: 1 },
+            Command::BookmarkTab {
+                id: 1,
+                folder: None,
+            },
+            Command::BookmarkCard { id: 1 },
+            Command::EditBookmark {
+                url: "https://a.test/".into(),
+                title: "A".into(),
+                colour: None,
+                icon: None,
+                tags: Vec::new(),
+                note: String::new(),
+                favourite: false,
+                workspace: None,
+            },
+            Command::MoveBookmarks {
+                nodes: Vec::new(),
+                folder: None,
+                before: None,
+            },
+            Command::RemoveBookmarks { nodes: Vec::new() },
+            Command::NewBookmarkFolder {
+                name: "a".into(),
+                parent: None,
+                rule: None,
+            },
+            Command::EditBookmarkFolder {
+                id: "f0000000000000001".into(),
+                name: "a".into(),
+                colour: None,
+                icon: None,
+                workspace: None,
+                rule: None,
+            },
+            Command::SetBookmarkFolderCollapsed {
+                id: "f0000000000000001".into(),
+                collapsed: true,
+            },
+            Command::OpenBookmarkFolder {
+                id: "f0000000000000001".into(),
+            },
+            Command::ImportBookmarkFile {
+                folder: "Imported".into(),
+            },
+            Command::ExportBookmarkFile,
             Command::SwitchWorkspace { id: 1, focus: true },
             Command::SwitchWorkspaceAt { index: 0 },
             Command::ActivateTabAt { index: None },

@@ -12,6 +12,7 @@ import { SearchIcon } from "../components/icons";
 import { onPerform } from "../overlays/menu/actions";
 import { menuOpen } from "../overlays/menu/state";
 import { Omnibox } from "../omnibox/omnibox";
+import { BookmarkSheet, doneEditing, editing } from "../sheets/bookmark";
 import { DownloadsSheet } from "../sheets/downloads";
 import { HistorySheet } from "../sheets/history";
 import { TabSearchSheet } from "../sheets/tabsearch";
@@ -20,6 +21,7 @@ import { WorkspacesSheet } from "../sheets/workspaces";
 import { NoticeHost, noticeWaiting } from "../notices/host";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
 import { placed, status, ui } from "../app/store";
+import { BookmarksSection } from "./bookmarks";
 import { NewTabRow } from "./tablist/newtab";
 import { TabsDivider } from "./tablist/divider";
 import { PinnedGrid } from "./tablist/pinned";
@@ -132,11 +134,14 @@ export function Sidebar() {
   let historyPanel: HTMLElement | undefined;
   const tabSearch = createSheet();
   let tabSearchPanel: HTMLElement | undefined;
+  const bookmarkCard = createSheet();
+  let bookmarkPanel: HTMLElement | undefined;
   const hideAll = () => {
     downloads.hide();
     spaces.hide();
     history.hide();
     tabSearch.hide();
+    bookmarkCard.hide();
   };
   // A sheet needs the wide sidebar. From the compact one, the sidebar widens first and
   // the sheet rises once it has its width; when the last sheet has gone down, the
@@ -163,11 +168,11 @@ export function Sidebar() {
   };
   createEffect(
     on(
-      () => downloads.open() || spaces.open() || history.open() || tabSearch.open(),
+      () => downloads.open() || spaces.open() || history.open() || tabSearch.open() || bookmarkCard.open(),
       (anyOpen) => {
         if (anyOpen || !widenedForSheet) return;
         setTimeout(() => {
-          if (!widenedForSheet || downloads.open() || spaces.open() || history.open() || tabSearch.open() || pendingSheet) return;
+          if (!widenedForSheet || downloads.open() || spaces.open() || history.open() || tabSearch.open() || bookmarkCard.open() || pendingSheet) return;
           widenedForSheet = false;
           setCompact(true);
         }, SHEET_CLOSE_MS);
@@ -180,13 +185,30 @@ export function Sidebar() {
       downloads.hide();
       history.hide();
       tabSearch.hide();
+      bookmarkCard.hide();
       spaces.show();
     });
+  // The bookmark card rises for each item it is asked to edit (Ctrl+D, a row's edit
+  // button) and forgets the item once it went down.
+  createEffect(
+    on(editing, (item) => {
+      if (!item) return;
+      showWide(() => {
+        downloads.hide();
+        spaces.hide();
+        history.hide();
+        tabSearch.hide();
+        bookmarkCard.show();
+      });
+    }),
+  );
+  createEffect(on(bookmarkCard.mounted, (mounted) => !mounted && doneEditing(), { defer: true }));
   const showDownloads = () =>
     showWide(() => {
       spaces.hide();
       history.hide();
       tabSearch.hide();
+      bookmarkCard.hide();
       downloads.show();
     });
   const showHistory = () =>
@@ -194,6 +216,7 @@ export function Sidebar() {
       spaces.hide();
       downloads.hide();
       tabSearch.hide();
+      bookmarkCard.hide();
       history.show();
     });
   const showTabSearch = () =>
@@ -201,6 +224,7 @@ export function Sidebar() {
       spaces.hide();
       downloads.hide();
       history.hide();
+      bookmarkCard.hide();
       tabSearch.show();
     });
   // A download the browser warns about opens the sheet, once for each download.
@@ -237,6 +261,7 @@ export function Sidebar() {
     if (!(downloads.held() || panel?.contains(target) || downloadsButton?.contains(target))) downloads.hide();
     if (!(history.held() || historyPanel?.contains(target) || target.closest(".menu"))) history.hide();
     if (!(tabSearch.held() || tabSearchPanel?.contains(target) || target.closest(".menu"))) tabSearch.hide();
+    if (!(bookmarkCard.held() || bookmarkPanel?.contains(target) || target.closest(".bm-edit"))) bookmarkCard.hide();
     // A choice in a menu can open the workspaces sheet: the click that made it does
     // not count as a click outside.
     if (!(spaces.held() || spacesPanel?.contains(target) || spacesButton?.contains(target) || target.closest(".menu"))) spaces.hide();
@@ -253,6 +278,8 @@ export function Sidebar() {
     if (!spaces.held()) spaces.hide();
     if (!history.held()) history.hide();
     if (!tabSearch.held()) tabSearch.hide();
+    // The bookmark card stays: it is a form, and Ctrl+D opens it while the page has
+    // the keyboard; it goes with Escape, its close button or a click elsewhere here.
   };
   window.addEventListener("blur", onBlur);
   onCleanup(() => {
@@ -276,6 +303,7 @@ export function Sidebar() {
       <PluginSlot placement="sidebar.top" />
       <PluginSlot placement="sidebar.compact" />
       <PinnedGrid />
+      <BookmarksSection />
       <TabsDivider />
       <div
         class="list"
@@ -313,6 +341,7 @@ export function Sidebar() {
       <DownloadsSheet sheet={downloads} ref={(el) => (panel = el)} />
       <HistorySheet sheet={history} ref={(el) => (historyPanel = el)} />
       <TabSearchSheet sheet={tabSearch} ref={(el) => (tabSearchPanel = el)} />
+      <BookmarkSheet sheet={bookmarkCard} ref={(el) => (bookmarkPanel = el)} />
       <WorkspacesSheet sheet={spaces} ref={(el) => (spacesPanel = el)} />
       <NoticeHost />
       <Show when={ui.split !== null}>

@@ -982,6 +982,8 @@ pub(super) fn activate(id: TabId, focus: bool) {
     let Some((recreate, resume, reload)) = found else {
         return;
     };
+    // Search's skeleton belongs to the tab it covers.
+    search_skin::tab_shown(w);
     revive(id, recreate, resume, reload);
     show_if_crashed(id);
     let (activated, workspace, split_closed) = changes;

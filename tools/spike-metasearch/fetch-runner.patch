@@ -1,0 +1,177 @@
+diff --git a/crates/app/src/navigation/fetch.rs b/crates/app/src/navigation/fetch.rs
+index 9ab2b183..9ae21a54 100644
+--- a/crates/app/src/navigation/fetch.rs
++++ b/crates/app/src/navigation/fetch.rs
+@@ -126,9 +126,34 @@ pub fn stream(
+     accept: &str,
+     on_streamed: OnStreamed,
+     done: StreamEnd,
++) -> Result<Urlrequest, String> {
++    stream_with(url, accept, &[], on_streamed, done)
++}
++
++/// Spike only: [`stream`] with extra request headers.
++pub fn stream_with(
++    url: &str,
++    accept: &str,
++    extra: &[(String, String)],
++    on_streamed: OnStreamed,
++    done: StreamEnd,
+ ) -> Result<Urlrequest, String> {
+     let mut context = context().ok_or("cannot create the request context")?;
+     let mut request = cookieless_request(url, accept)?;
++    for (name, value) in extra {
++        if name == "__first_party" {
++            request.set_first_party_for_cookies(Some(&CefString::from(value.as_str())));
++            continue;
++        }
++        if name == "__initiator_none" {
++            continue;
++        }
++        request.set_header_by_name(
++            Some(&CefString::from(name.as_str())),
++            Some(&CefString::from(value.as_str())),
++            1,
++        );
++    }
+     let mut client = Streaming::new(
+         Arc::new(Mutex::new(None)),
+         Arc::new(Mutex::new(Some(on_streamed))),
+diff --git a/crates/app/src/navigation/mod.rs b/crates/app/src/navigation/mod.rs
+index ebfa2d63..f85c15c6 100644
+--- a/crates/app/src/navigation/mod.rs
++++ b/crates/app/src/navigation/mod.rs
+@@ -15,5 +15,6 @@ pub(crate) mod omnibox;
+ pub(crate) mod printing;
+ pub(crate) mod saved_page;
+ pub(crate) mod search;
++pub(crate) mod spike_fetch;
+ pub(crate) mod suggest;
+ pub(crate) mod uploads;
+diff --git a/crates/app/src/navigation/spike_fetch.rs b/crates/app/src/navigation/spike_fetch.rs
+new file mode 100644
+index 00000000..1432f60c
+--- /dev/null
++++ b/crates/app/src/navigation/spike_fetch.rs
+@@ -0,0 +1,109 @@
++//! Spike only, never merged: runs the GET requests listed in `$NL_SPIKE_FETCH_JOBS`
++//! (JSON lines `{"id", "url", "accept", "at_ms"}`) through `fetch::stream`, the
++//! browser's own cookieless request context, at the given times after startup, and
++//! writes each outcome to `$NL_SPIKE_FETCH_OUT/<id>.json` and its body to
++//! `<id>.body`. Runs only on a throwaway profile.
++
++use crate::navigation::fetch;
++use cef::*;
++use std::path::PathBuf;
++use std::sync::{Arc, Mutex};
++use std::time::Instant;
++
++const BODY_LIMIT: usize = 4 * 1024 * 1024;
++
++pub fn start(throwaway: bool) {
++    let (Ok(jobs), Ok(out)) = (
++        std::env::var("NL_SPIKE_FETCH_JOBS"),
++        std::env::var("NL_SPIKE_FETCH_OUT"),
++    ) else {
++        return;
++    };
++    if !throwaway {
++        eprintln!("error: the fetch spike runs only on a throwaway profile");
++        return;
++    }
++    let text = match std::fs::read_to_string(&jobs) {
++        Ok(t) => t,
++        Err(e) => {
++            eprintln!("error: cannot read {jobs}: {e}");
++            return;
++        }
++    };
++    for line in text.lines().filter(|l| !l.trim().is_empty()) {
++        let Ok(job) = serde_json::from_str::<serde_json::Value>(line) else {
++            eprintln!("error: bad spike job {line}");
++            continue;
++        };
++        let get = |k: &str| job.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
++        let at = job.get("at_ms").and_then(|v| v.as_i64()).unwrap_or(0);
++        let headers: Vec<(String, String)> = job
++            .get("headers")
++            .and_then(|h| h.as_object())
++            .map(|h| {
++                h.iter()
++                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
++                    .collect()
++            })
++            .unwrap_or_default();
++        let mut task = JobTask::new(get("id"), get("url"), get("accept"), headers, PathBuf::from(&out));
++        post_delayed_task(ThreadId::UI, Some(&mut task), at);
++    }
++}
++
++wrap_task! {
++    struct JobTask {
++        id: String,
++        url: String,
++        accept: String,
++        headers: Vec<(String, String)>,
++        out: PathBuf,
++    }
++
++    impl Task {
++        fn execute(&self) {
++            let started = Instant::now();
++            let body = Arc::new(Mutex::new(Vec::<u8>::new()));
++            let first_byte: Arc<Mutex<Option<u128>>> = Arc::new(Mutex::new(None));
++            let (b, f) = (body.clone(), first_byte.clone());
++            let on_streamed: fetch::OnStreamed = Box::new(move |_head, what| {
++                if let fetch::Streamed::Data(chunk) = what {
++                    let mut first = f.lock().unwrap();
++                    if first.is_none() {
++                        *first = Some(started.elapsed().as_millis());
++                    }
++                    let mut b = b.lock().unwrap();
++                    if b.len() + chunk.len() > BODY_LIMIT {
++                        return false;
++                    }
++                    b.extend_from_slice(chunk);
++                }
++                true
++            });
++            let (id, out, url) = (self.id.clone(), self.out.clone(), self.url.clone());
++            let done: fetch::StreamEnd = Box::new(move |end| {
++                let ms = started.elapsed().as_millis();
++                let body = std::mem::take(&mut *body.lock().unwrap());
++                let first = *first_byte.lock().unwrap();
++                let record = match end {
++                    Ok(head) => serde_json::json!({
++                        "id": id, "url": url, "ok": true, "status": head.status,
++                        "mime": head.mime, "location": head.location,
++                        "ms_total": ms, "ms_first_byte": first, "bytes": body.len(),
++                    }),
++                    Err(e) => serde_json::json!({
++                        "id": id, "url": url, "ok": false, "error": e,
++                        "ms_total": ms, "ms_first_byte": first, "bytes": body.len(),
++                    }),
++                };
++                std::thread::spawn(move || {
++                    let _ = std::fs::write(out.join(format!("{id}.body")), &body);
++                    let _ = std::fs::write(out.join(format!("{id}.json")), record.to_string());
++                });
++            });
++            if let Err(e) = fetch::stream_with(&self.url, &self.accept, &self.headers, on_streamed, done) {
++                eprintln!("error: spike job {} did not start: {e}", self.id);
++            }
++        }
++    }
++}
+diff --git a/crates/app/src/system/app.rs b/crates/app/src/system/app.rs
+index f7b6fe30..abd7accf 100644
+--- a/crates/app/src/system/app.rs
++++ b/crates/app/src/system/app.rs
+@@ -114,6 +114,7 @@ wrap_browser_process_handler! {
+             // dumpable; nothing secret has existed in it yet, and the key vault starts
+             // only if this succeeds (see `shell::open`).
+             crate::security::guard::apply_ptrace_plan();
++            crate::navigation::spike_fetch::start(self.launch.throwaway);
+             shell::open(
+                 &self.start_url,
+                 self.policy,

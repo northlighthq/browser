@@ -13,6 +13,8 @@ use std::ops::RangeInclusive;
 
 /// The one message that gives DevTools' frontend the browser's theme (`inspector`).
 pub(super) const DEVTOOLS_THEME: RangeInclusive<i32> = 1 << 22..=1 << 22;
+/// Search's skin on DuckDuckGo's results pages (`search_skin`).
+pub(super) const SEARCH_SKIN: RangeInclusive<i32> = (1 << 22) + 1..=(1 << 23) - 1;
 /// The lock questions to background pages (`lock_probe`).
 pub(super) const LOCK_PROBE: RangeInclusive<i32> = 1 << 23..=(1 << 24) - 1;
 /// The upload menu next to a page's file input (`upload_menu`).
@@ -57,9 +59,10 @@ mod tests {
     /// CEF's own ids and DevTools' frontend's: no feature's range starts below this.
     const RESERVED: RangeInclusive<i32> = 0..=(1 << 22) - 1;
 
-    const ALL: [(&str, RangeInclusive<i32>); 12] = [
+    const ALL: [(&str, RangeInclusive<i32>); 13] = [
         ("reserved", RESERVED),
         ("devtools theme", DEVTOOLS_THEME),
+        ("search skin", SEARCH_SKIN),
         ("lock probe", LOCK_PROBE),
         ("upload menu", UPLOAD_MENU),
         ("vim mode", VIM_MODE),

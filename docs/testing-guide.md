@@ -109,6 +109,11 @@ works today", says more about each.
    the open tabs (`Ctrl+Shift+A`), searching in Settings.
 9. **Bookmarks and the new tab page**: `Ctrl+D`, the new tab page's shortcuts and
    search.
+10. **Search**, DuckDuckGo's results in the browser's look with a card of other
+    sources beside them (off by default): choose "Search" in Settings › Search &
+    address bar › Search engine, then search from the address bar. Each search then
+    also sends the query to the card's five sources (`docs/privacy.md`, "Defaults",
+    exception 7); private tabs show no card. Choose another engine to turn it off.
 
 Also: your own habits, on your desktop (X11 or Wayland, your compositor or window
 manager), and what the "Unreleased" or latest section of `CHANGELOG.md` lists.

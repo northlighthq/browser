@@ -1,0 +1,5 @@
+{"hits": [
+ {"_tags": ["story", "author_steveklabnik", "story_9551937"], "author": "steveklabnik", "created_at": "2015-05-15T17:00:00Z", "num_comments": 593, "objectID": "9551937", "points": 1504, "story_id": 9551937, "title": "Rust 1.0 released", "url": "https://blog.rust-lang.org/2015/05/15/Rust-1.0.html"},
+ {"_tags": ["story", "ask_hn"], "author": "someone", "created_at": "2020-01-01T00:00:00Z", "num_comments": 1, "objectID": "22000000", "points": 12, "story_id": 22000000, "title": "Ask HN: Is Rust worth learning?", "url": null},
+ {"_tags": ["story"], "author": "x", "created_at": "2021-01-01T00:00:00Z", "num_comments": null, "objectID": "25600000", "points": null, "title": "Why Rust", "url": ""}
+], "hitsPerPage": 3, "nbHits": 3, "nbPages": 1, "page": 0, "query": "rust"}
