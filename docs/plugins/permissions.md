@@ -145,7 +145,11 @@ the scope values:
    read and write, the sockets it may reach, whether it has network access, and "This
    program runs as you. What it does with this access, and any bug in it, is that
    program's." For `page.scripts` on all sites, "read and change everything you see on
-   every site, including what you type".
+   every site, including what you type". For `omnibox.suggest`, "Calculator sees
+   everything you type in the address bar", followed, when the plugin lists any `net:`
+   capability, by "and can send it to" and each host it lists (`net:user` as "hosts
+   you enter in its settings"), the hosts of the card's read-plus-network sentence
+   ([ADR 0075](../adr/0075-live-address-bar-suggestions-from-plugins.md)).
 3. What can go wrong, fixed text: "An agent can make purchases, send messages and
    change settings on these sites as you."
 4. The scope and options of section 3, editable here.

@@ -239,7 +239,7 @@ fn page_scripts_on_every_site_need_a_hold() {
             "{all}"
         );
         assert!(card.sentences[0].contains("on all sites and can send it anywhere"));
-        let sheet = card.holds[0].sheet("Translator", None);
+        let sheet = card.holds[0].sheet("Translator", None, &[]);
         assert_eq!(
             sheet.allows,
             "Translator will be able to read and change everything you see on every \
@@ -407,7 +407,7 @@ fn sheets_have_fixed_text_and_the_scope_one_by_one() {
     let sheet = HoldItem::Capability {
         capability: "automation".to_string(),
     }
-    .sheet("Agent", Some(&sites));
+    .sheet("Agent", Some(&sites), &[]);
     assert_eq!(
         sheet.title,
         "Let Agent control your browser on these sites?"
@@ -418,12 +418,12 @@ fn sheets_have_fixed_text_and_the_scope_one_by_one() {
     let fill = HoldItem::Capability {
         capability: "credentials.fill".to_string(),
     }
-    .sheet("Agent", None);
+    .sheet("Agent", None, &[]);
     assert!(fill.allows.contains("never sees the passwords"));
     let piece = HoldItem::Piece {
         piece: "omnibox".to_string(),
     }
-    .sheet("Agent", None);
+    .sheet("Agent", None, &[]);
     assert_eq!(piece.title, "Let Agent draw the address bar?");
 }
 
@@ -514,7 +514,7 @@ fn private_tabs_need_a_hold_that_says_what_is_learnt_there_can_outlast_them() {
             capability: "tabs.private".to_string()
         }]
     );
-    let sheet = card.holds[0].sheet("Notes", None);
+    let sheet = card.holds[0].sheet("Notes", None, &[]);
     assert_eq!(sheet.title, "Let Notes see and change your private tabs?");
     assert!(sheet.risk.contains("can outlast them"), "{}", sheet.risk);
     // Optional, it is held when the plugin asks for it, not after Install.
@@ -536,7 +536,7 @@ fn protected_containers_need_a_hold_that_says_no_container_is_open_until_turned_
             capability: "containers.protected".to_string()
         }]
     );
-    let sheet = card.holds[0].sheet("Notes", None);
+    let sheet = card.holds[0].sheet("Notes", None, &[]);
     assert_eq!(
         sheet.title,
         "Let Notes ask to see your protected containers?"
@@ -605,7 +605,7 @@ fn page_scripts_in_the_pages_own_world_always_need_a_hold_and_list_their_sites()
             .count(),
         1
     );
-    let sheet = card.holds[0].sheet("Translator", None);
+    let sheet = card.holds[0].sheet("Translator", None, &[]);
     assert_eq!(
         sheet.title,
         "Let Translator run scripts inside the pages' own code?"
@@ -665,7 +665,7 @@ fn live_address_bar_input_always_needs_a_hold_that_says_everything_typed_is_seen
         .find(|l| l.capability == "omnibox.suggest")
         .unwrap();
     assert!(line.asks_separately);
-    let sheet = card.holds[0].sheet("Calculator", None);
+    let sheet = card.holds[0].sheet("Calculator", None, &[]);
     assert_eq!(
         sheet.title,
         "Let Calculator see everything you type in the address bar?"
@@ -675,9 +675,53 @@ fn live_address_bar_input_always_needs_a_hold_that_says_everything_typed_is_seen
         "{}",
         sheet.risk
     );
+    assert!(
+        sheet
+            .allows
+            .starts_with("Calculator sees everything you type in the address bar. "),
+        "{}",
+        sheet.allows
+    );
     // Optional, it is held when the plugin asks for it, not after Install.
     let value = with_capabilities(base("org.example.a", "1.0.0"), &[], &["omnibox.suggest"]);
     assert!(super::card(&manifest(&value), &facts()).holds.is_empty());
+}
+
+#[test]
+fn the_live_address_bar_sheet_names_every_host_the_plugin_may_send_to() {
+    let value = with_capabilities(
+        base("org.example.a", "1.0.0"),
+        &["omnibox.suggest", "net:api.frankfurter.dev"],
+        &["net:user", "net:rates.example.org"],
+    );
+    let parsed = manifest(&value);
+    let hosts = sending_hosts(&parsed);
+    assert_eq!(
+        hosts,
+        [
+            "api.frankfurter.dev",
+            "hosts you enter in its settings",
+            "rates.example.org"
+        ]
+    );
+    let shown = card(&parsed, &facts());
+    let sheet = shown.holds[0].sheet("Calculator", None, &hosts);
+    assert!(
+        sheet.allows.starts_with(
+            "Calculator sees everything you type in the address bar and can send it to \
+             api.frankfurter.dev, hosts you enter in its settings and rates.example.org. "
+        ),
+        "{}",
+        sheet.allows
+    );
+    // The card's read-plus-network sentence names the same hosts.
+    assert_eq!(
+        shown.sentences,
+        [
+            "Tab counter can read everything you type in the address bar and send it to \
+          api.frankfurter.dev, hosts you enter in its settings and rates.example.org."
+        ]
+    );
 }
 
 #[test]

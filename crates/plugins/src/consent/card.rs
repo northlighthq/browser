@@ -120,9 +120,12 @@ pub enum HoldItem {
 
 impl HoldItem {
     /// The sheet's text: title, what it allows, what can go wrong, and the scope.
-    pub fn sheet(&self, plugin: &str, sites: Option<&Sites>) -> HoldSheet {
+    /// `hosts` are where the plugin may send what it reads (`sending_hosts`).
+    pub fn sheet(&self, plugin: &str, sites: Option<&Sites>, hosts: &[String]) -> HoldSheet {
         match self {
-            HoldItem::Capability { capability } => sheet_for_capability(plugin, capability, sites),
+            HoldItem::Capability { capability } => {
+                sheet_for_capability(plugin, capability, sites, hosts)
+            }
             HoldItem::Piece { piece } => {
                 let piece = Piece::from_name(piece);
                 HoldSheet {
@@ -159,7 +162,12 @@ pub struct HoldSheet {
 pub const RESPONSIBILITY: &str = "You are responsible for what you allow this plugin to do. \
      You can stop it at any time and remove this permission in Settings.";
 
-fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -> HoldSheet {
+fn sheet_for_capability(
+    plugin: &str,
+    capability: &str,
+    sites: Option<&Sites>,
+    hosts: &[String],
+) -> HoldSheet {
     // `page.scripts` is held only when its scripts reach every site.
     let sites = match Capability::from_name(capability) {
         Some(Capability::PageScripts) => Some(&Sites::All),
@@ -227,10 +235,21 @@ fn sheet_for_capability(plugin: &str, capability: &str, sites: Option<&Sites>) -
         ),
         Some(Capability::OmniboxSuggest) => (
             format!("Let {plugin} see everything you type in the address bar?"),
-            format!(
-                "{plugin} sees everything you type in the address bar, as you type it: \
-                 your searches, the addresses you type and anything you paste there."
-            ),
+            {
+                // ADR 0075: "Calculator sees everything you type in the address bar",
+                // and with a network capability "...and can send it to <hosts>".
+                let hosts: Vec<&str> = hosts.iter().map(String::as_str).collect();
+                let sends = if hosts.is_empty() {
+                    String::new()
+                } else {
+                    format!(" and can send it to {}", join(&hosts))
+                };
+                format!(
+                    "{plugin} sees everything you type in the address bar{sends}. It sees \
+                     it as you type it: your searches, the addresses you type and anything \
+                     you paste there."
+                )
+            },
             "It can keep what you type in its own storage or send it to the hosts it may \
              reach, including a password or a private note pasted there by mistake."
                 .to_string(),
@@ -506,6 +525,24 @@ pub fn asks_with_hold(capability: Capability, manifest: &Manifest) -> bool {
     }
 }
 
+/// Where the plugin of `manifest` may send what it reads: each `net:<host>` it lists,
+/// required or optional, and "hosts you enter in its settings" for `net:user`, in the
+/// manifest's order. Used by the read-plus-network sentence and the sheets.
+pub fn sending_hosts(manifest: &Manifest) -> Vec<String> {
+    manifest
+        .required
+        .iter()
+        .chain(&manifest.optional)
+        .filter_map(|listed| match listed {
+            Listed::Net(host) => Some(host.clone()),
+            Listed::Named(name) if name == Capability::NetUser.name() => {
+                Some("hosts you enter in its settings".to_string())
+            }
+            Listed::Named(_) => None,
+        })
+        .collect()
+}
+
 /// Builds the install card of `manifest`, with the facts about its key.
 pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
     let theme_only = manifest.is_theme_only();
@@ -516,7 +553,7 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
         .chain(manifest.optional.iter().map(|c| (c, false)));
     let mut by_grade: Vec<(Grade, Vec<CardLine>)> = Vec::new();
     let mut readers: Vec<&'static str> = Vec::new();
-    let mut hosts: Vec<String> = Vec::new();
+    let hosts = sending_hosts(manifest);
     let mut holds = Vec::new();
     let script_patterns = patterns_text(
         manifest
@@ -532,27 +569,21 @@ pub fn card(manifest: &Manifest, key: &KeyFacts) -> InstallCard {
         .any(|c| matches!(c, Listed::Named(n) if n == Capability::PageScripts.name()));
     for (listed, required) in listed {
         let (grade, line) = match listed {
-            Listed::Net(host) => {
-                hosts.push(host.clone());
-                (
-                    Grade::Medium,
-                    CardLine {
-                        capability: listed.to_string(),
-                        text: format!("Connect to {host}"),
-                        required,
-                        details: vec![host.clone()],
-                        asks_separately: false,
-                    },
-                )
-            }
+            Listed::Net(host) => (
+                Grade::Medium,
+                CardLine {
+                    capability: listed.to_string(),
+                    text: format!("Connect to {host}"),
+                    required,
+                    details: vec![host.clone()],
+                    asks_separately: false,
+                },
+            ),
             Listed::Named(name) => {
                 // The manifest parser accepted only names of the catalog.
                 let Some(capability) = Capability::from_name(name) else {
                     continue;
                 };
-                if capability == Capability::NetUser {
-                    hosts.push("hosts you enter in its settings".to_string());
-                }
                 // `page.scripts` has a sentence of its own, below.
                 if capability.grade() >= Grade::High
                     && !matches!(

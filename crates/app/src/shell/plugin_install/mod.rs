@@ -92,9 +92,10 @@ enum Purpose {
 struct Pending {
     token: u32,
     purpose: Purpose,
-    /// The plugin's name and automation sites, for the sheets.
+    /// The plugin's name, automation sites and the hosts it may send to, for the sheets.
     name: String,
     sites: Option<Sites>,
+    hosts: Vec<String>,
     shown: Instant,
     holds: Vec<HoldItem>,
     /// The sheet on screen: its index in `holds`, and its state once the page reported
@@ -579,6 +580,7 @@ fn show_card(candidate: Candidate, kind: Kind, origin: Option<market::Origin>) {
             token: p.next_token,
             name: candidate.manifest.name.clone(),
             sites: candidate.manifest.automation_sites.clone(),
+            hosts: card::sending_hosts(&candidate.manifest),
             purpose: Purpose::Install {
                 candidate: Box::new(candidate),
                 replaces,
@@ -958,6 +960,7 @@ fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
                 },
                 name: manifest.name.clone(),
                 sites: manifest.automation_sites.clone(),
+                hosts: card::sending_hosts(&manifest),
                 shown: Instant::now(),
                 holds: vec![HoldItem::Capability {
                     capability: c.name().to_string(),
@@ -980,6 +983,7 @@ fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
                 },
                 name: manifest.name.clone(),
                 sites: None,
+                hosts: card::sending_hosts(&manifest),
                 shown: Instant::now(),
                 holds: vec![HoldItem::Capability {
                     capability: c.name().to_string(),

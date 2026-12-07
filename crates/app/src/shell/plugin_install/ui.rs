@@ -141,7 +141,7 @@ pub(in crate::shell) fn push() {
             let item = pending.holds.get(index)?;
             Some(UiHold {
                 token: pending.token,
-                sheet: item.sheet(&pending.name, pending.sites.as_ref()),
+                sheet: item.sheet(&pending.name, pending.sites.as_ref(), &pending.hosts),
                 name: pending.name.clone(),
                 index: (index + 1) as u32,
                 count: pending.holds.len() as u32,
