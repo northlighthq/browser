@@ -7,6 +7,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Bookmarks in the sidebar, under the pinned tabs: favourite bookmarks as tiles, then
+  the folders as a tree. Drag a tab onto a folder to bookmark it there, drag bookmarks
+  and folders to move them (a closed folder opens while a drag rests on it), click a
+  folder to fold it (it stays so), double-click it or press F2 to rename it, and open
+  a folder as a tab group with the button on its row. Smart folders list the
+  bookmarks with a tag or of a site. Bookmarks and folders kept for a workspace show
+  only in it. The compact sidebar keeps the favourite tiles (ADR 0068).
 - Sync carries bookmark folders and what each bookmark is filed with (folder, place,
   colour, icon, tags, note, favourite, workspace), merged field by field, so a bookmark
   moved on one device and renamed on another keeps both changes. Which folders are

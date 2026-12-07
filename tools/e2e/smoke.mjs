@@ -29,6 +29,7 @@
 // rely on and what they leave behind, and a change of order must respect it.
 
 import { runSuite } from "./lib/harness.mjs";
+import * as bookmarks from "./checks/bookmarks.mjs";
 import * as chromium from "./checks/chromium.mjs";
 import * as devtools from "./checks/devtools.mjs";
 import * as downloads from "./checks/downloads.mjs";
@@ -255,6 +256,7 @@ await runSuite([
   groups.linkFromPrivate,
   groups.linksNeedClick,
   groups.groupToNewWindow,
+  bookmarks.bookmarkFolders,
   workspaces.workspaceLifecycle,
   workspaces.tabDraggedToWorkspace,
   workspaces.groupDraggedToWorkspace,

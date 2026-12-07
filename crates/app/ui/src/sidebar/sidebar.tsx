@@ -20,6 +20,7 @@ import { WorkspacesSheet } from "../sheets/workspaces";
 import { NoticeHost, noticeWaiting } from "../notices/host";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
 import { placed, status, ui } from "../app/store";
+import { BookmarksSection } from "./bookmarks";
 import { NewTabRow } from "./tablist/newtab";
 import { TabsDivider } from "./tablist/divider";
 import { PinnedGrid } from "./tablist/pinned";
@@ -276,6 +277,7 @@ export function Sidebar() {
       <PluginSlot placement="sidebar.top" />
       <PluginSlot placement="sidebar.compact" />
       <PinnedGrid />
+      <BookmarksSection />
       <TabsDivider />
       <div
         class="list"

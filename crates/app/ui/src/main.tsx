@@ -39,6 +39,7 @@ import "./settings/plugins";
 import { Sidebar } from "./sidebar/sidebar";
 import { CardLayer } from "./overlays/sitecard/layer";
 import { onSiteCard } from "./overlays/sitecard/state";
+import { onBookmarks } from "./sidebar/bookmarks";
 import { PluginModalLayer, onPluginModal, onPluginModalClosed } from "./plugins/modal";
 import { onPluginMenu, onPluginTree } from "./plugins/state";
 import { applyLook, closeTabs, setFavicons, setStatus, settleClosing, setUi, sidebarRight, ui } from "./app/store";
@@ -87,6 +88,8 @@ subscribe((message) => {
     // A closed tab's row, collapsed while the browser closed it, goes with it.
     settleClosing();
     setStateShown(true);
+  } else if (message.type === "bookmarks") {
+    onBookmarks(message);
   } else if (message.type === "favicons") {
     // Sent before the state that first lists a new tab; a closed tab's is null.
     setFavicons(
