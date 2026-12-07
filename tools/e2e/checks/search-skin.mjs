@@ -3,7 +3,8 @@
 // (lib/ddg-fixture.mjs); the real DuckDuckGo is never asked.
 //
 // Order: runs in the active tab, after the navigation checks; it sets the default engine
-// to Search and puts DuckDuckGo back as the default when it ends. Needs openssl, like the
+// to Search and puts DuckDuckGo back as the default when it ends, with the active tab
+// off Search's results (so no later check runs beside the sources card). Needs openssl, like the
 // other HTTPS checks (see fixtures.mjs).
 
 import { execFileSync, spawn } from "node:child_process";
@@ -11,7 +12,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { certProblem, secure } from "../lib/fixtures.mjs";
 import { ddgLog, RESULTS_DELAY_MS } from "../lib/ddg-fixture.mjs";
-import { check, command, display, shownTarget, Skipped, sleep, uiState, waitFor } from "../lib/harness.mjs";
+import { allTargets, check, command, display, Session, shownTarget, Skipped, sleep, uiState, waitFor } from "../lib/harness.mjs";
+import { SLOWEST_SOURCE_MS, sourcesLog } from "../lib/sources-fixture.mjs";
 
 const RESULTS_PAGE = "https://html.duckduckgo.com/html/";
 
@@ -109,7 +111,96 @@ export const searchSkin = check("Search shows DuckDuckGo's own page in the brows
       await command({ cmd: "set_theme", light });
     }
   } finally {
-    await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
+    await leaveSearch();
+  }
+});
+
+/** Puts DuckDuckGo back as the default and takes the active tab off Search's results,
+ * so that no later check runs beside the sources card. */
+async function leaveSearch() {
+  await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
+  await command({ cmd: "navigate", input: `${secure}/` });
+  await waitFor("the active tab off Search's results", async () => {
+    const st = await uiState();
+    return !(st.tabs.find((t) => t.id === st.active)?.url ?? "").startsWith(RESULTS_PAGE);
+  });
+}
+
+/** A DevTools session for the document of Search's sources card (layout/searchcard.tsx). */
+const cardDocument = () =>
+  waitFor("the sources card's window", async () => {
+    const target = (await allTargets()).find((t) => t.title === "Sources" && t.url === "about:blank");
+    return target ? new Session(target.webSocketDebuggerUrl) : null;
+  });
+
+export const searchCard = check("Search's sources card fills beside the results and leaves with them", async () => {
+  if (!secure) throw new Error(certProblem || "no HTTPS fixture");
+  await command({ cmd: "set_search_engine", engine: "search" });
+  try {
+    const card = await cardDocument();
+    try {
+      // Nothing is asked before the user searches.
+      const before = sourcesLog.length;
+      await sleep(1000);
+      if (sourcesLog.length !== before) throw new Error(`a source was asked before any search: ${JSON.stringify(sourcesLog.slice(before))}`);
+      await command({ cmd: "navigate", input: "rust card check" });
+      const page = await resultsTab("rust card check");
+      try {
+        // The card comes at once, a skeleton per source, and fills as they answer.
+        await waitFor("the card of the search", () => card.eval(`document.querySelector(".sc-query")?.textContent === "rust card check"`));
+        const loading = await card.eval(`document.querySelectorAll('.sc-source[data-state="loading"]').length`);
+        if (loading === 0) throw new Error("no source showed a skeleton while the slowest was still on its way");
+        await waitFor("every source answered", () => card.eval(`document.querySelectorAll('.sc-source[data-state="done"]').length === 5`), SLOWEST_SOURCE_MS + 8000);
+        const shown = await card.eval(`[...document.querySelectorAll(".sc-source")].map((s) => ({
+          name: s.querySelector(".sc-name").textContent,
+          links: [...s.querySelectorAll(".sc-link")].map((a) => a.href),
+          facts: [...s.querySelectorAll(".sc-facts")].map((f) => f.textContent),
+          credit: s.querySelector(".sc-credit")?.textContent ?? "" }))`);
+        const names = shown.map((s) => s.name).join(", ");
+        if (names !== "Wikipedia, Wikidata, Stack Overflow, GitHub, Hacker News") throw new Error(`the sources shown: ${names}`);
+        const [wikipedia, , stack, github, news] = shown;
+        if (!/^https:\/\/[a-z]{2,3}\.wikipedia\.org\/wiki\/Rust_\(programming_language\)$/.test(wikipedia.links[0] ?? "")) throw new Error(`Wikipedia's first item: ${wikipedia.links[0]}`);
+        if (!stack.facts[0]?.includes("by Ana & Bo, CC BY-SA 4.0")) throw new Error(`Stack Overflow's item names no author and licence: ${stack.facts[0]}`);
+        if (github.links[0] !== "https://github.com/rust-lang/rust" || !github.facts[0]?.includes("104k stars")) throw new Error(`GitHub's first item: ${JSON.stringify(github)}`);
+        if (!news.facts[0]?.includes("Discussion")) throw new Error(`Hacker News' story has no discussion link: ${news.facts[0]}`);
+        const uncredited = shown.filter((s) => !s.credit.startsWith("From "));
+        if (uncredited.length) throw new Error(`sources without their credit line: ${uncredited.map((s) => s.name)}`);
+        // Each source was asked once, about the query.
+        const asked = sourcesLog.slice(before);
+        if (asked.length !== 5 || !asked.every((r) => r.query.includes("rust+card+check"))) throw new Error(`the sources were asked: ${JSON.stringify(asked)}`);
+        // The card stands beside the page at its width.
+        const widths = { card: await card.eval("innerWidth"), page: await page.eval("innerWidth") };
+        if (widths.card !== 320) throw new Error(`the card is ${widths.card} wide`);
+        // An item opens in the tab, and the card leaves with the results.
+        await card.eval(`document.querySelector(".sc-link").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }))`);
+        await waitFor("the article opened in the tab", async () => {
+          const st = await uiState();
+          return /^https:\/\/[a-z]{2,3}\.wikipedia\.org\/wiki\/Rust_/.test(st.tabs.find((t) => t.id === st.active)?.url ?? "");
+        });
+        await waitFor("the card gone", () => card.eval(`!document.querySelector(".search-card")`));
+        const article = await shownTarget("the article", (t) => t.type === "page" && t.url.includes(".wikipedia.org/wiki/"));
+        try {
+          await waitFor("the page area whole again", async () => (await article.eval("innerWidth")) > widths.page + 300);
+        } finally {
+          article.close();
+        }
+        // Back on the results, the card shows again with what the sources answered.
+        await command({ cmd: "back" });
+        await waitFor("the card back with the results", () => card.eval(`document.querySelectorAll('.sc-source[data-state="done"]').length === 5
+          && document.querySelector(".sc-query").textContent === "rust card check"`));
+        // A source that cannot answer says why; the others still answer.
+        await command({ cmd: "navigate", input: "source failure check" });
+        await waitFor("GitHub's failure shown", () => card.eval(`[...document.querySelectorAll(".sc-source")].some((s) =>
+          s.querySelector(".sc-name").textContent === "GitHub" && s.dataset.state === "failed" && s.textContent.includes("too many searches"))
+          && document.querySelectorAll('.sc-source[data-state="done"]').length === 4`), SLOWEST_SOURCE_MS + 8000);
+      } finally {
+        page.close();
+      }
+    } finally {
+      card.close();
+    }
+  } finally {
+    await leaveSearch();
   }
 });
 
@@ -131,12 +222,14 @@ export const searchRecording = check("Search's veil and reveal are recorded fram
   try {
     for (const theme of ["dark", "light"]) {
       await command({ cmd: "set_theme", light: theme === "light" });
-      await sleep(800);
+      // From a page that is not Search's, so the card comes in on camera.
+      await command({ cmd: "navigate", input: `${secure}/` });
+      await sleep(1200);
       const dir = join(out, theme);
       mkdirSync(dir, { recursive: true });
       const SIZE = [1400, 900];
       const FPS = 30;
-      const SECONDS = 4;
+      const SECONDS = 5;
       const raw = join(out, `${theme}.rgb`);
       const ffmpeg = spawn("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-framerate", String(FPS), "-video_size", SIZE.join("x"),
         "-i", display.env.DISPLAY, "-t", String(SECONDS), "-f", "rawvideo", "-pix_fmt", "rgb24", raw], { stdio: ["ignore", "ignore", "inherit"] });
@@ -174,6 +267,6 @@ export const searchRecording = check("Search's veil and reveal are recorded fram
     }
   } finally {
     await command({ cmd: "set_theme", light });
-    await command({ cmd: "set_search_engine", engine: "duck_duck_go" });
+    await leaveSearch();
   }
 }, 120000);

@@ -37,6 +37,20 @@ pub fn is_results_page(url: &str) -> bool {
     path == "/html" || path == "/html/"
 }
 
+/// The query of results page `url` (its `q` parameter, decoded and trimmed), as the
+/// address bar wrote it; `None` for other pages and for an empty or undecodable query.
+pub fn query_of(url: &str) -> Option<String> {
+    if !is_results_page(url) {
+        return None;
+    }
+    let query = url.split_once('?')?.1;
+    let query = &query[..query.find('#').unwrap_or(query.len())];
+    let raw = query.split('&').find_map(|pair| pair.strip_prefix("q="))?;
+    let decoded = metasearch::link::percent_decode(raw)?;
+    let trimmed = decoded.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
 /// The theme's tokens the stylesheet reads, as one CSS rule on the root: every colour
 /// as `--nl-<name>`, the motion curve, the font and the colour scheme. Every value is
 /// written from a typed value (`ui::theme::properties`), so none can close the rule.
@@ -101,6 +115,29 @@ mod tests {
             .template()
             .replace("%s", "a+b");
         assert!(is_results_page(&url));
+    }
+
+    #[test]
+    fn the_query_is_read_from_the_results_pages_address_only() {
+        let at = |q: &str| format!("https://html.duckduckgo.com/html/?kd=-1&q={q}");
+        assert_eq!(query_of(&at("rust+%26+c%23")).as_deref(), Some("rust & c#"));
+        assert_eq!(query_of(&at("+caf%C3%A9+")).as_deref(), Some("café"));
+        assert_eq!(query_of(&format!("{}#frag", at("a"))).as_deref(), Some("a"));
+        // The first `q` counts; `kq` is another parameter.
+        assert_eq!(
+            query_of("https://html.duckduckgo.com/html?kq=x&q=one&q=two").as_deref(),
+            Some("one")
+        );
+        for url in [
+            at(""),
+            at("+++"),
+            at("%FF"),
+            "https://html.duckduckgo.com/html/".to_string(),
+            "https://evil.example/html/?q=rust".to_string(),
+            "https://duckduckgo.com/?q=rust".to_string(),
+        ] {
+            assert_eq!(query_of(&url), None, "{url}");
+        }
     }
 
     #[test]

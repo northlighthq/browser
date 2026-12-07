@@ -149,6 +149,7 @@ impl BrowserSideHandler for UiQueryHandler {
                 // The UI page is ready: open the top bar if the settings put it there.
                 ensure_top_bar(w);
                 ensure_surface(w);
+                search_card::ensure(w);
                 plugin_widgets::send_all_trees();
                 #[cfg(target_os = "linux")]
                 plugin_install::push();

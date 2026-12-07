@@ -97,29 +97,34 @@ the page shows as it is.
 ### The card of sources
 
 Beside the results, a card drawn by the browser's interface (not injected into
-DuckDuckGo's page) fills as other sources answer: Wikipedia and Wikidata, Stack
-Exchange, GitHub, Hacker News, arXiv, Mwmbl, Openverse, and Brave or Mojeek only with
-the user's own API key. Each item names its source and links straight to its target;
-each source shows a skeleton, then its state (answered, slow, failed). Sources are
-chosen per category in settings and onboarding; the defaults are those whose terms allow
-it. The card can be collapsed, remembers that, and shows only on Search's results pages.
+DuckDuckGo's page) fills as other sources answer: Wikipedia, Wikidata, Stack Overflow
+(Stack Exchange's API), GitHub's repository search and Hacker News (Algolia's search),
+three items each. Their terms allow this use without a key
+(`docs/spikes/metasearch-sources.md`). Each item links straight to its target; each
+source shows a skeleton, then its items or why it has none, and its credit line; Stack
+Overflow's items name their author and CC BY-SA version, as that licence asks. The card
+is a window of the UI page laid out after the pages in the page area (like the dock's
+parts), shown only while the active tab shows Search's results, outside split view and
+page fullscreen. Its links go through the browser's commands; its own document never
+navigates.
 
 The card's requests follow the rules of a search the user caused:
 
-- one request per enabled source per search; no prefetching, background or
-  speculative requests; the next page only on request; at most one retry, only after a
-  network error, never after a block;
+- one request per source per search from the address bar; no prefetching, background
+  or speculative requests; none for DuckDuckGo's next page or in-page searches (the
+  card keeps the query it answered and says which); none from private tabs; no retry;
 - Chromium's network stack (`navigation::fetch`) in an in-memory request context of
   their own, without cookies, cache, referrer or followed redirects, with `Sec-GPC`
   following the user's choice and no header naming the browser;
-- answers parsed off CEF's UI and IO threads by the `metasearch` crate, pure and
-  without `unsafe`: bounded input, plain text without control, bidirectional or
-  invisible characters, links only `http(s)` without credentials, tracking parameters
-  removed with the browser's own list.
+- answers of at most 256 KB read by the `metasearch` crate (`card`), pure and without
+  `unsafe`, on CEF's UI thread as search suggestions are: plain text without control,
+  bidirectional or invisible characters, links only `http(s)` without credentials.
 
-Keys for paid sources are sealed in the Passwords keyring, never in `settings.json`,
-never logged, sent only to that source's API host; while the keyring is locked the
-source is skipped and the card says why.
+Still to come (not built): choosing sources per category in settings and onboarding,
+collapsing the card, arXiv, Openverse and Mwmbl, and Brave or Mojeek with the user's
+own key. Keys for paid sources will be sealed in the Passwords keyring, never in
+`settings.json`, never logged, sent only to that source's API host; while the keyring
+is locked the source is skipped and the card says why.
 
 ### Next steps (not decided here)
 

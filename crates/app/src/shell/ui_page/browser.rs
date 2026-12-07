@@ -106,13 +106,25 @@ wrap_dev_tools_message_observer! {
                 if splitter {
                     s.win_mut(w).dock.splitter_request = None;
                 }
-                (top_bar, surface, (header || splitter).then_some(if header { "header" } else { "splitter" }))
+                let card = s.win(w).search_card_request == Some(message_id);
+                if card {
+                    s.win_mut(w).search_card_request = None;
+                }
+                let part = if header {
+                    Some("dock's header")
+                } else if splitter {
+                    Some("dock's splitter")
+                } else {
+                    card.then_some("sources card")
+                };
+                (top_bar, surface, part)
             });
             if let Some(part) = dock_part {
-                // `openDockHeader` and `openDockSplitter` return whether the window opened.
+                // `openDockHeader`, `openDockSplitter` and `openSearchCard` return whether
+                // the window opened.
                 if !window_opened(success, result) {
                     let detail = String::from_utf8_lossy(result.unwrap_or_default());
-                    eprintln!("error: the browser UI could not open the dock's {part}: {detail}");
+                    eprintln!("error: the browser UI could not open the {part}: {detail}");
                 }
                 return;
             }
@@ -187,6 +199,7 @@ wrap_browser_view_delegate! {
                 Some(Popup::Surface) => Some(SurfaceViewDelegate::new()),
                 Some(Popup::DockHeader) => Some(DockPartViewDelegate::new(DOCK_HEADER_HEIGHT)),
                 Some(Popup::DockSplitter) => Some(DockPartViewDelegate::new(PAGE_MARGIN)),
+                Some(Popup::SearchCard) => Some(SearchCardViewDelegate::new()),
                 _ => Some(TopBarViewDelegate::new(w)),
             }
         }
@@ -206,6 +219,16 @@ wrap_browser_view_delegate! {
             if let Some(part @ (Popup::DockHeader | Popup::DockSplitter)) = popup_kind {
                 if let Err(e) = adopt_dock_part(w, popup, part) {
                     eprintln!("error: cannot show a part of the dock: {e}");
+                    // Closed rather than shown as a stray window.
+                    if let Some(host) = popup.browser().and_then(|b| b.host()) {
+                        host.close_browser(1);
+                    }
+                }
+                return 1;
+            }
+            if popup_kind == Some(Popup::SearchCard) {
+                if let Err(e) = search_card::adopt(w, popup) {
+                    eprintln!("warning: {e}; Search shows no sources card");
                     // Closed rather than shown as a stray window.
                     if let Some(host) = popup.browser().and_then(|b| b.host()) {
                         host.close_browser(1);
@@ -341,6 +364,11 @@ wrap_life_span_handler! {
                 {
                     Some(Popup::DockSplitter)
                 }
+                SEARCH_CARD_NAME
+                    if s.win(w).search_card.is_none() && s.win(w).search_card_browser.is_none() =>
+                {
+                    Some(Popup::SearchCard)
+                }
                 _ => None,
             });
             let Some(popup) = popup.filter(|_| from_ui && blank) else {
@@ -354,6 +382,7 @@ wrap_life_span_handler! {
                     Popup::Surface => SurfaceClient::new(w),
                     Popup::DockHeader => DockPartClient::new(w, true),
                     Popup::DockSplitter => DockPartClient::new(w, false),
+                    Popup::SearchCard => SearchCardClient::new(w),
                 });
             }
             // Not the UI's marker: the top bar's document gets no bridge of its own.

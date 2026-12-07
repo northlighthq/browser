@@ -12,6 +12,7 @@ pub(in crate::shell) fn set_follow_system_theme(follow: bool) -> Result<(), Stri
 pub(in crate::shell) fn set_search_engine(engine: EngineId) -> Result<(), String> {
     if with_shell(|s| search::engine(engine, &s.custom_engines).is_some()) {
         with_shell(|s| s.search = engine);
+        super::super::search_card::ensure_everywhere();
         settings_changed(Setting::SearchEngine)
     } else {
         Err(format!(

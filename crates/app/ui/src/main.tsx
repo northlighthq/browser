@@ -10,6 +10,7 @@ import type { UiState } from "./bindings/UiState";
 import { send, subscribe } from "./app/bridge";
 import { bodyClass } from "./app/childdoc";
 import { mountDock } from "./layout/dock";
+import { mountSearchCard, setSearchCard } from "./layout/searchcard";
 import { requestAddressFocus, requestFind, setEscapeRequest } from "./app/focus";
 import { copyText } from "./app/clipboard";
 import { focusRegion, reportRegions } from "./app/regions";
@@ -162,6 +163,8 @@ subscribe((message) => {
     endHints();
   } else if (message.type === "hints-none") {
     noHints();
+  } else if (message.type === "search_card") {
+    setSearchCard(message.card);
   } else if (message.type === "vim-insert") {
     // Vim mode's insert mode, in the status line while it lasts.
     if (message.on) setStatus(INSERT_MODE);
@@ -270,3 +273,4 @@ render(
 mountTopBar((doc) => <TopBar doc={doc} />);
 mountSurface((doc) => <Surface doc={doc} />);
 mountDock();
+mountSearchCard();

@@ -12,6 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { origin, redirectFrom, redirectLanding, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures, uploadHost } from "./fixtures.mjs";
 import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
+import { SOURCE_HOSTS } from "./sources-fixture.mjs";
 import { DEVTOOLS_PORT_SWITCH, forgetEndpoint, ownEndpoint } from "./devtools-endpoint.mjs";
 
 export const binary = resolve(process.argv[2] ?? "target/debug/browser");
@@ -162,8 +163,9 @@ function spawnBrowser(url, extra = [], more = [], env = {}) {
       // upload menu's links name (checks/files.mjs). The capabilities fixture's redirect
       // goes from a site of the HTTP fixture to a fixed https address of the HTTPS one
       // (checks/plugin-capabilities.mjs). DuckDuckGo's hosts are the HTTPS fixture too,
-      // so no search of any check reaches the real DuckDuckGo (lib/ddg-fixture.mjs).
-      ...(secure ? [`--host-resolver-rules=MAP duckduckgo.com ${new URL(secure).host}, MAP html.duckduckgo.com ${new URL(secure).host}, MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}, MAP ${redirectFrom} ${new URL(origin).host}, MAP ${new URL(redirectLanding).hostname} ${new URL(secure).host}`] : []),
+      // so no search of any check reaches the real DuckDuckGo (lib/ddg-fixture.mjs), and
+      // so are the hosts of the sources Search's card asks (lib/sources-fixture.mjs).
+      ...(secure ? [`--host-resolver-rules=MAP duckduckgo.com ${new URL(secure).host}, MAP html.duckduckgo.com ${new URL(secure).host}, ${SOURCE_HOSTS.map((h) => `MAP ${h} ${new URL(secure).host}`).join(", ")},MAP chromewebstore.google.com ${new URL(secure).host}, MAP ${uploadHost} ${new URL(secure).host}, MAP ${redirectFrom} ${new URL(origin).host}, MAP ${new URL(redirectLanding).hostname} ${new URL(secure).host}`] : []),
       // Scriptlets come from the fixture server, never uBlock Origin's repository
       // (checks/shield.mjs); downloaded only once they are turned on.
       `--test-scriptlet-resources=${scriptletSource}`,

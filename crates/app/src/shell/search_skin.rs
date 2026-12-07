@@ -98,6 +98,8 @@ pub(super) fn prepare(w: WindowId, url: &str) -> bool {
     }) else {
         return false;
     };
+    // The card first: it narrows the page area, which the veil then covers.
+    search_card::start(w, tab, url);
     show_veil(w, tab);
     let tokens = with_shell(|s| search_skin::tokens_rule(&look_of(s)));
     let (ready, stale) = TABS.with(|t| {
@@ -132,6 +134,7 @@ pub(super) fn prepare(w: WindowId, url: &str) -> bool {
 /// skin, any other page ends it.
 pub(super) fn address_changed(browser: &Browser, url: &str) {
     let Some(tab) = tab_of(browser) else { return };
+    search_card::page_changed(tab, search_skin::is_results_page(url));
     let has = TABS.with(|t| {
         t.borrow()
             .get(&tab)
@@ -173,6 +176,7 @@ pub(super) fn browser_closed(browser: i32) {
     }
     // Dropped outside the borrow: dropping a registration calls CEF.
     drop(gone);
+    search_card::forget_closed();
 }
 
 /// Another tab became the active one in window `w`: a skeleton over the page area
@@ -184,6 +188,7 @@ pub(super) fn tab_shown(w: WindowId) {
     {
         hide_veil_of(tab);
     }
+    search_card::refresh(w);
 }
 
 /// Covers the page area of window `w` with the skeleton (`search_skin::veil`), at once:

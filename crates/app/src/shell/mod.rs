@@ -195,6 +195,8 @@ mod plugin_ui;
 mod plugin_widgets;
 mod preferences;
 mod privacy;
+mod search_card;
+use search_card::{SEARCH_CARD_NAME, SearchCardClient, SearchCardViewDelegate};
 mod search_skin;
 mod session_restore;
 mod shortcuts;

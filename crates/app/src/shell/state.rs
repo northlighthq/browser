@@ -393,6 +393,11 @@ pub(super) struct WindowState {
     pub(super) surface: Option<OverlayController>,
     pub(super) surface_browser: Option<Browser>,
     pub(super) surface_request: Option<i32>,
+    /// Search's sources card beside the page (see `search_card::adopt`): a view of the
+    /// page area, hidden but where no card is shown.
+    pub(super) search_card: Option<BrowserView>,
+    pub(super) search_card_browser: Option<Browser>,
+    pub(super) search_card_request: Option<i32>,
     /// The windows the UI page is opening, in order, from `on_before_popup` until their
     /// views exist: at startup it may open the top bar and the surface back to back.
     pub(super) opening: std::collections::VecDeque<Popup>,
@@ -468,6 +473,7 @@ pub(super) enum Popup {
     Surface,
     DockHeader,
     DockSplitter,
+    SearchCard,
 }
 
 pub(super) struct TabEntry {
@@ -735,6 +741,7 @@ impl Shell {
                     || is(&win.divider_browser)
                     || is(&win.dock.header_browser)
                     || is(&win.dock.splitter_browser)
+                    || is(&win.search_card_browser)
             })
             .map(|(&w, _)| w)
     }
