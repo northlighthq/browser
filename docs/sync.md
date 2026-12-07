@@ -104,6 +104,18 @@ device's newer ones (Settings, Sync notes this) until it arrives or a snapshot r
 it. Values the browser cannot use (a theme this copy lacks, a shortcut that fails the
 settings checks) are left as they were, said in Settings, Sync, and not sent back.
 
+Bookmarks merge field by field: one device can move a bookmark into a folder while
+another renames it, and both changes stay. A bookmark is one record per address; a
+folder is a record of its own, named by a random id, so renaming or moving it never
+touches what it holds. Each device repairs the merged tree the same way (ADR 0068): a
+bookmark or folder whose folder is gone (or became a smart folder) moves to the top
+level, a loop of folders is broken at the folder with the smallest id, a folder nested
+deeper than eight levels moves to the top level, and values that fail the settings checks (an unknown colour or icon, a
+malformed tag) are dropped. Which folders are closed in the sidebar, when a bookmark
+was added, and the read later list with its offline copies stay on each device.
+Older copies of the browser keep bookmarks they know and ignore folders and the new
+fields; they never remove them from the synced data.
+
 ## What the browser refuses and reports
 
 Each round reports, in Settings, Sync and as a notice in the window, files that it did

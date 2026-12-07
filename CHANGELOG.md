@@ -7,6 +7,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Sync carries bookmark folders and what each bookmark is filed with (folder, place,
+  colour, icon, tags, note, favourite, workspace), merged field by field, so a bookmark
+  moved on one device and renamed on another keeps both changes. Which folders are
+  closed and the read-later list stay on each device. Builds before this one keep
+  syncing the bookmarks they know and leave folders alone (ADR 0068).
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer

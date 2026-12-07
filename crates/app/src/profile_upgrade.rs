@@ -683,7 +683,19 @@ fn sync_of_an_older_build_opens_its_state_and_files() {
     };
     let (applied, warnings) = records::apply(&empty, &state.projection(&kinds), &kinds);
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_eq!(applied.bookmarks, settings.bookmarks);
+    // When each was added is every device's own (ADR 0068).
+    let without_added = |list: &[crate::navigation::bookmarks::Bookmark]| {
+        list.iter()
+            .map(|b| crate::navigation::bookmarks::Bookmark {
+                added: 0,
+                ..b.clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        without_added(&applied.bookmarks),
+        without_added(&settings.bookmarks)
+    );
 }
 
 #[test]

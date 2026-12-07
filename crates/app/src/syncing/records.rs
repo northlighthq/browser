@@ -5,7 +5,8 @@
 //! Left out on purpose:
 //! - what belongs to one computer: the download folder, memory budget, the dock's
 //!   size, containers and their keyrings, workspaces, the first-run flag, the system's
-//!   reduced motion and contrast, statistics;
+//!   reduced motion and contrast, statistics, which bookmark folders are collapsed,
+//!   when each bookmark was added here, and the read-later list with its copies;
 //! - what changes the browser's protections or sends data to a third party, so that a
 //!   device holding the sync key cannot weaken another one: privacy and scam choices,
 //!   blocked permissions, ad blocking and filter lists, scriptlets, remote suggestions,
@@ -22,7 +23,7 @@ use ::sync::{Key, Kind, Local, Register};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::navigation::bookmarks::Bookmark;
+use crate::navigation::bookmarks::{Bookmark, Folder, Rule};
 use crate::settings::{self, Settings};
 
 /// What the user chose to sync. Not itself synced.
@@ -105,8 +106,89 @@ const VIM_MODE: &str = "vim_mode";
 const KEYS: &str = "keys:";
 const VIM: &str = "vim:";
 
-/// The field every record but a bookmark holds its value in.
+/// The field every record but a bookmark or a bookmark folder holds its value in.
 const VALUE: &str = "v";
+
+/// The start of a bookmark folder's record id, followed by the folder's id. Bookmarks
+/// are keyed by their address, which never starts so (ADR 0068).
+const FOLDER: &str = "folder:";
+
+/// A bookmark's record: the fields builds before folders read (`u`, whose stamp is
+/// when it was added, `title`, `favicon`) and the fields of ADR 0068, each only when it
+/// is not empty, so that bookmarks nobody filed write nothing new.
+fn bookmark_fields(b: &Bookmark) -> BTreeMap<String, Value> {
+    let mut f = BTreeMap::from([
+        ("u".to_string(), json!(b.url)),
+        ("title".to_string(), json!(b.title)),
+        ("favicon".to_string(), json!(b.favicon)),
+    ]);
+    let mut put = |name: &str, value: Value| {
+        f.insert(name.to_string(), value);
+    };
+    if let Some(folder) = &b.folder {
+        put("folder", json!(folder));
+    }
+    if !b.order.is_empty() {
+        put("order", json!(b.order));
+    }
+    if let Some(colour) = &b.colour {
+        put("colour", json!(colour));
+    }
+    if let Some(icon) = &b.icon {
+        put("icon", json!(icon));
+    }
+    if !b.tags.is_empty() {
+        put("tags", json!(b.tags));
+    }
+    if !b.note.is_empty() {
+        put("note", json!(b.note));
+    }
+    if b.favourite {
+        put("fav", json!(true));
+    }
+    if let Some(workspace) = &b.workspace {
+        put("ws", json!(workspace));
+    }
+    f
+}
+
+/// A folder's record: `f` (its stamp is when it was made) and its other fields, each
+/// only when it is not empty. Whether it is collapsed is this device's.
+fn folder_fields(folder: &Folder) -> BTreeMap<String, Value> {
+    let mut f = BTreeMap::from([
+        ("f".to_string(), json!(true)),
+        ("name".to_string(), json!(folder.name)),
+    ]);
+    let mut put = |name: &str, value: Value| {
+        f.insert(name.to_string(), value);
+    };
+    if let Some(parent) = &folder.parent {
+        put("parent", json!(parent));
+    }
+    if !folder.order.is_empty() {
+        put("order", json!(folder.order));
+    }
+    if let Some(colour) = &folder.colour {
+        put("colour", json!(colour));
+    }
+    if let Some(icon) = &folder.icon {
+        put("icon", json!(icon));
+    }
+    if let Some(workspace) = &folder.workspace {
+        put("ws", json!(workspace));
+    }
+    if let Some(rule) = &folder.rule {
+        put("rule", json!(rule));
+    }
+    f
+}
+
+fn text_of(fields: &BTreeMap<String, Register>, name: &str) -> Option<String> {
+    fields
+        .get(name)
+        .and_then(|r| r.value.as_str())
+        .map(str::to_string)
+}
 
 fn fields_of(settings: &Settings) -> Map<String, Value> {
     match serde_json::to_value(settings) {
@@ -127,14 +209,18 @@ pub fn local(settings: &Settings, kinds: &BTreeSet<Kind>) -> Local {
     let fields = fields_of(settings);
     let mut out: Local = Vec::new();
     if kinds.contains(&Kind::Bookmark) {
+        // Folders first, so that a new folder's record is written before the
+        // bookmarks moved into it.
+        for folder in &settings.bookmark_folders {
+            out.push((
+                Key::new(Kind::Bookmark, format!("{FOLDER}{}", folder.id)),
+                folder_fields(folder),
+            ));
+        }
         for bookmark in settings.bookmarks.iter().rev() {
             out.push((
                 Key::new(Kind::Bookmark, bookmark.url.clone()),
-                BTreeMap::from([
-                    ("u".to_string(), json!(bookmark.url)),
-                    ("title".to_string(), json!(bookmark.title)),
-                    ("favicon".to_string(), json!(bookmark.favicon)),
-                ]),
+                bookmark_fields(bookmark),
             ));
         }
     }
@@ -196,23 +282,67 @@ pub fn apply(
             .filter(|(key, _)| key.kind == Kind::Bookmark)
             .filter_map(|(key, f)| {
                 let added = f.get("u")?;
-                let title = f.get("title").and_then(|r| r.value.as_str()).unwrap_or("");
-                let favicon = f.get("favicon").and_then(|r| r.value.as_str());
+                let tags = f
+                    .get("tags")
+                    .and_then(|r| r.value.as_array())
+                    .map(|tags| {
+                        tags.iter()
+                            .filter_map(|t| t.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                // When it was added here; one added elsewhere, when that device added it.
+                let here = settings.bookmarks.iter().find(|b| b.url == key.id);
                 Some((
                     added,
                     Bookmark {
                         url: key.id.clone(),
-                        title: title.to_string(),
-                        favicon: favicon.map(str::to_string),
-                        ..Bookmark::default()
+                        title: text_of(f, "title").unwrap_or_default(),
+                        favicon: text_of(f, "favicon"),
+                        folder: text_of(f, "folder"),
+                        order: text_of(f, "order").unwrap_or_default(),
+                        colour: text_of(f, "colour"),
+                        icon: text_of(f, "icon"),
+                        tags,
+                        note: text_of(f, "note").unwrap_or_default(),
+                        favourite: f.get("fav").and_then(|r| r.value.as_bool()) == Some(true),
+                        workspace: text_of(f, "ws"),
+                        added: here.map_or(added.stamp.ms, |b| b.added),
                     },
                 ))
             })
             .collect();
-        // Newest first, by when each was added.
+        // Newest first, by when each was added: the order of bookmarks without a
+        // position key (written by builds before folders) at the top level.
         bookmarks.sort_by_key(|(added, _)| std::cmp::Reverse(added.stamp));
         let list: Vec<Bookmark> = bookmarks.into_iter().map(|(_, b)| b).collect();
         changes.push(("bookmarks", json!(list)));
+        let folders: Vec<Folder> = projection
+            .iter()
+            .filter(|(key, _)| key.kind == Kind::Bookmark)
+            .filter_map(|(key, f)| {
+                let id = key.id.strip_prefix(FOLDER)?;
+                f.get("f")?;
+                let collapsed = settings
+                    .bookmark_folders
+                    .iter()
+                    .any(|here| here.id == id && here.collapsed);
+                Some(Folder {
+                    id: id.to_string(),
+                    name: text_of(f, "name").unwrap_or_default(),
+                    parent: text_of(f, "parent"),
+                    order: text_of(f, "order").unwrap_or_default(),
+                    colour: text_of(f, "colour"),
+                    icon: text_of(f, "icon"),
+                    workspace: text_of(f, "ws"),
+                    collapsed,
+                    rule: f
+                        .get("rule")
+                        .and_then(|r| serde_json::from_value::<Rule>(r.value.clone()).ok()),
+                })
+            })
+            .collect();
+        changes.push(("bookmark_folders", json!(folders)));
     }
     for (kind, names) in [(Kind::Setting, SETTINGS), (Kind::Theme, THEMES)] {
         if kinds.contains(&kind) {
