@@ -1008,8 +1008,10 @@ body.plugin-tile-body {
   font: 13px / 1.4 var(--font);
 }
 
+/* The background's layers are left out: the page stops them under reduced motion
+ * (`data-moving`), and `animation: none` here would reset their play state to running
+ * while the per-layer rules put an animation name back. */
 @media (prefers-reduced-motion: reduce) {
-  .bg-animated .layer,
   .edit-bar,
   .toast {
     animation: none;

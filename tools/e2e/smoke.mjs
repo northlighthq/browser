@@ -167,6 +167,7 @@ await runSuite([
   landing.notesKeptOnDevice,
   landing.privateTabsAreQuiet,
   landing.boardPerWorkspace,
+  landing.animatedBackgroundRests,
   navigation.findInPage,
   navigation.zoom,
   navigation.zoomPerSite,

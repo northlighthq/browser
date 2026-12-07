@@ -222,3 +222,27 @@ export const boardPerWorkspace = check("a workspace can have a new tab page of i
     }
   }
 });
+
+export const animatedBackgroundRests = check("an animated background moves when allowed and rests under reduced motion", async () => {
+  const opened = [await openLanding()];
+  let page = opened[0].page;
+  try {
+    let r = await call(page, "act", { do: "motion", motion: "always" });
+    if (r.status !== 200) throw new Error(`motion: ${r.body}`);
+    r = await call(page, "change", { op: "background", background: { kind: "animated", style: "drift" } });
+    if (r.status !== 200) throw new Error(`background: ${r.body}`);
+    opened.push(await openLanding());
+    page = opened.at(-1).page;
+    const running = () =>
+      page.eval(`document.getAnimations().filter((a) => a.effect?.target?.classList.contains("layer") && a.playState === "running").length`);
+    await waitFor("the background moving", async () => (await running()) === 3);
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await waitFor("every layer at rest", async () => (await running()) === 0, 3000);
+    if (await page.eval("document.body.hasAttribute('data-moving')")) throw new Error("the page says it moves under reduced motion");
+  } finally {
+    await page.send("Emulation.setEmulatedMedia", { features: [] }).catch(() => {});
+    await call(page, "act", { do: "motion", motion: "on_mains" }).catch(() => {});
+    await reset(page).catch(() => {});
+    for (const tab of opened) await close(tab).catch(() => {});
+  }
+});
