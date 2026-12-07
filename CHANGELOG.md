@@ -20,6 +20,15 @@ All notable changes to this project are documented in this file. The format is b
   are never synced. Private tabs show only the clock and search. Nothing on the page
   is fetched from the internet. Settings › Appearance › New tab page. See
   `docs/new-tab-page.md`.
+- A testers' guide (`docs/testing-guide.md`): installing each format, backing up the
+  profile, what to test first, the known issues, how updates work and how to report.
+  New issue forms for crashes (with how to get `coredumpctl info` and what never to
+  paste) and ideas; the bug report form asks how the browser was installed.
+- `packaging/release.sh` prepares a release from the built packages without
+  publishing it: it signs the release list (reusing the delegation to the release key
+  while it is valid), embeds it in the AppImage, names the files for GitHub, writes the
+  GitHub release's files with `SHA256SUMS` and the update site's
+  `stable/x86_64/manifest.json` and `.sig`, and prints the commands that publish them.
 - Downgrade guard. Each profile records the format generation of the newest build
   that used it, and an older build refuses to open it instead of setting its settings
   aside or replacing them with defaults: it prints "this profile was used by a newer
@@ -285,7 +294,6 @@ All notable changes to this project are documented in this file. The format is b
   leaves a message in the tray. A newer version installed while the browser runs asks
   for a restart there, which can be put off until the next start. Copies installed by a
   package manager say in Settings how they are updated.
-  Installing and updating stay off until the project publishes signed releases.
 - Scriptlets, off by default: Settings › Privacy and the first-run flow's last step offer
   to download uBlock Origin's scriptlets (code by the uBlock Origin authors under the
   GPL version 3) from its repository on GitHub, and then run the ones uBlock Origin's
@@ -969,6 +977,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The browser's version is `0.1.0-alpha.1`, the first test build's.
+- Packages of a pre-release sort before the release in every package manager: the
+  `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as
+  `0.1.0alpha.1`.
+- The AppImage's updater downloads a new release from the project's GitHub releases
+  (`https://github.com/uqlock/browser/releases/download/v<version>/<file>`), following
+  GitHub's redirect to its download host: at most 5 redirects, each to an HTTPS
+  address. The signed list of releases and its signature come from
+  `updates.uqlock.com` and still follow no redirect. The file is installed only if its
+  size and SHA-256 match the signed list, as before.
+- Releases may be pre-releases such as `0.1.0-alpha.1`: the signed list of releases,
+  `devkit release add` and the AppImage's updater accept them, and order them before
+  the release they precede (`0.1.0-alpha.1` < `0.1.0-alpha.2` < `0.1.0`).
 - Switching an installed plugin's event kind on, or turning its automatic updates on,
   asks to unlock the saved passwords first, as granting already did, so that the
   plugin is not turned off at a later start as changed outside the browser.
@@ -1308,6 +1329,17 @@ All notable changes to this project are documented in this file. The format is b
   Containers. When a button's action fails, the reason shows at the top of the section.
 
 ### Fixed
+
+- Scriptlets ignored the 31 resources uBlock Origin still registers the older way (29
+  scriptlets and 2 shared functions), so every rule naming one of those scriptlets did
+  nothing: on YouTube the rules that rewrite the player's ad data in its network
+  responses (`trusted-replace-xhr-response`, `trusted-rpfr`), stop the page from taking
+  an untouched `fetch` from a new frame (`trusted-prevent-dom-bypass`) and speed up a
+  17-second timer (`nano-stb`). They are now loaded; 7 of them need an isolated world
+  and are still left out.
+- The shield and lock cards opened up to a pixel to one side of their usual place when
+  the icon was held down a moment, which could leave the shield's card edge less than
+  its margin from the icon's centre.
 
 - An installed plugin was turned off as "added or changed outside the browser" after a
   restart when, in a session in which the saved passwords stayed locked, one of its

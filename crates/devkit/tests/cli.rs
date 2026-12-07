@@ -1571,13 +1571,13 @@ fn release_command_line_mistakes_are_usage_errors() {
                 "out",
                 file,
                 "--version",
-                "1.0.0-rc.1",
+                "1.0.0+build",
                 "--minimum",
                 "1.0.0",
                 "--date",
                 "2026-12-05",
             ],
-            "pre-release",
+            "build metadata",
         ),
         (
             vec![

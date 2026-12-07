@@ -4,15 +4,20 @@
 //! uBlock Origin keeps each scriptlet as a function declared at the top level of a module
 //! under `src/js/resources/` and registers it with a call such as
 //! `registerScriptlet(setConstant, { name: 'set-constant.js', dependencies: [...] })`;
-//! it injects a scriptlet as the source text of its function and of its dependencies.
-//! This module does the same from the files' text: a small JavaScript scanner (strings,
-//! template literals, comments and regular expression literals, so that braces inside
-//! them are not counted) finds the top-level `function` and `class` declarations and the
+//! `scriptlets.js` still registers some (31 in 1.77.4, `abort-on-property-read.js` and
+//! `trusted-replace-xhr-response.js` among them) the older way,
+//! `builtinScriptlets.push({ name: 'remove-class.js', fn: removeClass, dependencies:
+//! ['run-at.fn', ...] })`, with dependencies named by their resource names. It injects a
+//! scriptlet as the source text of its function and of its dependencies. This module
+//! does the same from the files' text: a small JavaScript scanner (strings, template
+//! literals, comments and regular expression literals, so that braces inside them are
+//! not counted) finds the top-level `function` and `class` declarations, the
 //! `registerScriptlet` calls, whose second argument must be a plain object literal of
-//! strings, booleans and names. Nothing in the files is executed, imports are not
-//! followed (every declaration of every file is looked up by name), and anything the
-//! scanner does not understand refuses the whole set, so a misread file can never turn
-//! into a partly loaded one.
+//! strings, booleans and names, and the `builtinScriptlets.push` calls, whose one
+//! argument must be such a literal naming its function with `fn`. Nothing in the files
+//! is executed, imports are not followed (every declaration of every file is looked up
+//! by name), and anything the scanner does not understand refuses the whole set, so a
+//! misread file can never turn into a partly loaded one.
 //!
 //! The engine treats a scriptlet whose text does not start with `function NAME(` as an
 //! old template with `{{1}}` placeholders, which it fills without escaping quotes. Every
@@ -64,6 +69,8 @@ pub fn read(files: &[(&str, &str)]) -> Result<Loaded, String> {
             return Err(format!("{file}: {} is registered twice", r.function));
         }
     }
+    // `builtinScriptlets.push` names dependencies by their registrations' names.
+    let primary: HashSet<&str> = registrations.iter().map(|(_, r)| r.name.as_str()).collect();
     let mut names = HashSet::new();
     let mut resources = Vec::new();
     let mut isolated = Vec::new();
@@ -102,6 +109,12 @@ pub fn read(files: &[(&str, &str)]) -> Result<Loaded, String> {
                     .map(|n| n.to_string())
                     .ok_or_else(|| format!("{file}: {} depends on unknown {d}", r.name))
             })
+            .chain(r.dependency_names.iter().map(|d| {
+                primary
+                    .get(d.as_str())
+                    .map(|n| n.to_string())
+                    .ok_or_else(|| format!("{file}: {} depends on unknown {d}", r.name))
+            }))
             .collect::<Result<Vec<_>, _>>()?;
         if r.isolated {
             isolated.push(r.name.clone());
@@ -152,15 +165,28 @@ fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// A `registerScriptlet(function, { ... })` call.
+/// A `registerScriptlet(function, { ... })` or `builtinScriptlets.push({ fn: function,
+/// ... })` call.
 #[derive(Debug, Default, PartialEq)]
 struct Registration {
     function: String,
     name: String,
     aliases: Vec<String>,
+    /// Dependencies named by their function or class (`registerScriptlet`).
     dependencies: Vec<String>,
+    /// Dependencies named by their registration's name (`builtinScriptlets.push`).
+    dependency_names: Vec<String>,
     requires_trust: bool,
     isolated: bool,
+}
+
+/// How a registration is written.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Form {
+    /// `registerScriptlet(function, { ... })`.
+    Register,
+    /// `builtinScriptlets.push({ fn: function, ... })`, uBlock Origin's older form.
+    Push,
 }
 
 /// The top level of one module.
@@ -248,13 +274,21 @@ fn scan(text: &str) -> Result<Scanned, String> {
             i = name_at + 1;
             continue;
         }
-        if word == "registerScriptlet"
-            && tokens
-                .get(i + 1)
-                .is_some_and(|t| t.kind == Kind::Punct(b'('))
-        {
-            let (registration, next) = registration(text, &tokens, i + 2)
+        let punct = |j: usize, c: u8| tokens.get(j).is_some_and(|t| t.kind == Kind::Punct(c));
+        if word == "registerScriptlet" && punct(i + 1, b'(') {
+            let (registration, next) = registration(text, &tokens, i + 2, Form::Register)
                 .map_err(|e| format!("registerScriptlet at byte {}: {e}", t.start))?;
+            scanned.registrations.push(registration);
+            i = next;
+            continue;
+        }
+        if word == "builtinScriptlets"
+            && punct(i + 1, b'.')
+            && next_word(i + 2) == Some("push")
+            && punct(i + 3, b'(')
+        {
+            let (registration, next) = registration(text, &tokens, i + 4, Form::Push)
+                .map_err(|e| format!("builtinScriptlets.push at byte {}: {e}", t.start))?;
             scanned.registrations.push(registration);
             i = next;
             continue;
@@ -280,9 +314,15 @@ fn declaration_end(tokens: &[Token], name_at: usize) -> Option<usize> {
     None
 }
 
-/// Parses `IDENT , { key: value, ... } )` from token `at`; returns the registration and
-/// the index after the closing parenthesis.
-fn registration(text: &str, tokens: &[Token], at: usize) -> Result<(Registration, usize), String> {
+/// Parses `IDENT , { key: value, ... } )` (`Form::Register`) or `{ fn: IDENT, key:
+/// value, ... } )` (`Form::Push`) from token `at`; returns the registration and the index
+/// after the closing parenthesis.
+fn registration(
+    text: &str,
+    tokens: &[Token],
+    at: usize,
+    form: Form,
+) -> Result<(Registration, usize), String> {
     let mut i = at;
     let mut next = || -> Result<&Token, String> {
         let t = tokens.get(i).ok_or("the call does not end")?;
@@ -290,14 +330,7 @@ fn registration(text: &str, tokens: &[Token], at: usize) -> Result<(Registration
         Ok(t)
     };
     let word = |t: &Token| &text[t.start..t.end];
-    let function = next()?;
-    if function.kind != Kind::Ident {
-        return Err("the first argument is not a name".to_string());
-    }
-    let mut r = Registration {
-        function: word(function).to_string(),
-        ..Registration::default()
-    };
+    let mut r = Registration::default();
     let expect = |t: &Token, c: u8| {
         if t.kind == Kind::Punct(c) {
             Ok(())
@@ -305,7 +338,14 @@ fn registration(text: &str, tokens: &[Token], at: usize) -> Result<(Registration
             Err(format!("expected {:?}, found {:?}", c as char, word(t)))
         }
     };
-    expect(next()?, b',')?;
+    if form == Form::Register {
+        let function = next()?;
+        if function.kind != Kind::Ident {
+            return Err("the first argument is not a name".to_string());
+        }
+        r.function = word(function).to_string();
+        expect(next()?, b',')?;
+    }
     expect(next()?, b'{')?;
     let mut seen = HashSet::new();
     loop {
@@ -323,6 +363,7 @@ fn registration(text: &str, tokens: &[Token], at: usize) -> Result<(Registration
         expect(next()?, b':')?;
         let value = next()?;
         match (key, value.kind) {
+            ("fn", Kind::Ident) if form == Form::Push => r.function = word(value).to_string(),
             ("name", Kind::Str) => {
                 r.name = value
                     .value
@@ -356,7 +397,17 @@ fn registration(text: &str, tokens: &[Token], at: usize) -> Result<(Registration
                         Kind::Str if key == "aliases" => {
                             items.push(item.value.clone().ok_or("an alias is not a plain string")?);
                         }
-                        Kind::Ident if key == "dependencies" => items.push(word(item).to_string()),
+                        Kind::Ident if key == "dependencies" && form == Form::Register => {
+                            items.push(word(item).to_string())
+                        }
+                        // The older form names them by their registration's name.
+                        Kind::Str if key == "dependencies" && form == Form::Push => {
+                            items.push(
+                                item.value
+                                    .clone()
+                                    .ok_or("a dependency is not a plain string")?,
+                            );
+                        }
                         // uBlock Origin also lists dependencies by their resource name.
                         Kind::Str if key == "dependencies" => {
                             return Err("a dependency is named by a string".to_string());
@@ -366,6 +417,8 @@ fn registration(text: &str, tokens: &[Token], at: usize) -> Result<(Registration
                 }
                 if key == "aliases" {
                     r.aliases = items;
+                } else if form == Form::Push {
+                    r.dependency_names = items;
                 } else {
                     r.dependencies = items;
                 }
@@ -380,6 +433,9 @@ fn registration(text: &str, tokens: &[Token], at: usize) -> Result<(Registration
         }
     }
     expect(next()?, b')')?;
+    if r.function.is_empty() {
+        return Err(format!("{} is registered without a function", r.name));
+    }
     if r.name.is_empty() {
         return Err(format!("{} is registered without a name", r.function));
     }
@@ -649,6 +705,49 @@ registerScriptlet(hideAway, {
 });
 "#;
 
+    // uBlock Origin's older form, which its `scriptlets.js` still uses: the function is
+    // `fn`, dependencies are named by their registrations' names.
+    const OLDER: &str = r#"
+import { registerScriptlet, registeredScriptlets } from './base.js';
+export const builtinScriptlets = registeredScriptlets;
+builtinScriptlets.push({
+    name: 'flag.fn',
+    fn: flagFn,
+    dependencies: [ 'mark.fn' ],
+});
+function flagFn(key) { markFn(key, 'flag'); }
+builtinScriptlets.push({
+    name: 'flag.js',
+    aliases: [
+        'fl.js',
+    ],
+    fn: flag,
+    dependencies: [
+        'flag.fn',
+        'counter.fn',
+    ],
+});
+function flag(key = '') {
+    flagFn(key);
+    // Not at the top level: registers nothing.
+    builtinScriptlets.push({ name: 'inner.js', fn: flag });
+}
+builtinScriptlets.push({
+    name: 'trusted-flag.js',
+    requiresTrust: true,
+    fn: trustedFlag,
+});
+function trustedFlag() {}
+builtinScriptlets.push({
+    name: 'flag-away.js',
+    fn: flagAway,
+    world: 'ISOLATED',
+});
+function flagAway() {}
+function usesFlag() { flagFn('x'); }
+registerScriptlet(usesFlag, { name: 'uses-flag.js', dependencies: [ flagFn ] });
+"#;
+
     fn files() -> Vec<(&'static str, &'static str)> {
         vec![
             ("base.js", BASE),
@@ -694,6 +793,39 @@ registerScriptlet(hideAway, {
         // Isolated-world scriptlets are left out and named.
         assert_eq!(loaded.isolated, ["hide-away.js"]);
         assert!(loaded.resources.iter().all(|r| r.name != "hide-away.js"));
+    }
+
+    #[test]
+    fn reads_the_older_registrations_with_dependencies_named_by_name() {
+        let mut all = files();
+        all.push(("older.js", OLDER));
+        let loaded = read(&all).unwrap();
+        let by_name = |n: &str| loaded.resources.iter().find(|r| r.name == n).unwrap();
+        let flag = by_name("flag.js");
+        assert_eq!(flag.aliases, ["fl.js"]);
+        assert_eq!(flag.dependencies, ["flag.fn", "counter.fn"]);
+        assert_eq!(
+            flag.kind,
+            ResourceType::Mime(MimeType::ApplicationJavascript)
+        );
+        assert!(content(flag).starts_with("function flag(key = '') {"));
+        assert_eq!(flag.permission.to_bits(), 0);
+        let helper = by_name("flag.fn");
+        assert_eq!(helper.kind, ResourceType::Mime(MimeType::FnJavascript));
+        assert_eq!(helper.dependencies, ["mark.fn"]);
+        // A `registerScriptlet` dependency names a function the older form registered.
+        assert_eq!(by_name("uses-flag.js").dependencies, ["flag.fn"]);
+        assert_eq!(
+            by_name("trusted-flag.js").permission.to_bits(),
+            TRUSTED.to_bits()
+        );
+        assert_eq!(loaded.isolated, ["hide-away.js", "flag-away.js"]);
+        assert!(
+            loaded
+                .resources
+                .iter()
+                .all(|r| r.name != "flag-away.js" && r.name != "inner.js")
+        );
     }
 
     fn refused(files: &[(&str, &str)]) -> String {
@@ -756,6 +888,80 @@ registerScriptlet(hideAway, {
                 "registered twice",
             ),
             ("function x() {}", "register no scriptlet"),
+        ] {
+            let error = refused(&[("a.js", text)]);
+            assert!(error.contains(why), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn refuses_older_registrations_of_another_shape() {
+        for (text, why) in [
+            (
+                "function x() {} builtinScriptlets.push({ name: 'x.js' });",
+                "without a function",
+            ),
+            (
+                "function x() {} builtinScriptlets.push({ name: 'x.js', fn: x, fn: x });",
+                "given twice",
+            ),
+            (
+                "function x() {} builtinScriptlets.push({ name: 'x.js', fn: 'x' });",
+                "unexpected value",
+            ),
+            (
+                "builtinScriptlets.push({ name: 'x.js', fn: x });",
+                "not declared",
+            ),
+            (
+                "class x {} builtinScriptlets.push({ name: 'x.js', fn: x });",
+                "not a plain function",
+            ),
+            (
+                "function x() {} builtinScriptlets.push({ name: 'x.js', fn: x, dependencies: [ 'y.fn' ] });",
+                "depends on unknown y.fn",
+            ),
+            (
+                "function x() {} function y() {} builtinScriptlets.push({ name: 'y.fn', fn: y }); \
+                 builtinScriptlets.push({ name: 'x.js', fn: x, dependencies: [ y ] });",
+                "unexpected \"y\" in dependencies",
+            ),
+            (
+                // An alias is not a registration's name.
+                "function x() {} function y() {} builtinScriptlets.push({ name: 'y.fn', aliases: [ 'z.fn' ], fn: y }); \
+                 builtinScriptlets.push({ name: 'x.js', fn: x, dependencies: [ 'z.fn' ] });",
+                "depends on unknown z.fn",
+            ),
+            (
+                "function x() {} builtinScriptlets.push({ name: 'x.js', fn: x, dependencies: [ 'x\\u002efn' ] });",
+                "not a plain string",
+            ),
+            (
+                "function x() {} builtinScriptlets.push({ name: 'x.js', fn: x, run: go() });",
+                "unexpected value",
+            ),
+            (
+                "function x() {} builtinScriptlets.push(details);",
+                "expected '{'",
+            ),
+            (
+                "function x() {} builtinScriptlets.push({ name: 'x.js', fn: x }, more);",
+                "expected ')'",
+            ),
+            (
+                "function x() {} function y() {} registerScriptlet(x, { name: 'x.js' }); \
+                 builtinScriptlets.push({ name: 'x.js', fn: y });",
+                "registered twice",
+            ),
+            (
+                "function x() {} registerScriptlet(x, { name: 'x.js' }); builtinScriptlets.push({ name: 'y.js', fn: x });",
+                "registered twice",
+            ),
+            (
+                // `fn` belongs to the older form only.
+                "function x() {} registerScriptlet(x, { name: 'x.js', fn: x });",
+                "unexpected value",
+            ),
         ] {
             let error = refused(&[("a.js", text)]);
             assert!(error.contains(why), "{text}: {error}");
