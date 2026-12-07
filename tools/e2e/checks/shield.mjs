@@ -429,6 +429,20 @@ export const shieldCard = check("clicking the shield opens its card with the blo
   const drawn = await waitFor("shield card drawn", drawnCard);
   if (!insideWindow(drawn)) throw new Error(`the card is cut off: ${JSON.stringify(drawn)}`);
   if (await ui.eval("document.activeElement?.matches('.omnibox input') ?? false")) throw new Error("the address field took the focus");
+  // The card is as tall as its content, up to the window's bottom edge (6 px): only the
+  // room below the address field limits its scroll area, which has nothing hidden here
+  // and so no fade at its foot.
+  const scrollBox = `document.querySelector(".site-card .site-card-scroll")`;
+  const fit = await surf.eval(`(() => { const s = ${scrollBox};
+    return { max: parseFloat(s.style.maxHeight), scroll: s.scrollHeight, client: s.clientHeight, more: s.closest(".site-card").hasAttribute("data-more") }; })()`);
+  if (fit.max < drawn.wh - 6 - drawn.top - 2) throw new Error(`the card stops short of the window: ${JSON.stringify({ ...fit, top: drawn.top, wh: drawn.wh })}`);
+  if (fit.scroll > fit.client + 1 || fit.more) throw new Error(`the card hides some of its content: ${JSON.stringify(fit)}`);
+  // Shorter than its content, the card marks its foot: more is below.
+  await surf.eval(`${scrollBox}.style.maxHeight = "120px", 1`);
+  await waitFor("the card's foot marked", () => surf.eval(`${scrollBox}.closest(".site-card").hasAttribute("data-more")`));
+  await surf.eval(`(() => { const s = ${scrollBox}; s.scrollTop = s.scrollHeight; })(), 1`);
+  await waitFor("the mark gone at the end", () => surf.eval(`!${scrollBox}.closest(".site-card").hasAttribute("data-more")`));
+  await surf.eval(`${scrollBox}.style.maxHeight = "${fit.max}px", 1`);
   // The hosts are drawn from the browser's own section through the component model.
   const hosts = JSON.parse(await surf.eval(`JSON.stringify([...document.querySelectorAll(
     ".site-card [data-section='browser.hosts'] .cm-meter")].map((m) => ({

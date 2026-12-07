@@ -198,7 +198,7 @@ pub(super) fn open_site_card(
             session: card_session,
             anchor,
             field,
-            max_height: surface::card_max_height(field, window).min(CARD_MAX_HEIGHT),
+            max_height: surface::card_max_height(field, window),
             opener: if top_bar { Opener::TopBar } else { Opener::Ui },
             shield: None,
             lock: None,
@@ -284,9 +284,6 @@ pub(super) fn set_replacements(enabled: bool) -> Result<(), String> {
     save_settings();
     Ok(())
 }
-
-/// The tallest a card is, in DIP; its lists scroll inside it.
-const CARD_MAX_HEIGHT: i32 = 560;
 
 /// Sends the card once everything it waits for has arrived (or its deadline passed),
 /// so that it opens at its full size, and again whenever it changes after that.

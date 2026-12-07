@@ -1474,6 +1474,10 @@ All notable changes to this project are documented in this file. The format is b
 - The plugin install card dims the settings behind it, and a long list of commands or
   widgets it adds shows as a count ("6 commands") that opens to list them; menu entries
   are still listed one by one with the page data each gets.
+- The shield and lock cards are as tall as their content, up to the window's bottom
+  edge, instead of stopping at 560 pixels; the shield card cut its last row in half in
+  a 900-pixel window. When the window is too short, the card's foot fades out while
+  more is below.
 - Requests the browser makes itself (search suggestions, plugin marketplaces, files the
   upload menu fetches from a link) now send Global Privacy Control (`Sec-GPC: 1`) while
   it is on, as the tabs do; they sent none before.

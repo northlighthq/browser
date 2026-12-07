@@ -73,6 +73,25 @@ body.surface:not(.shown) .site-card * {
   overscroll-behavior: contain;
 }
 
+/* More below the scroll area's edge: the card's foot fades into its surface. */
+.site-card::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  left: 1px;
+  height: 32px;
+  border-radius: 0 0 15px 15px;
+  background: linear-gradient(transparent, var(--surface));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.site-card[data-more]::after {
+  opacity: 1;
+}
+
 .site-card-scroll::-webkit-scrollbar {
   width: 6px;
 }

@@ -27,7 +27,25 @@ export function CardLayer(props: { doc: Document }) {
   const doc = props.doc;
   const win = doc.defaultView as Window & typeof globalThis;
   let el: HTMLDivElement | undefined;
+  let scroll: HTMLDivElement | undefined;
   let observer: ResizeObserver | undefined;
+  let edgeObserver: ResizeObserver | undefined;
+
+  // More below the scroll area's edge (a window too short for the card): its foot is
+  // marked until the end is scrolled to.
+  const markEdge = () => {
+    if (!el || !scroll) return;
+    el.toggleAttribute("data-more", scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 1);
+  };
+  // The scroll area and its sections, whose folds change what it holds without
+  // resizing the card once it is as tall as it may be.
+  const watchEdge = () => {
+    if (!edgeObserver || !scroll) return;
+    edgeObserver.disconnect();
+    edgeObserver.observe(scroll);
+    for (const section of scroll.children) edgeObserver.observe(section);
+    markEdge();
+  };
 
   createEffect(() => {
     const card = ui.card;
@@ -104,9 +122,23 @@ export function CardLayer(props: { doc: Document }) {
       queueMicrotask(layout);
       observer = new win.ResizeObserver(layout);
       if (el) observer.observe(el);
+      edgeObserver = new win.ResizeObserver(markEdge);
+      queueMicrotask(watchEdge);
     });
-    createEffect(on(data, () => queueMicrotask(layout), { defer: true }));
-    onCleanup(() => observer?.disconnect());
+    createEffect(
+      on(
+        data,
+        () => {
+          queueMicrotask(layout);
+          queueMicrotask(watchEdge);
+        },
+        { defer: true },
+      ),
+    );
+    onCleanup(() => {
+      observer?.disconnect();
+      edgeObserver?.disconnect();
+    });
     return (
       <div
         ref={el}
@@ -120,7 +152,14 @@ export function CardLayer(props: { doc: Document }) {
         tabindex="-1"
         aria-label={cardProps.card.card === "shield" ? `Blocking on ${cardProps.card.site}` : `Connection and site data of ${cardProps.card.site}`}
       >
-        <div class="site-card-scroll" ref={(s) => s.style.setProperty("max-height", `${cardProps.card.maxHeight}px`)}>
+        <div
+          class="site-card-scroll"
+          ref={(s) => {
+            scroll = s;
+            s.style.setProperty("max-height", `${cardProps.card.maxHeight}px`);
+          }}
+          onScroll={markEdge}
+        >
           <Switch>
             <Match when={cardProps.card.shield}>{(s) => <ShieldBody card={cardProps.card} shield={s()} />}</Match>
             <Match when={cardProps.card.lock}>{(l) => <LockBody card={cardProps.card} lock={l()} />}</Match>
