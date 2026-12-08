@@ -15,10 +15,11 @@
 //
 //   node tools/privacy/netaudit.mjs --out target/privacy/<name> [--idle-before 120]
 //     [--page https://example.org/] [--idle-after 300] [--strace]
-//     [--prefs prefs.json] [-- <switches>]
+//     [--prefs prefs.json] [--settings settings.json] [-- <switches>]
 //
 // --prefs seeds the profile's Default/Preferences before the first start, to try a
-// preference without code; switches after `--` are added to the browser's.
+// preference without code; --settings seeds the browser's own settings.json; switches
+// after `--` are added to the browser's.
 import { spawn, execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -47,6 +48,7 @@ const idleBefore = Number(opt("idle-before", "120"));
 const idleAfter = Number(opt("idle-after", "300"));
 const page = opt("page", "https://example.org/");
 const prefs = opt("prefs");
+const settings = opt("settings");
 const useStrace = opts.includes("--strace");
 
 mkdirSync(out, { recursive: true });
@@ -56,6 +58,7 @@ if (prefs) {
   mkdirSync(join(profile, "Default"), { recursive: true });
   writeFileSync(join(profile, "Default", "Preferences"), readFileSync(prefs));
 }
+if (settings) writeFileSync(join(profile, "settings.json"), readFileSync(settings));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const events = [];
