@@ -1,8 +1,8 @@
 diff --git a/BUILD.gn b/BUILD.gn
-index 9e986e7..6413c7c 100644
+index 4d5ed33..e3298cd 100644
 --- a/BUILD.gn
 +++ b/BUILD.gn
-@@ -866,6 +866,10 @@ source_set("libcef_static") {
+@@ -865,6 +865,10 @@ source_set("libcef_static") {
      "libcef/common/cef_switches.h",
      "libcef/common/chrome/chrome_content_client_cef.cc",
      "libcef/common/chrome/chrome_content_client_cef.h",
@@ -30,10 +30,10 @@ index abcd0ab..8e9a2ac 100644
    }
 diff --git a/libcef/browser/embedder/widevine_cdm_check.cc b/libcef/browser/embedder/widevine_cdm_check.cc
 new file mode 100644
-index 0000000..96b3002
+index 0000000..1199a43
 --- /dev/null
 +++ b/libcef/browser/embedder/widevine_cdm_check.cc
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,574 @@
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
 +
@@ -80,8 +80,6 @@ index 0000000..96b3002
 +
 +#include <errno.h>
 +#include <fcntl.h>
-+#include <stdio.h>
-+#include <string.h>
 +#include <sys/syscall.h>
 +#include <unistd.h>
 +
@@ -90,15 +88,21 @@ index 0000000..96b3002
 +#include <optional>
 +#include <string>
 +#include <string_view>
++#include <vector>
 +
 +#include "base/base64url.h"
++#include "base/containers/span.h"
 +#include "base/command_line.h"
 +#include "base/files/file_path.h"
 +#include "base/files/file_util.h"
 +#include "base/json/json_reader.h"
 +#include "base/native_library.h"
++#include "base/no_destructor.h"
 +#include "base/path_service.h"
 +#include "base/posix/eintr_wrapper.h"
++#include "base/posix/safe_strerror.h"
++#include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
 +#include "base/values.h"
 +#include "chrome/common/chrome_paths.h"
 +#include "chrome/common/media/component_widevine_cdm_hint_file_linux.h"  // nogncheck
@@ -138,6 +142,10 @@ index 0000000..96b3002
 +
 +// The switch through which the embedder allows the CDM.
 +constexpr char kAllowWidevineCdm[] = "allow-widevine-cdm";
++
++// sandbox::policy::switches::kNoZygoteSandbox, spelled out because libcef's
++// common code does not depend on //sandbox/policy.
++constexpr char kNoZygoteSandbox[] = "no-zygote-sandbox";
 +
 +// What became of the CDM; the numbers are cef_widevine_cdm_verdict()'s and
 +// the embedder's (security::widevine::Verdict).
@@ -438,8 +446,15 @@ index 0000000..96b3002
 +
 +// The check's outcome in this process, decided once.
 +Result& Decided() {
-+  static Result result = Judge();
-+  return result;
++  static base::NoDestructor<Result> result(Judge());
++  return *result;
++}
++
++// Writes |message| to standard error as a warning line, in the embedder's
++// format.
++void Warn(std::string_view message) {
++  (void)base::WriteFileDescriptor(
++      STDERR_FILENO, base::StrCat({"warning: ", message, "\n"}));
 +}
 +
 +const char* Reason(Verdict verdict) {
@@ -467,28 +482,28 @@ index 0000000..96b3002
 +                                  MFD_CLOEXEC | MFD_ALLOW_SEALING));
 +  }
 +  if (fd < 0) {
-+    fprintf(stderr, "warning: Widevine: cannot create a memfd: %s\n",
-+            strerror(errno));
++    Warn(base::StrCat(
++        {"Widevine: cannot create a memfd: ", base::safe_strerror(errno)}));
 +    return false;
 +  }
 +  if (!base::WriteFileDescriptor(fd, bytes) ||
 +      HANDLE_EINTR(fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW |
 +                                              F_SEAL_WRITE | F_SEAL_SEAL)) !=
 +          0) {
-+    fprintf(stderr, "warning: Widevine: cannot seal its copy: %s\n",
-+            strerror(errno));
++    Warn(base::StrCat(
++        {"Widevine: cannot seal its copy: ", base::safe_strerror(errno)}));
 +    close(fd);
 +    return false;
 +  }
 +  if (fcntl(kCdmFd, F_GETFD) != -1 || errno != EBADF) {
-+    fprintf(stderr, "warning: Widevine: descriptor %d is already in use\n",
-+            kCdmFd);
++    Warn(base::StrCat({"Widevine: descriptor ", base::NumberToString(kCdmFd),
++                       " is already in use"}));
 +    close(fd);
 +    return false;
 +  }
 +  if (dup3(fd, kCdmFd, O_CLOEXEC) != kCdmFd) {
-+    fprintf(stderr, "warning: Widevine: cannot place its copy: %s\n",
-+            strerror(errno));
++    Warn(base::StrCat(
++        {"Widevine: cannot place its copy: ", base::safe_strerror(errno)}));
 +    close(fd);
 +    return false;
 +  }
@@ -498,8 +513,7 @@ index 0000000..96b3002
 +      base::LoadNativeLibrary(base::FilePath(kCdmPath), &error);
 +  close(kCdmFd);
 +  if (!library) {
-+    fprintf(stderr, "warning: Widevine: cannot load its copy: %s\n",
-+            error.ToString().c_str());
++    Warn(base::StrCat({"Widevine: cannot load its copy: ", error.ToString()}));
 +    return false;
 +  }
 +  // Never unloaded: the CDM service finds it here under kCdmPath.
@@ -515,7 +529,7 @@ index 0000000..96b3002
 +    return true;
 +  }
 +  if (type == switches::kZygoteProcess) {
-+    return !command_line.HasSwitch(switches::kNoZygoteSandbox);
++    return !command_line.HasSwitch(kNoZygoteSandbox);
 +  }
 +  return type == switches::kUtilityProcess &&
 +         command_line.GetSwitchValueASCII("service-sandbox-type") == "cdm";
@@ -534,10 +548,9 @@ index 0000000..96b3002
 +  if (result.verdict != Verdict::kLoaded) {
 +    if (browser && result.verdict != Verdict::kOff &&
 +        result.verdict != Verdict::kMissing) {
-+      fprintf(stderr,
-+              "warning: the Widevine module in this profile was not loaded "
-+              "because %s\n",
-+              Reason(result.verdict));
++      Warn(base::StrCat({"the Widevine module in this profile was not loaded "
++                         "because ",
++                         Reason(result.verdict)}));
 +    }
 +    return std::nullopt;
 +  }
@@ -569,12 +582,13 @@ index 0000000..96b3002
 +  // Decided once per process, at the first registration that lists the CDM:
 +  // the component updater may rewrite the hint later in the run, but nothing
 +  // replaces the copy the zygote loaded at start.
-+  static const std::optional<content::CdmInfo> kept = Keep(*widevine);
++  static const base::NoDestructor<std::optional<content::CdmInfo>> kept(
++      Keep(*widevine));
 +  std::erase_if(*cdms, [](const content::CdmInfo& cdm) {
 +    return cdm.key_system == kWidevineKeySystem;
 +  });
-+  if (kept) {
-+    cdms->push_back(*kept);
++  if (kept->has_value()) {
++    cdms->push_back(**kept);
 +  }
 +}
 +
