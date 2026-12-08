@@ -12,5 +12,6 @@ pub(crate) mod manifests;
 pub(crate) mod notices;
 pub(crate) mod pdf_viewer;
 pub(crate) mod startup;
+pub(crate) mod summary;
 pub(crate) mod surface;
 pub(crate) mod theme;

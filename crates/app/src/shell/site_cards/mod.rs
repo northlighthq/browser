@@ -9,8 +9,10 @@ use super::*;
 
 mod lock;
 mod site_data;
+pub(super) use lock::forget_card_permission;
+#[cfg(target_os = "linux")]
+pub(super) use lock::refresh_lock_plugins;
 use lock::*;
-pub(super) use lock::{forget_card_permission, refresh_lock_plugins};
 pub(super) use site_data::*;
 
 /// Longest wait for the cookies and storage of a lock card before it is shown; what has

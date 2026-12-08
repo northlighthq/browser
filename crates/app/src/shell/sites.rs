@@ -513,6 +513,7 @@ fn disk_origins(dir: &std::path::Path) -> DiskFound {
 /// The buckets of the quota database at `file`, read whole into memory and opened
 /// there read only (`import::db`): Chromium keeps it open, and nothing is written. A
 /// missing database has none.
+#[cfg(target_os = "linux")]
 fn read_buckets(file: &std::path::Path) -> Result<Vec<Bucket>, String> {
     if !file.exists() {
         return Ok(Vec::new());
@@ -543,6 +544,17 @@ fn read_buckets(file: &std::path::Path) -> Result<Vec<Bucket>, String> {
         }
     }
     Ok(buckets)
+}
+
+/// The buckets of the quota database: `import::db`, which opens it, exists only on
+/// Linux, so elsewhere this fails and Settings › Sites says so.
+#[cfg(not(target_os = "linux"))]
+fn read_buckets(file: &std::path::Path) -> Result<Vec<Bucket>, String> {
+    let _ = file;
+    Err(format!(
+        "reading Chromium's quota database is not supported on {}",
+        std::env::consts::OS
+    ))
 }
 
 wrap_task! {

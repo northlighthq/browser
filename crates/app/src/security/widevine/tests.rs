@@ -685,6 +685,7 @@ fn the_patched_libcef_is_left_the_hints_it_ignores_or_checks_itself() {
     assert!(hint_kept(profile.path()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_cdm_directory_or_library_reached_through_a_symlink_is_judged_by_its_bytes() {
     let keys = keys();
@@ -723,6 +724,7 @@ fn a_cdm_directory_or_library_reached_through_a_symlink_is_judged_by_its_bytes()
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hint_that_is_a_symlink_is_read_like_a_file() {
     let keys = keys();

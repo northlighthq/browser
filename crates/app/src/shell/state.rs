@@ -130,8 +130,6 @@ pub(super) struct Shell {
     /// File choosers waiting for the portal's answer, by request id (see
     /// `handlers::file_dialog`), and the last id given.
     pub(super) file_dialogs: HashMap<u32, FileDialogCallback>,
-    // Only Linux asks the portal (see `system::portal`).
-    #[cfg(target_os = "linux")]
     pub(super) last_file_dialog: u32,
     /// The requests of `file_dialogs` handed to the portal, with the identifier of the
     /// browser whose page asked: withdrawn when that page goes.

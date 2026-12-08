@@ -209,10 +209,10 @@ fn place(read: &netscape::Read, folder: &str) -> Result<String, String> {
         )?;
         let mut text = format!(
             "Imported {} into \"{}\".",
-            crate::importing::count(placed.added, "bookmark", "bookmarks"),
+            crate::ui::summary::count(placed.added, "bookmark", "bookmarks"),
             bookmarks::clean_name(folder).unwrap_or_default()
         );
-        let left = crate::importing::left_out(&[
+        let left = crate::ui::summary::left_out(&[
             (placed.present, "already bookmarked"),
             (placed.full, "past the limits"),
             (read.refused, "not web addresses"),

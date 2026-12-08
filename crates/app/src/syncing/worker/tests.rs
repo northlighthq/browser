@@ -386,6 +386,7 @@ fn a_tampered_file_is_reported_and_not_applied() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_failed_write_loses_no_change() {
     use std::os::unix::fs::PermissionsExt;

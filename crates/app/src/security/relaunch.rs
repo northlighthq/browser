@@ -1228,6 +1228,7 @@ mod tests {
         assert_eq!(result, Err(Refusal::File));
     }
 
+    #[cfg(unix)]
     #[test]
     fn local_pages_are_judged_on_a_real_disk() {
         use std::os::unix::fs::symlink;

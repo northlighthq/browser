@@ -279,6 +279,7 @@ mod tests {
         fs::remove_dir(&root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn other_names_and_links_are_refused() {
         let root = temp();
@@ -360,6 +361,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn browsing_follows_no_link_below_the_chosen_folder() {
         let root = temp();

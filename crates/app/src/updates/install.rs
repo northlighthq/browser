@@ -408,7 +408,10 @@ pub fn install_appimage(appimage: &Path, appdir: &Path, mode: Mode) -> Result<St
     #[cfg(target_os = "linux")]
     return install_appimage_linux(appimage, appdir, mode);
     #[cfg(not(target_os = "linux"))]
-    return Err(unsupported());
+    {
+        let _ = (appimage, appdir, mode);
+        Err(unsupported())
+    }
 }
 
 /// The error of every installation step where AppImages do not exist.

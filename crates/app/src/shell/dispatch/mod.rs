@@ -24,10 +24,11 @@ pub(super) use appearance::{
 };
 pub(super) use navigation::reload_page;
 use navigation::*;
+pub(super) use options::folder_checked;
 pub(super) use options::set_follow_system_theme;
 use options::*;
 #[cfg(target_os = "linux")]
-pub(super) use options::{folder_checked, save_search_engine, set_download_dir, set_search_engine};
+pub(super) use options::{save_search_engine, set_download_dir, set_search_engine};
 #[cfg(target_os = "linux")]
 pub(super) use plugin::carry;
 use shortcut::*;
@@ -384,6 +385,7 @@ pub(super) fn run(w: WindowId, command: Command) {
             piece,
             accepted,
         } => plugin_hosts::set_piece(&plugin, &piece, accepted),
+        #[cfg(target_os = "linux")]
         Command::PluginPause {
             plugin,
             site,

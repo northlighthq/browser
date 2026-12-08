@@ -391,7 +391,7 @@ fn begin(primary_password: Option<SecretText>) -> Result<(), String> {
 /// What was left out of `read`, by the reader's reasons.
 fn skipped_line<T>(read: &Read<T>) -> Option<String> {
     let reasons: Vec<(usize, &str)> = read.skipped.iter().map(|(why, n)| (*n, *why)).collect();
-    importing::left_out(&reasons)
+    crate::ui::summary::left_out(&reasons)
 }
 
 /// Puts what was read where it belongs, and says what happened.
@@ -498,7 +498,7 @@ fn bookmarks_line(read: &Read<import::Bookmark>) -> String {
         (counts.refused, "not web addresses"),
         (counts.full, "over the limit of 500 bookmarks"),
     ];
-    for extra in [importing::left_out(&reasons), skipped_line(read)]
+    for extra in [crate::ui::summary::left_out(&reasons), skipped_line(read)]
         .into_iter()
         .flatten()
     {
@@ -618,10 +618,10 @@ fn open_tabs(profile: &Profile, read: &Read<import::Window>) -> String {
     push_state();
     let mut line = format!(
         "Open tabs: {} in the new workspace \"{name}\", loaded when you open them.",
-        importing::count(ids.len(), "tab", "tabs")
+        crate::ui::summary::count(ids.len(), "tab", "tabs")
     );
     let left = [(cut, "over the limit of 500 tabs")];
-    for extra in [importing::left_out(&left), skipped_line(read)]
+    for extra in [crate::ui::summary::left_out(&left), skipped_line(read)]
         .into_iter()
         .flatten()
     {
@@ -769,9 +769,9 @@ fn cookie_answered(success: bool) {
 fn cookies_line(c: &CookieProgress) -> String {
     let mut line = format!(
         "Cookies: {} set in your default session. Sites may still ask you to sign in again, especially those that bind sessions to the device.",
-        importing::count(c.set, "cookie", "cookies")
+        crate::ui::summary::count(c.set, "cookie", "cookies")
     );
-    if let Some(extra) = importing::left_out(&[
+    if let Some(extra) = crate::ui::summary::left_out(&[
         (c.refused, "refused by the cookie store"),
         (c.skipped, "partitioned, expired, unreadable or malformed"),
     ]) {
@@ -804,7 +804,7 @@ fn logins_saved(
                 counts.added
             );
             let as_count = |n: u32| n as usize;
-            if let Some(extra) = importing::left_out(&[
+            if let Some(extra) = crate::ui::summary::left_out(&[
                 (as_count(counts.same), "already saved"),
                 (
                     as_count(counts.kept),
