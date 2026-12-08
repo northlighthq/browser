@@ -93,7 +93,11 @@ click.
 - Containers `browser-ci-controller` (1 CPU, 2 GB, loopback port 18480) and
   `browser-ci-agent` (8 CPUs, 24 GB, no swap, 8192 tasks, at most 120 MB/s and 150
   reads/s, 80 MB/s and 100 writes/s on the SATA disk, only the capabilities sshd needs)
-  on the network `browser-ci`. Neither has the Docker socket.
+  on the network `browser-ci`. Neither has the Docker socket. The controller logs into
+  the agent over SSH as `builder` (uid 2000, `install-node.sh`), which runs the builds
+  and owns `/services/browser-build`; root cannot log in. Job DSL's script security is
+  off because the only Job DSL is the job list in `casc.yaml` itself (see the comment
+  there); a job that runs Job DSL from anywhere else needs it on.
 
 Installing or changing the service: copy `ci/libcef` to the node and run, as root,
 `JENKINS_IMAGE=jenkins/jenkins@sha256:<digest> ./install-node.sh` from it. It recreates
@@ -102,5 +106,6 @@ both containers and keeps the data and secrets. Pin a new image by its digest; u
 
 Moving to another CEF version is not automatic: the `cef` crate is pinned and its
 bindings must match libcef. Bump the crate, update the checkout with `automate-git.py`
-inside the agent (with the build lock held), write the new commit into
+inside the agent as `builder` (`docker exec -it -u builder browser-ci-agent bash`, with
+the build lock held), write the new commit into
 `patches/cef/cef-commit`, and rebase the patches; the next slot builds it.

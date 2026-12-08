@@ -7,12 +7,21 @@ RUN apt-get update \
       build-essential bzip2 ca-certificates curl file git lsb-release ninja-build \
       pkg-config python3 python3-pip xz-utils zstd openjdk-21-jre-headless openssh-server \
  && rm -rf /var/lib/apt/lists/*
-# Keys and authorized_keys come from a read-only mount; no passwords at all.
+# The controller logs in as `builder` and every build runs as it, never as root; it owns
+# /build (install-node.sh gives the bind mount to the same uid, passed as BUILD_UID).
+# Its password `*` matches nothing and, unlike useradd's default `!`, does not mark the
+# account as locked.
+ARG BUILD_UID
+RUN test -n "$BUILD_UID" \
+ && useradd --uid "$BUILD_UID" --user-group --create-home --shell /bin/bash --password '*' builder
+# Keys and authorized_keys come from a read-only mount; no passwords at all. sshd reads
+# authorized_keys as the user logging in, so the file is readable by builder.
 RUN mkdir -p /run/sshd \
  && printf '%s\n' \
       'HostKey /etc/ssh/ci/ssh_host_ed25519_key' \
       'AuthorizedKeysFile /etc/ssh/ci/authorized_keys' \
-      'PermitRootLogin prohibit-password' \
+      'PermitRootLogin no' \
+      'AllowUsers builder' \
       'PasswordAuthentication no' \
       'KbdInteractiveAuthentication no' \
       'AllowTcpForwarding no' \

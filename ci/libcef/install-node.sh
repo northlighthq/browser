@@ -10,11 +10,25 @@ cd "$(dirname "$0")"
 root=/services/jenkins
 disk=/dev/sda          # the SATA disk holding /services and the Chromium checkout
 jenkins_image="${JENKINS_IMAGE:?set JENKINS_IMAGE to jenkins/jenkins@sha256:...}"
+# The agent's build user (Dockerfile.agent), which owns the Chromium checkout. Not the
+# controller's 1000; pick a uid no account on the node uses.
+build_uid=2000
 
 install -d -m 0755 "$root"
 install -d -m 0755 -o 1000 -g 1000 "$root/home"
 install -d -m 0750 -o root -g 1000 "$root/secrets"
-install -d -m 0700 "$root/agent-ssh"
+# Readable by the agent's build user, through which sshd reads authorized_keys; the
+# host key itself stays 0600 (ssh-keygen's mode).
+install -d -m 0755 "$root/agent-ssh"
+# The checkout belongs to the build user. Files that builds made as root before it
+# existed are handed over once: the walk runs only while the top directory is not the
+# user's yet, outside the agent's disk limits, and `-depth` changes that directory
+# last, so an interrupted run is finished by the next.
+install -d -m 0755 /services/browser-build
+if [ "$(stat -c %u:%g /services/browser-build)" != "$build_uid:$build_uid" ]; then
+  find /services/browser-build -xdev -depth \( \! -uid "$build_uid" -o \! -gid "$build_uid" \) \
+    -exec chown -h "$build_uid:$build_uid" {} +
+fi
 
 # Secrets are made here once and never leave the node.
 (
@@ -29,6 +43,7 @@ install -d -m 0700 "$root/agent-ssh"
     ssh-keygen -q -t ed25519 -N '' -C browser-ci-agent -f "$root/agent-ssh/ssh_host_ed25519_key"
   fi
   cp "$root/secrets/agent-ssh-key.pub" "$root/agent-ssh/authorized_keys"
+  chmod 0644 "$root/agent-ssh/authorized_keys"
   # Jenkins reads the key as base64 up to the end of the file: no newline.
   cut -d" " -f1,2 "$root/agent-ssh/ssh_host_ed25519_key.pub" | tr -d "\n" > "$root/secrets/agent-host-key.pub"
 )
@@ -39,7 +54,7 @@ for f in admin-password agent-ssh-key agent-host-key.pub; do
 done
 
 docker network inspect browser-ci >/dev/null 2>&1 || docker network create browser-ci >/dev/null
-docker build -q -t browser-ci-agent -f Dockerfile.agent . >/dev/null
+docker build -q -t browser-ci-agent --build-arg "BUILD_UID=$build_uid" -f Dockerfile.agent . >/dev/null
 docker build -q -t browser-ci-controller --build-arg "JENKINS_IMAGE=$jenkins_image" -f Dockerfile.controller . >/dev/null
 
 docker rm -f browser-ci-agent browser-ci-controller >/dev/null 2>&1 || true

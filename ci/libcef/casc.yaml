@@ -40,11 +40,18 @@ credentials:
           - basicSSHUserPrivateKey:
               scope: SYSTEM
               id: "agent-ssh"
-              username: "root"
+              # The agent's unprivileged build user (Dockerfile.agent); root cannot log in.
+              username: "builder"
               privateKeySource:
                 directEntry:
                   privateKey: "${readFile:/run/secrets/agent-ssh-key}"
 security:
+  # Off on purpose. Script security keeps Job DSL written by users who are not
+  # administrators out of the controller. Here Job DSL runs only the script under `jobs:`
+  # below, which is part of this file, baked into the controller's image by root on the
+  # node; there is no seed job, no job reads DSL from the repository or a build, and the
+  # only account is the administrator. Turn it on before adding any job that runs Job
+  # DSL from another source.
   globalJobDslSecurityConfiguration:
     useScriptSecurity: false
 unclassified:
