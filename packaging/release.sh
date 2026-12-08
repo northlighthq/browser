@@ -35,7 +35,8 @@
 # commit whose browser and updater have the release root key and the manifest's
 # address compiled in, and `devkit` (uqlock/devkit) on PATH or named by DEVKIT, which
 # shows the keys' public halves. Key files are never read from inside the repository.
-# Set MAINTAINER to a built maintainer to skip `cargo run`.
+# Set MAINTAINER_BIN to a built maintainer to skip `cargo run` (MAINTAINER is the
+# packages' maintainer, from name.env).
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -95,8 +96,8 @@ case "$manifest_dir" in
   "$(cd "$repo" && pwd -P)"/*) fail "--manifest-dir is inside the repository (cargo clean or git clean would lose it)" ;;
 esac
 
-if [ -n "${MAINTAINER:-}" ]; then
-  maintainer() { "$MAINTAINER" "$@"; }
+if [ -n "${MAINTAINER_BIN:-}" ]; then
+  maintainer() { "$MAINTAINER_BIN" "$@"; }
 else
   maintainer() { cargo run -q --manifest-path "$repo/Cargo.toml" -p maintainer -- "$@"; }
 fi
