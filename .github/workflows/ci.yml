@@ -150,3 +150,69 @@ jobs:
             echo "$changed" >&2
             exit 1
           fi
+
+  windows:
+    name: Windows build check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # The UI build's fingerprint (crates/app/build.rs) and the tests read files byte
+      # for byte; keep the checkout's line endings as committed.
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12"
+          cache: npm
+          cache-dependency-path: crates/app/ui/package-lock.json
+
+      # `cargo check` runs the app's build script, which refuses a missing or stale UI page.
+      - name: Build the UI page
+        working-directory: crates/app/ui
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      # As in the Linux job: the cef-dll-sys build script downloads CEF's Windows
+      # distribution into CEF_PATH/<version> unless it is there. Git Bash's $HOME is a
+      # POSIX path, which neither cargo nor the build script reads; cygpath gives the
+      # Windows one.
+      - name: Find the CEF version
+        id: cef
+        shell: bash
+        run: |
+          version=$(awk '/^name = "cef-dll-sys"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
+          version=${version#*+}
+          if [ -z "$version" ]; then
+            echo "error: cannot find the cef-dll-sys version in Cargo.lock" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "CEF_PATH=$(cygpath -w "$HOME/.cache/cef")" >> "$GITHUB_ENV"
+      - name: Cache CEF
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cef/${{ steps.cef.outputs.version }}/cef_windows_x86_64
+          key: cef-${{ runner.os }}-${{ runner.arch }}-${{ steps.cef.outputs.version }}
+
+      - name: Cache crates
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      # Not `-D warnings` yet: the Windows build still has about 75 dead-code warnings
+      # (code only Linux uses so far). Compile errors fail the job; warnings do not.
+      - name: Check the Windows build
+        run: cargo check -p app -p winmain --all-targets --locked
