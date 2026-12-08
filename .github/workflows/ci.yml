@@ -32,6 +32,24 @@ jobs:
       - run: rustup toolchain install
       - run: cargo fmt --all -- --check
 
+  audit:
+    name: Dependency advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # Pinned like the actions above, and built from its own lockfile.
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.23.0
+      # Fails on any RustSec vulnerability in Cargo.lock, and on a yanked crate (a
+      # compatible `cargo update -p` fixes those). Unmaintained and unsound notices are
+      # printed but do not fail the run: they often have no fixed version to move to.
+      - name: Audit Cargo.lock
+        run: cargo audit --deny yanked
+
   build:
     name: UI build, clippy and tests
     # Pinned rather than ubuntu-latest: the package names below are Ubuntu 24.04's.
