@@ -1143,7 +1143,8 @@ All notable changes to this project are documented in this file. The format is b
   profile format moves to generation 5: builds before this one refuse to start on a
   profile this one used. Bookmarks of older profiles keep their order (ADR 0069), and
   older profiles get the new tab page they showed (ADR 0071).
-- The browser's version is `0.1.0-alpha.1`, the first test build's.
+- The browser's version is `0.1.0-alpha.2`, the second test build's (the first was
+  `0.1.0-alpha.1`).
 - Packages of a pre-release sort before the release in every package manager: the
   `.deb` and `.rpm` write `0.1.0-alpha.1` as `0.1.0~alpha.1`, the AUR package as
   `0.1.0alpha.1`.
