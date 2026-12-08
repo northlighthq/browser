@@ -537,6 +537,23 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | The browser checks certificate revocation with Chromium's CRLSet. | Not claimed | With component updates off (the default) no CRLSet is ever downloaded. |
 | The browser is hard to fingerprint. | Not claimed | See `docs/privacy.md`, section 8. |
 
+## Chromium components and the Widevine CDM (`docs/adr/0078-optional-chromium-components-and-the-widevine-check.md`)
+
+Unit tests: `cargo test -p app components::` and `cargo test -p app widevine::`.
+End-to-end: `tools/e2e/checks/components.mjs` (run on a stock libcef only so far).
+
+| Claim | Status | Tests |
+|---|---|---|
+| With no component chosen, Chromium's component updater is off on any libcef. | Verified | `security::components::tests::nothing_chosen_stops_the_updater_on_any_libcef`, `security::privacy::tests::component_updates_are_off_unless_chosen` |
+| On a libcef without the patch no component is fetched, whatever is chosen, and the browser says so on standard error and in Settings. | Verified | `security::components::tests::a_stock_libcef_gets_no_component_whatever_is_chosen`, e2e `the chosen components reach libcef as switches, and only a patched libcef gets them` |
+| A patched libcef is passed exactly the chosen components, the Widevine switch only when Widevine is chosen, and never one of the components the browser does not use. | Verified (switches); libcef's side UNVERIFIED | `security::components::tests::the_patched_libcef_is_allowed_exactly_the_chosen_components`, `only_a_chosen_widevine_lets_the_cdm_load`, `no_unused_component_is_ever_allowed`, `switch_names_and_values_cannot_inject_other_switches` |
+| The component switches are refused on the real profile. | Verified | `security::components::tests::the_guard_refuses_the_component_switches_on_the_real_profile`, `security::guard::tests::refuses_every_dangerous_switch_on_real_profile` |
+| A Widevine library counts as Google's only if its tree hash is listed in metadata signed by both the Widevine publisher key and the Chrome Web Store key compiled into the browser, for the Widevine component and the library's path; a changed library, payload, key, item, path, block size or digest is refused. | Verified | `security::widevine::tests::googles_own_metadata_holds_both_signatures_with_the_compiled_in_keys`, `googles_metadata_does_not_hold_for_another_item_or_with_one_key_swapped`, `the_publisher_key_is_the_one_chromium_checks_the_widevine_crx_against`, `the_store_key_is_chromiums_webstore_signatures_key`, `tree_hash_roots_match_chromiums_algorithm`, `a_changed_library_is_refused`, `metadata_missing_a_signature_or_signed_by_the_wrong_key_is_refused`, `a_payload_changed_after_signing_is_refused`, `signed_metadata_for_another_item_or_file_or_format_is_refused`, `malformed_metadata_is_refused` |
+| A hint counts only if it names a directory spelled exactly `<profile>/WidevineCdm/<version>`. | Verified | `security::widevine::tests::only_a_version_directory_directly_in_the_profiles_cdm_directory_is_inside`, `hints_name_an_absolute_directory`, `a_hint_that_is_not_a_hint_counts_as_outside` |
+| On a stock libcef, before the engine starts, a Widevine hint is moved aside unless Widevine is on and the library is Google's, and a library that is not Google's is reported in the window; a hint planted while Widevine is off loads nothing into any process. Racy: a hint written after this check still loads. | Verified | `security::widevine::tests::a_stock_libcef_sets_aside_and_reports_a_cdm_google_did_not_sign`, `a_stock_libcef_sets_a_signed_cdm_aside_quietly_while_widevine_is_off`, `a_stock_libcef_keeps_a_signed_cdm_while_widevine_is_on`, `a_cdm_directory_or_library_reached_through_a_symlink_is_judged_by_its_bytes`, e2e `a Widevine hint planted in the profile loads nothing while Widevine is off` |
+| A patched libcef loads a Widevine CDM only with Widevine chosen, only one Google signed, and only from a sealed copy of the bytes it checked. | UNVERIFIED (the patch has not been built) | e2e `a Widevine hint planted in the profile loads nothing while Widevine is off` (patched branch, not run) |
+| A patched libcef fetches components over HTTPS only. | UNVERIFIED (the patch has not been built) | `tools/privacy/components-check.mjs` (manual) |
+
 ## Scam prevention (`docs/adr/0033-scam-prevention.md`)
 
 Every protection decides from data in the browser process; none sends anything.

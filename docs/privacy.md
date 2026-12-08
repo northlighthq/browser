@@ -23,8 +23,8 @@ network stack. Details, the raw counts and the protocol are in the run's README.
 
 | Host | What it is (annotation) | When | Control in CEF 158 | Checked |
 |---|---|---|---|---|
-| `update.googleapis.com` (POST, https) | Component updater: asks for about twenty components (`update_client`) | At start, then repeatedly from 60 s to about 3 minutes while it installs them | `--disable-component-update` | Stops it |
-| `edgedl.me.gvt1.com` (GET, plain **http**) | Component downloads: CRLSet, PKI metadata (CT log list), Widevine, Safe Browsing helpers, optimization guide models, on-device search suggestion model, Privacy Sandbox attestations, hyphenation, password strength data and others (`update_client`) | After each update check | Same switch | Stops it |
+| `update.googleapis.com` (POST, https) | Component updater: asks for about twenty components (`update_client`) | At start, then repeatedly from 60 s to about 3 minutes while it installs them | `--disable-component-update`; with the patched libcef, `--allowed-components` (ADR 0078) | Stops it; limits it to the components listed |
+| `edgedl.me.gvt1.com` (GET, plain **http**) | Component downloads: CRLSet, PKI metadata (CT log list), Widevine, Safe Browsing helpers, optimization guide models, on-device search suggestion model, Privacy Sandbox attestations, hyphenation, password strength data and others (`update_client`) | After each update check | Same switches; the patched libcef downloads over HTTPS only (the host serves the same files over HTTPS) | Stops it; limits it as above |
 | `clients2.google.com` (GET, plain **http**) | Network time query (`network_time_component`) | At start | Feature `NetworkTimeServiceQuerying` | Stops it |
 | `redirector.gvt1.com`, then a Google cache node `rr*---sn-*.gvt1.com` | Spell checking dictionary `en-us-10-2.bdic` (`spellcheck_hunspell_dictionary`); the redirect carries the client's IP address in its query | At start | Pref `browser.enable_spellchecking` | Stops it |
 | `www.google.com/async/folae` | "AI mode" eligibility check (`aim_eligibility_fetch`) | At start | Feature `AimEnabled` | Stops it |
@@ -241,7 +241,8 @@ listed here with a reason.
 
 Always (no setting):
 
-- Switches `--disable-component-update` (unless the user turns component updates on),
+- Switches `--disable-component-update` (unless the user chose a Chromium component and
+  the libcef has the patch that limits the updater to it, ADR 0078),
   `--disable-background-networking`, `--disable-domain-reliability`.
 - Features disabled: `NetworkTimeServiceQuerying`, `AimEnabled`, `OptimizationHints`,
   `OptimizationGuideModelExecution`, `PredictionModelComponentDelivery`, `MediaRouter`,
@@ -277,7 +278,12 @@ Exceptions, each justified:
 3. **Search suggestions** while the user types in the address bar or the new tab page's
    search box: on by default, off in the search settings; never for private tabs or
    input that looks like an address, a path or a secret (ADR 0010).
-4. **Component updates: off by default (pending confirmation).** They are the only
+4. **Component updates: off by default (pending confirmation).** Superseded in part by
+   ADR 0078: each useful component (CRLSet, PKI metadata, hyphenation, Widevine) is now a
+   choice of its own, off by default, and the patched libcef registers only the chosen
+   ones and downloads them over HTTPS; the others are never registered. A proposal to
+   turn CRLSet and PKI metadata on by default, with CT enforcement, is in ADR 0078 and
+   undecided. The findings that led there: they are the only
    source of the CRLSet, Chromium's revocation list for a small set of high-value
    certificates. With the updater off from the first start the browser has **no CRLSet
    at all**: the `defaults` and `attributionA` profiles have no
@@ -422,10 +428,29 @@ then default). Notes are kept to one line, so each switch stays beside its label
   behind generated names"), "Only through a proxy" ("No address is revealed; calls
   without a proxy fail").
 
+**Chromium components** (ADR 0078; only with the patched libcef, otherwise the switches
+are disabled with the reason, and a component chosen before can only be turned off)
+
+- A status line: "All off by default; Chromium's other components are never downloaded"
+  (or that changes apply when the browser starts again, with a Restart button), and
+  "Each chosen component makes the browser ask Google's update service over HTTPS
+  shortly after every start and every five hours: Google sees your IP address, when the
+  browser runs and which components it has".
+- *Certificate revocation list (CRLSet)* — "Google's list of revoked certificates and
+  keys, checked on every secure connection. Without it a stolen certificate a site
+  revoked still works here". Off.
+- *Certificate pins and Certificate Transparency logs* — "Lets the browser refuse
+  certificates for high-value sites that their owners did not have issued". Off.
+- *Hyphenation dictionaries* — "Lets pages break words at line ends (CSS hyphens:
+  auto)". Off.
+- *Play protected video (Netflix and similar)* — "Downloads Google's closed-source
+  Widevine module (about 21 MB) and lets sites play protected video through it. Only a
+  module Google signed is loaded. Needs two restarts: the first downloads it, the second
+  loads it", then whether this start loaded it, is still waiting for it, or refused it
+  and why. Off. The browser checks the module's signatures (`security::widevine`).
+
 **Connections the browser makes**
 
-- *Download components from Google* — "CRLSet and ~20 others, partly over plain HTTP;
-  off means no CRLSet. Applies at restart". Off.
 - *Check spelling* — "Downloads a dictionary for each language from Google". Off.
 - *Check for updates* — "Once a day, asks <host> for the list of releases: two plain
   requests that carry nothing about you. It never downloads a release". On. A developer
@@ -487,8 +512,8 @@ then default). Notes are kept to one line, so each switch stays beside its label
   sponsor.ajay.app, CC BY-NC-SA 4.0 — Marked by its community. This browser only reads
   it: it never submits or votes".
 
-Component updates are a switch, read at start; the other settings apply at once in
-every session.
+The Chromium components are switches, read at start; the other settings apply at once
+in every session.
 
 ## 6. Per-site overrides
 

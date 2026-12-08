@@ -7,6 +7,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Settings, Privacy, "Chromium components": each of Chromium's downloadable
+  components is a choice of its own, off by default, with what it does and what it
+  tells Google: certificate revocation lists (CRLSet), certificate and Certificate
+  Transparency data (PKI metadata), hyphenation dictionaries, and "Play protected
+  video (Netflix and similar)" (the Widevine module). The components Chromium would
+  otherwise fetch without asking and that have no use in this browser (Private State
+  Token key commitments, the password strength data, Chrome's safety tips and others)
+  are never fetched. A changed choice applies at
+  the next start; the section says so and offers a restart. Widevine needs two: one to
+  download the module, one to load it. Needs the browser's own libcef build; with a
+  stock libcef the choices are shown but stay off, and the section says why. See
+  `docs/adr/0078-optional-chromium-components-and-the-widevine-check.md`.
+
 - Plugins granted the critical permission `omnibox.suggest` get what you type in the
   address bar as you type it, to answer with rows of their own (a calculator, unit
   answers). It is always asked with hold-to-confirm, on a sheet that says the plugin
@@ -1056,6 +1069,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The single "component updates" choice is replaced by one choice per component. A
+  profile that had component updates on gets every component on, Widevine included;
+  one that had them off gets none. The profile format moves to generation 6: builds
+  before this one refuse to start on a profile this one used.
+
 - Each build follows one release channel, stable, beta or nightly, chosen when it is
   built (`NYZURI_CHANNEL`, stable when unset). The update check and the AppImage
   updater ask for that channel's release list
@@ -1772,6 +1790,21 @@ All notable changes to this project are documented in this file. The format is b
   move takes; this holds for several selected tabs and for groups too.
 
 ### Security
+
+- A Widevine module in the profile is loaded only when protected video is on, and only
+  when Google's two signatures over it (the publisher's and the Chrome Web Store's)
+  check out against keys built into the browser; the bytes checked are the bytes
+  loaded. Before, any library named by the hint file in the profile's `WidevineCdm`
+  directory was loaded into the zygotes before their sandbox started, so a program
+  that could write to the profile could run code in every renderer's ancestor. A
+  refused module is said on standard error and in the window. With a stock libcef the
+  browser checks the profile's module once before the engine starts and moves the hint
+  aside when the module is not Google's; that check can be raced by a program writing
+  to the profile at the same moment.
+- With the browser's own libcef, components are downloaded only over HTTPS and only
+  from Google's update server; a plain HTTP download address is upgraded or refused.
+- `--allowed-components`, `--allow-widevine-cdm` and `--component-updater` are refused
+  on the real profile.
 
 - A sensitive plugin grant (such as automation) revoked while the saved passwords
   were locked came back at the next start if they stayed locked until the browser

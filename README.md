@@ -128,6 +128,14 @@ issues go privately to the maintainers as `SECURITY.md` describes.
   signed release manifest, the browser fetches it once a day and says when a newer
   release exists, and how to update this copy (system package, AppImage); it never
   downloads or runs a release. Off in developer builds. See `docs/adr/0056-distribution-and-updates.md`.
+- Chromium components (Settings › Privacy & security › Privacy, "Chromium components"),
+  each off by default: certificate revocation lists, certificate and Certificate
+  Transparency data, hyphenation dictionaries, and protected video (Widevine, for
+  Netflix and similar). Components with no use in this browser are never fetched, and
+  downloads go only over HTTPS. A Widevine module is loaded only while protected video
+  is on and only when Google's signatures over it check out. With a stock libcef no
+  component is downloaded and the profile's Widevine module is checked once before the
+  engine starts. See `docs/adr/0078-optional-chromium-components-and-the-widevine-check.md`.
 
 - Permission requests (camera, microphone, screen, notifications, clipboard, multiple
   downloads, pointer lock) are asked in the browser's own prompt; an answer applies once

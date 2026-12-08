@@ -228,6 +228,23 @@ document is the UI page's, with the same bridge.
 The card's answers are read on CEF's UI thread, as search suggestions are: the readers
 are pure Rust without `unsafe` (`metasearch::card`), bounded by the 256 KB cap.
 
+## Chromium components and the Widevine CDM
+
+Source: `docs/adr/0078-optional-chromium-components-and-the-widevine-check.md`.
+
+On Linux, Chromium's zygotes load the Widevine CDM before their sandbox starts, from the
+directory the profile's hint file `WidevineCdm/latest-component-updated-widevine-cdm`
+names, without checking the library. A program that can write the profile (an infostealer
+resident as the user) could therefore have its own library run in the zygotes and every
+renderer forked from them, whatever the user chose, and outlast its own removal.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| Resident as the user, patched libcef | With Widevine off: nothing; libcef ignores the hint and every CDM directory. With Widevine on: another Widevine library Google signed, such as an older version (rollback is not detected). | Its own library in any of the browser's processes: libcef loads only bytes whose tree hash both Google keys signed, from a sealed copy of the bytes it checked, and only in the browser process's registration, the generic zygote and a CDM process. |
+| Resident as the user, stock libcef | Its library loaded if it writes the hint after the browser's check, which runs once, before CEF starts (a race it can win by watching the profile). | A hint left from before the start: the browser moves it aside unless Widevine is on and the library is Google's, and says so in the window when the library was not Google's. |
+| On the network path | Which components the browser asks for, from the update check's timing and sizes. | The component list or the files in clear: with the patch, update checks and downloads go over HTTPS only; without it no component is fetched once one is chosen. |
+| A program that starts the browser on the real profile | Nothing new: `--allowed-components`, `--allow-widevine-cdm` and `--component-updater` are refused there by the startup guard. | |
+
 ## Not covered
 
 - Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,
@@ -236,6 +253,9 @@ are pure Rust without `unsafe` (`metasearch::card`), bounded by the 256 KB cap.
   that was reviewed; the manual review before a release is pinned or signed is the
   defence.
 - A session compromised before a password was saved (it sees it typed).
+- A Widevine hint written by malware resident as the user after the browser's check,
+  on a stock libcef (see "Chromium components and the Widevine CDM"): the check there is
+  a tripwire, not a defence. Use the patched libcef.
 - A modified browser started by malware resident as the user. Root-owned installed files
   (ADR 0056) keep the installation intact, but such malware can start its own copy, or
   the installed binary with code injected through `LD_PRELOAD`, `LD_LIBRARY_PATH`, a
