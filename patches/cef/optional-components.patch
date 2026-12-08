@@ -1,0 +1,650 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 9e986e7..6413c7c 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -866,6 +866,10 @@ source_set("libcef_static") {
+     "libcef/common/cef_switches.h",
+     "libcef/common/chrome/chrome_content_client_cef.cc",
+     "libcef/common/chrome/chrome_content_client_cef.h",
++    # Used by chrome_content_client_cef.cc; a patch adds files only under
++    # libcef/browser/embedder/.
++    "libcef/browser/embedder/widevine_cdm_check.cc",
++    "libcef/browser/embedder/widevine_cdm_check.h",
+     "libcef/common/chrome/chrome_main_delegate_cef.cc",
+     "libcef/common/chrome/chrome_main_delegate_cef.h",
+     "libcef/common/command_line_impl.cc",
+diff --git a/libcef/browser/chrome/chrome_content_browser_client_cef.cc b/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+index abcd0ab..8e9a2ac 100644
+--- a/libcef/browser/chrome/chrome_content_browser_client_cef.cc
++++ b/libcef/browser/chrome/chrome_content_browser_client_cef.cc
+@@ -256,6 +256,10 @@ void ChromeContentBrowserClientCef::AppendExtraCommandLineSwitches(
+         switches::kLogSeverity,
+         switches::kResourcesDirPath,
+         switches::kUserAgentProductAndVersion,
++        // The embedder's choice of the Widevine CDM, which the zygotes and
++        // CDM processes read before their sandbox starts
++        // (libcef/common/chrome/widevine_cdm_check.cc).
++        "allow-widevine-cdm",
+     };
+     command_line->CopySwitchesFrom(*browser_cmd, kSwitchNames);
+   }
+diff --git a/libcef/browser/embedder/widevine_cdm_check.cc b/libcef/browser/embedder/widevine_cdm_check.cc
+new file mode 100644
+index 0000000..96b3002
+--- /dev/null
++++ b/libcef/browser/embedder/widevine_cdm_check.cc
+@@ -0,0 +1,560 @@
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++// Closes a code-loading hole of the Widevine CDM on Linux: every zygote, and
++// every sandboxed child process started without one, loads whatever library
++// the hint file <user data>/WidevineCdm/latest-component-updated-widevine-cdm
++// names (chrome/common/media/cdm_registration.cc, content's
++// PreloadLibraryCdms) before its sandbox starts. Any program that can write
++// the profile could therefore run its own code in the browser's zygotes, and
++// from there in every renderer forked from them, whether or not the user ever
++// wanted protected video.
++//
++// Here the CDM is kept only:
++// - when the embedder passes --allow-widevine-cdm (copied to every child
++//   process by ChromeContentBrowserClientCef);
++// - in the browser process (as a registration that is never loaded there),
++//   in the generic zygote, from which the CDM service is forked, and in a CDM
++//   utility process started without a zygote; every other process drops it;
++// - when the hint names a version directory directly inside
++//   <user data>/WidevineCdm;
++// - when the library is the one Google signed: its tree hash is listed in the
++//   directory's _metadata/verified_contents.json, signed with both the
++//   Widevine publisher key and the Chrome Web Store key compiled in below
++//   (the keys Chromium itself checks for this component: kWidevineSha2Hash in
++//   widevine_cdm_component_installer.cc, kWebstoreSignaturesPublicKey in
++//   extensions/common/constants.cc).
++// The bytes checked are the bytes loaded: the library is read once into a
++// sealed memfd, loaded from /proc/self/fd/<kCdmFd>, and the descriptor closed.
++// The CdmInfo keeps that path, under which the dynamic loader finds the
++// library already loaded in a process forked from the zygote, without opening
++// anything. The manifest beside the library (codecs) is read by Chromium as
++// before; it is data and is not checked.
++//
++// cef_widevine_cdm_verdict() tells the embedder what the browser process
++// decided, so that a refused CDM can be said in its window.
++
++#include "cef/libcef/browser/embedder/widevine_cdm_check.h"
++
++#include "build/build_config.h"
++#include "cef/include/internal/cef_export.h"
++#include "third_party/widevine/cdm/buildflags.h"
++
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <array>
++#include <optional>
++#include <string>
++#include <string_view>
++
++#include "base/base64url.h"
++#include "base/command_line.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/json/json_reader.h"
++#include "base/native_library.h"
++#include "base/path_service.h"
++#include "base/posix/eintr_wrapper.h"
++#include "base/values.h"
++#include "chrome/common/chrome_paths.h"
++#include "chrome/common/media/component_widevine_cdm_hint_file_linux.h"  // nogncheck
++#include "content/public/common/content_switches.h"
++#include "crypto/hash.h"
++#include "crypto/keypair.h"
++#include "crypto/sign.h"
++#include "media/cdm/cdm_paths.h"  // nogncheck
++#include "third_party/widevine/cdm/widevine_cdm_common.h"  // nogncheck
++
++#ifndef MFD_CLOEXEC
++#define MFD_CLOEXEC 0x0001U
++#endif
++#ifndef MFD_ALLOW_SEALING
++#define MFD_ALLOW_SEALING 0x0002U
++#endif
++#ifndef MFD_EXEC
++#define MFD_EXEC 0x0010U
++#endif
++#ifndef F_ADD_SEALS
++#define F_ADD_SEALS 1033
++#endif
++#ifndef F_SEAL_SEAL
++#define F_SEAL_SEAL 0x0001
++#endif
++#ifndef F_SEAL_SHRINK
++#define F_SEAL_SHRINK 0x0002
++#endif
++#ifndef F_SEAL_GROW
++#define F_SEAL_GROW 0x0004
++#endif
++#ifndef F_SEAL_WRITE
++#define F_SEAL_WRITE 0x0008
++#endif
++
++namespace {
++
++// The switch through which the embedder allows the CDM.
++constexpr char kAllowWidevineCdm[] = "allow-widevine-cdm";
++
++// What became of the CDM; the numbers are cef_widevine_cdm_verdict()'s and
++// the embedder's (security::widevine::Verdict).
++enum class Verdict : int {
++  kOff = 0,
++  kLoaded = 1,
++  kMissing = 2,
++  kOutside = 3,
++  kUnsigned = 4,
++  kMismatch = 5,
++  kUnreadable = 6,
++};
++
++// The descriptor the sealed copy is loaded from: a fixed number, so that the
++// path is the same in the browser's registration and in the zygote.
++constexpr int kCdmFd = 1013;
++constexpr char kCdmPath[] = "/proc/self/fd/1013";
++
++constexpr size_t kMaxLibrary = 256 * 1024 * 1024;
++constexpr size_t kMaxMetadata = 1024 * 1024;
++constexpr size_t kBlock = 4096;
++constexpr size_t kBranch = 128;
++
++// The Widevine CDM's publisher key, an RSA-1024 SubjectPublicKeyInfo whose
++// SHA-256 is Chromium's kWidevineSha2Hash (e8cecf42...37ef) and gives the
++// component's id.
++constexpr uint8_t kPublisherSpki[] = {
++    0x30, 0x81, 0x9f, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7,
++    0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x81, 0x8d, 0x00, 0x30, 0x81,
++    0x89, 0x02, 0x81, 0x81, 0x00, 0xa6, 0x85, 0xef, 0xb4, 0xd9, 0xc2, 0xcf,
++    0x3c, 0x05, 0x62, 0x69, 0xeb, 0xe4, 0xfd, 0xfc, 0xce, 0x0c, 0xa5, 0x27,
++    0x6f, 0xfc, 0xac, 0x68, 0x07, 0x83, 0xf2, 0x5a, 0x44, 0xf6, 0x9c, 0x22,
++    0xad, 0x5e, 0x86, 0x60, 0xe9, 0xbe, 0x9d, 0xa4, 0xe8, 0xef, 0x13, 0xce,
++    0x0a, 0x1f, 0x2e, 0x8d, 0xc4, 0x7a, 0x47, 0x28, 0xb5, 0x9c, 0xf4, 0xea,
++    0xd8, 0x64, 0xc6, 0xd0, 0x2c, 0xaa, 0x74, 0x3c, 0x8e, 0xb1, 0x9d, 0x5a,
++    0x44, 0xbb, 0x8c, 0x67, 0x94, 0x2a, 0x5f, 0x77, 0x49, 0xf6, 0x35, 0xe4,
++    0x95, 0x2d, 0x0b, 0xa8, 0x67, 0xe8, 0xb2, 0x82, 0x29, 0x19, 0xec, 0x5f,
++    0xc2, 0x08, 0x1b, 0x88, 0xbb, 0xd0, 0x3a, 0x8f, 0x50, 0xf8, 0x85, 0x93,
++    0xac, 0x03, 0xba, 0xdb, 0x42, 0x80, 0xcd, 0x85, 0x34, 0x53, 0xa3, 0x15,
++    0xdb, 0xbd, 0x93, 0x24, 0xb4, 0xa6, 0x64, 0xf5, 0x04, 0x15, 0x8e, 0x88,
++    0x19, 0x02, 0x03, 0x01, 0x00, 0x01,
++};
++
++// The Chrome Web Store's key, which also signs component metadata
++// (kWebstoreSignaturesPublicKey; SHA-256 b5e40962...86b0). The publisher key
++// is only 1024 bits, so both signatures are required.
++constexpr uint8_t kWebstoreSpki[] = {
++    0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
++    0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0f, 0x00,
++    0x30, 0x82, 0x01, 0x0a, 0x02, 0x82, 0x01, 0x01, 0x00, 0x8f, 0xfb, 0xbf,
++    0x5c, 0x37, 0x63, 0x94, 0x3c, 0xb0, 0xee, 0x01, 0xc4, 0xb5, 0xa6, 0x9a,
++    0xb1, 0x9f, 0x46, 0x74, 0x6f, 0x16, 0x38, 0xa0, 0x32, 0x27, 0x35, 0xdd,
++    0xf0, 0x71, 0x6b, 0x0e, 0xdc, 0xf6, 0x25, 0xcb, 0xb2, 0xed, 0xea, 0xfb,
++    0x32, 0xd5, 0xaf, 0x1e, 0x03, 0x43, 0x03, 0x46, 0xf0, 0xa7, 0x39, 0xdb,
++    0x23, 0x96, 0x1d, 0x65, 0xe5, 0x78, 0x51, 0xf0, 0x84, 0xb0, 0x0e, 0x12,
++    0xac, 0x0e, 0x5b, 0xdc, 0xc9, 0xd6, 0x4c, 0x7c, 0x00, 0xd5, 0xb8, 0x1b,
++    0x88, 0x33, 0x3e, 0x2f, 0xda, 0xeb, 0xaa, 0xf7, 0x1a, 0x75, 0xc2, 0xae,
++    0x3a, 0x54, 0xde, 0x37, 0x8f, 0x10, 0xd2, 0x28, 0xe6, 0x84, 0x79, 0x4d,
++    0x15, 0xb4, 0xf3, 0xbd, 0x3f, 0x56, 0xd3, 0x3c, 0x3f, 0x18, 0xab, 0xfc,
++    0x2e, 0x05, 0xc0, 0x1e, 0x08, 0x31, 0xb6, 0x61, 0xd0, 0xfd, 0x9f, 0x4f,
++    0x3f, 0x64, 0x0d, 0x17, 0x93, 0xbc, 0xad, 0x41, 0xc7, 0x48, 0xbe, 0x00,
++    0x27, 0xa8, 0x4d, 0x70, 0x42, 0x92, 0x05, 0x54, 0xa6, 0x6d, 0xb8, 0xde,
++    0x56, 0x6e, 0x20, 0x49, 0x70, 0xee, 0x10, 0x3e, 0x6b, 0xd2, 0x7c, 0x31,
++    0xbd, 0x1b, 0x6e, 0xa4, 0x3c, 0x46, 0x62, 0x9f, 0x08, 0x66, 0x93, 0xf9,
++    0x2a, 0x51, 0x31, 0xa8, 0xdb, 0xb5, 0x9d, 0xb9, 0x0f, 0x73, 0xe8, 0xa0,
++    0x09, 0x32, 0x01, 0xe9, 0x7b, 0x2a, 0x8a, 0x36, 0xa0, 0xcf, 0x17, 0xb0,
++    0x50, 0x70, 0x9d, 0xa2, 0xf9, 0xa4, 0x6f, 0x62, 0x4d, 0xb6, 0xc9, 0x31,
++    0xfc, 0xf3, 0x08, 0x12, 0xff, 0x93, 0xbd, 0x62, 0x31, 0xd8, 0x1c, 0xea,
++    0x1a, 0x9e, 0xf5, 0x81, 0x28, 0x7f, 0x75, 0x5e, 0xd2, 0x27, 0x7a, 0xc2,
++    0x96, 0xf5, 0x9d, 0xdb, 0x18, 0xfc, 0x76, 0xdc, 0x46, 0xf0, 0x57, 0xc0,
++    0x58, 0x34, 0xc8, 0x22, 0x2d, 0x2a, 0x65, 0x75, 0xa7, 0xd9, 0x08, 0x62,
++    0xcd, 0x02, 0x03, 0x01, 0x00, 0x01,
++};
++
++constexpr char kWidevineId[] = "oimompecagnajdejgnnjijobebaeigek";
++
++#if defined(ARCH_CPU_ARM64)
++constexpr char kLibrary[] = "_platform_specific/linux_arm64/libwidevinecdm.so";
++#else
++constexpr char kLibrary[] = "_platform_specific/linux_x64/libwidevinecdm.so";
++#endif
++
++// The root of |data|'s SHA-256 tree hash (extensions::ComputeTreeHashRoot).
++std::array<uint8_t, crypto::hash::kSha256Size> TreeHashRoot(
++    std::string_view data) {
++  std::vector<std::array<uint8_t, crypto::hash::kSha256Size>> level;
++  if (data.empty()) {
++    level.push_back(crypto::hash::Sha256(std::string_view()));
++  }
++  for (size_t i = 0; i < data.size(); i += kBlock) {
++    level.push_back(crypto::hash::Sha256(data.substr(i, kBlock)));
++  }
++  while (level.size() > 1) {
++    std::vector<std::array<uint8_t, crypto::hash::kSha256Size>> next;
++    for (size_t i = 0; i < level.size(); i += kBranch) {
++      crypto::hash::Hasher hasher(crypto::hash::kSha256);
++      for (size_t j = i; j < std::min(level.size(), i + kBranch); ++j) {
++        hasher.Update(level[j]);
++      }
++      std::array<uint8_t, crypto::hash::kSha256Size> digest;
++      hasher.Finish(digest);
++      next.push_back(digest);
++    }
++    level = std::move(next);
++  }
++  return level[0];
++}
++
++std::optional<std::string> Base64Url(const std::string* text) {
++  std::string out;
++  if (!text || !base::Base64UrlDecode(
++                   *text, base::Base64UrlDecodePolicy::IGNORE_PADDING, &out)) {
++    return std::nullopt;
++  }
++  return out;
++}
++
++// Whether |signatures| holds a valid RS256 JWS signature over |payload| by
++// the key |spki| under the key id |kid|.
++bool Signed(const base::ListValue& signatures,
++            std::string_view kid,
++            base::span<const uint8_t> spki,
++            const std::string& payload) {
++  auto key = crypto::keypair::PublicKey::FromSubjectPublicKeyInfo(spki);
++  if (!key || !key->IsRsa()) {
++    return false;
++  }
++  for (const base::Value& entry : signatures) {
++    const base::DictValue* dict = entry.GetIfDict();
++    if (!dict) {
++      continue;
++    }
++    const std::string* entry_kid = dict->FindStringByDottedPath("header.kid");
++    if (!entry_kid || *entry_kid != kid) {
++      continue;
++    }
++    const std::string* protected_header = dict->FindString("protected");
++    std::optional<std::string> signature =
++        Base64Url(dict->FindString("signature"));
++    if (!protected_header || !signature) {
++      return false;
++    }
++    // The JWS signing input: the encoded header and payload as written.
++    const std::string input = *protected_header + "." + payload;
++    return crypto::sign::Verify(crypto::sign::RSA_PKCS1_SHA256, *key,
++                                base::as_byte_span(input),
++                                base::as_byte_span(*signature));
++  }
++  return false;
++}
++
++// Whether |library| is the file kLibrary that Google signed in |metadata|.
++Verdict Check(const std::string& metadata, std::string_view library) {
++  std::optional<base::Value> top =
++      base::JSONReader::Read(metadata, base::JSON_PARSE_CHROMIUM_EXTENSIONS);
++  if (!top || !top->is_list()) {
++    return Verdict::kUnsigned;
++  }
++  const base::DictValue* signed_content = nullptr;
++  for (const base::Value& entry : top->GetList()) {
++    const base::DictValue* dict = entry.GetIfDict();
++    const std::string* description =
++        dict ? dict->FindString("description") : nullptr;
++    if (description && *description == "treehash per file") {
++      signed_content = dict->FindDict("signed_content");
++      break;
++    }
++  }
++  const std::string* payload =
++      signed_content ? signed_content->FindString("payload") : nullptr;
++  const base::ListValue* signatures =
++      signed_content ? signed_content->FindList("signatures") : nullptr;
++  if (!payload || !signatures ||
++      !Signed(*signatures, "publisher", kPublisherSpki, *payload) ||
++      !Signed(*signatures, "webstore", kWebstoreSpki, *payload)) {
++    return Verdict::kUnsigned;
++  }
++  std::optional<std::string> decoded = Base64Url(payload);
++  std::optional<base::Value> content =
++      decoded ? base::JSONReader::Read(*decoded,
++                                       base::JSON_PARSE_CHROMIUM_EXTENSIONS)
++              : std::nullopt;
++  const base::DictValue* dict = content ? content->GetIfDict() : nullptr;
++  const std::string* item_id = dict ? dict->FindString("item_id") : nullptr;
++  const base::ListValue* hashes =
++      dict ? dict->FindList("content_hashes") : nullptr;
++  if (!item_id || *item_id != kWidevineId || !dict->FindString("item_version") ||
++      !hashes) {
++    return Verdict::kUnsigned;
++  }
++  std::vector<std::string> expected;
++  for (const base::Value& hash : *hashes) {
++    const base::DictValue* h = hash.GetIfDict();
++    if (!h) {
++      continue;
++    }
++    const std::string* format = h->FindString("format");
++    const std::string* digest = h->FindString("digest");
++    if (!format || *format != "treehash" ||
++        h->FindInt("block_size") != static_cast<int>(kBlock) ||
++        h->FindInt("hash_block_size") != static_cast<int>(kBlock) ||
++        (digest && *digest != "sha256")) {
++      continue;
++    }
++    const base::ListValue* files = h->FindList("files");
++    if (!files) {
++      continue;
++    }
++    for (const base::Value& file : *files) {
++      const base::DictValue* f = file.GetIfDict();
++      const std::string* path = f ? f->FindString("path") : nullptr;
++      if (path && *path == kLibrary) {
++        if (std::optional<std::string> root =
++                Base64Url(f->FindString("root_hash"))) {
++          expected.push_back(*root);
++        }
++      }
++    }
++  }
++  if (expected.empty()) {
++    return Verdict::kUnsigned;
++  }
++  const auto root = TreeHashRoot(library);
++  const std::string actual(root.begin(), root.end());
++  return std::ranges::find(expected, actual) != expected.end()
++             ? Verdict::kLoaded
++             : Verdict::kMismatch;
++}
++
++// Whether |dir| is spelled exactly <cdm_root>/<version>, a version being
++// digits and dots.
++bool Inside(const base::FilePath& dir, const base::FilePath& cdm_root) {
++  const std::string name = dir.BaseName().value();
++  const bool version =
++      !name.empty() &&
++      std::ranges::all_of(
++          name, [](char c) { return (c >= '0' && c <= '9') || c == '.'; }) &&
++      std::ranges::any_of(name, [](char c) { return c >= '0' && c <= '9'; });
++  return version && !dir.ReferencesParent() &&
++         dir.value() == cdm_root.Append(name).value();
++}
++
++// The outcome of the check in this process.
++struct Result {
++  Verdict verdict = Verdict::kOff;
++  // The library's path as Chromium registered it, when kLoaded.
++  base::FilePath library;
++  // The library's bytes, when kLoaded (dropped once loaded).
++  std::string bytes;
++};
++
++// Runs the check against the profile's hint.
++Result Judge() {
++  Result result;
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(kAllowWidevineCdm)) {
++    return result;
++  }
++  base::FilePath user_data;
++  if (!base::PathService::Get(chrome::DIR_USER_DATA, &user_data)) {
++    result.verdict = Verdict::kUnreadable;
++    return result;
++  }
++  const base::FilePath cdm_root = user_data.Append(kWidevineCdmBaseDirectory);
++  const base::FilePath hint = cdm_root.Append(
++      FILE_PATH_LITERAL("latest-component-updated-widevine-cdm"));
++  if (!base::PathExists(hint)) {
++    result.verdict = Verdict::kMissing;
++    return result;
++  }
++  const base::FilePath dir = GetHintedWidevineCdmDirectory();
++  if (dir.empty() || !Inside(dir, cdm_root)) {
++    result.verdict = Verdict::kOutside;
++    return result;
++  }
++  // Without readable metadata there is no signature to check.
++  std::string metadata;
++  if (!base::ReadFileToStringWithMaxSize(
++          dir.Append(FILE_PATH_LITERAL("_metadata"))
++              .Append(FILE_PATH_LITERAL("verified_contents.json")),
++          &metadata, kMaxMetadata)) {
++    result.verdict = Verdict::kUnsigned;
++    return result;
++  }
++  if (!base::ReadFileToStringWithMaxSize(dir.AppendASCII(kLibrary),
++                                         &result.bytes, kMaxLibrary)) {
++    result.verdict = Verdict::kUnreadable;
++    result.bytes.clear();
++    return result;
++  }
++  result.verdict = Check(metadata, result.bytes);
++  result.library = media::GetPlatformSpecificDirectory(dir).Append(
++      base::GetNativeLibraryName(kWidevineCdmLibraryName));
++  if (result.verdict != Verdict::kLoaded) {
++    result.bytes.clear();
++  }
++  return result;
++}
++
++// The check's outcome in this process, decided once.
++Result& Decided() {
++  static Result result = Judge();
++  return result;
++}
++
++const char* Reason(Verdict verdict) {
++  switch (verdict) {
++    case Verdict::kOutside:
++      return "its hint names a directory outside the profile's WidevineCdm";
++    case Verdict::kUnsigned:
++      return "Google's signature over it is missing or does not hold";
++    case Verdict::kMismatch:
++      return "the library differs from the one Google signed";
++    default:
++      return "its library could not be read";
++  }
++}
++
++// Loads |bytes| from a sealed memfd at kCdmFd and closes it; the library stays
++// loaded for the life of the process under kCdmPath.
++bool LoadSealed(const std::string& bytes) {
++  // MFD_EXEC: the kernel may make memfds non-executable by default
++  // (vm.memfd_noexec, Linux 6.3); older kernels refuse the flag.
++  int fd = static_cast<int>(syscall(__NR_memfd_create, "widevine-cdm",
++                                    MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_EXEC));
++  if (fd < 0 && errno == EINVAL) {
++    fd = static_cast<int>(syscall(__NR_memfd_create, "widevine-cdm",
++                                  MFD_CLOEXEC | MFD_ALLOW_SEALING));
++  }
++  if (fd < 0) {
++    fprintf(stderr, "warning: Widevine: cannot create a memfd: %s\n",
++            strerror(errno));
++    return false;
++  }
++  if (!base::WriteFileDescriptor(fd, bytes) ||
++      HANDLE_EINTR(fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW |
++                                              F_SEAL_WRITE | F_SEAL_SEAL)) !=
++          0) {
++    fprintf(stderr, "warning: Widevine: cannot seal its copy: %s\n",
++            strerror(errno));
++    close(fd);
++    return false;
++  }
++  if (fcntl(kCdmFd, F_GETFD) != -1 || errno != EBADF) {
++    fprintf(stderr, "warning: Widevine: descriptor %d is already in use\n",
++            kCdmFd);
++    close(fd);
++    return false;
++  }
++  if (dup3(fd, kCdmFd, O_CLOEXEC) != kCdmFd) {
++    fprintf(stderr, "warning: Widevine: cannot place its copy: %s\n",
++            strerror(errno));
++    close(fd);
++    return false;
++  }
++  close(fd);
++  base::NativeLibraryLoadError error;
++  base::NativeLibrary library =
++      base::LoadNativeLibrary(base::FilePath(kCdmPath), &error);
++  close(kCdmFd);
++  if (!library) {
++    fprintf(stderr, "warning: Widevine: cannot load its copy: %s\n",
++            error.ToString().c_str());
++    return false;
++  }
++  // Never unloaded: the CDM service finds it here under kCdmPath.
++  return true;
++}
++
++// Whether this process may keep the CDM: the browser process (which only
++// registers it), the generic zygote and a CDM process started without one.
++bool KeepsCdm(const base::CommandLine& command_line) {
++  const std::string type =
++      command_line.GetSwitchValueASCII(switches::kProcessType);
++  if (type.empty()) {
++    return true;
++  }
++  if (type == switches::kZygoteProcess) {
++    return !command_line.HasSwitch(switches::kNoZygoteSandbox);
++  }
++  return type == switches::kUtilityProcess &&
++         command_line.GetSwitchValueASCII("service-sandbox-type") == "cdm";
++}
++
++// The CDM registration this process keeps, if any.
++std::optional<content::CdmInfo> Keep(const content::CdmInfo& widevine) {
++  const base::CommandLine& command_line =
++      *base::CommandLine::ForCurrentProcess();
++  if (!KeepsCdm(command_line)) {
++    return std::nullopt;
++  }
++  Result& result = Decided();
++  const bool browser =
++      command_line.GetSwitchValueASCII(switches::kProcessType).empty();
++  if (result.verdict != Verdict::kLoaded) {
++    if (browser && result.verdict != Verdict::kOff &&
++        result.verdict != Verdict::kMissing) {
++      fprintf(stderr,
++              "warning: the Widevine module in this profile was not loaded "
++              "because %s\n",
++              Reason(result.verdict));
++    }
++    return std::nullopt;
++  }
++  // The registration must name the library that was checked: a hint
++  // rewritten between Chromium's reading and this check is refused.
++  const bool same = widevine.path == result.library;
++  const bool loaded = same && (browser || LoadSealed(result.bytes));
++  result.bytes.clear();
++  result.bytes.shrink_to_fit();
++  if (!loaded) {
++    return std::nullopt;
++  }
++  content::CdmInfo kept = widevine;
++  kept.path = base::FilePath(kCdmPath);
++  return kept;
++}
++
++}  // namespace
++
++namespace cef_widevine {
++
++void FilterCdms(std::vector<content::CdmInfo>* cdms) {
++  auto widevine = std::ranges::find_if(*cdms, [](const content::CdmInfo& cdm) {
++    return cdm.key_system == kWidevineKeySystem;
++  });
++  if (widevine == cdms->end()) {
++    return;
++  }
++  // Decided once per process, at the first registration that lists the CDM:
++  // the component updater may rewrite the hint later in the run, but nothing
++  // replaces the copy the zygote loaded at start.
++  static const std::optional<content::CdmInfo> kept = Keep(*widevine);
++  std::erase_if(*cdms, [](const content::CdmInfo& cdm) {
++    return cdm.key_system == kWidevineKeySystem;
++  });
++  if (kept) {
++    cdms->push_back(*kept);
++  }
++}
++
++}  // namespace cef_widevine
++
++// What the CDM check decided in the browser process (Verdict). A stock libcef
++// lacks the export.
++extern "C" CEF_EXPORT int cef_widevine_cdm_verdict() {
++  return static_cast<int>(Decided().verdict);
++}
++
++#endif  // BUILDFLAG(IS_LINUX) && BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
++
++// Tells the embedder that this libcef registers only the components listed in
++// --allowed-components (component-allowlist.patch) and checks the Widevine
++// CDM (above). Always returns 1.
++extern "C" CEF_EXPORT int cef_component_allowlist_supported() {
++  return 1;
++}
+diff --git a/libcef/browser/embedder/widevine_cdm_check.h b/libcef/browser/embedder/widevine_cdm_check.h
+new file mode 100644
+index 0000000..b6ec302
+--- /dev/null
++++ b/libcef/browser/embedder/widevine_cdm_check.h
+@@ -0,0 +1,20 @@
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CEF_LIBCEF_BROWSER_EMBEDDER_WIDEVINE_CDM_CHECK_H_
++#define CEF_LIBCEF_BROWSER_EMBEDDER_WIDEVINE_CDM_CHECK_H_
++
++#include <vector>
++
++#include "content/public/common/cdm_info.h"
++
++namespace cef_widevine {
++
++// Keeps the Widevine CDM in |cdms| only where the embedder allowed it
++// (--allow-widevine-cdm) and only if Google signed the library the profile's
++// hint names; see widevine_cdm_check.cc.
++void FilterCdms(std::vector<content::CdmInfo>* cdms);
++
++}  // namespace cef_widevine
++
++#endif  // CEF_LIBCEF_BROWSER_EMBEDDER_WIDEVINE_CDM_CHECK_H_
+diff --git a/libcef/common/chrome/chrome_content_client_cef.cc b/libcef/common/chrome/chrome_content_client_cef.cc
+index 2b0b561..42ebd0d 100644
+--- a/libcef/common/chrome/chrome_content_client_cef.cc
++++ b/libcef/common/chrome/chrome_content_client_cef.cc
+@@ -5,8 +5,11 @@
+ 
+ #include "cef/libcef/common/chrome/chrome_content_client_cef.h"
+ 
++#include "build/build_config.h"
+ #include "cef/libcef/common/app_manager.h"
++#include "cef/libcef/browser/embedder/widevine_cdm_check.h"
+ #include "chrome/common/media/cdm_registration.h"
++#include "third_party/widevine/cdm/buildflags.h"
+ 
+ #if BUILDFLAG(ENABLE_CDM_HOST_VERIFICATION)
+ #include "cef/libcef/common/cdm_host_file_path.h"
+@@ -20,6 +23,11 @@ void ChromeContentClientCef::AddContentDecryptionModules(
+     std::vector<media::CdmHostFilePath>* cdm_host_file_paths) {
+   if (cdms) {
+     RegisterCdmInfo(cdms);
++#if BUILDFLAG(IS_LINUX) && BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
++    // Only a Widevine CDM the embedder allowed and Google signed, loaded
++    // only where it is used (widevine_cdm_check.cc).
++    cef_widevine::FilterCdms(cdms);
++#endif
+   }
+ 
+ #if BUILDFLAG(ENABLE_CDM_HOST_VERIFICATION)

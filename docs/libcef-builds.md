@@ -1,7 +1,7 @@
 # Patched libcef builds
 
 The browser can run on a libcef built from source with the patches in `patches/cef/`
-and `patches/chromium/` (ADR 0037, ADR 0040, ADR 0052, ADR 0073). Those builds run on the project's build node, in two daily slots,
+and `patches/chromium/` (ADR 0037, ADR 0040, ADR 0052, ADR 0073, ADR 0078). Those builds run on the project's build node, in two daily slots,
 through a Jenkins controller and one build agent, each a container with resource limits
 (ADR 0044). Nobody builds libcef there by hand.
 
@@ -66,6 +66,11 @@ libcef passes with those checks skipped.
 ```sh
 BROWSER_E2E_REQUIRE_PATCHED=1 node tools/e2e/smoke.mjs
 ```
+
+On a libcef with `optional-components.patch` the check of the Widevine CDM runs in
+the zygote before its sandbox: run the end-to-end check `components.mjs` on a new build
+(it plants a hint and checks that no library is loaded), and play protected video once
+with Widevine chosen, which needs network access and two restarts.
 
 Run it on an `official` build, not only a `dev` one: official builds check indirect
 calls (CFI, `-fsanitize=cfi-icall`) and trap on a call to a function libcef did not take

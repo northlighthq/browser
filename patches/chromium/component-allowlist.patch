@@ -1,0 +1,136 @@
+diff --git a/components/component_updater/component_updater_service.cc b/components/component_updater/component_updater_service.cc
+index 3ff88f7..9aa9087 100644
+--- a/components/component_updater/component_updater_service.cc
++++ b/components/component_updater/component_updater_service.cc
+@@ -15,6 +15,8 @@
+ #include <vector>
+ 
+ #include "base/check.h"
++#include "base/command_line.h"
++#include "base/containers/contains.h"
+ #include "base/files/file_path.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+@@ -24,6 +26,7 @@
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notreached.h"
+ #include "base/sequence_checker.h"
++#include "base/strings/string_split.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+@@ -54,6 +57,26 @@ enum UpdateType {
+   UPDATE_TYPE_COUNT,
+ };
+ 
++// The switch through which the embedder lists, separated by commas, the CRX
++// ids of the only components this process registers.
++constexpr char kAllowedComponents[] = "allowed-components";
++
++// Whether the component `app_id` may register. Without the switch every
++// component may, as in Chromium; with it (even empty) only those it lists.
++bool IsAllowedComponent(const std::string& app_id) {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(kAllowedComponents)) {
++    return true;
++  }
++  const std::string allowed =
++      command_line->GetSwitchValueASCII(kAllowedComponents);
++  return base::Contains(
++      base::SplitStringPiece(allowed, ",", base::TRIM_WHITESPACE,
++                             base::SPLIT_WANT_NONEMPTY),
++      app_id);
++}
++
+ }  // namespace
+ 
+ namespace component_updater {
+@@ -214,6 +237,15 @@ bool CrxUpdateService::RegisterComponent(
+     return false;
+   }
+ 
++  // A component the embedder did not allow is never registered, so it is
++  // never checked for nor downloaded, and the installer's registration
++  // (ComponentInstaller::FinishRegistration) stops before ComponentReady, so
++  // a copy already in the profile is not loaded either.
++  if (!IsAllowedComponent(component.app_id)) {
++    VLOG(1) << "Component " << component.app_id << " is not allowed.";
++    return false;
++  }
++
+   // Cancel any pending unregistration for this component.
+   std::erase(components_pending_unregistration_, component.app_id);
+ 
+diff --git a/components/component_updater/configurator_impl.cc b/components/component_updater/configurator_impl.cc
+index 2d59566..9cbefdb 100644
+--- a/components/component_updater/configurator_impl.cc
++++ b/components/component_updater/configurator_impl.cc
+@@ -81,8 +81,9 @@ std::vector<GURL> ConfiguratorImpl::UpdateUrl() const {
+     return {GURL(url_source_override_)};
+   }
+ 
+-  std::vector<GURL> urls{GURL(kUpdaterJSONDefaultUrl),
+-                         GURL(kUpdaterJSONFallbackUrl)};
++  // Only the HTTPS address: the fallback is plain HTTP, which shows anyone on
++  // the path which components and versions the browser has.
++  std::vector<GURL> urls{GURL(kUpdaterJSONDefaultUrl)};
+   if (require_encryption_) {
+     update_client::RemoveUnsecureUrls(&urls);
+   }
+diff --git a/components/update_client/crx_downloader.cc b/components/update_client/crx_downloader.cc
+index 091339d..27ca357 100644
+--- a/components/update_client/crx_downloader.cc
++++ b/components/update_client/crx_downloader.cc
+@@ -27,6 +27,7 @@
+ #if BUILDFLAG(IS_WIN)
+ #include "components/update_client/background_downloader_win.h"
+ #endif
++#include "base/containers/contains.h"
+ #include "base/containers/span.h"
+ #include "base/containers/to_vector.h"
+ #include "components/update_client/network.h"
+@@ -34,6 +35,8 @@
+ #include "components/update_client/update_client_errors.h"
+ #include "components/update_client/update_client_metrics.h"
+ #include "components/update_client/url_fetcher_downloader.h"
++#include "url/gurl.h"
++#include "url/url_constants.h"
+ #include "components/update_client/utils.h"
+ #include "url/gurl.h"
+ 
+@@ -77,7 +80,7 @@ base::OnceClosure CrxDownloader::StartDownloadFromUrl(
+ }
+ 
+ base::OnceClosure CrxDownloader::StartDownload(
+-    const std::vector<GURL>& urls,
++    const std::vector<GURL>& offered_urls,
+     const std::string& expected_hash,
+     ProgressCallback progress_callback,
+     DownloadCallback download_callback) {
+@@ -85,6 +88,25 @@ base::OnceClosure CrxDownloader::StartDownload(
+               perfetto::Flow::FromPointer(this));
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++  // Downloads go over HTTPS only. The update server lists plain HTTP
++  // addresses first for some components (edgedl.me.gvt1.com), whose hosts
++  // serve the same files over HTTPS; the hash is checked either way, but over
++  // HTTP anyone on the path sees, and can delay or block, what the browser
++  // fetches. An address that cannot be upgraded is dropped.
++  std::vector<GURL> urls;
++  for (const GURL& url : offered_urls) {
++    GURL secure = url;
++    if (url.SchemeIs(url::kHttpScheme)) {
++      GURL::Replacements replacements;
++      replacements.SetSchemeStr(url::kHttpsScheme);
++      secure = url.ReplaceComponents(replacements);
++    }
++    if (secure.is_valid() && secure.SchemeIs(url::kHttpsScheme) &&
++        !base::Contains(urls, secure)) {
++      urls.push_back(secure);
++    }
++  }
++
+   auto error = CrxDownloaderError::NONE;
+   if (urls.empty()) {
+     error = CrxDownloaderError::NO_URL;
