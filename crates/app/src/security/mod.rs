@@ -2,6 +2,7 @@
 
 pub(crate) mod certificate;
 pub(crate) mod clickfix;
+pub(crate) mod components;
 pub(crate) mod confusables;
 pub(crate) mod cookies;
 pub(crate) mod disguise;
@@ -20,3 +21,4 @@ pub(crate) mod sitecard;
 pub(crate) mod sites;
 pub(crate) mod web_store;
 pub(crate) mod webauthn;
+pub(crate) mod widevine;

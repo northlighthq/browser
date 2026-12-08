@@ -164,7 +164,7 @@ export const privacySettingsPage = check("Settings › Privacy shows every priva
   try {
     await waitFor("settings shown", () => ui.eval("!!document.querySelector('.settings')"));
     await openSettingsPage("privacy");
-    const ids = ["gpc", "do-not-track", "third-party-cookies", "strip-tracking", "strip-campaign", "webrtc", "component-updates", "spellcheck", "update-check"];
+    const ids = ["gpc", "do-not-track", "third-party-cookies", "strip-tracking", "strip-campaign", "webrtc", "components-status", "component-crl-set", "component-pki-metadata", "component-hyphenation", "component-widevine", "spellcheck", "update-check"];
     await waitFor("privacy rows", () => ui.eval(`${JSON.stringify(ids)}.every((id) => document.querySelector("[data-setting='privacy/" + id + "']"))`));
     const before = (await uiState()).settings.privacy;
     const toggle = (id) => ui.eval(`document.querySelector("[data-setting='privacy/${id}'] input").click()`);

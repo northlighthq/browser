@@ -34,7 +34,14 @@ export interface Base {
  * default is the system's (`chosen` false).
  */
 export type SettingItem =
-  | (Base & { kind: "toggle"; value: () => boolean; default: () => boolean | undefined; set: (on: boolean) => void })
+  | (Base & {
+      kind: "toggle";
+      value: () => boolean;
+      default: () => boolean | undefined;
+      set: (on: boolean) => void;
+      /** The switch cannot be turned now; the note says why. */
+      disabled?: () => boolean;
+    })
   | (Base & {
       kind: "choice";
       /** `list` shows one row per option with its note; `segmented` a compact control. */

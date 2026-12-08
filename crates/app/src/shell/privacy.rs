@@ -126,8 +126,8 @@ pub(super) fn apply_privacy_everywhere(choices: &Choices) {
 pub(super) fn set_privacy(choices: Choices) -> Result<(), String> {
     let previous = with_shell(|s| std::mem::replace(&mut s.privacy, choices));
     apply_privacy_everywhere(&choices);
-    if previous.component_updates != choices.component_updates {
-        eprintln!("warning: component updates change at the next start");
+    if previous.components != choices.components {
+        eprintln!("warning: the chosen Chromium components change at the next start");
     }
     settings_changed(Setting::Privacy)
 }

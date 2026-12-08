@@ -110,7 +110,11 @@ fn own_switches() -> Vec<&'static str> {
         .chain(crate::system::tuning::SWITCHES)
         .chain(crate::security::privacy::BACKGROUND_SWITCHES)
         .copied()
-        .chain([crate::security::privacy::NO_COMPONENT_UPDATES])
+        .chain([
+            crate::security::components::NO_COMPONENT_UPDATES,
+            crate::security::components::ALLOW_SWITCH,
+            crate::security::components::WIDEVINE_SWITCH,
+        ])
         .collect()
 }
 

@@ -37,6 +37,13 @@
 //! `cef_set_webauthn_dialog_reporter` and `cef_webauthn_dialog_act`: with them the
 //! browser draws WebAuthn requests itself instead of Chrome's dialog, which shows in
 //! Chrome's style even in Alloy-style views.
+//!
+//! A fifth patch (`patches/cef/optional-components.patch` with
+//! `patches/chromium/component-allowlist.patch`, ADR 0078) registers only the
+//! components the browser lists in `--allowed-components` and loads a Widevine CDM
+//! only with `--allow-widevine-cdm` and only once its Google signatures hold
+//! (`security::widevine`). It exports `cef_component_allowlist_supported`, a marker,
+//! and `cef_widevine_cdm_verdict`, what the CDM check decided in the browser process.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod exports {
@@ -107,6 +114,22 @@ mod exports {
     /// Whether the libcef has the keyboard lock patch: its marker export is there.
     pub fn refuses_keyboard_lock() -> bool {
         symbol(c"cef_keyboard_lock_refused").is_some()
+    }
+
+    /// Whether the libcef has the optional components patch: its marker export is
+    /// there.
+    pub fn chooses_components() -> bool {
+        symbol(c"cef_component_allowlist_supported").is_some()
+    }
+
+    /// `cef_widevine_cdm_verdict`: what the patched libcef's CDM check decided in this
+    /// process (`security::widevine::Verdict::code`).
+    pub fn widevine_verdict() -> Option<i32> {
+        let found = symbol(c"cef_widevine_cdm_verdict")?;
+        // SAFETY: the patch defines the symbol as `int cef_widevine_cdm_verdict(void)`
+        // with C linkage.
+        let verdict = unsafe { std::mem::transmute::<*mut c_void, extern "C" fn() -> i32>(found) };
+        Some(verdict())
     }
 
     /// `cef_set_blocked_popup_reporter`, when the libcef has the pop-up patch in the
@@ -389,6 +412,34 @@ pub fn refuses_keyboard_lock() -> bool {
     #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     {
         false
+    }
+}
+
+/// Whether this libcef can limit Chromium's component updater to chosen components
+/// and checks the Widevine CDM's signatures (the optional components patch is loaded).
+/// Without it the browser keeps the updater off whenever a component is chosen
+/// (`security::components::plan`).
+pub fn chooses_components() -> bool {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        exports::chooses_components()
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        false
+    }
+}
+
+/// What the patched libcef's Widevine check decided at start, or `None` without the
+/// patch or for a code the browser does not know (a newer patch).
+pub fn widevine_verdict() -> Option<crate::security::widevine::Verdict> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        exports::widevine_verdict().and_then(crate::security::widevine::Verdict::from_code)
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    {
+        None
     }
 }
 

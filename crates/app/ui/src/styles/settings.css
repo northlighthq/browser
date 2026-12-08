@@ -500,6 +500,16 @@ label.setting:hover {
   transform: translateX(12px);
 }
 
+/* A switch that cannot be turned now; its note says why. */
+.switch-input:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.switch-input:disabled:active::after {
+  width: 18px;
+}
+
 .segmented {
   position: relative;
   display: flex;

@@ -363,6 +363,7 @@ pub fn preferences(choices: &Choices) -> Vec<(&'static str, Pref)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::security::components;
     use crate::workspace::session::Session;
 
     /// Every feature the browser sets itself, as its startup code passes them.
@@ -474,11 +475,15 @@ mod tests {
         for switch in tuning::SWITCHES
             .iter()
             .chain(privacy::BACKGROUND_SWITCHES)
-            .chain(&[privacy::NO_COMPONENT_UPDATES])
+            .chain(&[
+                components::NO_COMPONENT_UPDATES,
+                components::ALLOW_SWITCH,
+                components::WIDEVINE_SWITCH,
+            ])
             .chain(guard::HARDENING_SWITCHES)
         {
-            // Component updates are a Privacy setting of their own.
-            if *switch != privacy::NO_COMPONENT_UPDATES {
+            // Stopping the component updater is a Privacy setting of its own.
+            if *switch != components::NO_COMPONENT_UPDATES {
                 assert!(refusal(switch).is_some(), "{switch}");
             }
         }

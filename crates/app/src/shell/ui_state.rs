@@ -198,6 +198,8 @@ struct UiSettings<'a> {
     /// The installation: its update mode, the root-owned updater's last check, and
     /// what Settings can do about it (`installation`).
     installation: installation::UiInstallation,
+    /// The Chromium components this start applied, and Widevine's state.
+    components: components::UiComponents,
     /// The filter lists and their state.
     filters: &'a shield::FilterStatus,
     /// The folder downloads go to, and whether it was chosen in the settings.
@@ -842,6 +844,7 @@ fn send_state(w: WindowId) {
                 sponsorblock_stats: s.sponsorblock.stats,
                 updates: s.updates.ui(),
                 installation: s.installation.ui(),
+                components: s.components.ui(),
                 filters: &s.filters,
                 download_dir: s
                     .download_dir
@@ -1221,7 +1224,7 @@ mod tests {
     fn every_setting_the_ui_shows_has_a_default() {
         // What `UiSettings` holds that the user does not choose, so it has no default:
         // lists the user fills, states and counts.
-        const NOT_SETTINGS: [&str; 8] = [
+        const NOT_SETTINGS: [&str; 9] = [
             // Engines the user added; which one searches is `search`.
             "customEngines",
             // Whether the system asks for more contrast now.
@@ -1232,6 +1235,8 @@ mod tests {
             "updates",
             // The installation's state and the system updater's.
             "installation",
+            // What this start applied of the component choices, which are in `privacy`.
+            "components",
             // The lists' state; which are on is `filterLists` and `scriptlets`.
             "filters",
             // The folder in use; whether one was chosen is `customDownloadDir`.

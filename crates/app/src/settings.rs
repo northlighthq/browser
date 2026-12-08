@@ -610,6 +610,8 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             &mut rejected,
         );
         if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
+            // One choice for every Chromium component before each became optional.
+            migrated |= crate::security::components::migrate_settings(privacy);
             drop_unknown::<crate::security::privacy::WebRtc>(
                 privacy,
                 "webrtc",
@@ -1331,7 +1333,11 @@ mod tests {
                 do_not_track: true,
                 block_third_party_cookies: false,
                 webrtc: crate::security::privacy::WebRtc::ProxyOnly,
-                component_updates: true,
+                components: crate::security::components::Components {
+                    pki_metadata: true,
+                    widevine: true,
+                    ..Default::default()
+                },
                 spellcheck: true,
                 strip_tracking: false,
                 strip_campaign: false,
@@ -1474,6 +1480,26 @@ mod tests {
             warnings.iter().any(|w| w.contains("minimum duration")),
             "{warnings:?}"
         );
+    }
+
+    #[test]
+    fn the_old_component_updates_choice_loads_as_components_and_saves_without_it() {
+        use crate::security::components::Components;
+        assert_eq!(
+            parse("{}").unwrap().privacy.components,
+            Components::default()
+        );
+        let on =
+            parse(r#"{"privacy":{"component_updates":true,"gpc":false},"light":true}"#).unwrap();
+        assert!(on.light && !on.privacy.gpc);
+        let c = on.privacy.components;
+        assert!(c.crl_set && c.pki_metadata && c.hyphenation && c.widevine);
+        let json = serde_json::to_value(&on).unwrap();
+        assert!(json["privacy"].get("component_updates").is_none());
+        let off = parse(r#"{"privacy":{"component_updates":false}}"#).unwrap();
+        assert_eq!(off.privacy.components, Components::default());
+        // A component neither version knew is an error, as for every other setting.
+        assert!(parse(r#"{"privacy":{"components":{"safety_tips":true}}}"#).is_err());
     }
 
     #[test]

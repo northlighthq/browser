@@ -369,6 +369,25 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         remove_chromium_history(&p.root, &settings.containers);
         remove_chromium_site_records(&p.root, &settings.containers);
     }
+    // Before CEF starts: a stock libcef loads whatever Widevine module the profile's
+    // hint names, in its zygotes, as soon as it starts (`security::widevine`). Racy by
+    // nature: a program that writes the hint again after this check still wins there.
+    let components_patched = is_browser_process && system::contents::chooses_components();
+    if is_browser_process && !components_patched {
+        eprintln!("warning: {}", security::components::STOCK_WARNING);
+    }
+    let widevine_notice = match paths.as_ref().filter(|_| owns_profile) {
+        Some(p) => security::widevine::check_profile(
+            &p.root,
+            settings.privacy.components.widevine,
+            components_patched,
+        )
+        .and_then(|finding| {
+            eprintln!("warning: {}", finding.warning);
+            finding.notice
+        }),
+        None => None,
+    };
     // A new default profile (`<root>/Default`, where CEF keeps the global context's
     // profile) starts with the privacy preferences, before CEF creates it (see
     // `security::privacy::first_run_preferences`). Containers are not seeded: a protected one must
@@ -424,6 +443,14 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         wayland_session: security::permissions::wayland_session(|name| {
             std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
         }),
+        components: shell::ComponentsLaunch {
+            patched: components_patched,
+            started_with: settings.privacy.components,
+            refused: security::components::plan(&settings.privacy.components, components_patched)
+                .refused,
+            notice: widevine_notice,
+            restart_args: shell::restart_args(&raw_args),
+        },
     };
     if launch.safe_mode {
         eprintln!(

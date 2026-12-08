@@ -128,7 +128,7 @@ const PROTECTIONS: { label: string; icon: () => JSX.Element; note: () => string;
     label: "Chromium's background requests",
     icon: () => <DownloadIcon />,
     note: () => "No component downloads, time queries or preconnections",
-    on: () => !ui.settings.privacy.component_updates,
+    on: () => !Object.values(ui.settings.privacy.components).some(Boolean),
   },
   {
     label: "Scam protections",

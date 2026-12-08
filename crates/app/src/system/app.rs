@@ -35,13 +35,24 @@ wrap_app! {
             };
             // Background services stay off and GPC follows the profile preference; see
             // `privacy` and `docs/privacy.md`.
-            let privacy = privacy::startup(&self.settings.privacy);
+            // Components the user chose reach only a libcef that can limit the updater to
+            // them (`security::components`, ADR 0078).
+            let privacy = privacy::startup(&self.settings.privacy, contents::chooses_components());
+            if let Some(refused) = privacy.refused {
+                eprintln!("warning: {refused}");
+            }
             for switch in guard::HARDENING_SWITCHES
                 .iter()
                 .chain(tuning::SWITCHES)
                 .chain(&privacy.switches)
             {
                 command_line.append_switch(Some(&CefString::from(*switch)));
+            }
+            for (name, value) in &privacy.valued {
+                command_line.append_switch_with_value(
+                    Some(&CefString::from(*name)),
+                    Some(&CefString::from(value.as_str())),
+                );
             }
             let disabled: Vec<&str> = tuning::DISABLED_FEATURES
                 .iter()

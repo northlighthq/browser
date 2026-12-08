@@ -58,7 +58,7 @@ export const [ui, setUi] = createStore<UiState>({
       do_not_track: false,
       block_third_party_cookies: true,
       webrtc: "public_interface_only",
-      component_updates: false,
+      components: { crl_set: false, pki_metadata: false, hyphenation: false, widevine: false },
       spellcheck: false,
       strip_tracking: true,
       strip_campaign: true,
@@ -97,6 +97,14 @@ export const [ui, setUi] = createStore<UiState>({
       newest: null,
       checked: null,
       error: null,
+    },
+    // Replaced by the browser's first state: nothing applied, nothing known.
+    components: {
+      patched: false,
+      refused: null,
+      startedWith: { crl_set: false, pki_metadata: false, hyphenation: false, widevine: false },
+      widevine: "unknown",
+      widevineReason: null,
     },
     installation: {
       managed: false,

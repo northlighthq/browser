@@ -1,4 +1,4 @@
-generation 5
+generation 6
 chromium 158
 constant app/src/backup/format.rs::ARCHIVE_MAGIC ARCHIVE_MAGIC: &[u8; 8] = b"NLBKLIST";
 constant app/src/backup/format.rs::MAGIC MAGIC: &[u8; 8] = b"NLBACKUP";
@@ -49,8 +49,9 @@ constant vault/src/methods/tpm/mod.rs::PARAMS_VERSION PARAMS_VERSION: u8 = 1;
 settings type AddressBar = "sidebar" | "top";
 settings type Bookmark = { url: string, title: string, favicon?: string | null, folder?: string | null, order?: string, colour?: string | null, icon?: string | null, tags?: Array<string>, note?: string, favourite?: boolean, workspace?: string | null, added?: number, };
 settings type BookmarkFolder = { id: string, name: string, parent?: string | null, order?: string, colour?: string | null, icon?: string | null, workspace?: string | null, collapsed?: boolean, rule?: SmartRule | null, };
-settings type Choices = { gpc: boolean, do_not_track: boolean, block_third_party_cookies: boolean, webrtc: WebRtc, component_updates: boolean, spellcheck: boolean, strip_tracking: boolean, strip_campaign: boolean, };
+settings type Choices = { gpc: boolean, do_not_track: boolean, block_third_party_cookies: boolean, webrtc: WebRtc, components: Components, spellcheck: boolean, strip_tracking: boolean, strip_campaign: boolean, };
 settings type Color = "blue" | "green" | "yellow" | "orange" | "red" | "pink" | "purple" | "gray";
+settings type Components = { crl_set: boolean, pki_metadata: boolean, hyphenation: boolean, widevine: boolean, };
 settings type Container = { id: number, name: string, color: Color, keyring?: KeyringRef | null, protection?: Protection | null, download_dir?: string | null, };
 settings type CustomEngine = { id: number, name: string, search_url: string, suggest_url: string | null, keyword: string | null, };
 settings type CustomRef = { custom: number, };

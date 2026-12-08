@@ -18,6 +18,7 @@ import type { ScamChoices } from "./ScamChoices";
 import type { SidebarSide } from "./SidebarSide";
 import type { SponsorBlockChoices } from "./SponsorBlockChoices";
 import type { SponsorBlockStats } from "./SponsorBlockStats";
+import type { UiComponents } from "./UiComponents";
 import type { UiFolderProblem } from "./UiFolderProblem";
 import type { UiInstallation } from "./UiInstallation";
 import type { UiUpdates } from "./UiUpdates";
@@ -56,6 +57,10 @@ updates: UiUpdates,
  * what Settings can do about it (`installation`).
  */
 installation: UiInstallation, 
+/**
+ * The Chromium components this start applied, and Widevine's state.
+ */
+components: UiComponents, 
 /**
  * The filter lists and their state.
  */

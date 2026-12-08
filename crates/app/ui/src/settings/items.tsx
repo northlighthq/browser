@@ -15,6 +15,7 @@ function ToggleItem(props: { item: Extract<SettingItem, { kind: "toggle" }> }) {
         type="checkbox"
         class="switch-input"
         checked={props.item.value()}
+        disabled={props.item.disabled?.() ?? false}
         onChange={(e) => props.item.set(e.currentTarget.checked)}
       />
     </label>

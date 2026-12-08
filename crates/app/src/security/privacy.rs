@@ -7,9 +7,9 @@
 //! Browsing list updates and preconnections to the default search engine
 //! (`results/privacy-netlog-2026-12-01`). Each one is controlled here by a command-line
 //! switch, a disabled feature or a profile preference, chosen in one place so the list
-//! can be checked against a recorded audit. The choice that trades security for privacy,
-//! the component updater that also brings the certificate revocation list, is an
-//! explicit input. Safe Browsing is always off: its list updates were refused (HTTP 400;
+//! can be checked against a recorded audit. The choices that trade security for privacy,
+//! the components of Chromium's component updater (the certificate revocation list among
+//! them, `security::components`), are an explicit input. Safe Browsing is always off: its list updates were refused (HTTP 400;
 //! the request carries a placeholder API key), so it protects nothing. See
 //! `docs/privacy.md`.
 //!
@@ -90,9 +90,9 @@ pub struct Choices {
     pub block_third_party_cookies: bool,
     /// Which network interfaces WebRTC may use, and so which addresses it can reveal.
     pub webrtc: WebRtc,
-    /// Let Chromium's component updater run. It fetches the certificate revocation list
-    /// (CRLSet) together with about twenty other components from Google.
-    pub component_updates: bool,
+    /// The components Chromium's component updater may fetch from Google, each chosen on
+    /// its own (`security::components`).
+    pub components: crate::security::components::Components,
     /// Check spelling; the dictionary of the page's language is downloaded from Google.
     pub spellcheck: bool,
     /// Remove click and e-mail identifiers ([`TRACKING_PARAMETERS`]) from the address of
@@ -109,7 +109,7 @@ impl Default for Choices {
             do_not_track: false,
             block_third_party_cookies: true,
             webrtc: WebRtc::PublicInterfaceOnly,
-            component_updates: false,
+            components: crate::security::components::Components::default(),
             spellcheck: false,
             strip_tracking: true,
             strip_campaign: true,
@@ -156,8 +156,12 @@ pub enum Pref {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Startup {
     pub switches: Vec<&'static str>,
+    /// Switches with a value (the components allowed).
+    pub valued: Vec<(&'static str, String)>,
     pub disabled_features: Vec<&'static str>,
     pub enabled_features: Vec<&'static str>,
+    /// Why the chosen components cannot be had with this libcef, for standard error.
+    pub refused: Option<&'static str>,
 }
 
 /// Switches that stop background services. None weakens the sandbox, site isolation or
@@ -173,9 +177,6 @@ pub const BACKGROUND_SWITCHES: &[&str] = &[
     // observed: it also needs metrics consent, which CEF never gives.
     "disable-domain-reliability",
 ];
-
-/// Switch that stops the component updater (`chrome/browser/chrome_browser_main.cc`).
-pub const NO_COMPONENT_UPDATES: &str = "disable-component-update";
 
 /// Features disabled to stop background requests and the ad APIs of the Privacy
 /// Sandbox.
@@ -217,16 +218,18 @@ pub const DISABLED_FEATURES: &[&str] = &[
 /// keeps it for tests only.
 pub const ENABLED_FEATURES: &[&str] = &["GlobalPrivacyControlApi", "UniversalOptOutSettings"];
 
-/// The command-line part of `choices`.
-pub fn startup(choices: &Choices) -> Startup {
+/// The command-line part of `choices`, on a libcef that has the patch choosing
+/// components (`patched`) or not (`security::components::plan`).
+pub fn startup(choices: &Choices, patched: bool) -> Startup {
+    let components = crate::security::components::plan(&choices.components, patched);
     let mut switches = BACKGROUND_SWITCHES.to_vec();
-    if !choices.component_updates {
-        switches.push(NO_COMPONENT_UPDATES);
-    }
+    switches.extend(components.switches);
     Startup {
         switches,
+        valued: components.valued,
         disabled_features: DISABLED_FEATURES.to_vec(),
         enabled_features: ENABLED_FEATURES.to_vec(),
+        refused: components.refused,
     }
 }
 
@@ -530,15 +533,26 @@ mod tests {
 
     #[test]
     fn component_updates_are_off_unless_chosen() {
-        let off = startup(&Choices::default());
-        assert!(off.switches.contains(&NO_COMPONENT_UPDATES));
-        let on = startup(&Choices {
-            component_updates: true,
-            ..Choices::default()
-        });
-        assert!(!on.switches.contains(&NO_COMPONENT_UPDATES));
-        for s in BACKGROUND_SWITCHES {
-            assert!(on.switches.contains(s) && off.switches.contains(s), "{s}");
+        use crate::security::components::{Components, NO_COMPONENT_UPDATES};
+        for patched in [false, true] {
+            let off = startup(&Choices::default(), patched);
+            assert!(off.switches.contains(&NO_COMPONENT_UPDATES));
+            let on = startup(
+                &Choices {
+                    components: Components {
+                        crl_set: true,
+                        ..Components::default()
+                    },
+                    ..Choices::default()
+                },
+                patched,
+            );
+            // A stock libcef would bring every component: it gets none.
+            assert_eq!(on.switches.contains(&NO_COMPONENT_UPDATES), !patched);
+            assert_eq!(on.refused.is_some(), !patched);
+            for s in BACKGROUND_SWITCHES {
+                assert!(on.switches.contains(s) && off.switches.contains(s), "{s}");
+            }
         }
     }
 
@@ -555,13 +569,24 @@ mod tests {
             "disable-features",
             "enable-features",
         ];
-        let all = startup(&Choices {
-            component_updates: true,
+        let every = Choices {
+            components: crate::security::components::Components {
+                crl_set: true,
+                pki_metadata: true,
+                hyphenation: true,
+                widevine: true,
+            },
             ..Choices::default()
-        })
-        .switches
-        .into_iter()
-        .chain(startup(&Choices::default()).switches);
+        };
+        let all = [true, false]
+            .into_iter()
+            .flat_map(|patched| {
+                startup(&every, patched)
+                    .switches
+                    .into_iter()
+                    .chain(startup(&Choices::default(), patched).switches)
+            })
+            .collect::<Vec<_>>();
         for s in all {
             assert!(!WEAKENING.contains(&s), "{s}");
             assert!(!s.starts_with('-') && !s.contains('='), "{s}");
@@ -570,7 +595,7 @@ mod tests {
 
     #[test]
     fn features_are_listed_once_and_never_both_enabled_and_disabled() {
-        let s = startup(&Choices::default());
+        let s = startup(&Choices::default(), true);
         for f in &s.disabled_features {
             assert!(!s.enabled_features.contains(f), "{f}");
             assert_eq!(
@@ -656,7 +681,11 @@ mod tests {
     #[test]
     fn defaults_share_the_least() {
         let d = Choices::default();
-        assert!(d.gpc && d.block_third_party_cookies && !d.component_updates && !d.spellcheck);
+        assert!(d.gpc && d.block_third_party_cookies && !d.spellcheck);
+        assert_eq!(
+            d.components,
+            crate::security::components::Components::default()
+        );
         assert!(!d.do_not_track);
         assert_eq!(d.webrtc, WebRtc::PublicInterfaceOnly);
     }

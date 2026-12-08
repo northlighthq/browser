@@ -177,6 +177,7 @@ use warnings::*;
 // Features behind the address bar, the settings and the hotkeys.
 mod caret;
 mod chromium;
+mod components;
 mod diagnostics;
 mod focus_regions;
 #[cfg(target_os = "linux")]
@@ -222,6 +223,7 @@ mod bookmark_files;
 pub use backups::finish_backups;
 // Settings, Sync and the sync rounds.
 mod syncing;
+pub use components::{ComponentsLaunch, restart_args};
 use inspector::*;
 use page_zoom::*;
 #[cfg(target_os = "linux")]
@@ -278,6 +280,9 @@ pub struct Launch {
     /// The desktop session is Wayland as Chromium's screen capture tells it
     /// (`permissions::wayland_session`): pages cannot be given the screen.
     pub wayland_session: bool,
+    /// The Chromium components this start chose, and what the check of the profile's
+    /// Widevine module found before CEF started (`components`).
+    pub components: ComponentsLaunch,
 }
 
 /// Says at start, in the window's tray, something that leaves the browser less
@@ -311,6 +316,7 @@ pub fn open(
         sync_allow_http_loopback,
         first_links,
         wayland_session,
+        components: components_launch,
     } = launch;
     if !first_links.links.is_empty() || !first_links.refused.is_empty() {
         with_shell(|s| s.program_links.first_start = Some(first_links));
@@ -462,6 +468,7 @@ pub fn open(
         protection_notice(&format!("{injection}."));
     }
     report_keyboard_lock();
+    components::start(components_launch);
     update_check::start(data_dir.to_path_buf(), prefs.update_check, install_kind);
     installation::start(data_dir.to_path_buf(), install_kind, install);
     // Before any unlock can be asked for: whether saved logins get tags.

@@ -204,6 +204,8 @@ pub(super) struct Shell {
     pub(super) updates: update_check::UpdateCheck,
     /// Installing from the AppImage and the installation's updates (`installation`).
     pub(super) installation: installation::Installation,
+    /// The Chromium components this start applied and the Widevine check's verdict.
+    pub(super) components: components::ComponentsState,
     /// The Chromium options the user chose (see `flags`), and the feature choices this
     /// start applied (none in safe mode), which tell what waits for a restart.
     pub(super) chromium: crate::system::flags::Choices,

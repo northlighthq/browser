@@ -840,6 +840,9 @@ pub enum Command {
     SetScamProtection {
         scam: crate::security::scam::Choices,
     },
+    /// Quits and starts the browser again with this start's switches, so that changed
+    /// Chromium components apply (Settings, Privacy).
+    RestartBrowser,
     /// Turns the daily check for a newer release on or off (Settings, Privacy).
     SetUpdateCheck {
         enabled: bool,
@@ -1856,6 +1859,9 @@ pub fn announced(command: &Command) -> Announced {
         ),
         Command::Sync { .. } => Silent(
             "sync is not in the event catalog: where the user keeps synced data and which devices they own is not passed on; synced settings that change report as their own commands would",
+        ),
+        Command::RestartBrowser => Silent(
+            "quits the browser and starts it again; no setting changes, and nothing of the restart is in the event catalog",
         ),
         Command::Installation { .. } => Silent(
             "installing and updating the browser change the system, not the window; nothing of it is in the event catalog",
@@ -2979,6 +2985,7 @@ mod tests {
                 sponsorblock: crate::media::sponsorblock::Choices::default(),
             },
             Command::SetUpdateCheck { enabled: false },
+            Command::RestartBrowser,
             Command::DismissUpdateNotice,
             Command::ClearTabs,
             Command::UndoClear { notice: 1 },

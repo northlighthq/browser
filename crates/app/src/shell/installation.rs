@@ -471,12 +471,13 @@ fn run_portable(remember: bool) -> Result<(), String> {
 /// Starts `program` once this process has exited (so that it finds the profile free),
 /// detached: `/bin/sh` waits for this process's id, both passed as arguments, never
 /// written into the script.
-fn start_after_exit(program: &std::path::Path) -> Result<(), String> {
+pub(super) fn start_after_exit(program: &std::path::Path, args: &[String]) -> Result<(), String> {
     std::process::Command::new("/bin/sh")
         .arg("-c")
-        .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$0""#)
+        .arg(r#"pid=$1; shift; while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done; exec "$0" "$@""#)
         .arg(program)
         .arg(std::process::id().to_string())
+        .args(args)
         .stdin(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
@@ -489,7 +490,7 @@ fn open_installed(w: WindowId) -> Result<(), String> {
     if !installed {
         return Err("nothing was installed in this run".to_string());
     }
-    start_after_exit(&Layout::system().browser())?;
+    start_after_exit(&Layout::system().browser(), &[])?;
     quit(w)
 }
 
@@ -506,7 +507,7 @@ fn restart(w: WindowId) -> Result<(), String> {
             "this is a test installation (--test-installation): nothing is started".to_string(),
         );
     }
-    start_after_exit(&layout.browser())?;
+    start_after_exit(&layout.browser(), &[])?;
     quit(w)
 }
 
