@@ -21,6 +21,10 @@ pub const SCRIPT_URL: &str = "https://new-tab.invalid/landing.js";
 pub const STYLE_URL: &str = "https://new-tab.invalid/landing.css";
 /// The theme's tokens as a style sheet, written from the resolved look.
 pub const LOOK_URL: &str = "https://new-tab.invalid/look.css";
+/// The page's favicon, Nyzuri's mark, which the tab shows in place of the globe of a
+/// page without one. It has no tile, so one image suits the dark and the light theme
+/// and a tab opened before the theme changed still matches.
+pub const ICON_URL: &str = "https://new-tab.invalid/icon.png";
 
 /// The page's Content-Security-Policy: its code, styles, data and images from the
 /// browser's origin and nowhere else, no inline code or style (positions are set
@@ -42,6 +46,7 @@ pub fn document(token: &str) -> String {
          <meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">\
          <meta name=\"viewport\" content=\"width=device-width\">\
          <meta name=\"landing-token\" content=\"{token}\"><title>New tab</title>\
+         <link rel=\"icon\" href=\"{ICON_URL}\">\
          <link rel=\"stylesheet\" href=\"{STYLE_URL}\"><link rel=\"stylesheet\" href=\"{LOOK_URL}\">\
          <script defer src=\"{SCRIPT_URL}\"></script></head><body class=\"look\"></body></html>"
     )
@@ -70,6 +75,8 @@ pub enum Asset {
     Style,
     /// The bundled photo (`assets/new-tab-cabin.jpg`).
     Photo,
+    /// The favicon (`assets/new-tab-icon.png`).
+    Icon,
 }
 
 /// What the page asks for.
@@ -117,6 +124,7 @@ pub fn route(url: &str) -> Option<Route> {
         "landing.js" => return plain(Route::Asset(Asset::Script)),
         "landing.css" => return plain(Route::Asset(Asset::Style)),
         "cabin.jpg" => return plain(Route::Asset(Asset::Photo)),
+        "icon.png" => return plain(Route::Asset(Asset::Icon)),
         "look.css" => return plain(Route::Look),
         _ => {}
     }
@@ -338,6 +346,17 @@ mod tests {
         assert!(html.contains(TOKEN));
         // The theme's tokens come after the page's style, so that they win.
         assert!(html.find(STYLE_URL).unwrap() < html.find(LOOK_URL).unwrap());
+    }
+
+    #[test]
+    fn the_favicon_is_linked_and_served_from_the_browsers_origin() {
+        let html = document(TOKEN);
+        assert!(html.contains(&format!("<link rel=\"icon\" href=\"{ICON_URL}\">")));
+        assert_eq!(route(ICON_URL), Some(Route::Asset(Asset::Icon)));
+        // An image the policy allows: the browser's own origin.
+        assert!(ICON_URL.starts_with(&format!("{ORIGIN}/")));
+        assert!(POLICY.contains(&format!("img-src data: {ORIGIN};")));
+        assert_eq!(route(&format!("{ICON_URL}?t={TOKEN}")), None);
     }
 
     #[test]

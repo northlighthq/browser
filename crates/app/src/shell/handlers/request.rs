@@ -237,6 +237,7 @@ wrap_resource_request_handler! {
                         Asset::Script => (LANDING_SCRIPT, "text/javascript"),
                         Asset::Style => (LANDING_STYLE, "text/css"),
                         Asset::Photo => (PHOTO, "image/jpeg"),
+                        Asset::Icon => (ICON, "image/png"),
                     };
                     Some(StaticHandler::new(body, mime, Arc::new(AtomicUsize::new(0))))
                 }
@@ -351,6 +352,9 @@ fn plugin_rules_cancel(
 
 /// The new tab page's photo (`error_page::PHOTO_URL`), part of the executable.
 const PHOTO: &[u8] = include_bytes!("../../../assets/new-tab-cabin.jpg");
+/// The new tab page's favicon (`landing::page::ICON_URL`): Nyzuri's mark fitted to
+/// 16 px (`docs/brand/nyzuri-mark-16.svg`), drawn at 32 so that it halves sharply.
+const ICON: &[u8] = include_bytes!("../../../assets/new-tab-icon.png");
 /// The new tab page's code and style (ADR 0071), built by Vite into `ui/dist/landing/`;
 /// `build.rs` refuses a missing or stale build.
 const LANDING_SCRIPT: &[u8] = include_bytes!("../../../ui/dist/landing/landing.js");

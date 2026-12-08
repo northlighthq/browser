@@ -1075,6 +1075,8 @@ All notable changes to this project are documented in this file. The format is b
 - The first-run welcome shows Nyzuri's icon over the word "welcome", and Settings,
   Privacy, shows it beside this copy's version; each in its dark or light version with
   the theme.
+- New tabs show Nyzuri's mark in the tab list instead of the globe of a page without a
+  favicon.
 - The single "component updates" choice is replaced by one choice per component. A
   profile that had component updates on gets every component on, Widevine included;
   one that had them off gets none. The profile format moves to generation 6: builds

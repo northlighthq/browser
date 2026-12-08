@@ -101,7 +101,8 @@ A plugin whose `new_tab_page` piece the user accepted still replaces the whole p
 
 The page is a small `data:` document. Its code and style come from
 `https://new-tab.invalid/landing.js` and `landing.css`, the theme from `look.css`, its
-data and changes from `https://new-tab.invalid/landing/…`. The browser answers these
+favicon (Nyzuri's mark) from `icon.png`, its data and changes from
+`https://new-tab.invalid/landing/…`. The browser answers these
 addresses itself, only to its own new tab pages (`.invalid` never resolves, so a web
 page's request for them fails like one for an unknown host), and the calls that read or
 change the user's things need a token only the browser's pages hold. The page's
