@@ -156,11 +156,33 @@ wrap_task! {
     }
 }
 
+/// The program that starts this browser again: the AppImage file when the executable
+/// runs from an AppImage (whose mount at `APPDIR` goes away when this process exits),
+/// otherwise the executable itself.
+fn restart_program(
+    exe: std::path::PathBuf,
+    appimage: Option<&std::ffi::OsStr>,
+    appdir: Option<&std::ffi::OsStr>,
+) -> std::path::PathBuf {
+    match (
+        crate::updates::install_kind(&exe, appimage, appdir),
+        appimage,
+    ) {
+        (crate::updates::InstallKind::AppImage, Some(image)) => image.into(),
+        _ => exe,
+    }
+}
+
 /// Quits and starts the browser again with this start's switches (Settings, Privacy).
 pub(super) fn restart(w: WindowId) -> Result<(), String> {
     let args = with_shell(|s| s.components.restart_args.clone());
-    let program =
+    let exe =
         std::env::current_exe().map_err(|e| format!("cannot find the browser's program: {e}"))?;
+    let program = restart_program(
+        exe,
+        std::env::var_os("APPIMAGE").as_deref(),
+        std::env::var_os("APPDIR").as_deref(),
+    );
     installation::start_after_exit(&program, &args)?;
     quit(w)
 }
@@ -194,6 +216,27 @@ mod tests {
         assert_eq!(restart_args(&raw), args(&["--a"]));
         assert!(restart_args(&args(&["browser"])).is_empty());
         assert!(restart_args(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_restart_from_an_appimage_starts_the_appimage_file() {
+        use std::ffi::OsStr;
+        use std::path::PathBuf;
+        let exe = PathBuf::from("/tmp/.mount_nyzuriAb12/usr/lib/nyzuri/browser");
+        let image = OsStr::new("/home/u/Applications/Nyzuri.AppImage");
+        let dir = OsStr::new("/tmp/.mount_nyzuriAb12");
+        assert_eq!(
+            restart_program(exe.clone(), Some(image), Some(dir)),
+            PathBuf::from("/home/u/Applications/Nyzuri.AppImage")
+        );
+        // Not inside APPDIR, or no AppImage: the executable itself.
+        let system = PathBuf::from("/opt/nyzuri-browser/browser");
+        assert_eq!(
+            restart_program(system.clone(), Some(image), Some(dir)),
+            system
+        );
+        assert_eq!(restart_program(exe.clone(), None, Some(dir)), exe);
+        assert_eq!(restart_program(exe.clone(), Some(image), None), exe);
     }
 
     #[test]
