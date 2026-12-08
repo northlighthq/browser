@@ -1077,6 +1077,8 @@ All notable changes to this project are documented in this file. The format is b
   the theme.
 - New tabs show Nyzuri's mark in the tab list instead of the globe of a page without a
   favicon.
+- A window showing a page without a title is called "Nyzuri Browser" on the desktop
+  (task bar, window switcher) instead of "Browser".
 - The single "component updates" choice is replaced by one choice per component. A
   profile that had component updates on gets every component on, Widevine included;
   one that had them off gets none. The profile format moves to generation 6: builds

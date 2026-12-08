@@ -532,7 +532,7 @@ pub(super) fn set_app_icon(window: &Window) {
 
 fn window_title(page_title: &str) -> String {
     if page_title.is_empty() {
-        "Browser".to_string()
+        crate::updates::install::DISPLAY_NAME.to_string()
     } else {
         page_title.to_string()
     }
