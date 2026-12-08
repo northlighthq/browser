@@ -68,6 +68,7 @@ export const shownOverThePages = check("a new profile opens on the first-run flo
   if (!s.settingsOpen) throw new Error("the flow is not over the pages");
   if ((await shownStep()) !== "welcome") throw new Error(`it starts at ${await shownStep()}`);
   if (!(await ui.eval(`!!document.querySelector("#onboarding-skip")?.getClientRects().length`))) throw new Error("no Skip");
+  if (!(await ui.eval(`!!document.querySelector(".onboarding-step.welcome .brand-tile")?.getClientRects().length`))) throw new Error("no Nyzuri tile on the welcome");
   if (await ui.eval(`!!document.querySelector(".tab, .settings")`)) throw new Error("the tab list or the settings show beside it");
   // Pending until it ends, on disk from the start: CEF's own profile, which tells a used
   // profile apart, exists from now on.

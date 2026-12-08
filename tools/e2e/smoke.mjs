@@ -168,6 +168,7 @@ await runSuite([
   navigation.pdfSavesAnnotations,
   tabs.newTabPage,
   landing.nothingLeavesBeforeUse,
+  landing.showsTheMark,
   landing.editWithKeyboardAndPointer,
   landing.favouritesFit,
   landing.notesKeptOnDevice,

@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { origin } from "../lib/fixtures.mjs";
-import { check, command, profile, Session, sleep, targets, uiState, waitFor } from "../lib/harness.mjs";
+import { check, command, profile, Session, sleep, targets, ui, uiState, waitFor } from "../lib/harness.mjs";
 
 async function ok(cmd) {
   const result = await command(cmd);
@@ -87,6 +87,23 @@ export const nothingLeavesBeforeUse = check("the new tab page asks only the brow
     // A page in another tab cannot pass for it: a wrong token is refused.
     const forged = await opened.page.eval(`fetch("https://new-tab.invalid/landing/state?t=${"0".repeat(32)}").then((r) => r.status)`);
     if (forged !== 403) throw new Error(`a forged token got ${forged}`);
+  } finally {
+    await close(opened);
+  }
+});
+
+export const showsTheMark = check("a new tab shows Nyzuri's mark as its favicon", async () => {
+  const opened = await openLanding();
+  try {
+    // The page links it from the browser's origin; the tab list gets it re-encoded.
+    const favicon = await waitFor("the tab's favicon", () =>
+      ui.eval(`document.querySelector('.tab[data-id="${opened.id}"] img.favicon')?.src ?? null`),
+    );
+    if (!favicon.startsWith("data:image/png;base64,")) throw new Error(`favicon ${favicon.slice(0, 40)}`);
+    const size = await ui.eval(
+      `new Promise((r) => { const i = new Image(); i.onload = () => r(i.naturalWidth + "x" + i.naturalHeight); i.onerror = () => r("broken"); i.src = ${JSON.stringify(favicon)}; })`,
+    );
+    if (size !== "32x32") throw new Error(`a favicon of ${size}, not the 32 px mark`);
   } finally {
     await close(opened);
   }
