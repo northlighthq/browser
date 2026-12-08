@@ -131,9 +131,10 @@ issues go privately to the maintainers as `SECURITY.md` describes.
 - Chromium components (Settings › Privacy & security › Privacy, "Chromium components"),
   each off by default: certificate revocation lists, certificate and Certificate
   Transparency data, hyphenation dictionaries, and protected video (Widevine, for
-  Netflix and similar). Components with no use in this browser are never fetched, and
-  downloads go only over HTTPS. A Widevine module is loaded only while protected video
-  is on and only when Google's signatures over it check out. With a stock libcef no
+  Netflix and similar). With the browser's own libcef, components with no use in this
+  browser are never fetched, downloads go only over HTTPS, and a Widevine module is
+  loaded only while protected video is on and only when Google's signatures over it
+  check out (UNVERIFIED: that build has not been compiled and run yet). With a stock libcef no
   component is downloaded and the profile's Widevine module is checked once before the
   engine starts. See `docs/adr/0078-optional-chromium-components-and-the-widevine-check.md`.
 

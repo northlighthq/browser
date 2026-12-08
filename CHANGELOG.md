@@ -1794,7 +1794,8 @@ All notable changes to this project are documented in this file. The format is b
 - A Widevine module in the profile is loaded only when protected video is on, and only
   when Google's two signatures over it (the publisher's and the Chrome Web Store's)
   check out against keys built into the browser; the bytes checked are the bytes
-  loaded. Before, any library named by the hint file in the profile's `WidevineCdm`
+  loaded (with the browser's own libcef; UNVERIFIED until that build has been compiled
+  and run). Before, any library named by the hint file in the profile's `WidevineCdm`
   directory was loaded into the zygotes before their sandbox started, so a program
   that could write to the profile could run code in every renderer's ancestor. A
   refused module is said on standard error and in the window. With a stock libcef the
@@ -1802,7 +1803,8 @@ All notable changes to this project are documented in this file. The format is b
   aside when the module is not Google's; that check can be raced by a program writing
   to the profile at the same moment.
 - With the browser's own libcef, components are downloaded only over HTTPS and only
-  from Google's update server; a plain HTTP download address is upgraded or refused.
+  from Google's update server; a plain HTTP download address is upgraded or refused
+  (UNVERIFIED until that build has been compiled and run).
 - `--allowed-components`, `--allow-widevine-cdm` and `--component-updater` are refused
   on the real profile.
 
