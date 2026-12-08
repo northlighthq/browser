@@ -184,6 +184,19 @@ either, as often as it likes.
 | A program that can start the browser (resident infostealer, or any program of the user) | With "Ask before opening" (the default): up to the user's number of questions a minute (10 by default, at most 10 waiting), each naming a site; a page opened only if the user chooses Open. With "Open": up to that many tabs a minute, in the default session, activated, marked "Opened by another program" and kept in the collapsed group "From other apps". On Linux, a question about a local `.html` or `.htm` page outside the profile, whatever the setting (except "Refuse"), naming its whole path: a page it may have written a moment before opens if the user chooses Open. The window brought forward. Its question shown in front of the tray, ahead of the browser's messages about its own protection, which wait behind it ("1 more") until the questions are answered: by asking up to 10 times a minute it can keep those messages out of sight for as long as the user leaves the questions unanswered (accepted: a question the user is waiting for would otherwise always be hidden by this build's standing protection message). | Any change to the running browser's switches, profile, sessions or windows; a non-web page (`javascript:`, `data:`, internal pages, view-source), a local file that is not an HTML page, a page inside the profile (also through a symbolic link) or a local page opened without a question; an address with a user name or password; a container's or private session's cookies; a tab that looks like one the user opened; more tabs or questions than the rate allows (`docs/security/claims.md`, "Links from other programs"). |
 | A program that can write the profile | The setting itself, like any profile setting: it can switch it to "Open" or raise the rate to 60 a minute. | Past the rate's ceiling, or unmarked tabs. |
 
+On Windows the browser registers no URL association yet: links reach it only from a
+command line that a program builds itself. When an installer registers it as a
+browser (`StartMenuInternet`, `URLAssociations`, a ProgID's `shell\open\command`), the
+command must end the switches before the link, as the Linux desktop file does
+(`Exec=… -- %u`): `"…\browser.exe" -- "%1"`. Without the `--`, a link that starts with
+`-` (or, on Windows, `/`, which Chromium's command line also reads as a switch prefix)
+would reach Chromium as a switch, past what the startup guard refuses. `"%1"` alone
+does not keep a link that holds a `"` in one argument; with `--` any extra pieces are
+further links, each asked about. Chrome registers `"…\chrome.exe" --single-argument
+%1` instead (`base::CommandLine::GetCommandLineStringForShell`), which takes the rest of
+the command line as one argument; whether the browser should do the same is open, and
+neither form was tried on Windows (UNVERIFIED).
+
 ## File choosers
 
 Source: `docs/adr/0064-file-chooser-helper-process.md`. The browser process is
