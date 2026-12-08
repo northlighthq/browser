@@ -31,6 +31,7 @@
 import { runSuite } from "./lib/harness.mjs";
 import * as bookmarks from "./checks/bookmarks.mjs";
 import * as chromium from "./checks/chromium.mjs";
+import * as components from "./checks/components.mjs";
 import * as devtools from "./checks/devtools.mjs";
 import * as downloads from "./checks/downloads.mjs";
 import * as dragdrop from "./checks/dragdrop.mjs";
@@ -511,6 +512,9 @@ await runSuite([
   settings.defaultsOnNewProfile,
   shutdown.windowCloseExits,
   onboarding.backToProfile,
+  // Each starts the browser on a profile of its own; the step stops it and goes back to
+  // the suite's profile.
+  ...(process.platform === "linux" ? [components.plantedHintIgnored, components.chosenComponentsReachLibcef, components.backToProfile] : []),
   // Not a check: chooses a Chromium feature in settings.json while the browser is stopped.
   chromium.chooseWhileStopped,
   shutdown.restartInSafeMode,

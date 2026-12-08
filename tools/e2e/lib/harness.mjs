@@ -433,14 +433,16 @@ export const requirePatched = process.env.BROWSER_E2E_REQUIRE_PATCHED === "1";
 
 /**
  * What the browser says on standard error, once per start, for each libcef patch it
- * does not find: the keyboard lock patch (ADR 0052), the pop-up patch (ADR 0040), and
- * discarding in place with audibility (ADR 0037).
+ * does not find: the keyboard lock patch (ADR 0052), the pop-up patch (ADR 0040),
+ * discarding in place with audibility (ADR 0037), WebAuthn (ADR 0073) and optional
+ * components with the Widevine check (ADR 0078).
  */
 export const STOCK_LIBCEF = {
   keyboardLock: "this libcef lets pages lock the keyboard",
   blockedPopups: "this libcef cannot report blocked pop-ups",
   discardInPlace: "this libcef lacks the browser's patch",
   webauthn: "this libcef cannot hand WebAuthn requests",
+  components: "this libcef cannot limit Chromium's components",
 };
 
 /**
