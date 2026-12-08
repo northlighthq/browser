@@ -112,6 +112,17 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     "test-appimage",
     "simulate-no-userns",
     "test-installation",
+    // Chromium components (`security::components`, ADR 0078). The browser sets the
+    // first two itself from the user's choices: `--allowed-components` names the
+    // components the patched libcef lets Chromium's component updater fetch, and
+    // `--allow-widevine-cdm` lets it load a Widevine CDM. A program that can start the
+    // browser could otherwise turn on requests to Google the user did not choose, or
+    // have a CDM loaded into the browser's processes. `--component-updater` sends
+    // update checks to a server of the caller's choice (`url-source=`), which would
+    // learn when the browser runs and which components it holds.
+    "allowed-components",
+    "allow-widevine-cdm",
+    "component-updater",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
