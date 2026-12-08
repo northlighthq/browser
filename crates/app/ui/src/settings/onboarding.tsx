@@ -385,6 +385,10 @@ export function Onboarding() {
         <Show when={step()} keyed>
           {(s) => (
             <section class="onboarding-step" classList={{ welcome: s.id === "welcome" }} data-step={s.id}>
+              {/* The welcome is the one place the flow says whose browser this is. */}
+              <Show when={s.id === "welcome"}>
+                <span class="brand-tile onboarding-brand" role="img" aria-label="Nyzuri Browser" />
+              </Show>
               <h1
                 id="onboarding-title"
                 aria-label={s.heading ? s.title : undefined}

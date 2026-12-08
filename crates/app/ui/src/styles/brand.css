@@ -1,0 +1,12 @@
+/* Nyzuri's tile (assets/brand/, copies of docs/brand/): the dark one on the dark theme,
+   the blue one on the light. The colours are the logo's own, inside the files; places
+   that show it set only its size. */
+.brand-tile {
+  display: block;
+  flex: none;
+  background: url("../assets/brand/nyzuri-icon-dark.svg") center / contain no-repeat;
+}
+
+body.light .brand-tile {
+  background-image: url("../assets/brand/nyzuri-icon-light.svg");
+}

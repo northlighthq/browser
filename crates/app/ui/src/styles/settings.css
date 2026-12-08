@@ -752,6 +752,17 @@ label.setting:hover {
   font-weight: 450;
 }
 
+/* The version row leads with Nyzuri's tile, as an about box does. */
+.setting.version {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.setting.version .brand-tile {
+  width: 28px;
+  height: 28px;
+}
+
 /* Diagnostics: the report's preview, selectable, as it will be copied. */
 .diagnostics {
   flex-direction: column;

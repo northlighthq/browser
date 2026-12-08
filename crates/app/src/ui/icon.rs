@@ -49,12 +49,22 @@ mod tests {
         assert!(checked >= 8, "only {checked} icons in {dir}");
     }
 
-    /// The packages' scalable icon is a copy of the brand set's tile: they must not drift
-    /// apart.
+    /// The tile is kept in three places, each read by its own build: the brand set, the
+    /// packages' scalable icon and the UI page's assets. They must not drift apart.
     #[test]
-    fn packaged_tile_matches_the_brand_set() {
+    fn copies_of_the_tile_match_the_brand_set() {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let read = |path: &str| std::fs::read(format!("{root}/{path}")).unwrap();
+        for variant in ["dark", "light"] {
+            let brand = read(&format!("docs/brand/nyzuri-icon-{variant}.svg"));
+            let ui = read(&format!(
+                "crates/app/ui/src/assets/brand/nyzuri-icon-{variant}.svg"
+            ));
+            assert!(
+                brand == ui,
+                "the UI's {variant} tile differs from docs/brand"
+            );
+        }
         assert!(
             read("docs/brand/nyzuri-icon-dark.svg") == read("packaging/icons/icon.svg"),
             "packaging/icons/icon.svg differs from docs/brand/nyzuri-icon-dark.svg"

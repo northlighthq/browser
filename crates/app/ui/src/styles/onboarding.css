@@ -191,8 +191,8 @@ body:has(.onboarding) {
   border-radius: 8px;
 }
 
-/* The welcome stands alone in the middle of the window: the word written by hand, a
-   line under it, and its button. */
+/* The welcome stands alone in the middle of the window: Nyzuri's tile, the word written
+   by hand, a line under it, and its button. */
 .onboarding-step.welcome {
   margin-block: auto;
   align-items: center;
@@ -202,6 +202,12 @@ body:has(.onboarding) {
 .onboarding-step.welcome .onboarding-lead {
   font-size: calc(16px * var(--ui-scale));
   color: var(--text);
+}
+
+/* Nyzuri's tile over the word, small beside it; it rises in as the pen starts. */
+.onboarding-brand {
+  width: calc(52px * var(--ui-scale));
+  height: calc(52px * var(--ui-scale));
 }
 
 /* The hand-written words (Written in onboarding.tsx): the ink is the font's outline,

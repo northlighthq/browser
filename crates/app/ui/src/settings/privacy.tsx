@@ -44,7 +44,8 @@ function UpdateStatus() {
     return `Newest release: ${newest}${checked === null ? "" : `, checked ${ago(checked)}`}`;
   };
   return (
-    <div class="setting report">
+    <div class="setting report version">
+      <span class="brand-tile" aria-hidden="true" />
       <span class="setting-text">
         <span class="setting-label">
           This copy: {u().version}, {u().channel} channel
