@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- The window's placeholder icon (crates/app/src/ui/icon.rs, `empty_square(4, 6, 12)`):
-       a 4 px outline inside a 6 px margin, outer corner radius 12, colour #E8E8EA. -->
-  <rect x="8" y="8" width="48" height="48" rx="10" ry="10" fill="none" stroke="#E8E8EA" stroke-width="4"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><rect width="512" height="512" rx="115" fill="#1C1C1E"/><path transform="translate(0.0 0.0) scale(1)" fill="none" stroke="#3F66AE" stroke-width="52" stroke-linecap="round" d="M126 386A260 260 0 0 1 386 126"/><path transform="translate(0.0 0.0) scale(1)" fill="none" stroke="#4F7FD9" stroke-width="52" stroke-linecap="round" d="M198 386A188 188 0 0 1 386 198"/><path transform="translate(0.0 0.0) scale(1)" fill="none" stroke="#7BA0E5" stroke-width="52" stroke-linecap="round" d="M270 386A116 116 0 0 1 386 270"/></svg>

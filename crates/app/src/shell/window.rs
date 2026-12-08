@@ -515,26 +515,15 @@ wrap_task! {
     }
 }
 
-/// Gives the window the placeholder icon (see `icon`). Without it the desktop shows a
-/// generic one, so a failure is only a warning.
+/// Gives the window the application icon (see `icon`) at scale factors 1 and 2. Without
+/// it the desktop shows a generic one, so a failure is only a warning.
 pub(super) fn set_app_icon(window: &Window) {
     let Some(mut image) = image_create() else {
         eprintln!("warning: cannot create the window icon");
         return;
     };
-    let pixels = icon::empty_square(4, 6, 12);
-    // SIZE is a small constant, so it fits in i32.
-    let size = icon::SIZE as i32;
-    if image.add_bitmap(
-        1.0,
-        size,
-        size,
-        ColorType::RGBA_8888,
-        AlphaType::POSTMULTIPLIED,
-        Some(&pixels),
-    ) == 0
-    {
-        eprintln!("warning: cannot build the window icon");
+    if image.add_png(1.0, Some(icon::PNG_1X)) == 0 || image.add_png(2.0, Some(icon::PNG_2X)) == 0 {
+        eprintln!("warning: cannot decode the window icon");
         return;
     }
     window.set_window_icon(Some(&mut image));

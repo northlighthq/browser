@@ -131,9 +131,14 @@ and the `.rpm`.
   appends the signed manifest, which the installer checks before anything else.
   Started, the AppImage offers to install itself; where the system allows no sandbox
   without root it asks to be installed before the browser starts (ADR 0058).
-- **Icons** in `icons/` reproduce the window's placeholder icon (`ui/icon.rs`) as SVG;
-  the PNGs were rendered from it with
-  `rsvg-convert -w N -h N icons/icon.svg -o icons/icon-N.png`.
+- **Icons** in `icons/` are Nyzuri's dark tile, uqLock's mark (`docs/brand/`, not
+  covered by the code's licence): `icon.svg` is a copy of
+  `docs/brand/nyzuri-icon-dark.svg`, and the browser's window icon (`ui/icon.rs`)
+  embeds `icon-64.png` and `icon-128.png`. The PNGs from 32 px up were rendered with
+  `rsvg-convert -w N -h N icons/icon.svg -o icons/icon-N.png`; at 16 and 24 px the
+  arcs of the full drawing blur into each other, so those two come from versions
+  fitted to the pixel grid:
+  `rsvg-convert ../docs/brand/nyzuri-icon-dark-N.svg -o icons/icon-N.png`.
 
 ## Testing
 

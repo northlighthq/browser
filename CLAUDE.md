@@ -425,6 +425,8 @@ packaging/            Linux install tree and packages (ADR 0056, packaging/READM
                       the AppImage's installer and updater)
 docs/adr/             architecture decision records, NNNN-title.md
 docs/security/        threat model and the register of public security claims
+docs/brand/           Nyzuri's logo files (uqLock's marks, not under the code's
+                      licences); copies in packaging/icons/ and the UI's assets
 results/              measurement runs: JSON plus a README per run
 tools/privacy/        network audit (NetLog, strace), idle check, privacy probe
 tools/                benchmark harness, usage-logger WebExtension (TypeScript),
@@ -743,7 +745,7 @@ let a human decide (for example a separate `style:` commit).
 **docs/ layout**
 - `docs/adr/` decisions; `docs/security/threat-model.md` threat model;
   `docs/security/claims.md` every public security claim mapped to the test that proves it;
-  other topic documents in kebab-case at the top of `docs/`.
+  `docs/brand/` the logo files; other topic documents in kebab-case at the top of `docs/`.
 
 **CHANGELOG.md**
 - Keep a Changelog format with an `Unreleased` section and `Added`, `Changed`, `Deprecated`,

@@ -1069,6 +1069,9 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- The window and the installed packages (menu entry, AppImage) show Nyzuri's icon
+  instead of a placeholder square; at 16 and 24 px it is drawn on the pixel grid so its
+  arcs stay apart.
 - The single "component updates" choice is replaced by one choice per component. A
   profile that had component updates on gets every component on, Widevine included;
   one that had them off gets none. The profile format moves to generation 6: builds
