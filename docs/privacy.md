@@ -585,6 +585,12 @@ In the shield card's own section (`sitecard.rs`, ADR 0012):
 
 ## 8. Fingerprinting: what is feasible
 
+A proposed change: `docs/adr/0079-anti-fingerprinting-personas.md` (Proposed, nothing
+implemented) plans an anti-fingerprinting layer as Chromium patches in the patched
+libcef, with uniform values, per-site noise and optional OS personas. Once accepted and
+implemented, it would replace the "Not feasible" list and the impersonation stance
+below. Until then this section, and every claim in it, stands.
+
 Feasible without patching Chromium, and proposed:
 
 - WebRTC policy (above); sensors blocked by default (`set_content_setting(SENSORS)`,
