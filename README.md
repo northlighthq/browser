@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/nyzuri-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/nyzuri-banner-light.svg">
+    <img alt="Nyzuri" src="docs/brand/nyzuri-banner-dark.svg" width="420">
+  </picture>
+</p>
+
 # Nyzuri Browser
 
 Nyzuri Browser, by uqLock, is a minimal, Linux-first desktop web browser built on
@@ -289,3 +297,8 @@ CLI, the JavaScript SDK and the example plugins) and
 
 Each crate's `Cargo.toml` states its license. See
 `docs/adr/0053-gpl-for-the-browser.md` for the reasons.
+
+The Nyzuri name and logo are uqLock's marks and are not covered by these licenses: the
+files in `docs/brand/` and their copies (`packaging/icons/`,
+`crates/app/ui/src/assets/brand/`, `crates/app/assets/new-tab-icon.png`); see
+`docs/brand/README.md`.
