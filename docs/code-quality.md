@@ -49,7 +49,9 @@ Modules that read hostile input also deny `clippy::indexing_slicing` and
 there that is out of range or inside a UTF-8 character would panic, and with
 `panic = "abort"` a panic ends the browser (or the root-owned updater); they read with
 `get` and return an error instead. `clippy.toml` exempts tests
-(`allow-indexing-slicing-in-tests`).
+(`allow-indexing-slicing-in-tests`). The crates among them other than `app` also check
+integer overflow in release builds (`[profile.release.package.<crate>]` in
+`Cargo.toml`), as every crate does in debug builds.
 
 A documented invariant that cannot fail (the one exception the error rules allow) states
 it in the attribute:

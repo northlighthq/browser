@@ -159,3 +159,27 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+# The crates that read hostile input (network answers, other browsers' profiles, sync
+# files, the AppImage's image, the TPM helper's answers, plugins' requests and rules)
+# check integer overflow in release builds too, as every crate does in debug builds:
+# a length or offset that overflows then ends the process instead of reading the wrong
+# bytes. `app` keeps the default (off); its hostile-input modules use checked
+# arithmetic where a length comes from the input.
+[profile.release.package.metasearch]
+overflow-checks = true
+
+[profile.release.package.sync]
+overflow-checks = true
+
+[profile.release.package.import]
+overflow-checks = true
+
+[profile.release.package.updater]
+overflow-checks = true
+
+[profile.release.package.vault]
+overflow-checks = true
+
+[profile.release.package.plugins]
+overflow-checks = true
