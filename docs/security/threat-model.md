@@ -245,6 +245,35 @@ renderer forked from them, whatever the user chose, and outlast its own removal.
 | On the network path | Which components the browser asks for, from the update check's timing and sizes. | The component list or the files in clear: with the patch, update checks and downloads go over HTTPS only; without it no component is fetched once one is chosen. |
 | A program that starts the browser on the real profile | Nothing new: `--allowed-components`, `--allow-widevine-cdm` and `--component-updater` are refused there by the startup guard. | |
 
+## Profile files another program of the user can change
+
+Every program running as the user can write the profile ("Infostealer resident as the
+user"). Sealed files (saved logins and what goes with them, protected containers' state
+and site data, the plugin-set seal and sealed grants, the sync files, the saved session)
+fail to open when changed, and signed or hash-pinned ones (plugin packages, scriptlet
+code, the release manifest) are refused; the rows above cover what replacing or deleting
+them gains. The plain files below are only checked for shape when read, with the parsers
+`backup/inventory.rs` names, so a well-formed change is used as if the user had made it.
+Per-site shield exceptions are not among them: they are kept in memory for the session.
+
+| File | What a change gains | Why it is not sealed |
+|---|---|---|
+| `site-permissions.json` | A remembered "Allow" for an origin of its choice, used without a prompt in the default session and plain containers: camera, microphone, notifications, clipboard, several downloads, pop-ups. Screen and system audio capture and location are never remembered, so they cannot be granted this way. | The program can open the camera and microphone itself; what it gains is a page of its choice using them through the browser. Sealing the file under the Passwords keyring would leave every remembered answer unused until the first unlock of each run, which changes how permissions work for every user; not done. |
+| `settings.json` | Protections turned off: ad blocking, threat lists (the phishing list is on by default), scam checks, privacy defaults (Global Privacy Control, Do Not Track, third-party cookies, WebRTC), the update check, the Chromium options the user chose. Data sent elsewhere: a search engine of its own (an HTTPS template) gets every address-bar search, remote suggestions get what is typed, downloads go to another folder of its choice outside the system's own (`navigation::downloads`). Scriptlets turned on: the reviewed code is downloaded and the lists' ordinary scriptlets run (trusted ones only from lists downloaded in the run, below). "Links from other programs": see that section. Whether a protected container can be turned into a plain one through this file without notice was not examined. | Read at start, before any keyring is unlocked, and it holds what the browser needs to start. |
+| `filter-lists/*.txt` | Rules of its choice in the enabled lists: exceptions, elements hidden or shown, ordinary scriptlets (reviewed code, its arguments) in the sites it names, a threat list replaced by one that passes the shape check. Not trusted scriptlets: those need a copy of uBlock Origin's lists downloaded over HTTPS in this run (ADR 0083). No compiled engine is read from the profile. | The lists come from third parties and change daily: nothing signs them. The hash kept in memory needs no key. |
+| `plugins/installed.json`, packages | A whole plugin it wrote and signed with a key of its own, with any grant but the sensitive ones (scripts in the main world of the pages it names, `page.scripts.main`, included): it runs until the first unlock of the Passwords keyring compares the plugin-set seal, which then disables it, and for good on a profile without a keyring, whose plugins page says changes cannot be detected (`docs/plugins/packages.md`, section 9). Grants and containers added to a record: see "Plugins and protected containers". | Sealed already; checking the seal needs the keyring, which is locked at start. Holding every plugin back until an unlock would change how plugins work for every user; not done. |
+| `plugins/marketplaces.json` | A marketplace with a key of its choice; installing from it still goes through the install card. | As for any setting. |
+| `plugins/<id>/config.json`, `store.json` | That plugin's settings and kept state, within its grants. | The plugin's own data. |
+| `landing-notes.json`, the new tab page's images | Text and images on the new tab page. | Content only. |
+| `updates/state.json`, `run-state.json` | See "The AppImage's installer and updater" and "What each adversary gets". | |
+| `profile-generation` | The browser refuses the profile (a higher number), or an older build opens it. | Read before anything else. |
+| `backups/snapshots/`, `backups/import/` | A state file replaced at the next start, after the same check as an import (a planted stage too, also one marked as resumed): no more than writing that file. | |
+| Chromium's files (`profile/`, `container-N/`) | Cookies and site data of plain contexts. Content-setting exceptions in `Preferences` are replaced from `site-permissions.json` before a context's first page; its other keys (a proxy, for one) were not examined. | Chromium's formats. |
+
+Of these, only `site-permissions.json` gives device access, and apart from plugins
+(above) only scriptlet rules in the lists give execution in pages; trusted scriptlets, which can rewrite forms and
+responses, are no longer reachable through the profile.
+
 ## Not covered
 
 - Harmful code in a reviewed uBlock Origin release. With scriptlets on (off by default,
