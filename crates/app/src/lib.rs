@@ -1038,9 +1038,9 @@ fn browser_process_preflight(
     let throwaway = real_roots
         .iter()
         .all(|root| security::guard::is_throwaway(switches, root));
-    // TLS key logging through the environment, refused like a switch: only a debug
-    // build on a throwaway profile may write the keys of its connections.
-    security::guard::check_key_log_env(env, cfg!(debug_assertions), throwaway)
+    // TLS key logging, by switch or environment: only a debug build on a throwaway
+    // profile may write the keys of its connections.
+    security::guard::check_key_log(switches, env, cfg!(debug_assertions), throwaway)
         .map_err(|e| format!("error: {e}"))?;
     let real = if from_appimage { portable } else { installed };
 

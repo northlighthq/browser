@@ -158,8 +158,9 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     "allow-widevine-cdm",
     "component-updater",
     // TLS key logging: Chromium writes the secrets of every TLS connection to the file,
-    // so whoever reads it can decrypt the user's traffic and take their sessions. The
-    // environment variable with the same effect is checked by `check_key_log_env`.
+    // so whoever reads it can decrypt the user's traffic and take their sessions. On a
+    // throwaway profile `check_key_log` still refuses it outside debug builds, as the
+    // environment variable with the same effect.
     "ssl-key-log-file",
     // Code loading: CEF starts every subprocess (renderers included) from this program.
     "browser-subprocess-path",
@@ -701,45 +702,72 @@ pub fn deny_ptrace() -> Result<(), String> {
     ))
 }
 
-/// Why the browser refused to start: TLS key logging was asked for through the
-/// environment ([`KEY_LOG_ENV_VAR`]) where it is not allowed.
+/// The switch that makes Chromium write the secrets of every TLS connection to the file
+/// it names, like [`KEY_LOG_ENV_VAR`].
+pub const KEY_LOG_SWITCH: &str = "ssl-key-log-file";
+
+/// How TLS key logging was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyLogAsk {
+    /// `--ssl-key-log-file` ([`KEY_LOG_SWITCH`]).
+    Switch,
+    /// `SSLKEYLOGFILE` ([`KEY_LOG_ENV_VAR`]).
+    Env,
+}
+
+/// Why the browser refused to start: TLS key logging was asked for where it is not
+/// allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyLogRefusal {
     /// A release build, on any profile.
-    ReleaseBuild,
+    ReleaseBuild(KeyLogAsk),
     /// A debug build on the real profile.
-    RealProfile,
+    RealProfile(KeyLogAsk),
 }
 
 impl std::fmt::Display for KeyLogRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let why = match self {
-            KeyLogRefusal::ReleaseBuild => "this is not a debug build",
-            KeyLogRefusal::RealProfile => "this is the real profile",
+        let (ask, why) = match self {
+            KeyLogRefusal::ReleaseBuild(ask) => (ask, "this is not a debug build"),
+            KeyLogRefusal::RealProfile(ask) => (ask, "this is the real profile"),
+        };
+        let (asked, fix) = match ask {
+            KeyLogAsk::Switch => (format!("--{KEY_LOG_SWITCH} was given"), "leave it out"),
+            KeyLogAsk::Env => (format!("{KEY_LOG_ENV_VAR} is set"), "unset it"),
         };
         write!(
             f,
-            "refusing to start: {KEY_LOG_ENV_VAR} is set, which would make the browser write \
-             the keys of every TLS connection to a file, and {why}. It is honoured only by \
-             a debug build on a throwaway profile (--user-data-dir=<empty directory>); unset \
-             it to start the browser."
+            "refusing to start: {asked}, which would make the browser write the keys of \
+             every TLS connection to a file, and {why}. TLS key logging works only in a \
+             debug build on a throwaway profile (--user-data-dir=<empty directory>); {fix} \
+             to start the browser."
         )
     }
 }
 
-/// Refuses [`KEY_LOG_ENV_VAR`] unless the browser is a debug build running on a
-/// throwaway profile. The variable counts as set even when empty: refusing costs
-/// nothing there, and whether Chromium ignores an empty value was not checked.
-/// `lookup` reads the environment.
-pub fn check_key_log_env(
+/// Refuses TLS key logging, by [`KEY_LOG_SWITCH`] or [`KEY_LOG_ENV_VAR`], unless the
+/// browser is a debug build running on a throwaway profile. The switch is found however
+/// [`parse_switches`] accepts it, with or without a value; the variable counts as set
+/// even when empty: refusing costs nothing there, and whether Chromium ignores an empty
+/// value was not checked. `lookup` reads the environment. On the real profile
+/// [`check_switches`] already refuses the switch, as every switch off the allowlist.
+pub fn check_key_log(
+    switches: &[Switch],
     lookup: impl Fn(&str) -> Option<String>,
     debug_build: bool,
     throwaway: bool,
 ) -> Result<(), KeyLogRefusal> {
-    match (lookup(KEY_LOG_ENV_VAR), debug_build, throwaway) {
-        (None, _, _) | (Some(_), true, true) => Ok(()),
-        (Some(_), false, _) => Err(KeyLogRefusal::ReleaseBuild),
-        (Some(_), true, false) => Err(KeyLogRefusal::RealProfile),
+    let ask = if switches.iter().any(|s| s.name == KEY_LOG_SWITCH) {
+        KeyLogAsk::Switch
+    } else if lookup(KEY_LOG_ENV_VAR).is_some() {
+        KeyLogAsk::Env
+    } else {
+        return Ok(());
+    };
+    match (debug_build, throwaway) {
+        (true, true) => Ok(()),
+        (false, _) => Err(KeyLogRefusal::ReleaseBuild(ask)),
+        (true, false) => Err(KeyLogRefusal::RealProfile(ask)),
     }
 }
 
@@ -1304,37 +1332,88 @@ mod tests {
             move |name: &str| (name == "SSLKEYLOGFILE").then(|| value.to_string())
         };
         let unset = |_: &str| None;
+        let env = KeyLogAsk::Env;
         for value in ["/tmp/keys.txt", ""] {
             assert_eq!(
-                check_key_log_env(set(value), true, true),
+                check_key_log(&[], set(value), true, true),
                 Ok(()),
                 "{value:?}"
             );
             assert_eq!(
-                check_key_log_env(set(value), true, false),
-                Err(KeyLogRefusal::RealProfile),
+                check_key_log(&[], set(value), true, false),
+                Err(KeyLogRefusal::RealProfile(env)),
                 "{value:?}"
             );
             assert_eq!(
-                check_key_log_env(set(value), false, true),
-                Err(KeyLogRefusal::ReleaseBuild),
+                check_key_log(&[], set(value), false, true),
+                Err(KeyLogRefusal::ReleaseBuild(env)),
                 "{value:?}"
             );
             assert_eq!(
-                check_key_log_env(set(value), false, false),
-                Err(KeyLogRefusal::ReleaseBuild),
+                check_key_log(&[], set(value), false, false),
+                Err(KeyLogRefusal::ReleaseBuild(env)),
                 "{value:?}"
             );
         }
         for (debug, throwaway) in [(true, true), (true, false), (false, true), (false, false)] {
-            assert_eq!(check_key_log_env(unset, debug, throwaway), Ok(()));
+            assert_eq!(check_key_log(&[], unset, debug, throwaway), Ok(()));
         }
         // Another variable of a similar name is not the one Chromium reads.
         let other = |name: &str| (name == "SSLKEYLOGFILE_X").then(|| "/tmp/k".to_string());
-        assert_eq!(check_key_log_env(other, false, false), Ok(()));
-        let text = KeyLogRefusal::ReleaseBuild.to_string();
+        assert_eq!(check_key_log(&[], other, false, false), Ok(()));
+        let text = KeyLogRefusal::ReleaseBuild(env).to_string();
         assert!(
             text.starts_with("refusing to start: SSLKEYLOGFILE is set")
+                && text.contains("debug build"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_key_log_switch_needs_a_debug_build_and_a_throwaway_profile_too() {
+        let unset = |_: &str| None;
+        let sw = KeyLogAsk::Switch;
+        for args in [
+            &["browser", "--ssl-key-log-file=/tmp/keys.txt"][..],
+            &["browser", "--SSL-Key-Log-File=/tmp/keys.txt"],
+            &["browser", "-ssl-key-log-file=/tmp/keys.txt"],
+            &["browser", "--ssl-key-log-file"],
+            &["browser", "--ssl-key-log-file="],
+            &[
+                "browser",
+                "https://a.b",
+                "--ssl-key-log-file=/a",
+                "--ssl-key-log-file=/b",
+            ],
+        ] {
+            let switches = parse_switches(args.iter().copied());
+            assert_eq!(
+                check_key_log(&switches, unset, true, true),
+                Ok(()),
+                "{args:?}"
+            );
+            assert_eq!(
+                check_key_log(&switches, unset, false, true),
+                Err(KeyLogRefusal::ReleaseBuild(sw)),
+                "{args:?}"
+            );
+            assert_eq!(
+                check_key_log(&switches, unset, false, false),
+                Err(KeyLogRefusal::ReleaseBuild(sw)),
+                "{args:?}"
+            );
+            assert_eq!(
+                check_key_log(&switches, unset, true, false),
+                Err(KeyLogRefusal::RealProfile(sw)),
+                "{args:?}"
+            );
+        }
+        // After `--` it is a link, not a switch.
+        let switches = parse_switches(["browser", "--", "--ssl-key-log-file=/tmp/k"]);
+        assert_eq!(check_key_log(&switches, unset, false, true), Ok(()));
+        let text = KeyLogRefusal::ReleaseBuild(sw).to_string();
+        assert!(
+            text.starts_with("refusing to start: --ssl-key-log-file was given")
                 && text.contains("debug build"),
             "{text}"
         );

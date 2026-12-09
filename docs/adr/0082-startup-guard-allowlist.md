@@ -58,11 +58,14 @@ each with its reason. The settings name them (`system::flags::REFUSED`), and the
 through them and through spelling variants (case, `-` and, on Windows, `/` prefixes, `=`
 values, repeats, a `--` separator) to show each is refused.
 
-`SSLKEYLOGFILE` is honoured only when both hold: the executable is a debug build
-(`cfg(debug_assertions)`) and the profile is a throwaway one. Otherwise the browser
-refuses to start with an `error:` saying why (`guard::check_key_log_env`), as the guard
-does for switches. It is not removed from the environment silently: a user who set it
-learns that it was refused. It counts as set even when empty.
+TLS key logging works only in development. `SSLKEYLOGFILE` and `--ssl-key-log-file` are
+honoured only when both hold: the executable is a debug build (`cfg(debug_assertions)`)
+and the profile is a throwaway one. Otherwise the browser refuses to start with an
+`error:` saying why (`guard::check_key_log`); on the real profile the switch is refused
+by the allowlist first, and on a throwaway profile of a release build by this check,
+although such a profile accepts every other switch but the sandbox ones. The variable is
+not removed from the environment silently: a user who set it learns that it was refused.
+It counts as set even when empty.
 
 The warning about code injected through the environment (`guard::injection_env_vars`,
 which already covered `LD_PRELOAD` and `LD_AUDIT`) gains the loader variables that a
@@ -114,8 +117,6 @@ real profile in the window.
   `--no-zygote`, the namespace, seccomp and setuid ones, `--in-process-gpu`) remain
   accepted, as every non-sandbox switch was before. Moving them to the switches refused
   on every profile is a separate decision.
-- `--ssl-key-log-file` stays accepted on a throwaway profile in every build, while the
-  environment variable needs a debug build too.
 - Distributions set several of these variables for ordinary reasons: on the machine the
   traces ran on, `/etc/environment` sets `__GLX_VENDOR_LIBRARY_NAME=mesa`, and the session
   sets `__EGL_VENDOR_LIBRARY_FILENAMES` to libglvnd's two vendor files in

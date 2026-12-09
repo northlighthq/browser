@@ -1888,10 +1888,11 @@ All notable changes to this project are documented in this file. The format is b
   or `--enable-logging` were accepted. Programs that start the browser with other
   switches (`--new-window`, `--incognito`) must pass links only. Throwaway profiles
   (`--user-data-dir=<empty directory>`) accept every switch as before, except the ones
-  that turn the sandbox off. See `docs/adr/0082-startup-guard-allowlist.md`.
-- The browser does not start when `SSLKEYLOGFILE` is set, which would make it write
-  the keys of every TLS connection to that file, except in a debug build on a
-  throwaway profile.
+  that turn the sandbox off and `--ssl-key-log-file` (see the next entry). See
+  `docs/adr/0082-startup-guard-allowlist.md`.
+- The browser does not start when `SSLKEYLOGFILE` is set or `--ssl-key-log-file` is
+  given, either of which would make it write the keys of every TLS connection to a
+  file, except in a debug build on a throwaway profile.
 - The warning that another program may be injecting code also covers the variables
   that make GTK, GIO, gdk-pixbuf, the GL and Vulkan loaders load code or drivers from
   files of the caller's choice (`GTK_MODULES`, `GIO_MODULE_DIR`, `VK_ICD_FILENAMES` and
