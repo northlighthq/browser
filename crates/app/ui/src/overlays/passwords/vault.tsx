@@ -126,7 +126,7 @@ function CodeStep(props: { token: number; code: string; passwords: boolean; sync
             : "If you lose the other ways to unlock, this code is the only way back in. Anyone with it and a copy of your profile can open the keyring."}
       </p>
       <Show when={copied()}>
-        <p class="vault-hint">Cleared from the clipboard in 30 seconds.</p>
+        <p class="vault-hint">Cleared from the clipboard in 30 seconds. A clipboard manager may keep its own copy.</p>
       </Show>
     </div>
   );

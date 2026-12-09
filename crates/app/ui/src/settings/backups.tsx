@@ -131,7 +131,7 @@ function ExportForm() {
         {(code) => (
           <div class="backups-code" role="status">
             <p class="setting-note">
-              The backup's recovery code. Write it down: it is shown only now, and without it the backup cannot be opened.
+              The backup's recovery code. Write it down: it is shown only now, and without it the backup cannot be opened. A copy is cleared from the clipboard in 30 seconds, but a clipboard manager may keep its own.
             </p>
             <p class="backups-code-text">
               <code>{code()}</code>

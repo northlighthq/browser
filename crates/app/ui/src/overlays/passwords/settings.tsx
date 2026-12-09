@@ -229,7 +229,7 @@ function LoginList() {
                     <button class="icon" title="Reveal (asks for an unlock method again)" aria-label="Reveal" onClick={() => run({ do: "reveal", id: login.id })}>
                       <EyeIcon />
                     </button>
-                    <button class="icon" title="Copy (asks for an unlock method again; cleared from the clipboard after 30 s)" aria-label="Copy" onClick={() => run({ do: "copy", id: login.id })}>
+                    <button class="icon" title="Copy (asks for an unlock method again; cleared from the clipboard after 30 s, though a clipboard manager may keep its own copy)" aria-label="Copy" onClick={() => run({ do: "copy", id: login.id })}>
                       <CopyIcon />
                     </button>
                     <button class="icon" title="Edit" aria-label="Edit" onClick={() => setEditing(editing() === login.id ? null : login.id)}>
