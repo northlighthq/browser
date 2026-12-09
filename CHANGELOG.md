@@ -1869,6 +1869,11 @@ All notable changes to this project are documented in this file. The format is b
   the frame that asked, not the page around it, and a frame of another site (an
   advertisement inside a bank's page, say) is refused without a question. Before, such
   a frame's link was asked about in the page's name.
+- The profile's directory is private to you: the browser creates it readable only by
+  your user and, at every start, removes access by other users from one that has it
+  (a profile created by an earlier version with the usual umask was readable by every
+  user of the machine, cookies and history included). If it cannot, it does not start
+  and says why.
 - A Widevine module in the profile is loaded only when protected video is on, and only
   when Google's two signatures over it (the publisher's and the Chrome Web Store's)
   check out against keys built into the browser; the bytes checked are the bytes

@@ -517,6 +517,14 @@ are in `tools/e2e/checks/plugin-capabilities.mjs` with the capabilities fixture 
 | Screen sharing works in a Wayland session. | Not claimed | Chromium asks the ScreenCast portal from the non-dumpable browser process, which the portal is expected to refuse (UNVERIFIED); against a stand-in portal that refused it, the page got a track that ended at once (ADR 0064). Checked on a private bus and a headless Weston, not against the real portal |
 | A chooser's request is withdrawn when the page that asked goes (its tab or pop-up closes, or it loads another document; not for a same-document navigation): its helper is killed, which takes it off the bus, and one that has not started never starts. Other requests go on. | Verified against the fake portal; the real portal closing its dialog is UNVERIFIED | `system::portal::tests::withdrawing_one_request_ends_only_its_helper`, `system::portal::tests::a_request_withdrawn_before_its_helper_starts_never_starts`, `system::portal::tests::withdrawing_an_answered_or_unknown_request_changes_nothing`, `system::portal::tests::helpers_of_a_non_dumpable_browser_are_open_to_the_portal_and_inherit_only_what_they_need`, "leaving a page or closing its tab withdraws its open file chooser; a same-page navigation keeps it" (`BROWSER_E2E_PORTAL=1`) |
 
+## Startup and the profile directory (`crates/app/src/security/guard.rs`, `crates/app/src/lib.rs`)
+
+Run the tests with `cargo test -p app guard::` and `cargo test -p app --lib profile`.
+
+| Claim | Status | Tests |
+| --- | --- | --- |
+| On Unix the profile's root and cache directories are private to the user when the browser starts (no group or other bits): created 0700, or made so when they exist with access for others; when that fails, the browser does not start. A parent created for them is 0700; a parent that existed is left as it is. | Verified (Linux) | `tests::a_new_profile_is_created_private_to_the_user_and_its_parents_keep_their_mode`, `tests::an_existing_profile_open_to_others_is_made_private`, `tests::a_profile_directory_that_cannot_be_made_private_stops_the_start` |
+
 ## Privacy (`docs/privacy.md`, `docs/adr/0017-privacy-defaults.md`)
 
 | Claim | Status | Tests |

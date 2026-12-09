@@ -317,6 +317,18 @@ Per-site shield exceptions are not among them: they are kept in memory for the s
 Of these, only `site-permissions.json` gives device access, and apart from plugins
 (above) only scriptlet rules in the lists give execution in pages; trusted scriptlets, which can rewrite forms and
 responses, are no longer reachable through the profile.
+## Other users of the machine
+
+Chromium writes the default session's cookies, history and site data below the profile's
+root with the process's umask (0755 directories with the common umask 022). The browser
+makes the root and the cache directory below it private to the user (0700) at every
+start, before Chromium writes anything, and refuses to start when it cannot
+(`docs/security/claims.md`, "Startup and the profile directory").
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| Another, unprivileged user of the machine | Whether the profile exists (the parent directory's listing). | Any file below the profile's root: a directory without group and other bits cannot be entered by them, whatever the modes of the files inside. Files that were already open to others before the browser started were readable until then. |
+| Root or administrator | Everything. | Out of scope. |
 
 ## Not covered
 

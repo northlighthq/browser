@@ -1063,13 +1063,67 @@ fn browser_process_preflight(
     if let Some(warning) = &injection {
         eprintln!("warning: {warning}");
     }
+    create_profile_dirs(&paths)?;
+    Ok((paths, throwaway, injection.filter(|_| !throwaway)))
+}
+
+/// Creates the profile's root and cache directories private to the user, and makes
+/// them private if they exist with access for the group or others.
+///
+/// Chromium writes the cookies, history and sessions below the root with the process's
+/// umask, so with the common umask 022 every other user of the machine could read them
+/// unless the root itself is closed. On Unix both directories end up without group and
+/// other bits (`mode & 0o7700`); a missing parent is created 0700 too, and a parent that
+/// exists is left as it is. Windows keeps the user's profile directory's access control
+/// list, which already excludes other users.
+///
+/// # Errors
+/// A directory that cannot be created or whose mode cannot be changed: the browser does
+/// not start on a profile others could read.
+fn create_profile_dirs(paths: &system::profile::ProfilePaths) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&paths.cache)
+            .map_err(|e| {
+                format!(
+                    "error: cannot create profile directory {}: {e}",
+                    paths.cache.display()
+                )
+            })?;
+        for dir in [&paths.root, &paths.cache] {
+            let mode = std::fs::metadata(dir)
+                .map_err(|e| {
+                    format!(
+                        "error: cannot read profile directory {}: {e}",
+                        dir.display()
+                    )
+                })?
+                .permissions()
+                .mode();
+            if mode & 0o077 != 0 {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode & 0o7700))
+                    .map_err(|e| {
+                        format!(
+                            "error: cannot make the profile directory {} private (mode {:o}, readable by other users): {e}",
+                            dir.display(),
+                            mode & 0o7777
+                        )
+                    })?;
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
     std::fs::create_dir_all(&paths.cache).map_err(|e| {
         format!(
             "error: cannot create profile directory {}: {e}",
             paths.cache.display()
         )
-    })?;
-    Ok((paths, throwaway, injection.filter(|_| !throwaway)))
+    })
 }
 
 /// Moves the real profile at `root` from the location it had under the browser's
@@ -1291,5 +1345,80 @@ mod tests {
         assert!(handed_over_outcome(ProgramLinks::Ask).starts_with("asks"));
         assert!(handed_over_outcome(ProgramLinks::Open).starts_with("opens"));
         assert!(handed_over_outcome(ProgramLinks::Refuse).contains("opens nothing"));
+    }
+
+    #[cfg(unix)]
+    fn mode_of(path: &std::path::Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o7777
+    }
+
+    #[cfg(unix)]
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("profile-dirs-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_profile_is_created_private_to_the_user_and_its_parents_keep_their_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = scratch("new");
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let root = base.join("missing-parent").join("nyzuri-browser");
+        let paths = system::profile::ProfilePaths {
+            cache: root.join("profile"),
+            root: root.clone(),
+        };
+        create_profile_dirs(&paths).unwrap();
+        assert_eq!(mode_of(&root), 0o700);
+        assert_eq!(mode_of(&paths.cache), 0o700);
+        // A missing parent is created private too; one that existed keeps its mode.
+        assert_eq!(mode_of(&base.join("missing-parent")), 0o700);
+        assert_eq!(mode_of(&base), 0o755);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_profile_open_to_others_is_made_private() {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [0o755, 0o777, 0o750, 0o705, 0o2775, 0o700] {
+            let base = scratch("existing");
+            let root = base.join("nyzuri-browser");
+            let paths = system::profile::ProfilePaths {
+                cache: root.join("profile"),
+                root: root.clone(),
+            };
+            std::fs::create_dir_all(&paths.cache).unwrap();
+            for dir in [&paths.cache, &paths.root] {
+                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+            create_profile_dirs(&paths).unwrap();
+            assert_eq!(mode_of(&paths.root), mode & 0o7700, "root from {mode:o}");
+            assert_eq!(mode_of(&paths.cache), mode & 0o7700, "cache from {mode:o}");
+            std::fs::remove_dir_all(&base).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_profile_directory_that_cannot_be_made_private_stops_the_start() {
+        // A file where the profile's root should be: nothing can be created below it.
+        let base = scratch("blocked");
+        let root = base.join("nyzuri-browser");
+        std::fs::write(&root, b"").unwrap();
+        let paths = system::profile::ProfilePaths {
+            cache: root.join("profile"),
+            root,
+        };
+        let error = create_profile_dirs(&paths).unwrap_err();
+        assert!(
+            error.starts_with("error: cannot create profile directory "),
+            "{error}"
+        );
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }
