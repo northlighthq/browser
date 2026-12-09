@@ -1802,6 +1802,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- The JSON parser the browser uses for answers from the network and messages about
+  pages is updated past an advisory: crafted input could overflow its stack and end
+  the browser (serde_json 1.0.157, RUSTSEC-2026-0650).
+
 - A Widevine module in the profile is loaded only when protected video is on, and only
   when Google's two signatures over it (the publisher's and the Chrome Web Store's)
   check out against keys built into the browser; the bytes checked are the bytes
