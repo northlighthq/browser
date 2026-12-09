@@ -73,16 +73,33 @@ and `strace -f` of CEF 158 recorded the process that looked it up (Arch-based Li
 | Variable | Read by |
 | --- | --- |
 | `GTK_MODULES`, `GTK3_MODULES` | the browser process (GTK opened `<name>.so`) |
+| `GTK_PATH` | the browser process (GTK looked a module of `GTK_MODULES` up in its directories, `<dir>/modules/lib<name>.so` and versioned variants, before its own `/usr/lib/gtk-3.0`; traced without a session bus) |
 | `GIO_MODULE_DIR`, `GIO_EXTRA_MODULES` | the browser process (GIO looked the directories up) |
 | `GDK_PIXBUF_MODULE_FILE` | the browser process (opened) |
 | `__EGL_VENDOR_LIBRARY_FILENAMES` | the GPU process when it uses EGL (`--use-angle=gl-egl`; Chromium uses EGL on Wayland, not traced) |
-| `__GLX_VENDOR_LIBRARY_NAME` | the GPU process on X11 (looked up `libGLX_<name>.so.0`) |
 | `VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `VK_ADD_DRIVER_FILES`, `VK_LAYER_PATH`, `VK_ADD_LAYER_PATH` | the GPU process when it uses Vulkan (`--use-angle=vulkan --enable-features=Vulkan`); `VK_ICD_FILENAMES` and `VK_ADD_DRIVER_FILES` only showed when `VK_DRIVER_FILES` was unset, as the loader documents |
 
 `LIBGL_DRIVERS_PATH`, `GBM_BACKENDS_PATH` and `LIBVA_DRIVERS_PATH` were set in the same
 runs and never read; `__EGL_VENDOR_LIBRARY_DIRS`, set alone with `--use-angle=gl-egl`, was
-not read either (libglvnd read its default directory). They are not listed. The browser warns about these variables as it does about `LD_PRELOAD`: on
-standard error, and on the real profile in the window.
+not read either (libglvnd read its default directory). They are not listed.
+`__GLX_VENDOR_LIBRARY_NAME` is read by the GPU process on X11 (it looked up
+`libGLX_<name>.so.0`), but it names a library that the dynamic loader finds in the
+system's library path, which only `LD_*` changes (`LD_PRELOAD` and `LD_AUDIT` are
+reported, and `LD_LIBRARY_PATH` when it names a directory the user could change), and it
+is not listed either.
+
+`LD_PRELOAD` and `LD_AUDIT` are reported whatever their value. The loader variables name
+paths, and one is reported only when a path it names is one a program running as the
+user could change (`guard::injection_env_vars`): the path, resolved, or for a path that
+does not exist the nearest existing directory above it, or a directory above that, does
+not belong to root or is writable by its group or by others. As for `LD_LIBRARY_PATH`, a
+directory above may be writable by all with the sticky bit (`/tmp`), which keeps others
+from replacing what root owns in it; a file of root's in `/tmp` passes, the user's own
+file there or a missing one does not. A relative or empty entry is reported. A
+`GTK_MODULES` entry without a `/` is a module name that GTK looks up in `GTK_PATH`
+(itself checked) and its own module directory, and counts like a library name. The
+browser reports such variables as it does `LD_PRELOAD`: on standard error, and on the
+real profile in the window.
 
 ## Consequences
 
@@ -99,11 +116,20 @@ standard error, and on the real profile in the window.
   on every profile is a separate decision.
 - `--ssl-key-log-file` stays accepted on a throwaway profile in every build, while the
   environment variable needs a debug build too.
-- Several loader variables are set legitimately on some systems (`GTK_MODULES` for an
-  application menu or event sounds): the browser then shows its warning about injected
-  code at every start on the real profile. These libraries load after `main`, so a
-  refusal would work for them where it would not for `LD_PRELOAD`; it would also stop the
-  browser on those systems. The warning is kept.
+- Distributions set several of these variables for ordinary reasons: on the machine the
+  traces ran on, `/etc/environment` sets `__GLX_VENDOR_LIBRARY_NAME=mesa`, and the session
+  sets `__EGL_VENDOR_LIBRARY_FILENAMES` to libglvnd's two vendor files in
+  `/usr/share/glvnd/egl_vendor.d/` (hybrid graphics); `GTK_MODULES` commonly names
+  `canberra-gtk-module` or `appmenu-gtk-module`. A warning for any value set would show
+  at every start there and teach users to ignore it. Library and module names, and paths
+  only root can change, are therefore not reported (tested with these values in
+  `guard::tests::this_machines_graphics_and_gtk_settings_are_not_reported`). These
+  libraries load after `main`, so a refusal would work for them where it would not for
+  `LD_PRELOAD`; it would also stop the browser wherever a path is merely unusual. The
+  warning is kept.
+- A program running as the user that can write the environment can still point these
+  variables at a root-owned file that loads something unexpected (another vendor's
+  driver, a module installed for another program); that loads only code root installed.
 - Windows: whether CEF's bootstrap executable passes the browser DLL a switch of its own
   was not checked; such a switch would now be refused on the real profile (UNVERIFIED).
 - Revisit when a legitimate launcher needs a switch on the real profile: add it to the

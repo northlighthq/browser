@@ -214,44 +214,65 @@ pub const HARDENING_SWITCHES: &[&str] = &[
 ];
 
 /// Environment variables that let another process inject code, or files that decide
-/// which code is loaded, into the browser's processes (ADR 0082).
+/// which code is loaded, into the browser's processes (ADR 0082), with what their value
+/// names.
 ///
 /// The loader variables were each seen at work by setting them to a path or name that
 /// exists nowhere and tracing a throwaway launch (`strace -f`) of CEF 158 on Arch-based
 /// Linux with glib 2.90, GTK 3.24.52, libglvnd 1.7.0, Mesa 26.3 and Vulkan loader
 /// 1.4.363: the process named below opened or looked up the probe. Variables that were
 /// also traced and never showed read (`LIBGL_DRIVERS_PATH`,
-/// `GBM_BACKENDS_PATH`, `LIBVA_DRIVERS_PATH`) are not listed.
-const INJECTION_ENV_VARS: &[&str] = &[
+/// `GBM_BACKENDS_PATH`, `LIBVA_DRIVERS_PATH`) are not listed. Neither is
+/// `__GLX_VENDOR_LIBRARY_NAME` (read by the GPU process on X11): it names a library
+/// (`libGLX_<name>.so.0`) that the dynamic loader finds in the system's library path,
+/// which only `LD_*` changes, and distributions set it for ordinary reasons (`mesa` in
+/// `/etc/environment`).
+const INJECTION_ENV_VARS: &[(&str, Names)] = &[
     // The dynamic loader: libraries loaded into every process before `main`.
-    "LD_PRELOAD",
-    "LD_AUDIT",
+    ("LD_PRELOAD", Names::Code),
+    ("LD_AUDIT", Names::Code),
     // GTK 3 loads each module named here into the browser process
-    // (`<name>.so` was opened).
-    "GTK_MODULES",
-    "GTK3_MODULES",
+    // (`lib<name>.so` was looked up in `GTK_PATH`'s directories, then GTK's own).
+    ("GTK_MODULES", Names::GtkModules),
+    ("GTK3_MODULES", Names::GtkModules),
+    ("GTK_PATH", Names::Paths),
     // GIO loads every module in these directories into the browser process (the
     // directories were looked up).
-    "GIO_MODULE_DIR",
-    "GIO_EXTRA_MODULES",
+    ("GIO_MODULE_DIR", Names::Paths),
+    ("GIO_EXTRA_MODULES", Names::Paths),
     // gdk-pixbuf reads its loaders, libraries it then loads, from this file (opened by
     // the browser process).
-    "GDK_PIXBUF_MODULE_FILE",
+    ("GDK_PIXBUF_MODULE_FILE", Names::Paths),
     // libglvnd's EGL reads the vendor libraries to load from these files (opened by the
     // GPU process when it uses EGL, which Chromium does on Wayland and with
     // `--use-angle=gl-egl`).
-    "__EGL_VENDOR_LIBRARY_FILENAMES",
-    // libglvnd's GLX loads `libGLX_<name>.so.0` (looked up by the GPU process on X11).
-    "__GLX_VENDOR_LIBRARY_NAME",
+    ("__EGL_VENDOR_LIBRARY_FILENAMES", Names::Paths),
     // The Vulkan loader reads the drivers and layers to load from these files and
     // directories (opened by the GPU process when it uses Vulkan). `VK_ICD_FILENAMES`
     // is the older name of `VK_DRIVER_FILES`.
-    "VK_ICD_FILENAMES",
-    "VK_DRIVER_FILES",
-    "VK_ADD_DRIVER_FILES",
-    "VK_LAYER_PATH",
-    "VK_ADD_LAYER_PATH",
+    ("VK_ICD_FILENAMES", Names::Paths),
+    ("VK_DRIVER_FILES", Names::Paths),
+    ("VK_ADD_DRIVER_FILES", Names::Paths),
+    ("VK_LAYER_PATH", Names::Paths),
+    ("VK_ADD_LAYER_PATH", Names::Paths),
 ];
+
+/// What the value of a variable in [`INJECTION_ENV_VARS`] names, which decides when it
+/// is reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// Code to load: any value that is not empty.
+    Code,
+    /// Files or directories separated by `:` that code, or the list of code to load, is
+    /// read from: only an entry that a program running as the user could change, or
+    /// create (see [`only_root_can_change`]). An empty or relative entry counts as one:
+    /// it may stand for the current directory.
+    Paths,
+    /// GTK modules separated by `:`: an entry with a `/` is a path, as for
+    /// [`Names::Paths`]; a bare name is looked up like a library name, in `GTK_PATH`
+    /// (reported on its own) and then GTK's system module directory.
+    GtkModules,
+}
 
 /// The environment variable that makes Chromium write the secrets of every TLS
 /// connection to the file it names (as `--ssl-key-log-file` does): whoever reads that
@@ -722,13 +743,75 @@ pub fn check_key_log_env(
     }
 }
 
-/// Returns the names of code-injection environment variables that are set.
-pub fn injection_env_vars(lookup: impl Fn(&str) -> Option<String>) -> Vec<&'static str> {
+/// Returns the names of the code-injection environment variables that are set in a
+/// way another program could have used ([`INJECTION_ENV_VARS`]): one that loads code
+/// whatever its value, or one that names a path a program running as the user could
+/// change. `lookup` reads the environment, `resolve` canonicalizes a path (`None` when
+/// it does not exist) and `owner_mode` gives a path's owner and mode bits.
+pub fn injection_env_vars(
+    lookup: impl Fn(&str) -> Option<String>,
+    resolve: impl Fn(&Path) -> Option<PathBuf>,
+    owner_mode: impl Fn(&Path) -> Option<(u32, u32)>,
+) -> Vec<&'static str> {
+    let changeable = |entry: &str| {
+        let path = Path::new(entry);
+        !path.is_absolute() || !only_root_can_change(path, &resolve, &owner_mode)
+    };
     INJECTION_ENV_VARS
         .iter()
-        .copied()
-        .filter(|name| lookup(name).is_some_and(|v| !v.is_empty()))
+        .filter(|(name, names)| {
+            let Some(value) = lookup(name).filter(|v| !v.is_empty()) else {
+                return false;
+            };
+            match names {
+                Names::Code => true,
+                Names::Paths => value.split(':').any(changeable),
+                Names::GtkModules => value
+                    .split(':')
+                    .filter(|entry| entry.contains('/'))
+                    .any(changeable),
+            }
+        })
+        .map(|(name, _)| *name)
         .collect()
+}
+
+/// Whether only root can change `path` or create it: the path, resolved, or for a path
+/// that does not exist the nearest directory above it that does, passes
+/// [`changeable_by_user`]'s rule. Nothing resolving at all counts as changeable.
+fn only_root_can_change(
+    path: &Path,
+    resolve: &impl Fn(&Path) -> Option<PathBuf>,
+    owner_mode: &impl Fn(&Path) -> Option<(u32, u32)>,
+) -> bool {
+    let mut candidate = Some(path);
+    while let Some(p) = candidate {
+        if let Some(real) = resolve(p) {
+            return !changeable_by_user(&real, owner_mode);
+        }
+        candidate = p.parent();
+    }
+    false
+}
+
+/// Whether a program running as the user could change the resolved path `path`: it or
+/// a directory above it does not belong to root, or is writable by its group or by
+/// others, except that a directory above may be writable by all with the sticky bit
+/// (`/tmp`), which keeps others from renaming what root owns in it. An unknown owner
+/// counts as changeable.
+fn changeable_by_user(path: &Path, owner_mode: &impl Fn(&Path) -> Option<(u32, u32)>) -> bool {
+    const GROUP_OR_OTHER_WRITE: u32 = 0o022;
+    const STICKY: u32 = 0o1000;
+    let mut current = Some(path);
+    while let Some(p) = current {
+        match owner_mode(p) {
+            Some((0, mode))
+                if mode & GROUP_OR_OTHER_WRITE == 0 || (p != path && mode & STICKY != 0) => {}
+            _ => return true,
+        }
+        current = p.parent();
+    }
+    false
 }
 
 /// The entries of `LD_LIBRARY_PATH` (`value`) from which a program running as the user
@@ -745,20 +828,6 @@ pub fn writable_library_dirs(
     resolve: impl Fn(&Path) -> Option<PathBuf>,
     owner_mode: impl Fn(&Path) -> Option<(u32, u32)>,
 ) -> Vec<String> {
-    const GROUP_OR_OTHER_WRITE: u32 = 0o022;
-    const STICKY: u32 = 0o1000;
-    let unsafe_dir = |dir: &Path| {
-        let mut path = Some(dir);
-        while let Some(p) = path {
-            match owner_mode(p) {
-                Some((0, mode))
-                    if mode & GROUP_OR_OTHER_WRITE == 0 || (p != dir && mode & STICKY != 0) => {}
-                _ => return true,
-            }
-            path = p.parent();
-        }
-        false
-    };
     if value.is_empty() {
         return Vec::new();
     }
@@ -769,7 +838,7 @@ pub fn writable_library_dirs(
             if entry.is_empty() || !path.is_absolute() {
                 return true;
             }
-            resolve(path).is_some_and(|dir| unsafe_dir(&dir))
+            resolve(path).is_some_and(|dir| changeable_by_user(&dir, &owner_mode))
         })
         .map(|entry| {
             if entry.is_empty() {
@@ -1357,42 +1426,186 @@ mod tests {
         }
     }
 
-    #[test]
-    fn detects_injection_env_vars() {
-        let found = injection_env_vars(|name| match name {
-            "LD_PRELOAD" => Some("/tmp/evil.so".into()),
-            "LD_AUDIT" => Some(String::new()),
-            _ => None,
-        });
-        assert_eq!(found, vec!["LD_PRELOAD"]);
+    /// A made-up file system for the loader variables: root's system directories, a
+    /// group-writable one, a user's home and a sticky `/tmp` with files of root's and of
+    /// the user's in it.
+    fn loader_fs(path: &Path) -> Option<(u32, u32)> {
+        let entries: &[(&str, u32, u32)] = &[
+            ("/", 0, 0o755),
+            ("/usr", 0, 0o755),
+            ("/usr/share", 0, 0o755),
+            ("/usr/share/glvnd", 0, 0o755),
+            ("/usr/share/glvnd/egl_vendor.d", 0, 0o755),
+            ("/usr/share/glvnd/egl_vendor.d/10_nvidia.json", 0, 0o644),
+            ("/usr/share/glvnd/egl_vendor.d/50_mesa.json", 0, 0o644),
+            ("/usr/share/vulkan", 0, 0o755),
+            ("/usr/share/vulkan/icd.d", 0, 0o755),
+            ("/usr/share/vulkan/icd.d/radeon_icd.json", 0, 0o644),
+            ("/usr/lib", 0, 0o755),
+            ("/usr/lib/gtk-3.0", 0, 0o755),
+            ("/usr/lib/gtk-3.0/modules", 0, 0o755),
+            (
+                "/usr/lib/gtk-3.0/modules/libcanberra-gtk-module.so",
+                0,
+                0o755,
+            ),
+            ("/opt", 0, 0o775),
+            ("/opt/icd.json", 0, 0o644),
+            ("/home", 0, 0o755),
+            ("/home/user", 1000, 0o700),
+            ("/home/user/evil.so", 1000, 0o644),
+            ("/home/user/rootfile.json", 0, 0o644),
+            ("/tmp", 0, 0o1777),
+            ("/tmp/evil.json", 1000, 0o644),
+            ("/tmp/root.json", 0, 0o644),
+            ("/usr/share/open", 0, 0o666),
+        ];
+        entries
+            .iter()
+            .find(|(p, _, _)| Path::new(p) == path)
+            .map(|&(_, uid, mode)| (uid, mode))
+    }
+
+    fn injected(env: &[(&str, &str)]) -> Vec<&'static str> {
+        let resolve = |p: &Path| loader_fs(p).map(|_| p.to_path_buf());
+        injection_env_vars(
+            |name| {
+                env.iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| v.to_string())
+            },
+            resolve,
+            loader_fs,
+        )
     }
 
     #[test]
-    fn detects_every_loader_variable_that_is_set() {
+    fn detects_injection_env_vars() {
+        let found = injected(&[("LD_PRELOAD", "/tmp/evil.so"), ("LD_AUDIT", "")]);
+        assert_eq!(found, vec!["LD_PRELOAD"]);
+        // Whatever the value names: the loader runs it before `main`.
+        for value in ["/usr/lib/libc.so.6", "libfoo.so", "x"] {
+            assert_eq!(injected(&[("LD_AUDIT", value)]), ["LD_AUDIT"], "{value}");
+        }
+    }
+
+    #[test]
+    fn this_machines_graphics_and_gtk_settings_are_not_reported() {
+        // As set by a distribution: vendor files and modules only root can change, and
+        // library or module names that resolve in the system's directories.
+        assert!(
+            injected(&[
+                (
+                    "__EGL_VENDOR_LIBRARY_FILENAMES",
+                    "/usr/share/glvnd/egl_vendor.d/10_nvidia.json:/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+                ),
+                ("__GLX_VENDOR_LIBRARY_NAME", "mesa"),
+                ("GTK_MODULES", "canberra-gtk-module:appmenu-gtk-module"),
+                ("GTK3_MODULES", "/usr/lib/gtk-3.0/modules/libcanberra-gtk-module.so"),
+                ("VK_ICD_FILENAMES", "/usr/share/vulkan/icd.d/radeon_icd.json"),
+            ])
+            .is_empty()
+        );
+    }
+
+    /// The variables whose value is a list of paths, or of GTK modules that may be paths.
+    fn path_variables() -> Vec<&'static str> {
+        INJECTION_ENV_VARS
+            .iter()
+            .filter(|(_, names)| *names != Names::Code)
+            .map(|(name, _)| *name)
+            .collect()
+    }
+
+    #[test]
+    fn loader_paths_only_root_can_change_are_not_reported() {
+        for name in path_variables() {
+            for value in [
+                "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+                "/usr/share/vulkan/icd.d",
+                // Root's file in a sticky directory: others cannot replace it.
+                "/tmp/root.json",
+                // Not there, but only root can create it.
+                "/usr/share/glvnd/egl_vendor.d/20_missing.json",
+                "/usr/share/vulkan/icd.d/missing/deeper.json",
+            ] {
+                assert!(injected(&[(name, value)]).is_empty(), "{name}={value}");
+            }
+        }
+    }
+
+    #[test]
+    fn loader_paths_a_program_of_the_user_could_change_are_reported() {
+        for name in path_variables() {
+            for value in [
+                // The user's own file, in /tmp and in the home directory.
+                "/tmp/evil.json",
+                "/home/user/evil.so",
+                // Root's file, but in the user's directory, which can rename it.
+                "/home/user/rootfile.json",
+                // Not there, and anyone may create it.
+                "/tmp/missing.json",
+                "/home/user/missing/module.so",
+                // Root's file in a group-writable directory.
+                "/opt/icd.json",
+                // A directory writable by others, though root's.
+                "/usr/share/open",
+                // Relative: resolved against the current directory.
+                "./evil.so",
+                // One bad entry among good ones.
+                "/usr/share/glvnd/egl_vendor.d/50_mesa.json:/tmp/evil.json",
+            ] {
+                assert_eq!(injected(&[(name, value)]), [name], "{name}={value}");
+            }
+            assert!(injected(&[(name, "")]).is_empty(), "{name} set but empty");
+        }
+        // For the plain path lists, an empty entry may stand for the current directory.
+        for (name, names) in INJECTION_ENV_VARS {
+            if *names == Names::Paths {
+                let value = "/usr/share/vulkan/icd.d::/usr/share/glvnd";
+                assert_eq!(injected(&[(name, value)]), [*name], "{name}={value}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bare_gtk_module_name_is_a_library_name() {
+        for name in ["GTK_MODULES", "GTK3_MODULES"] {
+            assert!(injected(&[(name, "evil-module")]).is_empty(), "{name}");
+            assert_eq!(injected(&[(name, "ok:/tmp/evil.so")]), [name]);
+        }
+        // Where GTK looks those names up first is reported on its own.
+        assert_eq!(
+            injected(&[("GTK_MODULES", "evil-module"), ("GTK_PATH", "/home/user")]),
+            ["GTK_PATH"]
+        );
+    }
+
+    #[test]
+    fn every_loader_variable_that_was_seen_read_is_checked() {
+        let names: Vec<&str> = INJECTION_ENV_VARS.iter().map(|(n, _)| *n).collect();
         for name in [
+            "LD_PRELOAD",
+            "LD_AUDIT",
             "GTK_MODULES",
             "GTK3_MODULES",
+            "GTK_PATH",
             "GIO_MODULE_DIR",
             "GIO_EXTRA_MODULES",
             "GDK_PIXBUF_MODULE_FILE",
             "__EGL_VENDOR_LIBRARY_FILENAMES",
-            "__GLX_VENDOR_LIBRARY_NAME",
             "VK_ICD_FILENAMES",
             "VK_DRIVER_FILES",
             "VK_ADD_DRIVER_FILES",
             "VK_LAYER_PATH",
             "VK_ADD_LAYER_PATH",
         ] {
-            assert!(INJECTION_ENV_VARS.contains(&name), "{name}");
+            assert!(names.contains(&name), "{name}");
         }
-        for name in INJECTION_ENV_VARS {
-            let found = injection_env_vars(|n| (n == *name).then(|| "/tmp/x".to_string()));
-            assert_eq!(found, [*name]);
-            let found = injection_env_vars(|n| (n == *name).then(String::new));
-            assert!(found.is_empty(), "{name} set but empty");
-        }
-        let all = injection_env_vars(|_| Some("x".into()));
-        assert_eq!(all, INJECTION_ENV_VARS);
+        // A library name resolved in the system's library path.
+        assert!(!names.contains(&"__GLX_VENDOR_LIBRARY_NAME"));
+        let all: Vec<(&str, &str)> = names.iter().map(|n| (*n, "/tmp/evil.json")).collect();
+        assert_eq!(injected(&all), names);
     }
 
     /// A made-up file system: root-owned system directories, a user's home, a sticky

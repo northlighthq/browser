@@ -1893,8 +1893,11 @@ All notable changes to this project are documented in this file. The format is b
   the keys of every TLS connection to that file, except in a debug build on a
   throwaway profile.
 - The warning that another program may be injecting code also covers the variables
-  that make GTK, GIO, gdk-pixbuf, the GL and Vulkan loaders load code or drivers of
-  the caller's choice (`GTK_MODULES`, `GIO_MODULE_DIR`, `VK_ICD_FILENAMES` and others).
+  that make GTK, GIO, gdk-pixbuf, the GL and Vulkan loaders load code or drivers from
+  files of the caller's choice (`GTK_MODULES`, `GIO_MODULE_DIR`, `VK_ICD_FILENAMES` and
+  others), when they name a file or directory that programs running as you can change.
+  Values a distribution sets, such as library and module names or vendor files under
+  `/usr/share`, are not reported.
 - The profile's directory is private to you: the browser creates it readable only by
   your user and, at every start, removes access by other users from one that has it
   (a profile created by an earlier version with the usual umask was readable by every

@@ -1084,10 +1084,15 @@ fn browser_process_preflight(
     // break legitimate preloads. The loader variables of GTK, GIO, libglvnd and Vulkan
     // act after `main`, but several are set by distributions for ordinary reasons
     // (`GTK_MODULES` for an application menu), so refusing them would stop the browser
-    // there (ADR 0082). Malware running as the user can start a modified browser
+    // there; they are reported only when they name a path a program running as the user
+    // could change (ADR 0082). Malware running as the user can start a modified browser
     // anyway (docs/security/threat-model.md, "Not covered"). On the real profile, where
     // the vault's secrets are, the window says it too.
-    let injected = security::guard::injection_env_vars(env);
+    let injected = security::guard::injection_env_vars(
+        env,
+        |p| std::fs::canonicalize(p).ok(),
+        library_dir_owner,
+    );
     let mut causes: Vec<String> = Vec::new();
     if !injected.is_empty() {
         causes.push(format!("{} is set", injected.join(", ")));
@@ -1302,7 +1307,7 @@ fn library_dir_owner(path: &std::path::Path) -> Option<(u32, u32)> {
         .map(|m| (m.uid(), m.mode()))
 }
 
-/// Other platforms have no `LD_LIBRARY_PATH`; never called there.
+/// Other platforms: unknown, so every path counts as one the user could change.
 #[cfg(not(unix))]
 fn library_dir_owner(_path: &std::path::Path) -> Option<(u32, u32)> {
     None
