@@ -988,6 +988,10 @@ fn browser_process_preflight(
     let throwaway = real_roots
         .iter()
         .all(|root| security::guard::is_throwaway(switches, root));
+    // TLS key logging through the environment, refused like a switch: only a debug
+    // build on a throwaway profile may write the keys of its connections.
+    security::guard::check_key_log_env(env, cfg!(debug_assertions), throwaway)
+        .map_err(|e| format!("error: {e}"))?;
     let real = if from_appimage { portable } else { installed };
 
     // CEF takes its profile location from Settings, not from --user-data-dir, so a
@@ -1027,7 +1031,10 @@ fn browser_process_preflight(
 
     // A warning, not a refusal: code preloaded this way has run before `main`, so a
     // refusal would only be a tripwire for malware that sets the variable, and it would
-    // break legitimate preloads. Malware running as the user can start a modified browser
+    // break legitimate preloads. The loader variables of GTK, GIO, libglvnd and Vulkan
+    // act after `main`, but several are set by distributions for ordinary reasons
+    // (`GTK_MODULES` for an application menu), so refusing them would stop the browser
+    // there (ADR 0082). Malware running as the user can start a modified browser
     // anyway (docs/security/threat-model.md, "Not covered"). On the real profile, where
     // the vault's secrets are, the window says it too.
     let injected = security::guard::injection_env_vars(env);

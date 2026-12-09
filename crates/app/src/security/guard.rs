@@ -2,15 +2,44 @@
 //!
 //! Infostealers and targeted malware abuse Chromium command-line switches to
 //! open a debugging channel, load an extension or weaken isolation on the
-//! user's real profile. Like Chrome 136+, we only accept those switches when
-//! the browser runs on a throwaway profile (`--user-data-dir` pointing
-//! somewhere other than the real profile), which holds no user secrets.
+//! user's real profile. Chromium and CEF read hundreds of switches, and new ones
+//! arrive with every version, so on the real profile only the switches in
+//! [`REAL_PROFILE_SWITCHES`] are accepted and every other one is refused (ADR 0082).
+//! Like Chrome 136+, the others are accepted when the browser runs on a throwaway
+//! profile (`--user-data-dir` pointing somewhere other than the real profile), which
+//! holds no user secrets.
 
 use std::path::{Path, PathBuf};
 
-/// Switches that are refused on the real profile.
+/// The only switches accepted on the real profile (ADR 0082). Everything else that
+/// reaches the browser process there is refused; positional arguments (links) and
+/// everything after a bare `--` are not switches.
 ///
-/// Matching is exact on the switch name (without leading dashes).
+/// Matching is exact on the switch name (without leading dashes), which the parser
+/// lowercases. [`HARDENING_SWITCHES`] are accepted too: the browser adds them itself.
+pub(crate) const REAL_PROFILE_SWITCHES: &[&str] = &[
+    // Chooses the profile; a value naming the real profile is the real profile.
+    "user-data-dir",
+    // Chooses X11 or Wayland, which the user may need on their desktop.
+    "ozone-platform",
+    // Takes power away from plugins, themes and Chromium features (ADR 0032, ADR 0045);
+    // it is how the user gets back into a browser a choice of theirs broke.
+    "safe-mode",
+    // A copy started from an AppImage runs without installing itself (ADR 0058).
+    "portable",
+    // The tab governor's budget and discard rules, documented for users in README.md.
+    // They are checked when read (`memory_policy`) and only change when background
+    // tabs are frozen or discarded.
+    "memory-budget-mb",
+    "discard-after-minutes",
+    "discard-min-tabs",
+];
+
+/// Switches known to be dangerous on the real profile, each with the reason. None is on
+/// [`REAL_PROFILE_SWITCHES`], so the guard refuses each of them there like any other
+/// switch it does not know; the list keeps the reasons, names them in the settings
+/// (`system::flags::REFUSED`), and the tests go through it so that an entry added to
+/// the allowlist by mistake is caught.
 pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // Debugging channels (cookie theft via CDP).
     "remote-debugging-port",
@@ -128,6 +157,40 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     "allowed-components",
     "allow-widevine-cdm",
     "component-updater",
+    // TLS key logging: Chromium writes the secrets of every TLS connection to the file,
+    // so whoever reads it can decrypt the user's traffic and take their sessions. The
+    // environment variable with the same effect is checked by `check_key_log_env`.
+    "ssl-key-log-file",
+    // Code loading: CEF starts every subprocess (renderers included) from this program.
+    "browser-subprocess-path",
+    // Sandbox weakening: the GPU process, the zygote's namespaces or seccomp filters,
+    // or the GPU work moved into the unsandboxed browser process.
+    "disable-gpu-sandbox",
+    "no-zygote",
+    "disable-seccomp-filter-sandbox",
+    "disable-namespace-sandbox",
+    "disable-setuid-sandbox",
+    "in-process-gpu",
+    // Logging to a file or stderr of the caller's choice, with URLs at higher levels.
+    "enable-logging",
+    "log-file",
+    "v",
+    "vmodule",
+    // Field trials turn Chromium features on without `--enable-features`.
+    "force-fieldtrials",
+    "force-fieldtrial-params",
+    // Isolation weakening: local files read other local files.
+    "allow-file-access-from-files",
+    // DevTools: a frontend of the caller's choice, or DevTools opened for every tab.
+    "custom-devtools-frontend",
+    "auto-open-devtools-for-tabs",
+    // Cookie encryption: `--password-store=basic` makes Chromium encrypt cookies and
+    // other secrets with a fixed key instead of one in the system's keyring.
+    "password-store",
+    // The file chooser's helper is dispatched before the guard when it is the whole
+    // command line (`system::portal::is_helper`); among other arguments it is not the
+    // helper, and the browser has no use for it.
+    "portal-file-chooser",
 ];
 
 /// Switches that disable the sandbox. Refused on every profile, throwaway or not:
@@ -150,8 +213,51 @@ pub const HARDENING_SWITCHES: &[&str] = &[
     "no-experiments",
 ];
 
-/// Environment variables that let another process inject code at load time.
-const INJECTION_ENV_VARS: &[&str] = &["LD_PRELOAD", "LD_AUDIT"];
+/// Environment variables that let another process inject code, or files that decide
+/// which code is loaded, into the browser's processes (ADR 0082).
+///
+/// The loader variables were each seen at work by setting them to a path or name that
+/// exists nowhere and tracing a throwaway launch (`strace -f`) of CEF 158 on Arch-based
+/// Linux with glib 2.90, GTK 3.24.52, libglvnd 1.7.0, Mesa 26.3 and Vulkan loader
+/// 1.4.363: the process named below opened or looked up the probe. Variables that were
+/// also traced and never showed read (`LIBGL_DRIVERS_PATH`,
+/// `GBM_BACKENDS_PATH`, `LIBVA_DRIVERS_PATH`) are not listed.
+const INJECTION_ENV_VARS: &[&str] = &[
+    // The dynamic loader: libraries loaded into every process before `main`.
+    "LD_PRELOAD",
+    "LD_AUDIT",
+    // GTK 3 loads each module named here into the browser process
+    // (`<name>.so` was opened).
+    "GTK_MODULES",
+    "GTK3_MODULES",
+    // GIO loads every module in these directories into the browser process (the
+    // directories were looked up).
+    "GIO_MODULE_DIR",
+    "GIO_EXTRA_MODULES",
+    // gdk-pixbuf reads its loaders, libraries it then loads, from this file (opened by
+    // the browser process).
+    "GDK_PIXBUF_MODULE_FILE",
+    // libglvnd's EGL reads the vendor libraries to load from these files (opened by the
+    // GPU process when it uses EGL, which Chromium does on Wayland and with
+    // `--use-angle=gl-egl`).
+    "__EGL_VENDOR_LIBRARY_FILENAMES",
+    // libglvnd's GLX loads `libGLX_<name>.so.0` (looked up by the GPU process on X11).
+    "__GLX_VENDOR_LIBRARY_NAME",
+    // The Vulkan loader reads the drivers and layers to load from these files and
+    // directories (opened by the GPU process when it uses Vulkan). `VK_ICD_FILENAMES`
+    // is the older name of `VK_DRIVER_FILES`.
+    "VK_ICD_FILENAMES",
+    "VK_DRIVER_FILES",
+    "VK_ADD_DRIVER_FILES",
+    "VK_LAYER_PATH",
+    "VK_ADD_LAYER_PATH",
+];
+
+/// The environment variable that makes Chromium write the secrets of every TLS
+/// connection to the file it names (as `--ssl-key-log-file` does): whoever reads that
+/// file can decrypt the user's traffic, cookies included. CEF 158 honours it: a
+/// throwaway launch with it set wrote the secrets of its connections (ADR 0082).
+pub const KEY_LOG_ENV_VAR: &str = "SSLKEYLOGFILE";
 
 /// A command-line switch as parsed from `argv`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -272,11 +378,13 @@ fn check_switches_for(
 ) -> Result<(), Refusal> {
     let throwaway = throwaway_for(switches, real_profile_root, windows);
 
+    let accepted =
+        |name: &str| REAL_PROFILE_SWITCHES.contains(&name) || HARDENING_SWITCHES.contains(&name);
     let mut refused: Vec<String> = switches
         .iter()
         .filter(|s| {
             SANDBOX_SWITCHES.contains(&s.name.as_str())
-                || (!throwaway && DANGEROUS_SWITCHES.contains(&s.name.as_str()))
+                || (!throwaway && !accepted(s.name.as_str()))
         })
         .map(|s| s.name.clone())
         .collect();
@@ -570,6 +678,48 @@ pub fn deny_ptrace() -> Result<(), String> {
         "keeping other programs out of the browser's memory is not supported on {}",
         std::env::consts::OS
     ))
+}
+
+/// Why the browser refused to start: TLS key logging was asked for through the
+/// environment ([`KEY_LOG_ENV_VAR`]) where it is not allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyLogRefusal {
+    /// A release build, on any profile.
+    ReleaseBuild,
+    /// A debug build on the real profile.
+    RealProfile,
+}
+
+impl std::fmt::Display for KeyLogRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let why = match self {
+            KeyLogRefusal::ReleaseBuild => "this is not a debug build",
+            KeyLogRefusal::RealProfile => "this is the real profile",
+        };
+        write!(
+            f,
+            "refusing to start: {KEY_LOG_ENV_VAR} is set, which would make the browser write \
+             the keys of every TLS connection to a file, and {why}. It is honoured only by \
+             a debug build on a throwaway profile (--user-data-dir=<empty directory>); unset \
+             it to start the browser."
+        )
+    }
+}
+
+/// Refuses [`KEY_LOG_ENV_VAR`] unless the browser is a debug build running on a
+/// throwaway profile. The variable counts as set even when empty: refusing costs
+/// nothing there, and whether Chromium ignores an empty value was not checked.
+/// `lookup` reads the environment.
+pub fn check_key_log_env(
+    lookup: impl Fn(&str) -> Option<String>,
+    debug_build: bool,
+    throwaway: bool,
+) -> Result<(), KeyLogRefusal> {
+    match (lookup(KEY_LOG_ENV_VAR), debug_build, throwaway) {
+        (None, _, _) | (Some(_), true, true) => Ok(()),
+        (Some(_), false, _) => Err(KeyLogRefusal::ReleaseBuild),
+        (Some(_), true, false) => Err(KeyLogRefusal::RealProfile),
+    }
 }
 
 /// Returns the names of code-injection environment variables that are set.
@@ -880,10 +1030,245 @@ mod tests {
         assert!(check_switches(&switches, &real_root()).is_err());
     }
 
+    /// Every switch the guard must refuse on the real profile: the documented dangerous
+    /// ones, and others Chromium or CEF read that the browser never needs there.
+    fn hostile_switches() -> Vec<&'static str> {
+        let mut list: Vec<&'static str> = DANGEROUS_SWITCHES.to_vec();
+        list.extend([
+            "ssl-key-log-file",
+            "browser-subprocess-path",
+            "disable-gpu-sandbox",
+            "no-zygote",
+            "disable-seccomp-filter-sandbox",
+            "disable-namespace-sandbox",
+            "disable-setuid-sandbox",
+            "in-process-gpu",
+            "enable-logging",
+            "log-file",
+            "v",
+            "vmodule",
+            "force-fieldtrials",
+            "force-fieldtrial-params",
+            "allow-file-access-from-files",
+            "custom-devtools-frontend",
+            "auto-open-devtools-for-tabs",
+            "password-store",
+            "portal-file-chooser",
+            // Never named anywhere in the browser: refused because it is not accepted.
+            "url",
+            "renderer-process-limit",
+            "enable-unsafe-swiftshader",
+            "type-x",
+            "user-data-dir-x",
+        ]);
+        list
+    }
+
     #[test]
-    fn harmless_switches_are_allowed() {
+    fn the_hostile_switches_and_the_allowlist_do_not_meet() {
+        for name in hostile_switches() {
+            assert!(!REAL_PROFILE_SWITCHES.contains(&name), "{name}");
+            assert!(!HARDENING_SWITCHES.contains(&name), "{name}");
+        }
+        // These names are documented with their reasons.
+        for name in [
+            "ssl-key-log-file",
+            "browser-subprocess-path",
+            "disable-gpu-sandbox",
+            "no-zygote",
+            "disable-seccomp-filter-sandbox",
+            "disable-namespace-sandbox",
+            "disable-setuid-sandbox",
+            "in-process-gpu",
+            "enable-logging",
+            "log-file",
+            "v",
+            "vmodule",
+            "force-fieldtrials",
+            "force-fieldtrial-params",
+            "allow-file-access-from-files",
+            "custom-devtools-frontend",
+            "auto-open-devtools-for-tabs",
+        ] {
+            assert!(DANGEROUS_SWITCHES.contains(&name), "{name}");
+        }
+    }
+
+    #[test]
+    fn refuses_every_switch_off_the_allowlist_on_the_real_profile_however_it_is_written() {
+        let real = real_root().display().to_string();
+        let real_dir = format!("--user-data-dir={real}");
+        let inside = format!("--user-data-dir={real}/profile");
+        for name in hostile_switches() {
+            let upper = name.to_ascii_uppercase();
+            for args in [
+                vec![format!("--{name}")],
+                vec![format!("--{name}=1")],
+                vec![format!("--{name}=")],
+                vec![format!("-{name}=/tmp/x")],
+                vec![format!("--{upper}=1")],
+                vec![format!("-{upper}")],
+                vec![format!("--{name}=a=b")],
+                // Repeated, and among accepted switches and links.
+                vec![format!("--{name}=1"), format!("--{name}=2")],
+                vec![
+                    "--safe-mode".into(),
+                    "https://example.org".into(),
+                    format!("--{name}"),
+                    "--ozone-platform=x11".into(),
+                ],
+                // The real profile named explicitly, or a directory inside it.
+                vec![real_dir.clone(), format!("--{name}=1")],
+                vec![inside.clone(), format!("--{name}=1")],
+                vec!["--user-data-dir=".into(), format!("--{name}=1")],
+                // The last `--user-data-dir` wins: the real profile.
+                vec![
+                    "--user-data-dir=/tmp/x".into(),
+                    format!("--{name}=1"),
+                    real_dir.clone(),
+                ],
+                // A switch before a `--` separator is still a switch.
+                vec![
+                    format!("--{name}"),
+                    "--".into(),
+                    "https://example.org".into(),
+                ],
+            ] {
+                for windows in [false, true] {
+                    let switches = parse_switches_for(&args, windows);
+                    let refused = check_switches_for(&switches, &real_root(), false)
+                        .expect_err(&format!("{args:?} must be refused"));
+                    assert_eq!(
+                        refused.switches,
+                        [name],
+                        "{args:?} (Windows parsing: {windows})"
+                    );
+                }
+            }
+            // Windows also takes `/` as a prefix.
+            let switches = parse_switches_for([format!("/{upper}=1")], true);
+            assert!(
+                check_switches_for(&switches, &windows_root(), true).is_err(),
+                "/{upper}"
+            );
+            // After `--` it is a positional argument (a link), as in Chromium.
+            for windows in [false, true] {
+                let args = ["--".to_string(), format!("--{name}=1"), format!("/{name}")];
+                let switches = parse_switches_for(&args, windows);
+                assert_eq!(check_switches_for(&switches, &real_root(), windows), Ok(()));
+            }
+        }
+    }
+
+    #[test]
+    fn accepts_every_allowlisted_switch_on_the_real_profile() {
+        let real = real_root().display().to_string();
+        for name in REAL_PROFILE_SWITCHES.iter().chain(HARDENING_SWITCHES) {
+            for args in [
+                vec![format!("--{name}")],
+                vec![format!("--{name}=1")],
+                vec![format!("-{}", name.to_ascii_uppercase())],
+                vec![format!("--{name}=1"), format!("--{name}=2")],
+                vec![
+                    format!("--user-data-dir={real}"),
+                    format!("--{name}=x11"),
+                    "https://example.org".into(),
+                    "--".into(),
+                    "--remote-debugging-port=9222".into(),
+                ],
+            ] {
+                let switches = parse_switches(&args);
+                assert_eq!(check_switches(&switches, &real_root()), Ok(()), "{args:?}");
+                // A value of `--user-data-dir` other than the real profile is a throwaway
+                // one, where everything passes; every other switch is checked on the
+                // real profile here.
+                if *name != "user-data-dir" {
+                    assert!(!is_throwaway(&switches, &real_root()), "{args:?}");
+                }
+            }
+            let switches = parse_switches_for([format!("/{name}")], true);
+            assert_eq!(check_switches_for(&switches, &windows_root(), true), Ok(()));
+        }
+        // Links alone, as the desktop file passes them (`-- %u`), or without `--`.
+        for args in [
+            &["https://example.org"][..],
+            &["--", "https://example.org"],
+            &["--", "-not-a-switch", "--remote-debugging-port=1"],
+            &[],
+        ] {
+            let switches = parse_switches(args);
+            assert_eq!(check_switches(&switches, &real_root()), Ok(()), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_throwaway_profile_still_accepts_every_switch_but_the_sandbox_ones() {
+        for name in hostile_switches() {
+            let switches = parse_switches([
+                "--user-data-dir=/tmp/throwaway".to_string(),
+                format!("--{name}=1"),
+            ]);
+            assert_eq!(check_switches(&switches, &real_root()), Ok(()), "--{name}");
+        }
+    }
+
+    #[test]
+    fn unknown_switches_are_refused_on_the_real_profile_only() {
         let switches = parse_switches(["--url=https://example.org", "--ozone-platform=wayland"]);
+        assert_eq!(
+            check_switches(&switches, &real_root()),
+            Err(Refusal {
+                switches: vec!["url".into()]
+            })
+        );
+        let switches = parse_switches([
+            "--user-data-dir=/tmp/throwaway",
+            "--url=https://example.org",
+            "--ozone-platform=wayland",
+        ]);
         assert_eq!(check_switches(&switches, &real_root()), Ok(()));
+    }
+
+    #[test]
+    fn key_logging_through_the_environment_needs_a_debug_build_and_a_throwaway_profile() {
+        let set = |value: &'static str| {
+            move |name: &str| (name == "SSLKEYLOGFILE").then(|| value.to_string())
+        };
+        let unset = |_: &str| None;
+        for value in ["/tmp/keys.txt", ""] {
+            assert_eq!(
+                check_key_log_env(set(value), true, true),
+                Ok(()),
+                "{value:?}"
+            );
+            assert_eq!(
+                check_key_log_env(set(value), true, false),
+                Err(KeyLogRefusal::RealProfile),
+                "{value:?}"
+            );
+            assert_eq!(
+                check_key_log_env(set(value), false, true),
+                Err(KeyLogRefusal::ReleaseBuild),
+                "{value:?}"
+            );
+            assert_eq!(
+                check_key_log_env(set(value), false, false),
+                Err(KeyLogRefusal::ReleaseBuild),
+                "{value:?}"
+            );
+        }
+        for (debug, throwaway) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert_eq!(check_key_log_env(unset, debug, throwaway), Ok(()));
+        }
+        // Another variable of a similar name is not the one Chromium reads.
+        let other = |name: &str| (name == "SSLKEYLOGFILE_X").then(|| "/tmp/k".to_string());
+        assert_eq!(check_key_log_env(other, false, false), Ok(()));
+        let text = KeyLogRefusal::ReleaseBuild.to_string();
+        assert!(
+            text.starts_with("refusing to start: SSLKEYLOGFILE is set")
+                && text.contains("debug build"),
+            "{text}"
+        );
     }
 
     fn windows_root() -> PathBuf {
@@ -980,6 +1365,34 @@ mod tests {
             _ => None,
         });
         assert_eq!(found, vec!["LD_PRELOAD"]);
+    }
+
+    #[test]
+    fn detects_every_loader_variable_that_is_set() {
+        for name in [
+            "GTK_MODULES",
+            "GTK3_MODULES",
+            "GIO_MODULE_DIR",
+            "GIO_EXTRA_MODULES",
+            "GDK_PIXBUF_MODULE_FILE",
+            "__EGL_VENDOR_LIBRARY_FILENAMES",
+            "__GLX_VENDOR_LIBRARY_NAME",
+            "VK_ICD_FILENAMES",
+            "VK_DRIVER_FILES",
+            "VK_ADD_DRIVER_FILES",
+            "VK_LAYER_PATH",
+            "VK_ADD_LAYER_PATH",
+        ] {
+            assert!(INJECTION_ENV_VARS.contains(&name), "{name}");
+        }
+        for name in INJECTION_ENV_VARS {
+            let found = injection_env_vars(|n| (n == *name).then(|| "/tmp/x".to_string()));
+            assert_eq!(found, [*name]);
+            let found = injection_env_vars(|n| (n == *name).then(String::new));
+            assert!(found.is_empty(), "{name} set but empty");
+        }
+        let all = injection_env_vars(|_| Some("x".into()));
+        assert_eq!(all, INJECTION_ENV_VARS);
     }
 
     /// A made-up file system: root-owned system directories, a user's home, a sticky

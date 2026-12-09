@@ -317,6 +317,15 @@ Per-site shield exceptions are not among them: they are kept in memory for the s
 Of these, only `site-permissions.json` gives device access, and apart from plugins
 (above) only scriptlet rules in the lists give execution in pages; trusted scriptlets, which can rewrite forms and
 responses, are no longer reachable through the profile.
+## Programs that start the browser
+
+Source: `docs/adr/0082-startup-guard-allowlist.md`. A program of the user (a resident
+infostealer, or anything the user runs) can start the browser on the real profile with
+a command line and an environment of its choice.
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| A program that can start the browser on the real profile | Links (asked about, ADR 0063), the switches on `guard::REAL_PROFILE_SWITCHES` (the profile, X11 or Wayland, safe mode, `--portable`, the tab governor's budget and discard rules), and an environment whose loader variables are only warned about. A throwaway profile with any switch but the sandbox's: it holds none of the user's data. | Any other switch: a debugging channel, code loading, a weaker sandbox, TLS key logging (`--ssl-key-log-file`, or `SSLKEYLOGFILE` in a release build or on the real profile), logs with URLs, field trials, or `--password-store=basic`; the browser does not start (`docs/security/claims.md`, "Startup and the profile directory"). |
 ## Other users of the machine
 
 Chromium writes the default session's cookies, history and site data below the profile's
@@ -346,7 +355,8 @@ start, before Chromium writes anything, and refuses to start when it cannot
   the installed binary with code injected through `LD_PRELOAD`, `LD_LIBRARY_PATH`, a
   `.desktop` file or a `PATH` entry of its own, against the user's profile, and read
   what a keyring yields once the user unlocks it there. The browser warns when
-  `LD_PRELOAD` or `LD_AUDIT` is set and, on the real profile, when `LD_LIBRARY_PATH`
+  `LD_PRELOAD`, `LD_AUDIT` or a loader variable of GTK, GIO, libglvnd or Vulkan
+  (ADR 0082) is set and, on the real profile, when `LD_LIBRARY_PATH`
   names a directory the user could change (or the current directory), on standard
   error and, on the real profile, in the window; a refusal would only be a tripwire,
   since that code has run before `main`, and malware that avoids these variables

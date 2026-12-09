@@ -1869,6 +1869,22 @@ All notable changes to this project are documented in this file. The format is b
   the frame that asked, not the page around it, and a frame of another site (an
   advertisement inside a bank's page, say) is refused without a question. Before, such
   a frame's link was asked about in the page's name.
+- On your profile the browser now starts only with the few switches it needs there:
+  `--user-data-dir`, `--ozone-platform`, `--safe-mode`, `--portable`,
+  `--memory-budget-mb`, `--discard-after-minutes` and `--discard-min-tabs`, besides
+  links. Any other switch stops the start with an error naming it; before, only a list
+  of known dangerous switches was refused, and switches such as `--ssl-key-log-file`
+  (which writes the keys of every TLS connection to a file), `--disable-gpu-sandbox`
+  or `--enable-logging` were accepted. Programs that start the browser with other
+  switches (`--new-window`, `--incognito`) must pass links only. Throwaway profiles
+  (`--user-data-dir=<empty directory>`) accept every switch as before, except the ones
+  that turn the sandbox off. See `docs/adr/0082-startup-guard-allowlist.md`.
+- The browser does not start when `SSLKEYLOGFILE` is set, which would make it write
+  the keys of every TLS connection to that file, except in a debug build on a
+  throwaway profile.
+- The warning that another program may be injecting code also covers the variables
+  that make GTK, GIO, gdk-pixbuf, the GL and Vulkan loaders load code or drivers of
+  the caller's choice (`GTK_MODULES`, `GIO_MODULE_DIR`, `VK_ICD_FILENAMES` and others).
 - The profile's directory is private to you: the browser creates it readable only by
   your user and, at every start, removes access by other users from one that has it
   (a profile created by an earlier version with the usual umask was readable by every
