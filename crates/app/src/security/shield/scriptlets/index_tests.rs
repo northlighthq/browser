@@ -1,6 +1,10 @@
 use super::*;
 use crate::security::shield::scriptlets::{modules, wrap};
 
+/// uBlock Origin's lists as the browser has them after downloading them in this run:
+/// their rules may use trusted scriptlets.
+const GRANTED: &[FilterList] = &FilterList::SCRIPTLET_LISTS;
+
 // Hand-written resources in uBlock Origin's module layout; no uBlock Origin code.
 const MODULE: &str = r#"
 import { registerScriptlet } from './base.js';
@@ -43,7 +47,8 @@ fn resources() -> Vec<Resource> {
 
 /// The browser's path: an engine of the whole lists with every resource.
 fn full_engine(lists: &[(FilterList, &str)]) -> Engine {
-    let mut engine = lists::compile_catalog(lists.iter().map(|(l, t)| (*l, t.to_string())));
+    let mut engine =
+        lists::compile_catalog(lists.iter().map(|(l, t)| (*l, t.to_string())), GRANTED);
     let mut storage = InMemoryResourceStorage::default();
     for r in resources() {
         storage.add_resource(r).unwrap();
@@ -183,7 +188,7 @@ fn the_index_gives_a_renderer_what_the_browser_engine_gives() {
     let owned = lists();
     let lists: Vec<(FilterList, &str)> = owned.iter().map(|(l, t)| (*l, t.as_str())).collect();
     let full = full_engine(&lists);
-    let index = build(&lists, &resources()).unwrap();
+    let index = build(&lists, GRANTED, &resources()).unwrap();
     let decoded = decode(&index.bytes).unwrap();
     let mut non_empty = 0;
     for url in URLS {
@@ -221,10 +226,23 @@ fn the_index_gives_a_renderer_what_the_browser_engine_gives() {
 }
 
 #[test]
+fn a_ublock_list_not_downloaded_in_this_run_gives_renderers_no_trusted_scriptlet() {
+    let owned = lists();
+    let lists: Vec<(FilterList, &str)> = owned.iter().map(|(l, t)| (*l, t.as_str())).collect();
+    for granted in [&[][..], &[FilterList::UblockQuickFixes][..]] {
+        let decoded = decode(&build(&lists, granted, &resources()).unwrap().bytes).unwrap();
+        let site = script(&decoded, "https://site.test/");
+        // The trusted rule is in uBlock filters, which neither grant includes.
+        assert!(!site.contains("trustedMark"), "{granted:?}: {site}");
+        assert!(site.contains(r#"mark("a", "1")"#), "{granted:?}");
+    }
+}
+
+#[test]
 fn hostile_arguments_reach_the_renderer_as_the_browser_would_pass_them() {
     let owned = lists();
     let lists: Vec<(FilterList, &str)> = owned.iter().map(|(l, t)| (*l, t.as_str())).collect();
-    let decoded = decode(&build(&lists, &resources()).unwrap().bytes).unwrap();
+    let decoded = decode(&build(&lists, GRANTED, &resources()).unwrap().bytes).unwrap();
     let site = script(&decoded, "https://site.test/");
     // Every call's arguments are JSON strings: parsed back, each call has two string
     // arguments, and the hostile ones arrive as the rules wrote them, outer quotes
@@ -257,11 +275,12 @@ fn hostile_arguments_reach_the_renderer_as_the_browser_would_pass_them() {
 #[test]
 fn the_index_carries_only_the_code_its_rules_use() {
     let rules = "! Title: t\nsite.test##+js(mk, a, 1)\n";
-    let index = build(&[(FilterList::EasyList, rules)], &resources()).unwrap();
+    let index = build(&[(FilterList::EasyList, rules)], GRANTED, &resources()).unwrap();
     // `mk` is an alias of mark.js, which needs mark.fn: two of the five resources.
     assert_eq!((index.rules, index.resources), (1, 2));
     let none = build(
         &[(FilterList::EasyList, "! Title: t\n||ads.test^\n")],
+        GRANTED,
         &resources(),
     )
     .unwrap();
@@ -273,7 +292,7 @@ fn the_index_carries_only_the_code_its_rules_use() {
     // Rules of every list and both kinds of exception are counted.
     let owned = lists();
     let lists: Vec<(FilterList, &str)> = owned.iter().map(|(l, t)| (*l, t.as_str())).collect();
-    let all = build(&lists, &resources()).unwrap();
+    let all = build(&lists, GRANTED, &resources()).unwrap();
     // Nine scriptlet lines and six hostile ones in uBlock filters, two in EasyList; they
     // use mark.js, mark.fn and trusted-mark.js.
     assert_eq!(all.rules, 9 + 6 + 2);
@@ -292,13 +311,13 @@ fn a_scriptlet_the_engine_would_fill_in_as_a_template_is_refused() {
         permission: PermissionMask::default(),
     });
     let used = "! Title: t\nsite.test##+js(template, a)\n";
-    let err = build(&[(FilterList::EasyList, used)], &with_template)
+    let err = build(&[(FilterList::EasyList, used)], GRANTED, &with_template)
         .err()
         .unwrap();
     assert!(err.contains("template.js"), "{err}");
     // Not named by any rule: never carried, so not refused.
     let unused = "! Title: t\nsite.test##+js(mark, a)\n";
-    assert!(build(&[(FilterList::EasyList, unused)], &with_template).is_ok());
+    assert!(build(&[(FilterList::EasyList, unused)], GRANTED, &with_template).is_ok());
 }
 
 #[test]
@@ -308,6 +327,7 @@ fn anything_but_an_index_is_refused() {
             FilterList::EasyList,
             "! Title: t\nsite.test##+js(mark, a)\n",
         )],
+        GRANTED,
         &resources(),
     )
     .unwrap();
@@ -347,7 +367,12 @@ fn many_rules_build_a_bounded_index_that_still_matches() {
     for i in 0..20_000 {
         rules.push_str(&format!("host{i}.test##+js(mark, k{i}, v)\n"));
     }
-    let index = build(&[(FilterList::UblockFilters, &rules)], &resources()).unwrap();
+    let index = build(
+        &[(FilterList::UblockFilters, &rules)],
+        GRANTED,
+        &resources(),
+    )
+    .unwrap();
     assert_eq!(index.rules, 20_000);
     assert!(index.bytes.len() < MAX_COMPRESSED);
     let decoded = decode(&index.bytes).unwrap();

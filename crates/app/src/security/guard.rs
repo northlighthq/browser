@@ -88,6 +88,11 @@ pub(crate) const DANGEROUS_SWITCHES: &[&str] = &[
     // URL and hashes of the caller's choice (`shield::scriptlets::Source::test`), which
     // the browser would then run in the pages of every site its lists name.
     "test-scriptlet-resources",
+    // Test double: filter lists are downloaded from a URL of the caller's choice, over
+    // plain http too (`shield::lists::use_test_source`). Rules downloaded in a run may
+    // use uBlock Origin's trusted scriptlets, so that server would choose code run in
+    // the pages of every site.
+    "test-filter-lists",
     // Test double: SponsorBlock lookups go to a server of the caller's choice, over
     // plain http too, and the watch pages of a host of its choice count as YouTube's
     // (`media::sponsorblock::test_endpoint`). That server would learn which videos the

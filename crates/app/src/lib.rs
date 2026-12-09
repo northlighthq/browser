@@ -180,6 +180,19 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         && let Some(switch) = switches
             .iter()
             .rev()
+            .find(|s| s.name == "test-filter-lists")
+    {
+        let value = switch.value.as_deref().unwrap_or_default();
+        if let Err(message) = security::shield::lists::use_test_source(value) {
+            eprintln!("error: {message}");
+            return FAILURE;
+        }
+    }
+    // Refused on the real profile by `security::guard::check_switches`.
+    if is_browser_process
+        && let Some(switch) = switches
+            .iter()
+            .rev()
             .find(|s| s.name == "test-update-check")
     {
         let value = switch.value.as_deref().unwrap_or_default();

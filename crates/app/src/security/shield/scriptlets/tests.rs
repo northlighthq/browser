@@ -281,14 +281,22 @@ fn the_test_source_replaces_the_pinned_release() {
     }
 }
 
-/// An engine of `lists` with the hand-written resources.
+/// An engine of `lists` with the hand-written resources, every list granted trust as
+/// if downloaded in this run.
 fn engine(lists: &[(FilterList, &str)]) -> adblock::Engine {
     let mut engine = compile_catalog(
         lists
             .iter()
             .map(|(list, rules)| (*list, padded(rules)))
             .collect::<Vec<_>>(),
+        &FilterList::ALL,
     );
+    use_test_code(&mut engine);
+    engine
+}
+
+/// Gives `engine` the hand-written resources.
+fn use_test_code(engine: &mut adblock::Engine) {
     let r = release('a', &files());
     let texts: Vec<(String, String)> = files()
         .iter()
@@ -296,7 +304,6 @@ fn engine(lists: &[(FilterList, &str)]) -> adblock::Engine {
         .collect();
     let loaded = resources_of(&r, &texts).unwrap();
     engine.use_resource_storage(loaded.storage().unwrap());
-    engine
 }
 
 fn padded(rules: &str) -> String {
@@ -327,6 +334,59 @@ fn trusted_scriptlets_run_only_from_ublock_origins_own_lists() {
         FilterList::SCRIPTLET_LISTS.map(FilterList::is_trusted),
         [true, true]
     );
+}
+
+#[test]
+fn a_stored_ublock_list_runs_no_trusted_scriptlet_until_it_is_downloaded_again() {
+    use crate::security::shield::{Lists, lists};
+    let dir = temp_dir("trust");
+    let list = FilterList::UblockQuickFixes;
+    let rules: String = (0..lists::MIN_RULES)
+        .map(|i| format!("||ads{i}.test^\n"))
+        .collect();
+    // A copy another program added a trusted rule to, as the browser finds it at start.
+    let text = format!("! Title: quick fixes\nsite.test##+js(trusted-mark, a, b)\n{rules}");
+    lists::write_list(&dir, list, &text).unwrap();
+    let now = std::time::SystemTime::now();
+    let mut stored = Lists::new(dir.clone(), vec![list]);
+    stored.scriptlets.enabled = true;
+    let engine_of = |stored: &mut Lists| {
+        let (mut engine, _, granted) = stored.load_with_texts().unwrap();
+        use_test_code(&mut engine);
+        (script(&engine, "https://site.test/"), granted)
+    };
+
+    // Started without network: the copy compiles, without the permission.
+    assert!(
+        stored.due(now, false),
+        "a copy not downloaded in this run is due"
+    );
+    assert!(!stored.refresh(&|url| Err(format!("offline: {url}")), now, false));
+    assert_eq!(engine_of(&mut stored), (String::new(), vec![]));
+
+    // Positive control: the same text downloaded in this run runs its trusted rule.
+    assert!(stored.refresh(&|_| Ok(text.clone()), now, false));
+    assert!(!stored.due(now, false));
+    let (script_now, granted) = engine_of(&mut stored);
+    assert!(
+        script_now.contains(r#"trustedMark("a", "b")"#),
+        "{script_now}"
+    );
+    assert_eq!(granted, vec![list]);
+
+    // Changed on disk after that download: no permission again.
+    std::fs::write(
+        dir.join(list.file_name()),
+        text.replace("trusted-mark, a, b", "trusted-mark, c, d"),
+    )
+    .unwrap();
+    assert_eq!(engine_of(&mut stored), (String::new(), vec![]));
+
+    // With scriptlets off, a fresh copy is not downloaded for the permission's sake.
+    let mut off = Lists::new(dir.clone(), vec![list]);
+    off.load_with_texts().unwrap();
+    assert!(!off.due(std::time::SystemTime::now(), false));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

@@ -13,7 +13,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cardOrigin, origin, scriptletFixture, server } from "../lib/fixtures.mjs";
+import { cardOrigin, filterListFixture, origin, scriptletFixture, server } from "../lib/fixtures.mjs";
 import { sleep, profile, allTargets, targets, waitFor, Session, check, ui, surf, uiState, command, activeTitle } from "../lib/harness.mjs";
 import { clickWarning } from "./passwords.mjs";
 import { centerOf, press, leftClick } from "../lib/input.mjs";
@@ -33,10 +33,7 @@ export const adRequestsBlocked = check("known ad requests are blocked (stored fi
     const s = new Session(page.webSocketDebuggerUrl);
     const state = await s.eval("window.adState");
     s.close();
-    if (state !== "blocked") {
-      adDiagnostic = `adState=${state}, engine cache ${
-        existsSync(join(profile, "filter-lists", "engine.dat")) ? "present" : "missing"}`;
-    }
+    if (state !== "blocked") adDiagnostic = `adState=${state}`;
     return state === "blocked";
   }, 20000).catch((e) => { throw new Error(`${e.message}; ${adDiagnostic}`); });
 });
@@ -294,6 +291,11 @@ export const scriptletsRunFirst = check("scriptlets run in the page's world, bef
     return s.version === "test" && !s.error;
   });
   if (!existsSync(join(scriptletDir(), "release.json"))) throw new Error("the code was not stored");
+  // The stored copies of uBlock Origin's lists may not use trusted scriptlets; only a
+  // copy downloaded in this run may, so turning scriptlets on downloaded them again.
+  for (const name of ["ublock-filters.txt", "ublock-quick-fixes.txt"]) {
+    if (!filterListFixture.requests[name]) throw new Error(`${name} was not downloaded again`);
+  }
   // The engine takes the code a moment after the status shows it. The active tab shows
   // 127.0.0.1, so the renderer stays the same and gets the scriptlets ahead.
   await waitFor("the scriptlets running", async () => JSON.stringify(await seenAt(origin)) === SEEN_RUN, 20000);

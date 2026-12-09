@@ -168,15 +168,20 @@ fn used_resources<'a>(lines: &[&str], resources: &'a [Resource]) -> Vec<&'a Reso
 }
 
 /// Builds the index of `lists` (each list's text, as the browser's engine is compiled
-/// from it) and `resources` (verified scriptlet code). Fails if a resource it would
-/// carry is not text or a scriptlet is not a plain function the engine calls by name.
-pub fn build(lists: &[(FilterList, &str)], resources: &[Resource]) -> Result<Index, String> {
+/// from it, with `granted` the lists trusted in it) and `resources` (verified scriptlet
+/// code). Fails if a resource it would carry is not text or a scriptlet is not a plain
+/// function the engine calls by name.
+pub fn build(
+    lists: &[(FilterList, &str)],
+    granted: &[FilterList],
+    resources: &[Resource],
+) -> Result<Index, String> {
     let kept: Vec<(FilterList, String)> = lists
         .iter()
         .map(|(list, text)| (*list, script_lines(text)))
         .collect();
     let lines: Vec<&str> = kept.iter().flat_map(|(_, t)| t.lines()).collect();
-    let engine = lists::compile_catalog(kept.iter().map(|(l, t)| (*l, t.clone())));
+    let engine = lists::compile_catalog(kept.iter().map(|(l, t)| (*l, t.clone())), granted);
     let mut carried = Vec::new();
     for resource in used_resources(&lines, resources) {
         let bytes = BASE64

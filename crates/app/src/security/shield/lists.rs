@@ -1,11 +1,17 @@
 //! The filter lists the browser knows, how a downloaded list is checked, and how lists
-//! and the compiled engine are kept in the profile.
+//! are kept in the profile.
 //!
 //! Lists are a fixed catalog with fixed HTTPS addresses, like the search engines: a list
 //! address read from a profile file could feed the engine rules from anywhere. A
 //! download replaces the stored copy of a list only after it passed [`validate`], so a
 //! failed or hostile download (an error page, a truncated file) leaves the previous
 //! lists in use.
+//!
+//! The profile is writable by other programs of the user, so nothing read from it is
+//! trusted more than its text allows (ADR 0083): the engine is compiled from the stored
+//! copies at every start, never loaded from a serialized engine (whose decoder does not
+//! check what it reads), and a stored copy's rules may use trusted scriptlets only when
+//! the same text was downloaded over HTTPS in this run.
 
 use adblock::Engine;
 use adblock::lists::{FilterSet, ParseOptions};
@@ -100,7 +106,9 @@ impl FilterList {
 
     /// Whether the list may use scriptlets that only uBlock Origin's own lists may use
     /// (`trusted-` ones, which can set cookies or rewrite responses), as uBlock Origin
-    /// allows them only from its own lists. See `scriptlets::modules::TRUSTED`.
+    /// allows them only from its own lists. See `scriptlets::modules::TRUSTED`. A copy
+    /// of such a list gets the permission only if it was downloaded in this run (see
+    /// [`compile_catalog`]).
     pub fn is_trusted(self) -> bool {
         matches!(
             self,
@@ -213,14 +221,59 @@ pub const MIN_RULES: usize = 100;
 /// A list older than this is downloaded again.
 pub const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Serialized engine and the record of what it was built from.
-const ENGINE_FILE: &str = "engine.dat";
-const MANIFEST_FILE: &str = "engine.json";
+/// What earlier versions kept beside the lists: a serialized engine, the record of the
+/// lists it was built from, and their temporary files. They are removed and never read:
+/// the engine's decoder trusts its input, and the profile is not trusted (ADR 0083).
+const LEFTOVER_ENGINE_FILES: [&str; 4] = [
+    "engine.dat",
+    "engine.json",
+    "engine.dat.tmp",
+    "engine.json.tmp",
+];
 
-/// Version of what this module writes next to the engine. Raise it when the way the
-/// engine is built changes (for example a parse option or an adblock crate feature), so
-/// that engines built the old way are rebuilt from the stored lists.
-const ENGINE_FORMAT: u32 = 3;
+/// Where the end-to-end test serves the lists (`--test-filter-lists`), if set.
+static TEST_SOURCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Downloads lists from `base` (`<base>/<file name>`, plain http allowed) instead of
+/// their catalog addresses: the end-to-end test's switch `--test-filter-lists`, refused
+/// on the real profile (`guard::DANGEROUS_SWITCHES`). Fails for anything but an http or
+/// https address, or when already set.
+pub fn use_test_source(base: &str) -> Result<(), String> {
+    TEST_SOURCE
+        .set(test_source(base)?)
+        .map_err(|_| "the filter list source is already set".to_string())
+}
+
+/// The base address `--test-filter-lists` names, without a trailing slash; only http
+/// and https addresses with a host are accepted.
+fn test_source(base: &str) -> Result<String, String> {
+    let host = base
+        .strip_prefix("http://")
+        .or_else(|| base.strip_prefix("https://"))
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or_default();
+    if host.is_empty() || base.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!(
+            "--test-filter-lists needs an http or https address, not {base:?}"
+        ));
+    }
+    Ok(base.trim_end_matches('/').to_string())
+}
+
+/// Where `list` is downloaded from: its catalog address, or the end-to-end test's
+/// source.
+pub fn source_of(list: FilterList) -> String {
+    match TEST_SOURCE.get() {
+        Some(base) => format!("{base}/{}", list.file_name()),
+        None => list.url().to_string(),
+    }
+}
+
+/// Whether downloads accept HTTPS only: always, except from the end-to-end test's
+/// source.
+pub fn https_only() -> bool {
+    TEST_SOURCE.get().is_none()
+}
 
 /// Checks a downloaded list before it replaces the stored one. Returns why it was refused.
 pub fn validate(text: &str) -> Result<(), String> {
@@ -277,12 +330,16 @@ pub fn compile(lists: impl IntoIterator<Item = String>) -> Engine {
 /// Compiles catalog lists into an engine. Rules the engine cannot parse are skipped by
 /// the engine itself; cosmetic selectors are checked with a CSS parser (the crate's
 /// `css-validation` feature), so a selector that would end its rule early is dropped.
-/// Only the rules of [`FilterList::is_trusted`] lists carry the permission that trusted
+/// Only the rules of [`FilterList::is_trusted`] lists that are also in `granted` (the
+/// lists whose text was downloaded in this run) carry the permission that trusted
 /// scriptlets need; the engine refuses such a scriptlet from any other list.
-pub fn compile_catalog(lists: impl IntoIterator<Item = (FilterList, String)>) -> Engine {
+pub fn compile_catalog(
+    lists: impl IntoIterator<Item = (FilterList, String)>,
+    granted: &[FilterList],
+) -> Engine {
     let mut filters = FilterSet::new(false);
     for (list, text) in lists {
-        let permissions = if list.is_trusted() {
+        let permissions = if list.is_trusted() && granted.contains(&list) {
             super::scriptlets::modules::TRUSTED
         } else {
             adblock::resources::PermissionMask::default()
@@ -319,75 +376,23 @@ pub fn write_list(dir: &Path, list: FilterList, text: &str) -> Result<(), String
     write_atomically(dir, list.file_name(), text.as_bytes())
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Manifest {
-    format: u32,
-    /// The lists the engine was compiled from, sorted.
-    lists: Vec<FilterList>,
-}
-
-/// The stored engine, if it was compiled from exactly `lists` in the current format.
-/// A missing, stale or corrupt engine yields `None` (the caller compiles the lists
-/// again); only a corrupt one is worth a warning, which is returned as the error.
-pub fn load_engine(dir: &Path, lists: &[FilterList]) -> Result<Option<Engine>, String> {
-    let manifest = match std::fs::read_to_string(dir.join(MANIFEST_FILE)) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => {
-            return Err(format!(
-                "cannot read {}: {e}",
-                dir.join(MANIFEST_FILE).display()
-            ));
+/// Removes what earlier versions cached beside the lists (`LEFTOVER_ENGINE_FILES`).
+/// Returns what could not be removed.
+pub fn remove_engine_cache(dir: &Path) -> Result<(), String> {
+    let mut failures = Vec::new();
+    for name in LEFTOVER_ENGINE_FILES {
+        let path = dir.join(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => failures.push(format!("cannot remove {}: {e}", path.display())),
         }
-    };
-    let expected = Manifest {
-        format: ENGINE_FORMAT,
-        lists: sorted(lists),
-    };
-    if serde_json::from_str::<Manifest>(&manifest).ok().as_ref() != Some(&expected) {
-        return Ok(None);
     }
-    let path = dir.join(ENGINE_FILE);
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
-    };
-    let mut engine = Engine::default();
-    engine.deserialize(&bytes).map_err(|e| {
-        format!(
-            "ignoring the corrupt filter engine {}: {e:?}",
-            path.display()
-        )
-    })?;
-    Ok(Some(engine))
-}
-
-/// Stores the engine and the lists it was compiled from. The manifest is removed first
-/// and written last, so an interrupted save never pairs an engine with the wrong lists.
-pub fn save_engine(dir: &Path, lists: &[FilterList], engine: &Engine) -> Result<(), String> {
-    let manifest = dir.join(MANIFEST_FILE);
-    match std::fs::remove_file(&manifest) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("cannot remove {}: {e}", manifest.display())),
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
     }
-    write_atomically(dir, ENGINE_FILE, &engine.serialize())?;
-    let record = Manifest {
-        format: ENGINE_FORMAT,
-        lists: sorted(lists),
-    };
-    let json =
-        serde_json::to_vec(&record).map_err(|e| format!("cannot encode the manifest: {e}"))?;
-    write_atomically(dir, MANIFEST_FILE, &json)
-}
-
-fn sorted(lists: &[FilterList]) -> Vec<FilterList> {
-    let mut lists = lists.to_vec();
-    lists.sort();
-    lists.dedup();
-    lists
 }
 
 fn write_atomically(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
@@ -401,7 +406,6 @@ fn write_atomically(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adblock::request::Request;
 
     /// A list with `n` distinct network rules under a valid header.
     fn list(n: usize) -> String {
@@ -530,47 +534,45 @@ mod tests {
     }
 
     #[test]
-    fn stored_engine_is_used_only_for_the_lists_it_was_built_from() {
-        let dir = temp_dir("engine");
-        let both = [FilterList::EasyPrivacy, FilterList::EasyList];
-        assert!(load_engine(&dir, &both).unwrap().is_none());
-        save_engine(&dir, &both, &compile([list(MIN_RULES)])).unwrap();
-
-        // Order does not matter; a different set does.
-        let engine = load_engine(&dir, &[FilterList::EasyList, FilterList::EasyPrivacy])
-            .unwrap()
-            .unwrap();
-        let request = Request::new(
-            "https://ads7.example.com/a.js",
-            "https://site.test/",
-            "script",
-            "GET",
-        )
-        .unwrap();
-        assert!(engine.check_network_request(&request).should_block());
-        assert!(
-            load_engine(&dir, &[FilterList::EasyList])
-                .unwrap()
-                .is_none()
+    fn the_test_source_is_an_http_address_and_lists_keep_their_file_names() {
+        assert_eq!(
+            test_source("http://127.0.0.1:9/filter-lists/").as_deref(),
+            Ok("http://127.0.0.1:9/filter-lists")
         );
-
-        // An engine written by an older format is rebuilt.
-        std::fs::write(
-            dir.join(MANIFEST_FILE),
-            r#"{"format":1,"lists":["easy_list","easy_privacy"]}"#,
-        )
-        .unwrap();
-        assert!(load_engine(&dir, &both).unwrap().is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
+        for bad in [
+            "",
+            "127.0.0.1:9/lists",
+            "file:///tmp/lists",
+            "ftp://127.0.0.1/lists",
+            "http://",
+            "http:///lists",
+            "HTTP://127.0.0.1:9",
+            "http://127.0.0.1:9/a b",
+        ] {
+            assert!(test_source(bad).is_err(), "{bad}");
+        }
+        // Without a test source (unit tests never set one) lists come from the catalog.
+        for list in FilterList::ALL {
+            assert_eq!(source_of(list), list.url());
+        }
+        assert!(https_only());
     }
 
     #[test]
-    fn corrupt_stored_engine_is_reported_and_not_used() {
-        let dir = temp_dir("corrupt");
-        let lists = [FilterList::EasyList];
-        save_engine(&dir, &lists, &compile([list(MIN_RULES)])).unwrap();
-        std::fs::write(dir.join(ENGINE_FILE), b"not an engine").unwrap();
-        assert!(load_engine(&dir, &lists).is_err());
+    fn a_planted_engine_cache_is_removed_and_never_read() {
+        let dir = temp_dir("engine");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in LEFTOVER_ENGINE_FILES {
+            std::fs::write(dir.join(name), b"forged engine").unwrap();
+        }
+        write_list(&dir, FilterList::EasyList, &list(MIN_RULES)).unwrap();
+        remove_engine_cache(&dir).unwrap();
+        for name in LEFTOVER_ENGINE_FILES {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        assert!(dir.join(FilterList::EasyList.file_name()).exists());
+        // Nothing left is not an error.
+        remove_engine_cache(&dir).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

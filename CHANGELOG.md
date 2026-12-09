@@ -1805,6 +1805,17 @@ All notable changes to this project are documented in this file. The format is b
 - The JSON parser the browser uses for answers from the network and messages about
   pages is updated past an advisory: crafted input could overflow its stack and end
   the browser (serde_json 1.0.157, RUSTSEC-2026-0650).
+- Filter-list rules kept in the profile can no longer run uBlock Origin's trusted
+  scriptlets (which can rewrite a page's forms, cookies and responses): only a copy of
+  uBlock filters or Quick fixes downloaded since the browser started may, so with
+  scriptlets on each start downloads those two lists again. Until it has, and without
+  network, their trusted scriptlets do not run. Before, another program could add such
+  a rule for any site to the stored list.
+- The ad-blocking engine is no longer cached in the profile: the lists are compiled
+  at each start (about 0.13 s in a release build, `results/shield-compile-2026-12-09`;
+  nothing is blocked until then), and
+  a cached engine left by an earlier version is removed unread. A rewritten cache was
+  read without checks by the browser process.
 - A backup import staged for the next start is checked again even when that start
   resumes an interrupted one. Before, the file marking an interrupted import, which
   any program of the user can write, made the browser move the staged files into the

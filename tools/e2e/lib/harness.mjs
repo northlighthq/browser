@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { githubHosts, origin, redirectFrom, redirectLanding, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures, uploadHost } from "./fixtures.mjs";
+import { filterListSource, githubHosts, origin, redirectFrom, redirectLanding, scriptletSource, secure, seedProfile, spki, sponsorApi, sponsorVideoHost, startFixtures, stopFixtures, uploadHost } from "./fixtures.mjs";
 import { portalBus, portalBusMissing, startPortalBus, stopPortalBus } from "./portal.mjs";
 import { SOURCE_HOSTS } from "./sources-fixture.mjs";
 import { DEVTOOLS_PORT_SWITCH, forgetEndpoint, ownEndpoint } from "./devtools-endpoint.mjs";
@@ -186,6 +186,9 @@ function spawnBrowser(url, extra = [], more = [], env = {}) {
       // Scriptlets come from the fixture server, never uBlock Origin's repository
       // (checks/shield.mjs); downloaded only once they are turned on.
       `--test-scriptlet-resources=${scriptletSource}`,
+      // Filter lists that are downloaded come from the fixture server too: uBlock
+      // Origin's lists are, once scriptlets are on (checks/shield.mjs).
+      `--test-filter-lists=${filterListSource}`,
       ...(display?.args ?? []),
       ...extra,
       url,

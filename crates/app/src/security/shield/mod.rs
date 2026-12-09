@@ -2,9 +2,9 @@
 //! CEF's IO thread, and page elements matched by cosmetic rules are hidden (`cosmetic`).
 //!
 //! The enabled filter lists (`lists`) are kept in the profile and compiled into one
-//! engine, which is cached serialized so later starts load in milliseconds. A worker
-//! thread downloads lists that are missing or a day old, checks them, and swaps in the
-//! new engine; a failed download keeps the previous lists and is reported in the log and
+//! engine on the filter-lists worker, at every start (nothing is blocked until it is
+//! ready; ADR 0083). The worker downloads lists that are missing or a day old, checks
+//! them, and swaps in the new engine; a failed download keeps the previous lists and is reported in the log and
 //! in the settings. Without any stored list (first start offline) nothing is blocked and
 //! the settings say why.
 //!
@@ -224,6 +224,9 @@ pub fn start(
     let spawned = std::thread::Builder::new()
         .name("filter-lists".to_string())
         .spawn(move || {
+            if let Err(e) = lists::remove_engine_cache(&dir) {
+                eprintln!("warning: {e}");
+            }
             let mut lists = Lists::new(dir, enabled);
             lists.scriptlets.enabled = scriptlets;
             lists.scriptlets.load_stored(SystemTime::now());
@@ -271,16 +274,16 @@ fn send(command: Control) {
 /// code if it is on and loaded, and the scriptlet index built from the same list texts
 /// and code.
 fn install_all(lists: &mut Lists) {
-    let (mut engine, texts) = match lists.load_with_texts() {
-        Some((engine, texts)) => (Some(engine), texts),
-        None => (None, Vec::new()),
+    let (mut engine, texts, granted) = match lists.load_with_texts() {
+        Some((engine, texts, granted)) => (Some(engine), texts, granted),
+        None => (None, Vec::new(), Vec::new()),
     };
     let mut index = None;
     if let (Some(engine), Some(loaded)) = (engine.as_mut(), lists.scriptlets.loaded()) {
         match loaded.storage() {
             Ok(storage) => {
                 engine.use_resource_storage(storage);
-                index = build_index(&texts, loaded);
+                index = build_index(&texts, &granted, loaded);
             }
             Err(e) => lists.scriptlets.engine_refused(e),
         }
@@ -293,16 +296,20 @@ fn install_all(lists: &mut Lists) {
         Ok(mut guard) => *guard = threats,
         Err(_) => eprintln!("error: the threat lists' lock is poisoned"),
     }
+    // Compiling the lists leaves megabytes of freed memory in the heap, at every start
+    // now that no compiled engine is kept.
+    crate::system::heap::trim();
 }
 
-/// The scriptlet index of `texts` (the lists the engine was compiled from) and `loaded`;
-/// `None`, with a warning, if it cannot be built.
+/// The scriptlet index of `texts` (the lists the engine was compiled from, `granted`
+/// those of them trusted) and `loaded`; `None`, with a warning, if it cannot be built.
 fn build_index(
     texts: &[(FilterList, String)],
+    granted: &[FilterList],
     loaded: &scriptlets::Loaded,
 ) -> Option<scriptlets::index::Index> {
     let lists: Vec<(FilterList, &str)> = texts.iter().map(|(l, t)| (*l, t.as_str())).collect();
-    match scriptlets::index::build(&lists, &loaded.resources) {
+    match scriptlets::index::build(&lists, granted, &loaded.resources) {
         Ok(index) => Some(index),
         Err(e) => {
             eprintln!("warning: scriptlets will run late on a site's first page: {e}");
@@ -354,8 +361,6 @@ fn run(mut lists: Lists, rx: &Receiver<Control>, report: &dyn Fn(FilterStatus)) 
             let code_changed = lists.scriptlets.refresh(&download_resource, now, force);
             if lists_changed || code_changed {
                 install_all(&mut lists);
-                // Compiling the lists leaves megabytes of freed memory in the heap.
-                crate::system::heap::trim();
             }
         }
         report(lists.status(false, is_installed()));
@@ -385,6 +390,10 @@ struct Lists {
     /// When each stored copy was written.
     updated: HashMap<FilterList, SystemTime>,
     errors: HashMap<FilterList, String>,
+    /// The SHA-256 of each list text downloaded over HTTPS and stored in this run. Only
+    /// a stored copy with that hash may use trusted scriptlets: the copy on disk is
+    /// writable by other programs, and a hash kept in memory is not.
+    downloaded: HashMap<FilterList, [u8; 32]>,
     /// The scriptlet code, kept in the same directory.
     scriptlets: scriptlets::Scriptlets,
 }
@@ -397,6 +406,7 @@ impl Lists {
             enabled,
             updated: HashMap::new(),
             errors: HashMap::new(),
+            downloaded: HashMap::new(),
         }
     }
 
@@ -409,13 +419,15 @@ impl Lists {
     /// [`Lists::load_with_texts`]).
     #[cfg(test)]
     fn load(&mut self) -> Option<Engine> {
-        self.load_with_texts().map(|(engine, _)| engine)
+        self.load_with_texts().map(|(engine, _, _)| engine)
     }
 
-    /// The engine for the stored copies of the enabled lists: the stored engine when it
-    /// was built from exactly those, otherwise freshly compiled (and stored); with the
-    /// texts it stands for. `None` when no enabled list has a stored copy.
-    fn load_with_texts(&mut self) -> Option<(Engine, Vec<(FilterList, String)>)> {
+    /// The engine compiled from the stored copies of the enabled lists, with the texts it
+    /// stands for and the lists among them granted trusted scriptlets (those that may be
+    /// trusted and whose stored text is the one downloaded in this run). `None` when no
+    /// enabled list has a stored copy.
+    #[allow(clippy::type_complexity)]
+    fn load_with_texts(&mut self) -> Option<(Engine, Vec<(FilterList, String)>, Vec<FilterList>)> {
         let mut texts = Vec::new();
         let mut present = Vec::new();
         for list in self.enabled.clone().into_iter().filter(|l| !l.is_threat()) {
@@ -438,16 +450,16 @@ impl Lists {
         if present.is_empty() {
             return None;
         }
-        match lists::load_engine(&self.dir, &present) {
-            Ok(Some(engine)) => return Some((engine, texts)),
-            Ok(None) => {}
-            Err(e) => eprintln!("warning: {e}"),
-        }
-        let engine = lists::compile_catalog(texts.iter().cloned());
-        if let Err(e) = lists::save_engine(&self.dir, &present, &engine) {
-            eprintln!("warning: cannot cache the filter engine: {e}");
-        }
-        Some((engine, texts))
+        let granted: Vec<FilterList> = texts
+            .iter()
+            .filter(|(list, text)| {
+                list.is_trusted()
+                    && self.downloaded.get(list) == Some(&scriptlets::sha256(text.as_bytes()))
+            })
+            .map(|(list, _)| *list)
+            .collect();
+        let engine = lists::compile_catalog(texts.iter().cloned(), &granted);
+        Some((engine, texts, granted))
     }
 
     /// The threat lists among the enabled ones that have a stored copy, each compiled
@@ -485,8 +497,13 @@ impl Lists {
     }
 
     /// Whether the stored copy of `list` is missing or a day old. A modification time in
-    /// the future (a clock change) counts as stale.
+    /// the future (a clock change) counts as stale. So does, while scriptlets are on, a
+    /// list that may use trusted scriptlets but was not downloaded in this run: its copy
+    /// on disk compiles without that permission until it is downloaded again.
     fn stale(&self, list: FilterList, now: SystemTime) -> bool {
+        if list.is_trusted() && self.scriptlets.enabled && !self.downloaded.contains_key(&list) {
+            return true;
+        }
         let age = self
             .updated
             .get(&list)
@@ -509,13 +526,15 @@ impl Lists {
             if !force && !self.stale(list, now) {
                 continue;
             }
-            let url = list.url();
-            let stored = fetch(url).and_then(|text| {
+            let url = lists::source_of(list);
+            let stored = fetch(&url).and_then(|text| {
                 lists::validate(&text).map_err(|e| format!("refusing {url}: {e}"))?;
-                lists::write_list(&self.dir, list, &text)
+                lists::write_list(&self.dir, list, &text)?;
+                Ok(scriptlets::sha256(text.as_bytes()))
             });
             match stored {
-                Ok(()) => {
+                Ok(hash) => {
+                    self.downloaded.insert(list, hash);
                     self.errors.remove(&list);
                     self.updated.insert(list, now);
                     changed = true;
@@ -561,11 +580,12 @@ impl Lists {
     }
 }
 
-/// Downloads a list over HTTPS, refusing bodies larger than any filter list.
+/// Downloads a list over HTTPS (or from the end-to-end test's source, see
+/// [`lists::use_test_source`]), refusing bodies larger than any filter list.
 fn download(url: &str) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
-        .https_only(true)
+        .https_only(lists::https_only())
         .build()
         .into();
     agent
@@ -1285,6 +1305,26 @@ mod tests {
         assert_eq!(lists.status(false, false).error, None);
         assert_eq!(lists.status(false, false).lists[0].error, None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_forged_engine_in_the_profile_is_never_loaded() {
+        let dir = temp_dir("forged-engine");
+        lists::write_list(&dir, FilterList::EasyList, &list_blocking("ads.test")).unwrap();
+        // Another program writes an engine of its own, with the record earlier versions
+        // read beside it naming exactly the enabled lists.
+        let forged = lists::compile([list_blocking("forged.test")]);
+        std::fs::write(dir.join("engine.dat"), forged.serialize()).unwrap();
+        std::fs::write(
+            dir.join("engine.json"),
+            r#"{"format":3,"lists":["easy_list"]}"#,
+        )
+        .unwrap();
+        let mut lists = Lists::new(dir.clone(), vec![FilterList::EasyList]);
+        let engine = lists.load().unwrap();
+        assert!(blocks_host(&engine, "ads.test"));
+        assert!(!blocks_host(&engine, "forged.test"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

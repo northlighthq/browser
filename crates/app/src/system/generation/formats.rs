@@ -92,10 +92,6 @@ const PROFILE: &[&str] = &[
 /// the profile, and why.
 const NOT_PROFILE: &[(&str, &str)] = &[
     (
-        "app/src/security/shield/lists.rs::ENGINE_FORMAT",
-        "a cache: an engine of another format is rebuilt from the stored lists",
-    ),
-    (
         "app/src/security/shield/scriptlets/index.rs::MAGIC",
         "the scriptlet index handed to renderers, never stored",
     ),

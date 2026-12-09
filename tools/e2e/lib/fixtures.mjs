@@ -133,6 +133,21 @@ const scriptletPath = "src/js/resources/e2e.js";
 export const scriptletFixture = { requests: 0, tampered: false };
 /** The --test-scriptlet-resources value, set by `startFixtures`. */
 export let scriptletSource = null;
+/** A uBlock Origin list for the suite: `extra` rules, then 120 network rules. */
+const ublockList = (title, extra) => [`! Title: ${title}`, ...extra,
+  ...Array.from({ length: 120 }, (_, i) => `||${title.replace(/\W/g, "")}-${i}.invalid^`)].join("\n") + "\n";
+/**
+ * uBlock Origin's lists, stored in the seeded profile and served at the same names under
+ * the --test-filter-lists address: a trusted scriptlet from Quick fixes.
+ */
+const ublockLists = {
+  "ublock-filters.txt": ublockList("end-to-end uBlock filters", []),
+  "ublock-quick-fixes.txt": ublockList("end-to-end quick fixes", ["127.0.0.1##+js(trusted-e2e-mark, quick)"]),
+};
+/** How often each list was downloaded from the fixture, by file name. */
+export const filterListFixture = { requests: {} };
+/** The --test-filter-lists value, set by `startFixtures`. */
+export let filterListSource = null;
 /** Names a scriptlet could leave on the page's window if its wrapper leaked them. */
 const scriptletInternals = ["scriptletGlobals", "e2eMark", "e2eMarkFn", "trustedE2eMark"];
 
@@ -560,6 +575,13 @@ export const server = createServer((req, res) => {
     res.end(pages[path]);
     return;
   }
+  if (path.startsWith("/filter-lists/") && Object.hasOwn(ublockLists, path.slice("/filter-lists/".length))) {
+    const name = path.slice("/filter-lists/".length);
+    filterListFixture.requests[name] = (filterListFixture.requests[name] ?? 0) + 1;
+    res.writeHead(200, { "content-type": "text/plain", "cache-control": "no-store" });
+    res.end(ublockLists[name]);
+    return;
+  }
   if (path === `/scriptlets/${"0".repeat(40)}/${scriptletPath}`) {
     scriptletFixture.requests++;
     res.writeHead(200, { "content-type": "text/javascript", "cache-control": "no-store" });
@@ -697,6 +719,7 @@ export async function startFixtures() {
   origin = `http://127.0.0.1:${server.address().port}`;
   cardOrigin = `http://localhost:${server.address().port}`;
   loginUrl = `${origin}/login.html`;
+  filterListSource = `${origin}/filter-lists`;
   scriptletSource = `${origin}/scriptlets|${scriptletPath}=${createHash("sha256").update(scriptletModule).digest("hex")}`;
   await new Promise((r) => sponsorServer.listen(0, "127.0.0.1", r));
   sponsorApi = `http://127.0.0.1:${sponsorServer.address().port}`;
@@ -976,10 +999,7 @@ export function seedProfile(profile) {
   writeFileSync(join(profile, "filter-lists", "easyprivacy.txt"), filterList().replace("end-to-end test list", "second list"));
   writeFileSync(join(profile, "filter-lists", "phishing-filter.txt"), threatList());
   // uBlock Origin's lists, off until scriptlets are turned on, which turns them on: a
-  // trusted scriptlet from Quick fixes.
-  const ublockList = (title, extra) => [`! Title: ${title}`, ...extra,
-    ...Array.from({ length: 120 }, (_, i) => `||${title.replace(/\W/g, "")}-${i}.invalid^`)].join("\n") + "\n";
-  writeFileSync(join(profile, "filter-lists", "ublock-filters.txt"), ublockList("end-to-end uBlock filters", []));
-  writeFileSync(join(profile, "filter-lists", "ublock-quick-fixes.txt"),
-    ublockList("end-to-end quick fixes", ["127.0.0.1##+js(trusted-e2e-mark, quick)"]));
+  // trusted scriptlet from Quick fixes. Stored and fresh, but a stored copy may not use
+  // trusted scriptlets, so turning scriptlets on downloads them again from the fixture.
+  for (const [name, text] of Object.entries(ublockLists)) writeFileSync(join(profile, "filter-lists", name), text);
 }
