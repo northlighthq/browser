@@ -350,6 +350,18 @@ start, before Chromium writes anything, and refuses to start when it cannot
 - A Widevine hint written by malware resident as the user after the browser's check,
   on a stock libcef (see "Chromium components and the Widevine CDM"): the check there is
   a tripwire, not a defence. Use the patched libcef.
+- A plugin host in the moment between its start and its sandbox. `execve` makes the host
+  dumpable again (it needs that to write its user namespace's ID maps), and it makes
+  itself non-dumpable only partway through sealing its sandbox. In that window another
+  process of the user may attach to it with `ptrace` where Yama
+  allows that (`ptrace_scope` 0, or no Yama; the browser warns then), or open its
+  `/proc/<pid>/mem`, and take over its socket to the browser, with the grants of the
+  plugins it will run. The browser sends a host nothing but its limits before the host's
+  `ready`, which comes after the seal, and kills a host that is still traced then
+  (`TracerPid`). Not seen: a tracer that changed the host and let go before `ready`,
+  and a `/proc/<pid>/mem` descriptor opened in the window, which stays usable after the
+  host becomes non-dumpable. Such malware runs as the user already and can start a
+  modified browser (next item); accepted.
 - A modified browser started by malware resident as the user. Root-owned installed files
   (ADR 0056) keep the installation intact, but such malware can start its own copy, or
   the installed binary with code injected through `LD_PRELOAD`, `LD_LIBRARY_PATH`, a

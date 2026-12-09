@@ -314,6 +314,7 @@ pub fn start(config: Config, sink: impl Fn(Output) + Send + 'static) -> Result<H
         sender: sender.clone(),
         wake: wake.clone(),
         cgroups_warned: false,
+        ptrace_scope_checked: false,
         planned: BTreeMap::new(),
         stopping: false,
         started: Vec::new(),
@@ -355,6 +356,8 @@ struct Io {
     sender: Sender<Input>,
     wake: Arc<OwnedFd>,
     cgroups_warned: bool,
+    /// Whether Yama's ptrace setting was looked at (once, at the first start of a host).
+    ptrace_scope_checked: bool,
     /// Per host being started, the cgroup it is started in.
     planned: BTreeMap<HostId, Option<PathBuf>>,
     stopping: bool,
@@ -788,6 +791,17 @@ impl Io {
                 None
             }
         };
+        if !self.ptrace_scope_checked {
+            self.ptrace_scope_checked = true;
+            let value = std::fs::read_to_string(launch::PTRACE_SCOPE).ok();
+            if let Some(text) = launch::ptrace_scope_warning(value.as_deref()) {
+                actions.push(Action::Report {
+                    plugin: None,
+                    severity: Severity::Warning,
+                    text,
+                });
+            }
+        }
         let base = base.ok();
         self.planned.insert(spec.id, cgroup.clone());
         let sender = self.sender.clone();
@@ -972,6 +986,17 @@ impl Io {
                     Ok((used, decoded)) => {
                         input = &input[used..];
                         if let Some(decoded) = decoded {
+                            // `ready` comes after the host sealed its sandbox; a tracer
+                            // attached before is still attached, so the host is checked
+                            // before the supervisor sends it any plugin.
+                            if matches!(decoded.message, HostMessage::Ready { .. })
+                                && let Some(reason) = launch::traced(process.child.pid, |p| {
+                                    std::fs::read_to_string(p)
+                                })
+                            {
+                                actions.extend(self.supervisor.traced(host, &reason));
+                                continue;
+                            }
                             actions.extend(self.supervisor.message_with(
                                 host,
                                 decoded.message,

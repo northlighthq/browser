@@ -1869,6 +1869,11 @@ All notable changes to this project are documented in this file. The format is b
   the frame that asked, not the page around it, and a frame of another site (an
   advertisement inside a bank's page, say) is refused without a question. Before, such
   a frame's link was asked about in the page's name.
+- A plugin host that another program is tracing when it finishes starting is killed
+  before any plugin is loaded into it, and the browser says so. The browser also warns
+  once when the system lets any of your programs attach to another
+  (`kernel.yama.ptrace_scope` 0), since a program could then take over a plugin host
+  in the moment before its sandbox is in place.
 - On your profile the browser now starts only with the few switches it needs there:
   `--user-data-dir`, `--ozone-platform`, `--safe-mode`, `--portable`,
   `--memory-budget-mb`, `--discard-after-minutes` and `--discard-min-tabs`, besides

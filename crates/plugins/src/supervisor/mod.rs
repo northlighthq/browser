@@ -436,6 +436,7 @@ enum Doom {
     Busy { blame: InstanceId },
     Violation(String),
     NoExit,
+    Traced(String),
 }
 
 impl fmt::Display for Doom {
@@ -446,6 +447,7 @@ impl fmt::Display for Doom {
             Doom::Busy { .. } => f.write_str("an invocation ran too long"),
             Doom::Violation(reason) => write!(f, "it broke the protocol: {reason}"),
             Doom::NoExit => f.write_str("it did not exit after shutdown"),
+            Doom::Traced(reason) => write!(f, "{reason}, so it may not act for its plugins"),
         }
     }
 }
@@ -1039,6 +1041,18 @@ impl Supervisor {
         let mut out = Vec::new();
         if self.hosts.get(&host).is_some_and(|h| h.doom.is_none()) {
             self.kill(host, Doom::Violation(reason.to_string()), &mut out);
+        }
+        out
+    }
+
+    /// `host` said `ready` while another process traced it, or whether one did cannot be
+    /// told (`reason`, which the caller found in `/proc/<pid>/status`): it is killed
+    /// before any plugin is loaded into it. Call it in place of handing the host's
+    /// `ready` over.
+    pub fn traced(&mut self, host: HostId, reason: &str) -> Vec<Action> {
+        let mut out = Vec::new();
+        if self.hosts.get(&host).is_some_and(|h| h.doom.is_none()) {
+            self.kill(host, Doom::Traced(reason.to_string()), &mut out);
         }
         out
     }

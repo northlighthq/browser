@@ -1134,3 +1134,56 @@ fn a_stopped_plugin_is_not_woken_again_until_it_is_added_anew() {
     assert_eq!(w.sup.state(A), Some(State::Loaded));
 }
 mod widgets;
+
+#[test]
+fn a_host_gets_nothing_but_init_until_it_says_ready() {
+    let mut w = World::new();
+    w.auto = false;
+    let out = w.wake(A);
+    let host = spawns(&out)[0].id;
+    let out = w.sup.spawned(host, Ok(()), w.now);
+    let mut sent = w.run(out);
+    // More events while the host starts: they wait, as does the plugin's load.
+    sent.extend(w.wake(A));
+    sent.extend(w.advance(Duration::from_secs(1)));
+    let to_host: Vec<&BrowserMessage> = sent
+        .iter()
+        .filter_map(|a| match a {
+            Action::Send {
+                host: h, message, ..
+            } if *h == host => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(to_host.len(), 1, "{to_host:?}");
+    assert!(
+        matches!(to_host[0], BrowserMessage::Init { .. }),
+        "{to_host:?}"
+    );
+    // After `ready`, the plugin is loaded.
+    let out = w.msg(host, ready());
+    assert_eq!(w.loads.get(&host).map(Vec::len), Some(1), "{out:?}");
+}
+
+#[test]
+fn a_host_found_traced_at_ready_is_killed_before_any_load() {
+    let mut w = World::new();
+    w.auto = false;
+    let out = w.wake(A);
+    let host = spawns(&out)[0].id;
+    let out = w.sup.spawned(host, Ok(()), w.now);
+    w.run(out);
+    let out = w.sup.traced(host, "process 31337 was tracing it");
+    let out = w.run(out);
+    assert_eq!(killed(&out), [host]);
+    let reported = out.iter().any(|a| {
+        matches!(a, Action::Report { severity: Severity::Error, text, .. }
+            if text.contains("process 31337 was tracing it"))
+    });
+    assert!(reported, "{out:?}");
+    // The host's `ready`, if it still arrives, is ignored: nothing is loaded into it.
+    let out = w.msg(host, ready());
+    assert!(!w.loads.contains_key(&host), "{out:?}");
+    // Reported once, however often it is asked.
+    assert!(w.sup.traced(host, "again").is_empty());
+}

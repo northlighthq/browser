@@ -119,7 +119,11 @@ kernel 7.1):
   refused by the filter anyway).
 - A process that is already non-dumpable cannot write its own `setgroups` and `uid_map`
   (`EACCES`), so non-dumpable comes after the namespaces. The window between start and
-  that step is the time to set up the namespaces, before any input is read.
+  that step is the time to set up the namespaces, before any input is read. The browser
+  sends nothing but `init` before the host's `ready`, which follows the seal, and then
+  reads `TracerPid` in `/proc/<pid>/status`: a host still traced, or whose status
+  cannot be read, is killed before any plugin is loaded. The browser warns once when
+  `kernel.yama.ptrace_scope` is 0 or Yama is missing (threat model, "Not covered").
 - Landlock applies to the calling thread and the threads it creates afterwards, so it
   comes before the worker threads. The seccomp filter is installed last, with `TSYNC`,
   so that the threads already started are covered and no `clone` is needed after it.

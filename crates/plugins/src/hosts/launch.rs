@@ -386,9 +386,146 @@ unsafe fn child(
     }
 }
 
+/// Where Yama's ptrace setting is (`Documentation/admin-guide/LSM/Yama.rst`).
+pub const PTRACE_SCOPE: &str = "/proc/sys/kernel/yama/ptrace_scope";
+
+/// The process tracing the one whose `/proc/<pid>/status` text is `status` (its
+/// `TracerPid`), or `None` when nothing traces it.
+///
+/// # Errors
+/// No `TracerPid` line, or one that is not a number: the caller cannot tell, and must
+/// treat the process as traced.
+pub fn tracer_pid(status: &str) -> Result<Option<u32>, String> {
+    let value = status
+        .lines()
+        .find_map(|line| line.strip_prefix("TracerPid:"))
+        .ok_or_else(|| "its status has no TracerPid".to_string())?;
+    match value.trim().parse::<u32>() {
+        Ok(0) => Ok(None),
+        Ok(pid) => Ok(Some(pid)),
+        Err(_) => Err(format!(
+            "its status has an unreadable TracerPid {:?}",
+            value.trim()
+        )),
+    }
+}
+
+/// Why the host `pid` cannot be trusted with a plugin, or `None` when nothing traces it.
+/// Asked when the host says `ready`, which it sends only after sealing its sandbox
+/// (non-dumpable from then on): until then another process of the user may have
+/// attached to it, and a tracer that is still attached keeps control of it.
+/// `read_status` reads `/proc/<pid>/status`; the host is an unreaped child, so its pid
+/// cannot name another process. A status that cannot be read or understood counts as
+/// traced.
+pub fn traced(
+    pid: libc::pid_t,
+    read_status: impl Fn(&Path) -> std::io::Result<String>,
+) -> Option<String> {
+    let path = format!("/proc/{pid}/status");
+    let status = match read_status(Path::new(&path)) {
+        Ok(status) => status,
+        Err(e) => {
+            return Some(format!(
+                "whether it is traced cannot be told: cannot read {path}: {e}"
+            ));
+        }
+    };
+    match tracer_pid(&status) {
+        Ok(None) => None,
+        Ok(Some(tracer)) => Some(format!("process {tracer} was tracing it")),
+        Err(e) => Some(format!("whether it is traced cannot be told: {e}")),
+    }
+}
+
+/// The warning for Yama's setting `value` (the text of [`PTRACE_SCOPE`], `None` when the
+/// file does not exist): with 0, or without Yama, any process of the user may attach
+/// to a plugin host in the moment between its start and its sandbox, and take over its
+/// connection to the browser with the plugin's grants.
+pub fn ptrace_scope_warning(value: Option<&str>) -> Option<String> {
+    let risk = "any program of yours can attach to a plugin host before its sandbox is in place and act with the plugin's permissions; the browser kills a host it finds traced, but not one that was let go in time";
+    match value.map(str::trim) {
+        None => Some(format!(
+            "the kernel has no Yama ptrace restrictions ({PTRACE_SCOPE} is missing): {risk}"
+        )),
+        Some("0") => Some(format!("kernel.yama.ptrace_scope is 0: {risk}")),
+        Some(_) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const STATUS: &str = "Name:\tplugin-host\nUmask:\t0022\nState:\tS (sleeping)\nTgid:\t4242\nPid:\t4242\nPPid:\t100\nTracerPid:\t0\nUid:\t1000\t1000\t1000\t1000\n";
+
+    #[test]
+    fn an_untraced_host_is_trusted_and_a_traced_one_names_its_tracer() {
+        assert_eq!(tracer_pid(STATUS), Ok(None));
+        let traced_status = STATUS.replace("TracerPid:\t0", "TracerPid:\t31337");
+        assert_eq!(tracer_pid(&traced_status), Ok(Some(31337)));
+        assert_eq!(traced(4242, |_| Ok(STATUS.to_string())), None);
+        let reason = traced(4242, |_| Ok(traced_status.clone())).unwrap();
+        assert!(reason.contains("process 31337"), "{reason}");
+    }
+
+    #[test]
+    fn a_status_that_cannot_be_read_or_understood_counts_as_traced() {
+        for status in [
+            "",
+            "Name:\tplugin-host\nPid:\t4242\n",
+            "TracerPid:\t\n",
+            "TracerPid:\t-1\n",
+            "TracerPid:\tabc\n",
+            "TracerPid:\t99999999999\n",
+            // Only a line that starts with the field counts.
+            "XTracerPid:\t0\n",
+            " TracerPid:\t0\n",
+        ] {
+            assert!(tracer_pid(status).is_err(), "{status:?}");
+            let reason = traced(4242, |_| Ok(status.to_string())).unwrap();
+            assert!(reason.contains("cannot be told"), "{status:?}: {reason}");
+        }
+        let reason = traced(4242, |path| {
+            assert_eq!(path, Path::new("/proc/4242/status"));
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        })
+        .unwrap();
+        assert!(reason.contains("cannot read /proc/4242/status"), "{reason}");
+    }
+
+    #[test]
+    fn the_first_tracer_line_counts() {
+        let status = "TracerPid:\t0\nTracerPid:\t5\n";
+        assert_eq!(tracer_pid(status), Ok(None));
+        let status = "TracerPid:\t5\nTracerPid:\t0\n";
+        assert_eq!(tracer_pid(status), Ok(Some(5)));
+    }
+
+    #[test]
+    fn a_ptrace_scope_of_zero_or_no_yama_is_warned_about() {
+        assert!(
+            ptrace_scope_warning(Some("0\n"))
+                .unwrap()
+                .contains("ptrace_scope is 0")
+        );
+        assert!(ptrace_scope_warning(None).unwrap().contains("no Yama"));
+        for value in ["1\n", "2", "3\n"] {
+            assert_eq!(ptrace_scope_warning(Some(value)), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_real_child_reads_as_untraced() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as libc::pid_t;
+        let result = traced(pid, |p| std::fs::read_to_string(p));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(result, None);
+    }
 
     #[test]
     fn a_missing_executable_is_reported_not_run() {
