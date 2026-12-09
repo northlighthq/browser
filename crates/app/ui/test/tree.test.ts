@@ -70,7 +70,7 @@ test("the approved order: General, Appearance, Search, Privacy & security, Keybo
   assert.deepEqual(titles("appearance"), ["Themes", "Layout", "New tab page", "Accessibility"]);
   assert.deepEqual(titles("privacy-security"), ["Privacy", "Security", "Sites", "Ad blocking", "SponsorBlock", "Passwords & keys", "Containers"]);
   assert.deepEqual(titles("keyboard"), ["Shortcuts", "Vim mode"]);
-  assert.deepEqual(titles("advanced"), ["Chromium", "Links to other programs", "Diagnostics"]);
+  assert.deepEqual(titles("advanced"), ["Chromium", "Diagnostics", "Links to other programs"]);
 });
 
 test("every old category still opens a page, the one that holds what it held", () => {
