@@ -3,8 +3,9 @@
 //!
 //! Files are written to a temporary name in the same directory and renamed into place,
 //! so another program never copies half a file. Symbolic links are never followed
-//! inside the sync directory: listing skips them, and reading refuses what is not a
-//! regular file. Browsing the user's files for an upload follows none either below the
+//! inside the sync directory: listing skips them, reading refuses what it opened if that
+//! is not a regular file, and writing removes whatever has the temporary name and
+//! creates it new. Browsing the user's files for an upload follows none either below the
 //! folder the user chose: a program that synchronises the folder could otherwise plant
 //! a link named like a document that points at a key elsewhere on the disk.
 
@@ -19,6 +20,11 @@ use super::storage::{
 
 /// A temporary file's name starts with this; the format's names never do.
 const TEMP_PREFIX: &str = ".tmp-";
+
+/// Win32 `FILE_FLAG_OPEN_REPARSE_POINT`: open a symbolic link or junction itself
+/// rather than what it points at, as `O_NOFOLLOW` does on Unix (`CreateFileW`).
+#[cfg(windows)]
+const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 
 pub struct Folder {
     root: PathBuf,
@@ -92,7 +98,19 @@ impl Storage for Folder {
     fn read(&self, name: &str) -> Result<Vec<u8>, StorageError> {
         check_name(name)?;
         let path = self.dir.join(name);
-        let meta = fs::symlink_metadata(&path).map_err(|e| failed("read", &path, e))?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        // Not through a link, and not waiting for a writer if the name is a pipe: what
+        // was opened is checked below, so nothing can be swapped in after the check.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, OPEN_REPARSE_POINT);
+        let file = options.open(&path).map_err(|e| failed("read", &path, e))?;
+        let meta = file.metadata().map_err(|e| failed("read", &path, e))?;
         if !meta.is_file() {
             return Err(StorageError::Failed(format!(
                 "{} is not a file",
@@ -107,8 +125,8 @@ impl Storage for Folder {
             )));
         }
         let mut bytes = Vec::new();
-        fs::File::open(&path)
-            .and_then(|f| f.take(MAX_READ_BYTES as u64 + 1).read_to_end(&mut bytes))
+        file.take(MAX_READ_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
             .map_err(|e| failed("read", &path, e))?;
         if bytes.len() > MAX_READ_BYTES {
             return Err(StorageError::Failed(format!(
@@ -123,7 +141,23 @@ impl Storage for Folder {
         check_name(name)?;
         let path = self.dir.join(name);
         let temp = self.dir.join(format!("{TEMP_PREFIX}{name}"));
-        let result = fs::File::create(&temp)
+        // Whoever can write to the folder (another device through Syncthing, a share)
+        // can put a link under the temporary name; opening it would truncate the file
+        // it points at. Removing it removes the link, never its target, and the file is
+        // then created new, never through a link.
+        match fs::remove_file(&temp) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(failed("replace", &temp, e)),
+        }
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NOFOLLOW);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, OPEN_REPARSE_POINT);
+        let result = options
+            .open(&temp)
             .and_then(|mut f| {
                 f.write_all(bytes)?;
                 f.sync_all()
@@ -293,6 +327,49 @@ mod tests {
         std::os::unix::fs::symlink(&outside, root.join("northlight-sync").join(name(2))).unwrap();
         assert!(folder.list().unwrap().is_empty(), "links are not listed");
         assert!(folder.read(&name(2)).is_err(), "links are not followed");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_planted_under_the_temporary_name_is_replaced_not_followed() {
+        let root = temp();
+        let folder = Folder::open(root.to_str().unwrap()).unwrap();
+        folder.prepare().unwrap();
+        let outside = root.join("authorized_keys");
+        fs::write(&outside, b"user file").unwrap();
+        let sync = root.join("northlight-sync");
+        std::os::unix::fs::symlink(&outside, sync.join(format!("{TEMP_PREFIX}{}", name(3))))
+            .unwrap();
+        folder.write(&name(3), b"sealed").unwrap();
+        assert_eq!(fs::read(&outside).unwrap(), b"user file");
+        assert_eq!(fs::read(sync.join(name(3))).unwrap(), b"sealed");
+        assert!(
+            fs::symlink_metadata(sync.join(name(3)))
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        assert!(!sync.join(format!("{TEMP_PREFIX}{}", name(3))).exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reading_refuses_a_link_or_a_pipe_in_place_of_a_file() {
+        let root = temp();
+        let folder = Folder::open(root.to_str().unwrap()).unwrap();
+        folder.prepare().unwrap();
+        let outside = root.join("secret");
+        fs::write(&outside, b"user file").unwrap();
+        let sync = root.join("northlight-sync");
+        std::os::unix::fs::symlink(&outside, sync.join("keyring")).unwrap();
+        assert!(folder.read("keyring").is_err(), "a link is not followed");
+        // A pipe is refused without waiting for a writer.
+        let pipe = std::ffi::CString::new(sync.join(name(4)).to_str().unwrap()).unwrap();
+        // SAFETY: `pipe` is a NUL-terminated path that lives across the call.
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        assert!(folder.read(&name(4)).is_err(), "a pipe is not a file");
         fs::remove_dir_all(&root).unwrap();
     }
 

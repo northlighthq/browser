@@ -1805,7 +1805,11 @@ All notable changes to this project are documented in this file. The format is b
 - The JSON parser the browser uses for answers from the network and messages about
   pages is updated past an advisory: crafted input could overflow its stack and end
   the browser (serde_json 1.0.157, RUSTSEC-2026-0650).
-
+- Sync through a folder no longer writes through a symbolic link. Whoever could write
+  to the synced folder (another device of a Syncthing share, a mounted share) could put
+  a link under the name of the browser's temporary file, and the next round overwrote
+  the file it pointed at (any file of the user) with sealed data. Reading a synced file
+  checks what it opened, so a link or a pipe swapped in after a check is refused too.
 - A Widevine module in the profile is loaded only when protected video is on, and only
   when Google's two signatures over it (the publisher's and the Chrome Web Store's)
   check out against keys built into the browser; the bytes checked are the bytes
