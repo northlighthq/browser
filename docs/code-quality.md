@@ -7,16 +7,17 @@ triaged, and the findings that are recorded but not fixed yet.
 
 | Where | What |
 | --- | --- |
-| `.github/workflows/ci.yml` | `cargo fmt --check`; the UI build (`npm ci --ignore-scripts`, `npm run build`); `cargo clippy --all-targets -- -D warnings`; `cargo test`; generated bindings committed |
+| `.github/workflows/ci.yml` | `cargo fmt --check`; the UI build (`npm ci --ignore-scripts`, `npm run build`); `cargo clippy --all-targets -- -D warnings`; `cargo test`; generated bindings committed; `cargo audit --deny yanked` of `Cargo.lock` (cargo-audit 0.23.0); on Windows, the UI build and `cargo check -p app -p winmain --all-targets` (warnings allowed for now) |
 | `.github/workflows/codeql.yml` | CodeQL `security-and-quality` queries for Rust, JavaScript/TypeScript and the workflows (`actions`), on pull requests, pushes to `main` and weekly |
 | `[workspace.lints.clippy]` in `Cargo.toml` | `unwrap_used`, `expect_used`, `panic`, `undocumented_unsafe_blocks`, `dbg_macro` |
 
-Both workflows run on `ubuntu-24.04` with a read-only token (the CodeQL job may also
-upload results), actions pinned by commit, and older runs of a pull request cancelled.
+Both workflows run on `ubuntu-24.04`, except the Windows check (`windows-latest`), with a
+read-only token (the CodeQL job may also upload results), actions pinned by commit, and
+older runs of a pull request cancelled.
 
 **CEF in CI.** Building needs the CEF distribution (about 340 MB to download, 1.6 GB
 extracted). Both workflows set `CEF_PATH` and cache the extracted distribution under its
-version, which they read from `Cargo.lock`, so it is downloaded once per CEF bump. CodeQL
+version (the Windows check caches CEF's Windows distribution the same way), which they read from `Cargo.lock`, so it is downloaded once per CEF bump. CodeQL
 analyses Rust in build mode `none`, which compiles nothing, but the Rust extractor still
 loads the workspace like rust-analyzer: it runs `cargo metadata` and the build scripts.
 Without `CEF_PATH` the cef-dll-sys build script would download CEF on every analysis, and
