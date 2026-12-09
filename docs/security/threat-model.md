@@ -197,6 +197,24 @@ further links, each asked about. Chrome registers `"…\chrome.exe" --single-arg
 the command line as one argument; whether the browser should do the same is open, and
 neither form was tried on Windows (UNVERIFIED).
 
+## Links to other programs
+
+Sources: `docs/adr/0080-links-to-other-programs-policy-per-scheme.md`,
+`crates/app/src/navigation/external.rs`. A page can ask the desktop to run the handler
+of a scheme the browser does not load itself (`mailto:`, `zoommtg:`). Every such link is
+asked about, after a click on the page, naming the origin of the frame that asked; a
+frame of another origin is refused without a question. Schemes whose handlers have run
+code or fetched remote documents from a link are refused by default, each with its
+reason, and a one-character scheme (a Windows drive letter, which `ShellExecuteW` would
+run as a file) is always refused. The user can move any scheme between "ask" and
+"refuse"; the choice is kept in `settings.json`, which any program of the user can
+write. That is accepted because the file can only turn a refusal into a question,
+never into a link opened without one, and a program that writes it already runs with
+the user's rights. On Windows the scheme's registry key must also hold a `URL Protocol`
+value, as Chromium requires, so that a file type is never run as a link handler
+(UNVERIFIED: not run on Windows). The list is a judgement: a newly abused scheme is asked
+about until it is added.
+
 ## File choosers
 
 Source: `docs/adr/0064-file-chooser-helper-process.md`. The browser process is

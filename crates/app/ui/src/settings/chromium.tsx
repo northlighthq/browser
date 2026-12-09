@@ -7,6 +7,7 @@ import type { ChromiumCategory } from "../bindings/ChromiumCategory";
 import type { UiChromiumOption } from "../bindings/UiChromiumOption";
 import { send } from "../app/bridge";
 import { ui } from "../app/store";
+import { externalLinkSections } from "./externallinks";
 import { ConfirmButton } from "./items";
 import { registerBrowserPage, type SettingItem, type SettingsSection } from "./registry";
 
@@ -124,6 +125,7 @@ registerBrowserPage("chromium", {
       const items = chromium.options.filter((o) => o.category === category).map(item);
       if (items.length) sections.push({ title, items });
     }
+    sections.push(...externalLinkSections("Links to other programs: "));
     sections.push({
       title: "Cannot be changed",
       items: [

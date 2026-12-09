@@ -654,6 +654,13 @@ pub enum Command {
     },
     /// Puts every Chromium option back to its default.
     ResetChromiumOptions,
+    /// Asks about or refuses links to other programs of `scheme` (lowercase), or puts it
+    /// back to its default (`None`); only a policy that differs from the default is kept
+    /// (`navigation::external`).
+    SetExternalScheme {
+        scheme: String,
+        policy: Option<crate::navigation::external::SchemePolicy>,
+    },
     /// Grants or revokes a capability its manifest lists to an unpacked plugin
     /// (`--load-plugin`, throwaway profiles only); sensitive capabilities are refused,
     /// and so is any installed plugin (its grants change through `Plugins`, by consent).
@@ -1668,6 +1675,9 @@ pub fn announced(command: &Command) -> Announced {
         }
         Command::SetProgramLinks { .. } | Command::SetProgramLinksPerMinute { .. } => Silent(
             "what other programs may open is not in the event catalog: plugins have no say in it",
+        ),
+        Command::SetExternalScheme { .. } => Silent(
+            "which links to other programs are asked about is not in the event catalog: plugins have no say in it",
         ),
         Command::NewTab
         | Command::OpenTab { .. }
@@ -2936,6 +2946,10 @@ mod tests {
                 on: Some(true),
             },
             Command::ResetChromiumOptions,
+            Command::SetExternalScheme {
+                scheme: "steam".into(),
+                policy: Some(crate::navigation::external::SchemePolicy::Ask),
+            },
             Command::PluginGrant {
                 plugin: "org.example.a".into(),
                 capability: "tabs.read".into(),

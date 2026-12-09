@@ -182,6 +182,11 @@ pub struct Settings {
     /// Checked against the catalog by `flags::restore`, so an id that is not in it is
     /// dropped alone instead of making the whole file unreadable.
     pub chromium: BTreeMap<String, bool>,
+    /// The user's changes to the policy for links to other programs, by lowercase
+    /// scheme (`navigation::external`): only those that differ from the default.
+    /// Checked by `external::restore`, so a name that is no scheme is dropped alone; a
+    /// policy that is not `ask` or `refuse` is dropped alone before the typed parse.
+    pub external_schemes: crate::navigation::external::Overrides,
     /// Plugins may draw the pieces of the interface the user accepted for them (ADR
     /// 0032). Turned off, every piece is the browser's; the accepted ones are kept.
     pub replacements: bool,
@@ -299,6 +304,7 @@ impl Default for Settings {
             update_check: true,
             blocked_permissions: Vec::new(),
             chromium: BTreeMap::new(),
+            external_schemes: BTreeMap::new(),
             replacements: true,
             replaced_pieces: BTreeMap::new(),
             plugin_widgets: Vec::new(),
@@ -453,6 +459,10 @@ impl Settings {
         let (chromium, chromium_warnings) = crate::system::flags::restore(&self.chromium);
         warnings.extend(chromium_warnings);
         self.chromium = chromium;
+        let (external_schemes, scheme_warnings) =
+            crate::navigation::external::restore(&self.external_schemes);
+        warnings.extend(scheme_warnings);
+        self.external_schemes = external_schemes;
         let (consent, consent_warnings) =
             Consent::restore(self.replacements, &self.replaced_pieces);
         warnings.extend(consent_warnings);
@@ -609,6 +619,29 @@ pub fn parse(text: &str) -> Result<Settings, String> {
             "choice for links from other programs",
             &mut rejected,
         );
+        if let Some(schemes) = fields
+            .get_mut("external_schemes")
+            .and_then(|s| s.as_object_mut())
+        {
+            let unknown: Vec<String> = schemes
+                .iter()
+                .filter(|(_, v)| {
+                    v.is_string()
+                        && serde_json::from_value::<crate::navigation::external::SchemePolicy>(
+                            (*v).clone(),
+                        )
+                        .is_err()
+                })
+                .map(|(k, _)| k.clone())
+                .collect();
+            for scheme in unknown {
+                schemes.remove(&scheme);
+                let shown: String = scheme.chars().take(64).collect();
+                rejected.push(format!(
+                    "ignoring an unknown policy for links to {shown:?}; they follow the default"
+                ));
+            }
+        }
         if let Some(privacy) = fields.get_mut("privacy").and_then(|p| p.as_object_mut()) {
             // One choice for every Chromium component before each became optional.
             migrated |= crate::security::components::migrate_settings(privacy);
@@ -1220,6 +1253,34 @@ mod tests {
     }
 
     #[test]
+    fn ill_formed_link_policies_are_dropped_alone_and_said() {
+        use crate::navigation::external::SchemePolicy;
+        let s = parse(
+            r#"{"light":true,"external_schemes":{"steam":"ask","zoommtg":"refuse","magnet":"open","C":"ask","http":"refuse"}}"#,
+        )
+        .unwrap();
+        let (s, warnings) = s.sanitized();
+        assert!(s.light);
+        assert_eq!(
+            s.external_schemes,
+            [
+                ("steam".to_string(), SchemePolicy::Ask),
+                ("zoommtg".to_string(), SchemePolicy::Refuse)
+            ]
+            .into()
+        );
+        let said: Vec<_> = warnings.iter().filter(|w| w.contains("links to")).collect();
+        assert_eq!(said.len(), 3, "{warnings:?}");
+        assert!(
+            said.iter().any(|w| w.contains("\"magnet\"")),
+            "{warnings:?}"
+        );
+        // A policy that is not text is not a policy: the file is invalid, as for any
+        // other typed field.
+        assert!(parse(r#"{"external_schemes":{"steam":true}}"#).is_err());
+    }
+
+    #[test]
     fn missing_file_means_defaults_and_saved_settings_load_back() {
         let dir = std::env::temp_dir().join(format!("settings-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1365,6 +1426,11 @@ mod tests {
             update_check: false,
             blocked_permissions: vec!["camera".to_string()],
             chromium: [("back-forward-cache".to_string(), true)].into(),
+            external_schemes: [(
+                "steam".to_string(),
+                crate::navigation::external::SchemePolicy::Ask,
+            )]
+            .into(),
             replacements: false,
             replaced_pieces: [("org.example.tabs".to_string(), vec!["tab_list".to_string()])]
                 .into(),

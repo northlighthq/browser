@@ -11,6 +11,7 @@ import type { UiCardRef } from "./UiCardRef";
 import type { UiChromium } from "./UiChromium";
 import type { UiClearNotice } from "./UiClearNotice";
 import type { UiDefaults } from "./UiDefaults";
+import type { UiExternalSchemes } from "./UiExternalSchemes";
 import type { UiFind } from "./UiFind";
 import type { UiGesture } from "./UiGesture";
 import type { UiInstallOffer } from "./UiInstallOffer";
@@ -126,6 +127,10 @@ themes: UiThemes | null,
  * Settings, Chromium; only while the settings are open.
  */
 chromium: UiChromium | null, 
+/**
+ * Settings › Advanced › Links to other programs; only while the settings are open.
+ */
+externalSchemes: UiExternalSchemes | null, 
 /**
  * Settings, Backups; only while the settings are open.
  */

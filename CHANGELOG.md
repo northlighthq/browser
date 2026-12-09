@@ -1845,6 +1845,16 @@ All notable changes to this project are documented in this file. The format is b
   the same rule. The downloads sheet and the upload menu show file names left to
   right. Names that use zero-width joiners (some scripts, emoji sequences) now show
   `_` in their place.
+- Links to other programs refuse more schemes by default, each with its reason: Office
+  (`ms-word:`, `ms-excel:`, `ms-powerpoint:`), `ms-appinstaller:`, `microsoft-edge:`,
+  Windows help (`hcp:`, `ms-its:`, `mk:`, `its:`), `jnlp:`, `ldap:`, `ms-cxh:`,
+  `ms-settings:`, `steam:`, and network file systems (`smb:`, `sftp:`, `nfs:` and
+  similar). A one-letter scheme, which is a Windows drive (`c:/…/file.exe`), is always
+  refused. Settings › Advanced › Links to other programs (also on Settings › Chromium)
+  lets you ask about a refused scheme instead, or refuse one that is asked about; only
+  your changes are kept, so later defaults still reach you. On Windows a link is handed
+  over only to a scheme registered as a URL protocol. A link that was not opened says
+  why in the tab.
 - The question about a link to another program (`mailto:`, `zoommtg:`) names the site of
   the frame that asked, not the page around it, and a frame of another site (an
   advertisement inside a bank's page, say) is refused without a question. Before, such

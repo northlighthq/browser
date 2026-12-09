@@ -34,6 +34,7 @@ import {
   FilesIcon,
   InfoIcon,
   KeyIcon,
+  LinkIcon,
   MapPinIcon,
   MicrophoneIcon,
   MonitorIcon,
@@ -115,6 +116,7 @@ const TOPICS: Record<NoticeTopic, { title: string; icon: () => JSX.Element }> = 
   other_programs: { title: "Links from other programs", icon: () => <AppWindowIcon /> },
   screen_sharing: { title: "Screen sharing", icon: () => <MonitorIcon /> },
   bookmarks: { title: "Bookmarks", icon: () => <BookIcon /> },
+  links: { title: "Links not opened", icon: () => <LinkIcon /> },
 };
 
 /** The buttons of a page's dialog or request: the answer that refuses first, when there is one. */

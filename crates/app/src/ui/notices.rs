@@ -82,6 +82,10 @@ pub(crate) enum Topic {
     ScreenSharing,
     /// Importing or exporting a bookmark file.
     Bookmarks,
+    /// Links a page opened that were not opened: to another program
+    /// (`shell::external_links`), or to an address that is no web page in a tab of its
+    /// own.
+    Links,
 }
 
 impl Topic {
@@ -90,9 +94,11 @@ impl Topic {
     /// buttons), in the tray otherwise.
     pub(crate) fn placement(self) -> Placement {
         match self {
-            Topic::Address | Topic::Files | Topic::Extensions | Topic::ScreenSharing => {
-                Placement::Page
-            }
+            Topic::Address
+            | Topic::Files
+            | Topic::Extensions
+            | Topic::ScreenSharing
+            | Topic::Links => Placement::Page,
             Topic::Downloads
             | Topic::Containers
             | Topic::Passwords

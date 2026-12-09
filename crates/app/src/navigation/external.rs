@@ -1,13 +1,21 @@
 //! Links to other programs: `mailto:`, `tel:` and any scheme Chromium does not load
-//! itself (`zoommtg:`, `magnet:`, `steam:`).
+//! itself (`zoommtg:`, `magnet:`).
 //!
 //! Chromium in Alloy style has no dialog for these: such a link replaced the page with
 //! an error document, losing what was typed into it. The browser cancels the navigation
 //! before it starts and asks in the page's tab whether to hand the address to the
 //! desktop's handler for it. Handing addresses to other programs is a known attack
-//! surface (protocol handler abuse), so the address is checked here first: a few schemes
-//! that have been used to run code from a link are refused outright, and the user sees
-//! the address before anything is opened.
+//! surface (protocol handler abuse), so the address is checked here first: schemes whose
+//! programs have opened remote files or run code from a link are refused by default
+//! ([`REFUSED`]), a one-character scheme (a drive letter: `c:/…/evil.exe`) is always
+//! refused, and the user sees the address before anything is opened.
+//!
+//! The user may move any scheme between "ask" and "refuse" ([`Overrides`], ADR 0080).
+//! Only those changes are kept, so a default changed in a later release reaches
+//! everyone who left the scheme alone.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Schemes Chromium loads itself, which are never handed to another program. Anything
 /// else is external.
@@ -31,19 +39,203 @@ const INTERNAL: &[&str] = &[
     "devtools",
 ];
 
-/// Schemes refused even when the user would agree, because their handlers have run code
-/// or searched the disk from a link: `ms-msdt` (CVE-2022-30190), `search-ms` and `search`
-/// (Windows Search pointed at a remote share, used to deliver malware), `ms-officecmd`
-/// (CVE-2021-42294 class, launches Office with arguments), `vbscript` (script), and
-/// `shell` (Explorer's shell folders).
-const REFUSED: &[&str] = &[
-    "ms-msdt",
-    "search-ms",
-    "search",
-    "ms-officecmd",
-    "vbscript",
-    "shell",
+/// What the browser does with links to a scheme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "snake_case")]
+pub enum SchemePolicy {
+    /// The tab asks; nothing opens until the user chooses Open.
+    Ask,
+    /// Never handed to another program; the tab says why.
+    Refuse,
+}
+
+/// A scheme refused by default, and why: the reason the settings and the refusal show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+pub struct RefusedScheme {
+    pub scheme: &'static str,
+    pub reason: &'static str,
+}
+
+const fn refused(scheme: &'static str, reason: &'static str) -> RefusedScheme {
+    RefusedScheme { scheme, reason }
+}
+
+/// Office's schemes: `ofe|u|https://…` makes Word, Excel or PowerPoint open a document
+/// from a server the page names, outside the browser's download checks.
+const OFFICE: &str = "Opens a document from a server the page chooses in an Office program";
+/// Compiled HTML help (`.chm`) runs script with the user's local rights.
+const HTML_HELP: &str = "Opens compiled HTML help, which can run script with your rights";
+/// Network file systems: `xdg-open` hands them to a file manager, which mounts the share
+/// the page names and shows its files as local ones.
+const NETWORK_FILES: &str =
+    "Mounts a network share the page chooses and shows its files as if they were yours";
+
+/// Schemes refused by default, the same on every platform (a scheme no program handles
+/// is refused harmlessly). Each has had its programs used against the user from a
+/// link; the reason says how. Every other external scheme is asked about.
+pub const REFUSED: &[RefusedScheme] = &[
+    // CVE-2022-30190 ("Follina"): the diagnostics tool ran code from a link.
+    refused(
+        "ms-msdt",
+        "The Windows diagnostics tool has run code from a link (CVE-2022-30190)",
+    ),
+    // Windows Search pointed at a remote share, used to deliver malware.
+    refused(
+        "search-ms",
+        "Shows files from a remote share the page chooses as a Windows search",
+    ),
+    refused(
+        "search",
+        "Shows files from a remote share the page chooses as a Windows search",
+    ),
+    // Office's launcher took arguments from the link (CVE-2021-42294 class).
+    refused(
+        "ms-officecmd",
+        "Starts Office with arguments the page chooses",
+    ),
+    refused("vbscript", "Runs a script"),
+    // Explorer's shell folders.
+    refused("shell", "Opens Explorer's shell folders"),
+    refused("ms-word", OFFICE),
+    refused("ms-excel", OFFICE),
+    refused("ms-powerpoint", OFFICE),
+    // App Installer installed packages from the web; Microsoft turned the handler off
+    // by default in December 2023 after it was used to deliver malware.
+    refused(
+        "ms-appinstaller",
+        "Installs an app package from a server the page chooses",
+    ),
+    // Opens the address in Edge, outside this browser's protections.
+    refused(
+        "microsoft-edge",
+        "Opens the page in another browser, outside this one's protections",
+    ),
+    // Help and Support Center (CVE-2010-1885).
+    refused(
+        "hcp",
+        "Windows Help and Support Center has run code from a link (CVE-2010-1885)",
+    ),
+    refused("ms-its", HTML_HELP),
+    refused("mk", HTML_HELP),
+    refused("its", HTML_HELP),
+    // Java Web Start downloads and runs an application.
+    refused("jnlp", "Downloads and runs a Java application"),
+    // Directory lookups at a server the page names, which can send Windows credentials.
+    refused("ldap", "Connects to a directory server the page chooses"),
+    // Windows' account setup screens.
+    refused(
+        "ms-cxh",
+        "Opens Windows account setup screens, which a page could use to pose as Windows",
+    ),
+    refused(
+        "ms-settings",
+        "Opens the system's settings at a page the page chooses",
+    ),
+    // `steam://run/<app>//<arguments>` hands the page's arguments to a game, which has
+    // run code from a link (ReVuln, "Steam Browser Protocol Insecurity", 2012).
+    refused(
+        "steam",
+        "Starts games with arguments the page chooses, which has run code from a link",
+    ),
+    refused("smb", NETWORK_FILES),
+    refused("cifs", NETWORK_FILES),
+    refused("nfs", NETWORK_FILES),
+    refused("sftp", NETWORK_FILES),
+    refused("afp", NETWORK_FILES),
+    refused("dav", NETWORK_FILES),
+    refused("davs", NETWORK_FILES),
+    // GNOME's help viewer (yelp) has read local files for a page from a `ghelp:` link
+    // (CVE-2025-3155).
+    refused(
+        "ghelp",
+        "The help viewer has read your files for a page (CVE-2025-3155)",
+    ),
+    refused(
+        "help",
+        "The help viewer has read your files for a page (CVE-2025-3155)",
+    ),
 ];
+
+/// The user's changes to the default policies, by lowercase scheme. Only a policy that
+/// differs from the default is kept ([`set`]).
+pub type Overrides = BTreeMap<String, SchemePolicy>;
+
+/// Why scheme `scheme` (lowercase) is refused by default, if it is.
+pub fn refused_by_default(scheme: &str) -> Option<&'static RefusedScheme> {
+    REFUSED.iter().find(|r| r.scheme == scheme)
+}
+
+/// The default policy for `scheme` (lowercase).
+pub fn default_policy(scheme: &str) -> SchemePolicy {
+    match refused_by_default(scheme) {
+        Some(_) => SchemePolicy::Refuse,
+        None => SchemePolicy::Ask,
+    }
+}
+
+/// The policy for `scheme` (lowercase) under the user's `overrides`.
+pub fn policy(scheme: &str, overrides: &Overrides) -> SchemePolicy {
+    overrides
+        .get(scheme)
+        .copied()
+        .unwrap_or_else(|| default_policy(scheme))
+}
+
+/// `scheme` as a key of [`Overrides`]: an external scheme of two characters or more,
+/// lowercase. Refuses anything else, saying why: an internal scheme, a drive letter, or
+/// text that is no scheme.
+fn overridable(scheme: &str) -> Result<String, String> {
+    // Shown cut: it may come from a file anyone could write.
+    let shown: String = scheme.chars().take(64).collect();
+    match external_scheme(&format!("{scheme}:")) {
+        Some(lower) if lower == scheme && scheme.len() > 1 => Ok(lower),
+        Some(lower) if lower != scheme => Err(format!("{shown:?} is not written in lowercase")),
+        Some(_) => Err(format!(
+            "{shown:?} is one character, a drive letter: such links are always refused"
+        )),
+        None => Err(format!(
+            "{shown:?} is not the scheme of a link to another program"
+        )),
+    }
+}
+
+/// Sets the user's policy for `scheme`, or puts it back to the default (`None`). A
+/// policy equal to the default is not kept, so a default changed later applies.
+/// Refuses a scheme that cannot have a policy of its own (see [`overridable`]).
+pub fn set(
+    overrides: &mut Overrides,
+    scheme: &str,
+    policy: Option<SchemePolicy>,
+) -> Result<(), String> {
+    let scheme = overridable(scheme)?;
+    match policy.filter(|p| *p != default_policy(&scheme)) {
+        Some(policy) => overrides.insert(scheme, policy),
+        None => overrides.remove(&scheme),
+    };
+    Ok(())
+}
+
+/// The overrides kept from `saved` (the `external_schemes` field of `settings.json`),
+/// and a warning for each one dropped: a name that is not an overridable scheme
+/// ([`overridable`]) is dropped alone. An entry equal to today's default is kept: it is
+/// the user's choice if a later default changes.
+pub fn restore(saved: &Overrides) -> (Overrides, Vec<String>) {
+    let mut kept = Overrides::new();
+    let mut warnings = Vec::new();
+    for (scheme, policy) in saved {
+        match overridable(scheme) {
+            Ok(scheme) => {
+                kept.insert(scheme, *policy);
+            }
+            Err(why) => warnings.push(format!(
+                "ignoring a policy for links to other programs: {why}"
+            )),
+        }
+    }
+    (kept, warnings)
+}
 
 /// Longest address handed to another program; longer ones are refused. Real `mailto:`
 /// links with a body stay far below it.
@@ -69,8 +261,14 @@ pub fn external_scheme(url: &str) -> Option<String> {
 /// Why an external address is not offered to another program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
-    /// The scheme's handlers have run code from links (see [`REFUSED`]).
-    Dangerous(String),
+    /// Refused by default: the scheme's programs have been used against the user from a
+    /// link (see [`REFUSED`]).
+    Dangerous(&'static RefusedScheme),
+    /// The user chose to refuse links to this scheme.
+    RefusedByUser(String),
+    /// A one-character scheme: a drive letter (`c:/…/evil.exe`), which Windows would
+    /// open as a file. Refused whatever the settings say.
+    DriveLetter,
     /// Longer than [`MAX_LEN`].
     TooLong(usize),
     /// Holds control characters or spaces, which a handler's command line could split.
@@ -83,9 +281,18 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refusal::Dangerous(scheme) => write!(
+            Refusal::Dangerous(refused) => write!(
                 f,
-                "links to {scheme}: are never opened: their programs have been used to run code from a link"
+                "links to {}: are refused by default. {}. Settings › Advanced › Links to other programs can let the browser ask instead",
+                refused.scheme,
+                refused.reason
+            ),
+            Refusal::RefusedByUser(scheme) => write!(
+                f,
+                "links to {scheme}: are refused in Settings › Advanced › Links to other programs"
+            ),
+            Refusal::DriveLetter => f.write_str(
+                "the link names a file on a drive, not another program; such links are never opened",
             ),
             Refusal::TooLong(len) => write!(
                 f,
@@ -101,17 +308,22 @@ impl std::fmt::Display for Refusal {
 }
 
 /// Checks external address `url` (one [`external_scheme`] accepted) before it may be
-/// offered to the desktop's handler.
-pub fn check(url: &str) -> Result<(), Refusal> {
+/// offered to the desktop's handler, under the user's `overrides`.
+pub fn check(url: &str, overrides: &Overrides) -> Result<(), Refusal> {
+    let scheme = external_scheme(url).unwrap_or_default();
+    if scheme.len() == 1 {
+        return Err(Refusal::DriveLetter);
+    }
     if url.len() > MAX_LEN {
         return Err(Refusal::TooLong(url.len()));
     }
     if url.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return Err(Refusal::Malformed);
     }
-    match external_scheme(url) {
-        Some(scheme) if REFUSED.contains(&scheme.as_str()) => Err(Refusal::Dangerous(scheme)),
-        _ => Ok(()),
+    match (policy(&scheme, overrides), refused_by_default(&scheme)) {
+        (SchemePolicy::Ask, _) => Ok(()),
+        (SchemePolicy::Refuse, Some(refused)) => Err(Refusal::Dangerous(refused)),
+        (SchemePolicy::Refuse, None) => Err(Refusal::RefusedByUser(scheme)),
     }
 }
 
@@ -256,31 +468,190 @@ mod tests {
         }
     }
 
+    /// `text` with every other ASCII letter in upper case.
+    fn mixed_case(text: &str) -> String {
+        text.chars()
+            .enumerate()
+            .map(|(i, c)| {
+                if i % 2 == 0 {
+                    c.to_ascii_uppercase()
+                } else {
+                    c
+                }
+            })
+            .collect()
+    }
+
     #[test]
     fn every_dangerous_scheme_is_refused_in_any_case() {
-        for scheme in REFUSED {
-            let url = format!("{}:x", scheme.to_ascii_uppercase());
-            assert_eq!(
-                check(&url),
-                Err(Refusal::Dangerous(scheme.to_string())),
-                "{url}"
+        let none = Overrides::new();
+        for refused in REFUSED {
+            for scheme in [
+                refused.scheme.to_string(),
+                refused.scheme.to_ascii_uppercase(),
+                mixed_case(refused.scheme),
+            ] {
+                let url = format!("{scheme}:x");
+                assert_eq!(
+                    check(&url, &none),
+                    Err(Refusal::Dangerous(refused)),
+                    "{url}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn refused_schemes_are_unique_valid_lowercase_and_explained() {
+        for (i, refused) in REFUSED.iter().enumerate() {
+            assert_eq!(overridable(refused.scheme), Ok(refused.scheme.to_string()));
+            assert!(!refused.reason.is_empty() && !refused.reason.ends_with('.'));
+            assert!(
+                REFUSED[i + 1..].iter().all(|r| r.scheme != refused.scheme),
+                "{}",
+                refused.scheme
             );
         }
     }
 
     #[test]
+    fn drive_letters_are_refused_whatever_the_settings() {
+        let mut every = Overrides::new();
+        for letter in ['c', 'z'] {
+            // Not even a file written by another program can let them through.
+            every.insert(letter.to_string(), SchemePolicy::Ask);
+        }
+        for url in [
+            "c:/x/evil.exe",
+            "C:\\x",
+            "C:/Users/Public/Downloads/evil.exe",
+            "z:x",
+            "c:",
+        ] {
+            assert_eq!(check(url, &every), Err(Refusal::DriveLetter), "{url}");
+            assert_eq!(
+                check(url, &Overrides::new()),
+                Err(Refusal::DriveLetter),
+                "{url}"
+            );
+        }
+        assert!(set(&mut Overrides::new(), "c", Some(SchemePolicy::Ask)).is_err());
+    }
+
+    #[test]
+    fn other_schemes_are_asked_about_by_default() {
+        for url in [
+            "mailto:a@b.test",
+            "zoommtg://zoom.us/join",
+            "magnet:?xt=urn:x",
+            "tel:1",
+        ] {
+            assert_eq!(check(url, &Overrides::new()), Ok(()), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_user_can_ask_about_a_refused_scheme_or_refuse_another() {
+        let mut overrides = Overrides::new();
+        set(&mut overrides, "steam", Some(SchemePolicy::Ask)).unwrap();
+        set(&mut overrides, "zoommtg", Some(SchemePolicy::Refuse)).unwrap();
+        assert_eq!(check("steam://run/1", &overrides), Ok(()));
+        assert_eq!(
+            check("ZoomMtg://zoom.us/join", &overrides),
+            Err(Refusal::RefusedByUser("zoommtg".into()))
+        );
+    }
+
+    #[test]
+    fn an_override_is_kept_only_while_it_differs_from_the_default() {
+        let mut overrides = Overrides::new();
+        for refused in REFUSED {
+            set(&mut overrides, refused.scheme, Some(SchemePolicy::Refuse)).unwrap();
+        }
+        set(&mut overrides, "mailto", Some(SchemePolicy::Ask)).unwrap();
+        assert!(overrides.is_empty(), "{overrides:?}");
+        set(&mut overrides, "ms-word", Some(SchemePolicy::Ask)).unwrap();
+        set(&mut overrides, "magnet", Some(SchemePolicy::Refuse)).unwrap();
+        assert_eq!(overrides.len(), 2);
+        set(&mut overrides, "ms-word", Some(SchemePolicy::Refuse)).unwrap();
+        set(&mut overrides, "magnet", None).unwrap();
+        assert!(overrides.is_empty(), "{overrides:?}");
+    }
+
+    #[test]
+    fn only_lowercase_external_schemes_can_be_overridden() {
+        for scheme in [
+            "",
+            "c",
+            "http",
+            "HTTPS",
+            "javascript",
+            "Steam",
+            "a b",
+            "1x",
+            "mailto:",
+        ] {
+            let mut overrides = Overrides::new();
+            assert!(
+                set(&mut overrides, scheme, Some(SchemePolicy::Refuse)).is_err(),
+                "{scheme:?}"
+            );
+            assert!(overrides.is_empty());
+        }
+        assert!(set(&mut Overrides::new(), "web+app", Some(SchemePolicy::Refuse)).is_ok());
+    }
+
+    #[test]
+    fn ill_formed_overrides_in_the_file_are_dropped_alone_with_a_warning() {
+        let saved: Overrides = [
+            ("steam", SchemePolicy::Ask),
+            ("c", SchemePolicy::Ask),
+            ("http", SchemePolicy::Refuse),
+            ("MS-MSDT", SchemePolicy::Ask),
+            ("zoommtg", SchemePolicy::Refuse),
+            ("mailto", SchemePolicy::Ask),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let (kept, warnings) = restore(&saved);
+        let expected: Overrides = [
+            ("steam", SchemePolicy::Ask),
+            ("zoommtg", SchemePolicy::Refuse),
+            ("mailto", SchemePolicy::Ask),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        assert_eq!(kept, expected);
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("drive letter")));
+        assert!(warnings.iter().any(|w| w.contains("lowercase")));
+    }
+
+    #[test]
     fn long_or_split_addresses_are_refused() {
         let long = format!("mailto:{}", "a".repeat(MAX_LEN));
-        assert_eq!(check(&long), Err(Refusal::TooLong(long.len())));
+        assert_eq!(
+            check(&long, &Overrides::new()),
+            Err(Refusal::TooLong(long.len()))
+        );
         for url in [
             "mailto:a@b.test --x",
             "mailto:a\n@b.test",
             "tel:\u{0}1",
             "tel:1\u{a0}2",
         ] {
-            assert_eq!(check(url), Err(Refusal::Malformed), "{url:?}");
+            assert_eq!(
+                check(url, &Overrides::new()),
+                Err(Refusal::Malformed),
+                "{url:?}"
+            );
         }
-        assert_eq!(check("mailto:a@b.test?subject=Hi%20there"), Ok(()));
+        assert_eq!(
+            check("mailto:a@b.test?subject=Hi%20there", &Overrides::new()),
+            Ok(())
+        );
     }
 
     #[test]

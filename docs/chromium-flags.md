@@ -6,6 +6,9 @@ decision is recorded in `docs/adr/0045-chromium-options-from-a-closed-catalog.md
 code is `crates/app/src/system/flags.rs` (the catalog and its rules, pure and tested),
 `crates/app/src/shell/chromium.rs` (applying the choices) and
 `crates/app/ui/src/settings/chromium.tsx` (Settings › Chromium).
+Settings › Chromium also shows which links to other programs are asked about or
+refused; that policy is the browser's own, not part of the catalog, and never reaches
+Chromium (`docs/adr/0080-links-to-other-programs-policy-per-scheme.md`).
 
 Everything below was observed with CEF 158.0.6 (Chromium 158.0.8127.89) on Linux, on
 throwaway profiles, in December 2026, unless marked UNVERIFIED.

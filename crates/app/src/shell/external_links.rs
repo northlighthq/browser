@@ -3,8 +3,10 @@
 //! whether to hand the address to the desktop's handler (`navigation::external`).
 //!
 //! A page can try such a link without a click: that is refused without asking, so a
-//! page cannot pester the user into opening a program. Nothing is remembered: every
-//! link asks again.
+//! page cannot pester the user into opening a program. No answer is remembered: every
+//! link asks again. Which schemes are asked about and which are refused is a setting
+//! (Settings › Advanced › Links to other programs, also shown on Settings › Chromium;
+//! ADR 0080), kept as the user's changes to the defaults.
 
 use super::*;
 use crate::navigation::external;
@@ -29,7 +31,10 @@ pub(super) fn external_link(
         return;
     }
     let (origin, checked) = match asker {
-        Ok(origin) => (origin, external::check(url)),
+        Ok(origin) => (
+            origin,
+            external::check(url, &with_shell(|s| s.external_schemes.clone())),
+        ),
         Err(refusal) => (external::shown_origin(page), Err(refusal)),
     };
     let (kind, message, reply) = match checked {
@@ -55,18 +60,77 @@ pub(super) fn external_link(
 }
 
 /// Hands `url`, which the user agreed to open, to the desktop's handler for its scheme,
-/// from a thread of its own: the opener is a program to start and wait for. Failures
-/// are printed.
+/// from a thread of its own: the opener is a program to start and wait for. Checked
+/// again first, in case the setting changed while the question waited. Failures are
+/// printed and shown in the window.
 pub(super) fn open_external(url: String) {
+    if let Err(refusal) = external::check(&url, &with_shell(|s| s.external_schemes.clone())) {
+        link_not_opened(format!("{refusal}."));
+        return;
+    }
     let started = std::thread::Builder::new()
         .name("open-external".into())
         .spawn(move || {
             if let Err(e) = hand_over(&url) {
                 eprintln!("error: {e}");
+                let mut task = LinkNotOpenedTask::new(format!("Cannot open the link: {e}."));
+                if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                    eprintln!("error: cannot post a failed link to the UI thread");
+                }
             }
         });
     if let Err(e) = started {
         eprintln!("error: cannot open the link in another program: cannot start a thread: {e}");
+    }
+}
+
+/// Says in the window that a link was not opened, and why (`text`). Runs on the UI
+/// thread.
+pub(super) fn link_not_opened(text: String) {
+    with_shell(|s| s.notices.push(Level::Error, Topic::Links, text));
+    push_state();
+}
+
+wrap_task! {
+    struct LinkNotOpenedTask {
+        text: String,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            link_not_opened(self.text.clone());
+        }
+    }
+}
+
+/// Sets the policy for links to `scheme` (`None`: back to the default). Only a policy
+/// that differs from the default is kept (`external::set`).
+pub(super) fn set_external_scheme(
+    scheme: &str,
+    policy: Option<external::SchemePolicy>,
+) -> Result<(), String> {
+    with_shell(|s| external::set(&mut s.external_schemes, scheme, policy))?;
+    push_state();
+    save_settings();
+    Ok(())
+}
+
+/// Settings › Advanced › Links to other programs (and its section on Settings ›
+/// Chromium), as the UI shows it: sent only while the settings are open.
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiExternalSchemes {
+    /// The schemes refused by default, with the reason.
+    refused_by_default: &'static [external::RefusedScheme],
+    /// The user's changes to the defaults.
+    overrides: external::Overrides,
+}
+
+pub(super) fn ui_external_schemes(s: &Shell) -> UiExternalSchemes {
+    UiExternalSchemes {
+        refused_by_default: external::REFUSED,
+        overrides: s.external_schemes.clone(),
     }
 }
 
@@ -112,6 +176,12 @@ fn hand_over(url: &str) -> Result<(), String> {
     /// `SW_SHOWNORMAL`.
     const SHOW_NORMAL: i32 = 1;
     let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let scheme = external::external_scheme(url).unwrap_or_default();
+    if !url_protocol(&scheme)? {
+        return Err(format!(
+            "no program is set for {scheme}: links (HKEY_CLASSES_ROOT\\{scheme} has no \"URL Protocol\" value)"
+        ));
+    }
     let operation = wide("open");
     let file = wide(url);
     // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call; the
@@ -130,10 +200,84 @@ fn hand_over(url: &str) -> Result<(), String> {
     if result > 32 {
         Ok(())
     } else {
-        let scheme = external::external_scheme(url).unwrap_or_default();
         Err(format!(
             "cannot open a {scheme}: link: ShellExecuteW failed with code {result}"
         ))
+    }
+}
+
+/// Whether `HKEY_CLASSES_ROOT\<scheme>` is a URL scheme's key: Windows treats a key as
+/// an Internet scheme only if it holds a `URL Protocol` value, while `ShellExecuteW`
+/// opens any key, file types (`exefile`) included. Chromium checks the same before it
+/// names a program for a scheme (`IsValidCustomScheme`,
+/// `chrome/browser/shell_integration_win.cc`). Fails when the registry cannot be read
+/// for another reason.
+#[cfg(windows)]
+fn url_protocol(scheme: &str) -> Result<bool, String> {
+    use std::ffi::c_void;
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(
+            key: isize,
+            sub_key: *const u16,
+            options: u32,
+            desired: u32,
+            result: *mut isize,
+        ) -> u32;
+        fn RegQueryValueExW(
+            key: isize,
+            value_name: *const u16,
+            reserved: *mut u32,
+            kind: *mut u32,
+            data: *mut c_void,
+            data_len: *mut u32,
+        ) -> u32;
+        fn RegCloseKey(key: isize) -> u32;
+    }
+    /// `HKEY_CLASSES_ROOT`, a predefined key (`(HKEY)0x80000000`).
+    const CLASSES_ROOT: isize = 0x8000_0000_u32 as i32 as isize;
+    /// `KEY_QUERY_VALUE`.
+    const QUERY_VALUE: u32 = 0x0001;
+    const SUCCESS: u32 = 0;
+    /// `ERROR_FILE_NOT_FOUND`: no such key or value.
+    const NOT_FOUND: u32 = 2;
+    let wide = |text: &str| text.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let name = wide(scheme);
+    let mut key: isize = 0;
+    // SAFETY: `name` is a NUL-terminated UTF-16 buffer that outlives the call, and `key`
+    // is a valid place for the opened key's handle.
+    let opened = unsafe { RegOpenKeyExW(CLASSES_ROOT, name.as_ptr(), 0, QUERY_VALUE, &mut key) };
+    match opened {
+        SUCCESS => {}
+        NOT_FOUND => return Ok(false),
+        code => {
+            return Err(format!(
+                "cannot read HKEY_CLASSES_ROOT\\{scheme}: error {code}"
+            ));
+        }
+    }
+    let value = wide("URL Protocol");
+    // SAFETY: `key` was opened above and is closed below; `value` is NUL-terminated and
+    // outlives the call; the type, data and length may be null when only the value's
+    // existence is asked, as RegQueryValueExW documents.
+    let queried = unsafe {
+        RegQueryValueExW(
+            key,
+            value.as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    // SAFETY: `key` is the handle opened above, closed once.
+    unsafe { RegCloseKey(key) };
+    match queried {
+        SUCCESS => Ok(true),
+        NOT_FOUND => Ok(false),
+        code => Err(format!(
+            "cannot read HKEY_CLASSES_ROOT\\{scheme}\\URL Protocol: error {code}"
+        )),
     }
 }
 

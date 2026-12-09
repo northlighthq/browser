@@ -212,6 +212,9 @@ pub(super) struct Shell {
     /// start applied (none in safe mode), which tell what waits for a restart.
     pub(super) chromium: crate::system::flags::Choices,
     pub(super) chromium_started: crate::system::flags::Choices,
+    /// The user's changes to which links to other programs are asked about and which
+    /// are refused (`navigation::external`).
+    pub(super) external_schemes: crate::navigation::external::Overrides,
     /// The user's switches for plugins' filter lists and rule files
     /// (`Settings::plugin_lists`), kept for plugins that are not loaded too.
     pub(super) plugin_lists:

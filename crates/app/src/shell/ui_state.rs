@@ -79,6 +79,8 @@ struct UiState<'a> {
     themes: Option<UiThemes<'a>>,
     /// Settings, Chromium; only while the settings are open.
     chromium: Option<UiChromium>,
+    /// Settings › Advanced › Links to other programs; only while the settings are open.
+    external_schemes: Option<UiExternalSchemes>,
     /// Settings, Backups; only while the settings are open.
     backups: Option<backups::UiBackups<'a>>,
     /// Settings, Sync; only while the settings are open.
@@ -886,6 +888,7 @@ fn send_state(w: WindowId) {
             onboarding: s.win(w).settings_open && !s.onboarded,
             themes: s.win(w).settings_open.then(|| ui_themes(s, variant)),
             chromium: s.win(w).settings_open.then(|| ui_chromium(s)),
+            external_schemes: s.win(w).settings_open.then(|| ui_external_schemes(s)),
             backups: s.win(w).settings_open.then(|| backups::ui_backups(s)),
             sync: s.win(w).settings_open.then(|| syncing::ui_sync(s)),
             dock_open: s.win(w).dock.open,

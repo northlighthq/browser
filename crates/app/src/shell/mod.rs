@@ -442,6 +442,8 @@ pub fn open(
         // Validated by `Settings::sanitized`; the startup code applied the same features,
         // except in safe mode.
         s.chromium = prefs.chromium.clone();
+        // Validated by `Settings::sanitized`.
+        s.external_schemes = prefs.external_schemes.clone();
         if !safe_mode {
             s.chromium_started = prefs.chromium.clone();
         }

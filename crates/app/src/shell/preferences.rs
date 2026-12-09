@@ -111,6 +111,7 @@ pub(super) fn current_settings(s: &Shell) -> Settings {
         update_check: s.updates.enabled,
         blocked_permissions: crate::security::site_data::blocked_names(&s.sites.blocked),
         chromium: s.chromium.clone(),
+        external_schemes: s.external_schemes.clone(),
         filter_lists: s.filter_lists.clone(),
         scriptlets: s.scriptlets,
         download_dir: s.custom_download_dir.clone(),

@@ -71,6 +71,7 @@ export const BROWSER_PAGES = [
   { id: "backups", section: "import-backups", title: "Back up & restore" },
   { id: "snapshots", section: "import-backups", title: "Snapshots" },
   { id: "chromium", section: "advanced", title: "Chromium" },
+  { id: "external-links", section: "advanced", title: "Links to other programs" },
   { id: "diagnostics", section: "advanced", title: "Diagnostics" },
   { id: "plugins", section: "manage-plugins", title: "Installed" },
   { id: "add-plugins", section: "manage-plugins", title: "Install" },

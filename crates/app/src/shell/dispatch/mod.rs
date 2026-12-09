@@ -347,6 +347,7 @@ pub(super) fn run(w: WindowId, command: Command) {
         Command::SetMemoryBudget { mib } => set_memory_budget(mib),
         Command::SetChromiumOption { id, on } => set_chromium_option(&id, on),
         Command::ResetChromiumOptions => reset_chromium_options(),
+        Command::SetExternalScheme { scheme, policy } => set_external_scheme(&scheme, policy),
         #[cfg(target_os = "linux")]
         Command::PluginGrant {
             plugin,
