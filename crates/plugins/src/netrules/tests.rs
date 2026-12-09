@@ -497,3 +497,10 @@ fn a_block_drops_header_changes_and_redirects() {
     let v = check(&set, "https://a.example/", ResourceType::Image);
     assert!(v.block && v.headers.is_empty() && v.redirect.is_none());
 }
+
+#[test]
+fn an_address_whose_scheme_length_falls_inside_a_character_is_not_upgraded() {
+    // Byte 7, where "http://" would end, is inside "é": no scheme to upgrade.
+    assert_eq!(upgraded("http:/é"), "http:/é");
+    assert_eq!(upgraded("ws:/é"), "ws:/é");
+}
