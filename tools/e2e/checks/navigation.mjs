@@ -216,6 +216,7 @@ export const popupsAreThePagesRequests = check("a page's pop-ups and new-tab lin
   const before = await uiState();
   const known = new Set(before.tabs.map((t) => t.id));
   const groups = new Set(before.groups.map((g) => g.id));
+  const notices = new Set(before.notices.map((n) => n.id));
   const openerUrl = `${origin}/two.html?fetch-meta-opener`;
   const pop = `${site}/fetch-meta?tag=window`;
   let s = null;
@@ -280,6 +281,9 @@ export const popupsAreThePagesRequests = check("a page's pop-ups and new-tab lin
     await s.eval(`window.open("data:text/html,<title>Fetch meta data</title>"); true`, true);
     await sleep(1000);
     if ((await targets()).some((t) => t.url.startsWith("data:text/html,<title>Fetch meta")) || (await uiState()).tabs.length !== count) throw new Error("a page opened a data: pop-up");
+    // The refusal is said in the tray.
+    await waitFor("the notice about the data: pop-up", async () =>
+      (await uiState()).notices.find((n) => !notices.has(n.id) && n.topic === "links" && n.text.includes("a data: address")));
   } finally {
     if (s) {
       await s.eval("window.metaPop?.close(); true").catch(() => {});
@@ -289,6 +293,8 @@ export const popupsAreThePagesRequests = check("a page's pop-ups and new-tab lin
     const st = await uiState();
     for (const g of st.groups.filter((g) => !groups.has(g.id))) await command({ cmd: "ungroup", id: g.id });
     for (const t of st.tabs.filter((t) => !known.has(t.id))) await command({ cmd: "close_tab", id: t.id });
+    // A notice waiting in the tray keeps the compact sidebar wide for later checks.
+    for (const n of st.notices.filter((n) => !notices.has(n.id))) await command({ cmd: "dismiss_notice", id: n.id });
     await waitFor("only the tabs from before", async () => (await uiState()).tabs.every((t) => known.has(t.id)));
     if ((await uiState()).tabs.some((t) => t.id === before.active)) await command({ cmd: "activate", id: before.active, focus: false });
   }
