@@ -1805,6 +1805,12 @@ All notable changes to this project are documented in this file. The format is b
 - The JSON parser the browser uses for answers from the network and messages about
   pages is updated past an advisory: crafted input could overflow its stack and end
   the browser (serde_json 1.0.157, RUSTSEC-2026-0650).
+- A backup import staged for the next start is checked again even when that start
+  resumes an interrupted one. Before, the file marking an interrupted import, which
+  any program of the user can write, made the browser move the staged files into the
+  profile unchecked. A link or anything but a regular file in a state file's place is
+  refused too. When the rest of a really interrupted import fails, the message names
+  where the files it already replaced are kept.
 - Sync through a folder no longer writes through a symbolic link. Whoever could write
   to the synced folder (another device of a Syncthing share, a mounted share) could put
   a link under the name of the browser's temporary file, and the next round overwrote

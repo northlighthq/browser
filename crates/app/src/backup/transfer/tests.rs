@@ -468,6 +468,118 @@ fn a_stage_changed_on_disk_is_refused_and_nothing_else_changes() {
 }
 
 #[test]
+fn a_planted_stage_that_claims_to_be_resumed_is_checked_and_refused() {
+    let dir = TempDir::new("planted-resume");
+    let root = &dir.0;
+    profile(root);
+    // Another program writes a stage of its own, with the mark of an interrupted start
+    // and a file the browser would not read.
+    let stage = stage_dir(root);
+    private_dir(&stage.join(STAGE_FILES)).unwrap();
+    write_private(&stage.join(STAGE_FILES).join("settings.json"), b"{").unwrap();
+    write_private(&stage.join(STAGE_TARGET), b"1900000000").unwrap();
+    let error = apply_staged(root, 1_900_000_500).unwrap_err();
+    assert!(error.contains("not applied"), "{error}");
+    assert!(
+        fs::read_to_string(root.join("settings.json"))
+            .unwrap()
+            .contains(MARKER)
+    );
+    assert!(root.join("vault").exists() && root.join("container-3").exists());
+    assert!(!root.join(DIR).join(REPLACED).exists());
+    assert!(!staged(root));
+    assert!(
+        root.join(DIR)
+            .join(format!("{REFUSED}-1900000500"))
+            .exists()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planted_stage_with_a_link_in_place_of_a_file_is_refused() {
+    let dir = TempDir::new("planted-link");
+    let root = &dir.0;
+    profile(root);
+    let outside = root.join("elsewhere.json");
+    fs::write(&outside, b"{}").unwrap();
+    for resumed in [false, true] {
+        let stage = stage_dir(root);
+        private_dir(&stage.join(STAGE_FILES)).unwrap();
+        std::os::unix::fs::symlink(&outside, stage.join(STAGE_FILES).join("settings.json"))
+            .unwrap();
+        if resumed {
+            write_private(&stage.join(STAGE_TARGET), b"1900000000").unwrap();
+        }
+        let error = apply_staged(root, 1_900_000_500 + u64::from(resumed)).unwrap_err();
+        assert!(error.contains("not applied"), "{error}");
+        assert!(
+            fs::symlink_metadata(root.join("settings.json"))
+                .unwrap()
+                .is_file(),
+            "resumed: {resumed}"
+        );
+        assert!(!staged(root));
+    }
+}
+
+#[test]
+fn an_interrupted_import_whose_rest_was_changed_stops_and_says_where_the_old_files_are() {
+    let dir = TempDir::new("resume-tampered");
+    let root = &dir.0;
+    profile(root);
+    stage(root, &staged_archive()).unwrap();
+    // The last start moved the old settings aside and the new ones in, then stopped;
+    // another program changed what still waits in the stage.
+    let stage = stage_dir(root);
+    write_private(&stage.join(STAGE_TARGET), b"1900000000").unwrap();
+    let replaced = root.join(DIR).join(REPLACED).join("1900000000");
+    private_dir(&replaced).unwrap();
+    fs::rename(root.join("settings.json"), replaced.join("settings.json")).unwrap();
+    fs::rename(
+        stage.join(STAGE_FILES).join("settings.json"),
+        root.join("settings.json"),
+    )
+    .unwrap();
+    fs::write(stage.join(STAGE_FILES).join("vault"), "not a directory").unwrap();
+    let error = apply_staged(root, 1_900_000_500).unwrap_err();
+    assert!(error.contains("not applied"), "{error}");
+    assert!(error.contains(&replaced.display().to_string()), "{error}");
+    assert!(
+        root.join("vault").is_dir(),
+        "the old keyrings stay in place"
+    );
+    assert!(!staged(root));
+}
+
+#[test]
+fn an_import_interrupted_after_its_last_move_finishes() {
+    let dir = TempDir::new("resume-done");
+    let root = &dir.0;
+    profile(root);
+    stage(root, &staged_archive()).unwrap();
+    let stage = stage_dir(root);
+    write_private(&stage.join(STAGE_TARGET), b"1900000000").unwrap();
+    // Every file was moved; the start stopped before removing the stage.
+    let replaced = root.join(DIR).join(REPLACED).join("1900000000");
+    private_dir(&replaced).unwrap();
+    for item in replaced_items(root) {
+        if fs::symlink_metadata(root.join(&item)).is_ok() {
+            fs::rename(root.join(&item), replaced.join(&item)).unwrap();
+        }
+        if fs::symlink_metadata(stage.join(STAGE_FILES).join(&item)).is_ok() {
+            fs::rename(stage.join(STAGE_FILES).join(&item), root.join(&item)).unwrap();
+        }
+    }
+    assert_eq!(apply_staged(root, 1_900_000_500), Ok(Some(replaced)));
+    assert_eq!(
+        fs::read(root.join("passwords").join("k.default.logins")).unwrap(),
+        b"imported logins"
+    );
+    assert!(!staged(root));
+}
+
+#[test]
 fn a_new_stage_replaces_the_old_and_cancel_removes_it() {
     let dir = TempDir::new("restage");
     let root = &dir.0;

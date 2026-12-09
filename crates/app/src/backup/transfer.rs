@@ -220,10 +220,15 @@ fn walk(dir: &Path) -> Result<(Vec<Found>, Vec<String>), String> {
     let mut strays = Vec::new();
     for file in ROOT_FILES {
         let path = dir.join(file);
-        if fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
-            && let Ok(name) = EntryName::parse(file)
-        {
-            found.push((name, path));
+        match fs::symlink_metadata(&path) {
+            Ok(m) if m.is_file() => {
+                if let Ok(name) = EntryName::parse(file) {
+                    found.push((name, path));
+                }
+            }
+            // A link or anything else in a state file's place is never taken.
+            Ok(_) => strays.push(format!("{file} is not a regular file")),
+            Err(_) => {}
         }
     }
     for root in ROOT_DIRS {
@@ -495,11 +500,13 @@ pub fn apply_staged(root: &Path, now: u64) -> Result<Option<PathBuf>, String> {
     let files = stage.join(STAGE_FILES);
     let target_file = stage.join(STAGE_TARGET);
     let resumed = target_file.exists();
-    // A resumed import has moved some files already; its rest was checked before.
-    if !resumed && let Err(e) = check_stage(&files) {
+    // Checked again even when resumed: the mark of an interrupted start is a file any
+    // program of the user can write as well. What an earlier start moved is no longer
+    // in the stage; the rest must pass as a whole stage does.
+    if let Err(e) = check_stage(&files) {
         let refused = root.join(DIR).join(format!("{REFUSED}-{now}"));
         let moved = fs::rename(&stage, &refused);
-        return Err(match moved {
+        let mut message = match moved {
             Ok(()) => format!(
                 "the staged import was not applied: {e}; it is kept in {}",
                 refused.display()
@@ -508,7 +515,22 @@ pub fn apply_staged(root: &Path, now: u64) -> Result<Option<PathBuf>, String> {
                 "the staged import was not applied: {e}; it stays in {} ({m})",
                 stage.display()
             ),
-        });
+        };
+        if resumed {
+            let replaced = fs::read_to_string(&target_file)
+                .ok()
+                .or_else(|| fs::read_to_string(refused.join(STAGE_TARGET)).ok())
+                .and_then(|t| t.trim().parse::<u64>().ok())
+                .map(|time| root.join(DIR).join(REPLACED).join(time.to_string()))
+                .filter(|replaced| replaced.is_dir());
+            if let Some(replaced) = replaced {
+                message.push_str(&format!(
+                    "; an earlier start applied part of it, and what that part replaced is in {}",
+                    replaced.display()
+                ));
+            }
+        }
+        return Err(message);
     }
     let time = if resumed {
         fs::read_to_string(&target_file)
