@@ -9,17 +9,30 @@
 use super::*;
 use crate::navigation::external;
 
-/// Called for a navigation of tab `tab`'s frame to external address `url`, from a page
-/// of `origin`, after the navigation was cancelled. With the user's click it asks;
-/// without one, or for a scheme that is never opened, it says why nothing happens.
-pub(super) fn external_link(tab: TabId, origin: String, url: &str, clicked: bool) {
+/// Called for a navigation of tab `tab`'s frame to external address `url`, after the
+/// navigation was cancelled. `asker` is who asks (`external::asking_origin`: the
+/// navigating frame's origin, or why that frame is not asked about) and `page` the
+/// tab's page address, which names a refusal of a frame. With the user's click it
+/// asks; without one, for a frame that is not asked about, or for a scheme that is
+/// never opened, it says why nothing happens.
+pub(super) fn external_link(
+    tab: TabId,
+    asker: Result<String, external::Refusal>,
+    page: &str,
+    url: &str,
+    clicked: bool,
+) {
     if !clicked {
         eprintln!(
             "warning: a page tried to open a link to another program without a click; refused"
         );
         return;
     }
-    let (kind, message, reply) = match external::check(url) {
+    let (origin, checked) = match asker {
+        Ok(origin) => (origin, external::check(url)),
+        Err(refusal) => (external::shown_origin(page), Err(refusal)),
+    };
+    let (kind, message, reply) = match checked {
         Ok(()) => (
             PromptKind::External,
             format!(

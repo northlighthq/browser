@@ -13,6 +13,24 @@ use super::*;
 /// blocks refreshes the UI a few times, not once per request.
 const BLOCKED_REFRESH_MS: i64 = 500;
 
+/// Who asks to open a link to another program from `frame` of `browser`'s page (see
+/// `navigation::external::asking_origin`), and the page's address.
+fn external_asker(
+    browser: &Browser,
+    frame: &Frame,
+) -> (Result<String, crate::navigation::external::Refusal>, String) {
+    let page = browser
+        .main_frame()
+        .map(|f| CefString::from(&f.url()).to_string())
+        .unwrap_or_default();
+    let own = CefString::from(&frame.url()).to_string();
+    let inside = (frame.is_main() != 1).then_some(page.as_str());
+    (
+        crate::navigation::external::asking_origin(&own, inside),
+        page,
+    )
+}
+
 wrap_request_handler! {
     pub(in crate::shell) struct TabRequestHandler {
         // Which plugins' filter lists and request rules apply.
@@ -37,12 +55,8 @@ wrap_request_handler! {
             // document, so the navigation never starts and the tab asks instead.
             if crate::navigation::external::external_scheme(&url).is_some() {
                 if let Some(tab) = tab_of(browser) {
-                    let page = browser
-                        .main_frame()
-                        .map(|f| CefString::from(&f.url()).to_string())
-                        .unwrap_or_default();
-                    let origin = governor::origin(&page).unwrap_or(&page).to_string();
-                    external_link(tab, origin, &url, user_gesture == 1);
+                    let (asker, page) = external_asker(browser, frame);
+                    external_link(tab, asker, &page, &url, user_gesture == 1);
                 }
                 return 1;
             }

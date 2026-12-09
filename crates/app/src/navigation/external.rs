@@ -75,6 +75,9 @@ pub enum Refusal {
     TooLong(usize),
     /// Holds control characters or spaces, which a handler's command line could split.
     Malformed,
+    /// Asked by a frame inside the page that is not of the page's origin (an
+    /// advertisement, say), named as [`asking_origin`] shows it.
+    ForeignFrame(String),
 }
 
 impl std::fmt::Display for Refusal {
@@ -89,6 +92,10 @@ impl std::fmt::Display for Refusal {
                 "the link is {len} characters long; links to other programs are opened up to {MAX_LEN}"
             ),
             Refusal::Malformed => f.write_str("the link holds spaces or control characters"),
+            Refusal::ForeignFrame(frame) => write!(
+                f,
+                "a frame of {frame} inside this page asked to open a link in another program; links from frames of other sites are never opened"
+            ),
         }
     }
 }
@@ -105,6 +112,51 @@ pub fn check(url: &str) -> Result<(), Refusal> {
     match external_scheme(url) {
         Some(scheme) if REFUSED.contains(&scheme.as_str()) => Err(Refusal::Dangerous(scheme)),
         _ => Ok(()),
+    }
+}
+
+/// The origin of web address `url` (`scheme://host[:port]`, the scheme lowercased),
+/// without a user name or password, which could pose as a host (`https://bank.example@
+/// evil.example`); `None` for anything but http and https.
+fn web_origin(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    (!host.is_empty()).then(|| format!("{scheme}://{host}"))
+}
+
+/// What a question names for a page at `url`: its origin, or the address itself when
+/// it has none (a local file, `about:blank`).
+pub fn shown_origin(url: &str) -> String {
+    web_origin(url).unwrap_or_else(|| url.to_string())
+}
+
+/// Who asks to open a link to another program: the origin of the frame whose
+/// navigation it is (`frame`, that frame's address), not the tab's page, whose name a
+/// frame of another site (an advertisement) would otherwise borrow. `page` is the
+/// tab's page address when the frame is one inside it, `None` when the frame is the
+/// page itself. A frame inside the page is asked about only when it has the page's own
+/// http(s) origin; any other frame is refused without a question, including frames
+/// whose address says nothing of the origin they act for (`about:blank`, `about:srcdoc`,
+/// `data:`, `blob:`).
+pub fn asking_origin(frame: &str, page: Option<&str>) -> Result<String, Refusal> {
+    let Some(page) = page else {
+        return Ok(shown_origin(frame));
+    };
+    match (web_origin(frame), web_origin(page)) {
+        (Some(frame), Some(page)) if frame == page => Ok(frame),
+        (Some(frame), _) => Err(Refusal::ForeignFrame(frame)),
+        // Named by its scheme alone (`about:`, `data:`): the rest is the page's to write.
+        (None, _) => Err(Refusal::ForeignFrame(match frame.split_once(':') {
+            Some((scheme, _)) if !scheme.is_empty() => format!("{scheme}:"),
+            _ => "an unknown address".to_string(),
+        })),
     }
 }
 
@@ -255,5 +307,72 @@ mod tests {
         let shown = describe(&format!("magnet:?xt={}", "a".repeat(300)));
         assert_eq!(shown.chars().count(), SHOWN_LEN + 1);
         assert!(shown.ends_with('…'));
+    }
+
+    #[test]
+    fn the_page_itself_is_named_by_its_origin_without_user_information() {
+        assert_eq!(
+            asking_origin("https://bank.example/account?x=1", None),
+            Ok("https://bank.example".to_string())
+        );
+        assert_eq!(
+            asking_origin("HTTPS://bank.example@evil.example:8443/x", None),
+            Ok("https://evil.example:8443".to_string())
+        );
+        assert_eq!(
+            asking_origin("file:///home/a/page.html", None),
+            Ok("file:///home/a/page.html".to_string())
+        );
+    }
+
+    #[test]
+    fn a_frame_of_the_page_s_origin_is_named_by_its_own_origin() {
+        assert_eq!(
+            asking_origin(
+                "https://bank.example/frame.html",
+                Some("https://bank.example/")
+            ),
+            Ok("https://bank.example".to_string())
+        );
+    }
+
+    #[test]
+    fn a_frame_of_another_origin_is_refused_and_named() {
+        for frame in [
+            "https://ads.example/banner",
+            "https://bank.example.evil.example/",
+            "http://bank.example/",
+            "https://bank.example:444/",
+            "https://bank.example@ads.example/",
+        ] {
+            let refused = asking_origin(frame, Some("https://bank.example/home"));
+            let Err(Refusal::ForeignFrame(named)) = &refused else {
+                panic!("{frame}: {refused:?}");
+            };
+            assert_ne!(named, "https://bank.example", "{frame}");
+        }
+        assert_eq!(
+            asking_origin("https://ads.example/x", Some("https://bank.example/")),
+            Err(Refusal::ForeignFrame("https://ads.example".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_frame_whose_address_hides_its_origin_is_refused() {
+        for frame in [
+            "about:blank",
+            "about:srcdoc",
+            "data:text/html,<a href=tel:1>x</a>",
+            "blob:https://bank.example/0b1c",
+            "",
+        ] {
+            assert!(
+                matches!(
+                    asking_origin(frame, Some("https://bank.example/")),
+                    Err(Refusal::ForeignFrame(_))
+                ),
+                "{frame:?}"
+            );
+        }
     }
 }

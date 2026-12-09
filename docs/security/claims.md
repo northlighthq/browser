@@ -631,6 +631,12 @@ test proves it harmless.
 | No address from another program is written to the browser's log. | Verified | "a second start's switches change nothing and its non-web addresses are refused" (searches the log for the refused addresses) |
 | On Wayland the window is focused when a link arrives. | Not claimed | The second start's activation token cannot be passed on through CEF (ADR 0063); untested on Wayland |
 
+## Links to other programs (`crates/app/src/navigation/external.rs`, `crates/app/src/shell/external_links.rs`)
+
+| Claim | Status | Tests |
+|---|---|---|
+| The question about a link to another program names the origin of the frame that asked, without a user name or password; a frame inside the page that is not of the page's own http(s) origin (another site, `about:blank`, `about:srcdoc`, `data:`, `blob:`) is refused without a question. A frame of another site that navigates the whole page (`target=_top`) is still named as the page (UNVERIFIED: not tried). | Verified for the choice of origin | `external::tests::the_page_itself_is_named_by_its_origin_without_user_information`, `external::tests::a_frame_of_the_page_s_origin_is_named_by_its_own_origin`, `external::tests::a_frame_of_another_origin_is_refused_and_named`, `external::tests::a_frame_whose_address_hides_its_origin_is_refused` |
+
 ## Chrome Web Store (`docs/adr/0059-chrome-extensions-and-the-web-store.md`)
 
 | Claim | Status | Tests |
