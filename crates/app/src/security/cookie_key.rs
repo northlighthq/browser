@@ -18,7 +18,12 @@
 //! protection as the default session; at the other levels cookies stay in memory and
 //! are sealed by the browser itself (ADR 0025).
 //!
-//! Pure: the caller passes the environment and the names on the session bus.
+//! The decisions are pure: the caller passes the environment and the lookup of the names
+//! on the session bus, which [`check`] runs on a thread of its own so that a bus that
+//! never answers cannot hold up the start.
+
+use std::sync::mpsc;
+use std::time::Duration;
 
 /// The D-Bus name of the service Chromium keeps the cookie key in on this desktop, as
 /// Chromium chooses it (`base::nix::GetDesktopEnvironment` and `os_crypt`'s backend
@@ -56,6 +61,68 @@ pub fn missing_keyring_warning(service: &str, names: Result<&[String], &str>) ->
          protected containers at the Cookies or Everything level keep their cookies \
          sealed"
     ))
+}
+
+/// How long the start waits for the session bus's names. Connecting to the bus and
+/// asking it twice are local round trips, expected to take a few milliseconds even on a
+/// busy machine (an estimate; not measured); half a second leaves a wide margin while a
+/// bus that never answers delays the start by no more than a pause the user barely
+/// notices.
+pub const DEADLINE: Duration = Duration::from_millis(500);
+
+/// What [`check`] found out about the keyring that holds the cookie key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Finding {
+    /// The service is on the session bus, running or activatable.
+    Protected,
+    /// It is not, or the bus cannot be reached: the warning to give (see
+    /// [`missing_keyring_warning`]).
+    Unprotected(String),
+    /// The bus did not answer in time, or the lookup failed to run: whether the cookies
+    /// are protected is unknown. The warning to give.
+    Unchecked(String),
+}
+
+/// Looks for `service` among the session bus's names, which `names` returns (running
+/// and activatable, or why the bus could not be asked), waiting at most `deadline`.
+/// `names` runs on a thread of its own; when the deadline passes first, the thread is
+/// left to finish or block on its own and the result is [`Finding::Unchecked`].
+pub fn check(
+    service: &'static str,
+    deadline: Duration,
+    names: impl FnOnce() -> Result<Vec<String>, String> + Send + 'static,
+) -> Finding {
+    let unchecked = |why: String| {
+        Finding::Unchecked(format!(
+            "whether the default session's cookies are protected by a system keyring could \
+             not be checked: {why}; the browser starts without knowing"
+        ))
+    };
+    let (sender, receiver) = mpsc::channel();
+    let started = std::thread::Builder::new()
+        .name("keyring-check".into())
+        .spawn(move || {
+            // The receiver is gone when the deadline passed; nothing waits for this.
+            let _ = sender.send(names());
+        });
+    if let Err(e) = started {
+        return unchecked(format!("cannot start a thread to ask the session bus: {e}"));
+    }
+    match receiver.recv_timeout(deadline) {
+        Ok(names) => {
+            match missing_keyring_warning(service, names.as_deref().map_err(String::as_str)) {
+                None => Finding::Protected,
+                Some(warning) => Finding::Unprotected(warning),
+            }
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => unchecked(format!(
+            "the session bus did not answer within {} ms",
+            deadline.as_millis()
+        )),
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            unchecked("asking the session bus failed".to_string())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -138,6 +205,45 @@ mod tests {
                 && warning.contains("session bus cannot be reached (no such file)")
                 && warning.contains("protected containers"),
             "{warning}"
+        );
+    }
+
+    #[test]
+    fn a_bus_that_does_not_answer_in_time_leaves_the_keyring_unchecked() {
+        // The lookup blocks until the test ends, long after the deadline.
+        let (keep, blocked) = mpsc::channel::<()>();
+        let finding = check(SECRET_SERVICE, Duration::from_millis(20), move || {
+            let _ = blocked.recv();
+            Ok(vec![SECRET_SERVICE.to_string()])
+        });
+        let Finding::Unchecked(warning) = finding else {
+            panic!("{finding:?}");
+        };
+        assert!(
+            warning.contains("could not be checked")
+                && warning.contains("did not answer within 20 ms")
+                && !warning.contains("not protected"),
+            "{warning}"
+        );
+        drop(keep);
+    }
+
+    #[test]
+    fn an_answer_in_time_decides_whether_the_cookies_are_protected() {
+        let deadline = Duration::from_secs(30);
+        let found = check(SECRET_SERVICE, deadline, || {
+            Ok(vec![":1.2".to_string(), SECRET_SERVICE.to_string()])
+        });
+        assert_eq!(found, Finding::Protected);
+        let missing = check(SECRET_SERVICE, deadline, || Ok(vec![":1.2".to_string()]));
+        assert!(
+            matches!(&missing, Finding::Unprotected(w) if w.contains("not available")),
+            "{missing:?}"
+        );
+        let no_bus = check(SECRET_SERVICE, deadline, || Err("refused".to_string()));
+        assert!(
+            matches!(&no_bus, Finding::Unprotected(w) if w.contains("cannot be reached (refused)")),
+            "{no_bus:?}"
         );
     }
 }

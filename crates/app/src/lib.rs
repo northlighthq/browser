@@ -958,12 +958,31 @@ fn desktop_notification(summary: &str, body: &str) {
 
 /// Says on standard error, and returns for the window, that the default session's
 /// cookies get only Chromium's fixed key, when the keyring service Chromium keeps the
-/// key in is not on the session bus (`security::cookie_key`). `None` when it is.
+/// key in is not on the session bus (`security::cookie_key`). `None` when it is, and
+/// when the bus did not answer within `cookie_key::DEADLINE`: the start does not wait
+/// longer, and says on standard error that the keyring was not checked.
 #[cfg(target_os = "linux")]
 fn missing_cookie_keyring() -> Option<String> {
-    let service = security::cookie_key::keyring_service(|k| std::env::var(k).ok());
-    // The bus's running names and the ones it can start (a keyring started on demand).
-    let names: Result<Vec<String>, String> = zbus::block_on(async {
+    use security::cookie_key::{self, Finding};
+    let service = cookie_key::keyring_service(|k| std::env::var(k).ok());
+    match cookie_key::check(service, cookie_key::DEADLINE, session_bus_names) {
+        Finding::Protected => None,
+        Finding::Unchecked(warning) => {
+            eprintln!("warning: {warning}");
+            None
+        }
+        Finding::Unprotected(warning) => {
+            eprintln!("warning: {warning}");
+            Some(format!("{}.", capitalized(&warning)))
+        }
+    }
+}
+
+/// The session bus's running names and the ones it can start (a keyring started on
+/// demand), or why the bus could not be asked.
+#[cfg(target_os = "linux")]
+fn session_bus_names() -> Result<Vec<String>, String> {
+    zbus::block_on(async {
         let connection = zbus::Connection::session()
             .await
             .map_err(|e| e.to_string())?;
@@ -986,13 +1005,7 @@ fn missing_cookie_keyring() -> Option<String> {
             names.extend(list);
         }
         Ok(names)
-    });
-    let warning = security::cookie_key::missing_keyring_warning(
-        service,
-        names.as_deref().map_err(String::as_str),
-    )?;
-    eprintln!("warning: {warning}");
-    Some(format!("{}.", capitalized(&warning)))
+    })
 }
 
 /// The absolute directories of the unpacked plugins to load (`--load-plugin`).

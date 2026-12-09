@@ -1873,7 +1873,9 @@ All notable changes to this project are documented in this file. The format is b
   available, the browser says at start, in the window and on standard error, that the
   cookies of your default session are encrypted only with a fixed key that any program
   can undo, and that only protected containers keep cookies sealed then. With a keyring
-  the cookies were and remain encrypted with its key.
+  the cookies were and remain encrypted with its key. If the session bus does not
+  answer within half a second, the browser starts anyway and says on standard error
+  that it could not check.
 - A plugin host that another program is tracing when it finishes starting is killed
   before any plugin is loaded into it, and the browser says so. The browser also warns
   once when the system lets any of your programs attach to another

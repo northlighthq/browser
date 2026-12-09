@@ -342,7 +342,9 @@ observed. The browser does not choose the store itself: Chromium's own choice al
 uses the keyring wherever one runs, and `--password-store` is refused on the real
 profile, so a program cannot ask for the fixed key (ADR 0082). When the service
 Chromium will use is not on the session bus, the browser starts and says so on standard
-error and, on the real profile, in the window (`security::cookie_key`).
+error and, on the real profile, in the window (`security::cookie_key`). A bus that does
+not answer within half a second is not waited for: the browser starts and says on
+standard error only that the keyring could not be checked.
 
 | Adversary | Gets | Does not get |
 |---|---|---|
