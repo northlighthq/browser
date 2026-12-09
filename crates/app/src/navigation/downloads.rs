@@ -82,6 +82,46 @@ const WINDOWS_DEVICES: &[&str] = &[
     "lpt\u{b3}",
 ];
 
+/// Every character of Unicode's "Format" category (Cf), as inclusive ranges in order,
+/// from the Unicode 16.0 character database. They draw nothing, yet they change how a
+/// name reads: the bidirectional marks, embeddings, overrides and isolates (U+200E,
+/// U+200F, U+202A-U+202E, U+2066-U+2069, U+061C) reorder it, so that
+/// `invoice<U+202E>fdp.exe` shows as `invoiceexe.pdf` in the downloads list and in file
+/// managers; the zero-width characters (U+200B-U+200D, U+2060, U+FEFF), the soft
+/// hyphen and the tags hide characters or pad a name. Chromium's own file name rules
+/// (`base::i18n::ReplaceIllegalCharactersInPath`) replace the whole category too, at
+/// the cost of the joiners some scripts and emoji sequences use.
+const FORMAT_CHARACTERS: &[(char, char)] = &[
+    ('\u{00AD}', '\u{00AD}'),
+    ('\u{0600}', '\u{0605}'),
+    ('\u{061C}', '\u{061C}'),
+    ('\u{06DD}', '\u{06DD}'),
+    ('\u{070F}', '\u{070F}'),
+    ('\u{0890}', '\u{0891}'),
+    ('\u{08E2}', '\u{08E2}'),
+    ('\u{180E}', '\u{180E}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFF9}', '\u{FFFB}'),
+    ('\u{110BD}', '\u{110BD}'),
+    ('\u{110CD}', '\u{110CD}'),
+    ('\u{13430}', '\u{1343F}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0001}', '\u{E0001}'),
+    ('\u{E0020}', '\u{E007F}'),
+];
+
+/// Whether `c` is a format character ([`FORMAT_CHARACTERS`]).
+fn is_format(c: char) -> bool {
+    FORMAT_CHARACTERS
+        .iter()
+        .any(|&(first, last)| (first..=last).contains(&c))
+}
+
 /// [`sanitize`] with or without the Windows file name rules, so that both are tested on
 /// every platform.
 fn sanitize_for(suggested: &str, windows: bool) -> String {
@@ -89,7 +129,7 @@ fn sanitize_for(suggested: &str, windows: bool) -> String {
         .chars()
         .map(|c| match c {
             '/' | '\\' | '\0' => '_',
-            c if c.is_control() => '_',
+            c if c.is_control() || is_format(c) => '_',
             c if windows && WINDOWS_FORBIDDEN.contains(&c) => '_',
             c => c,
         })
@@ -461,6 +501,78 @@ mod tests {
         assert_eq!(sanitize_for("a:b?.txt", false), "a:b?.txt");
         assert_eq!(sanitize_for("con", false), "con");
         assert_eq!(sanitize_for("a.", false), "a.");
+    }
+
+    #[test]
+    fn a_right_to_left_override_never_reaches_a_file_name() {
+        // "a<U+202E>fdp.exe" reads "aexe.pdf" wherever the name is shown.
+        for windows in [true, false] {
+            let name = sanitize_for("a\u{202E}fdp.exe", windows);
+            assert!(!name.contains('\u{202E}'));
+            assert_eq!(name, "a_fdp.exe");
+        }
+    }
+
+    #[test]
+    fn invisible_and_reordering_characters_never_reach_a_file_name() {
+        // The bidirectional marks, embeddings, overrides and isolates, the zero-width
+        // characters and other invisible format characters, written out by hand so
+        // that a shorter list fails here.
+        let required = [
+            '\u{00AD}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{200C}',
+            '\u{200D}',
+            '\u{200E}',
+            '\u{200F}',
+            '\u{202A}',
+            '\u{202B}',
+            '\u{202C}',
+            '\u{202D}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{2061}',
+            '\u{2062}',
+            '\u{2063}',
+            '\u{2064}',
+            '\u{2066}',
+            '\u{2067}',
+            '\u{2068}',
+            '\u{2069}',
+            '\u{206A}',
+            '\u{206F}',
+            '\u{FEFF}',
+            '\u{FFF9}',
+            '\u{FFFB}',
+            '\u{E0001}',
+            '\u{E0020}',
+            '\u{E007F}',
+        ];
+        let listed = FORMAT_CHARACTERS
+            .iter()
+            .flat_map(|&(first, last)| first..=last);
+        for c in required.into_iter().chain(listed) {
+            for windows in [true, false] {
+                let name = sanitize_for(&format!("invoice{c}fdp.exe"), windows);
+                assert_eq!(name, "invoice_fdp.exe", "U+{:04X}", u32::from(c));
+            }
+        }
+    }
+
+    #[test]
+    fn format_character_ranges_run_forward_in_order() {
+        // A range that runs backwards would match nothing.
+        assert!(FORMAT_CHARACTERS.iter().all(|&(first, last)| first <= last));
+        for pair in FORMAT_CHARACTERS.windows(2) {
+            assert!(pair[0].1 < pair[1].0, "{pair:?}");
+        }
+        // Letters of any script, digits and the characters around them stay.
+        assert_eq!(
+            sanitize("caf\u{e9} (1) \u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{645}.txt"),
+            "caf\u{e9} (1) \u{5e9}\u{5dc}\u{5d5}\u{5dd} \u{645}.txt"
+        );
     }
 
     #[test]

@@ -369,3 +369,10 @@
 .upload-remote-error {
   padding: 4px 9px 2px;
 }
+
+/* Recent downloads' names come from websites: read left to right and isolated from the
+   text around them (see downloads.css). */
+.upload-menu [data-upload="recent"] .menu-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+}

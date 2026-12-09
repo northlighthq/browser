@@ -1827,6 +1827,14 @@ All notable changes to this project are documented in this file. The format is b
   a link under the name of the browser's temporary file, and the next round overwrote
   the file it pointed at (any file of the user) with sealed data. Reading a synced file
   checks what it opened, so a link or a pipe swapped in after a check is refused too.
+- A file name a website suggests for a download can no longer hide or reorder its
+  characters: invisible format characters (right-to-left overrides and other
+  direction controls, zero-width characters) become `_`, so a program named
+  `invoice<U+202E>fdp.exe` is saved and listed as `invoice_fdp.exe` instead of reading
+  `invoiceexe.pdf`. Saved pages, prints and files fetched in the upload menu follow
+  the same rule. The downloads sheet and the upload menu show file names left to
+  right. Names that use zero-width joiners (some scripts, emoji sequences) now show
+  `_` in their place.
 - A Widevine module in the profile is loaded only when protected video is on, and only
   when Google's two signatures over it (the publisher's and the Chrome Web Store's)
   check out against keys built into the browser; the bytes checked are the bytes

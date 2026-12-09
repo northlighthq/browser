@@ -92,6 +92,10 @@ const PROFILE: &[&str] = &[
 /// the profile, and why.
 const NOT_PROFILE: &[(&str, &str)] = &[
     (
+        "app/src/navigation/downloads.rs::FORMAT_CHARACTERS",
+        "Unicode's format characters, replaced in download names; no file format",
+    ),
+    (
         "app/src/security/shield/scriptlets/index.rs::MAGIC",
         "the scriptlet index handed to renderers, never stored",
     ),

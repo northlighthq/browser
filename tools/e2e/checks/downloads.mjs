@@ -226,6 +226,16 @@ export const disguisedPrograms = check("downloads that are programs in disguise 
     const shown = await waitFor("the warning in the sheet", () => ui.eval(`document.querySelector('[data-download="${disguised.id}"] .download-warning')?.innerText ?? null`));
     if (shown !== disguised.warning) throw new Error(`the sheet says ${JSON.stringify(shown)}`);
     if (!readdirSync(downloads).includes(disguised.name)) throw new Error(`${disguised.name} is not in the download folder`);
+    // Names read left to right, isolated from the text around them.
+    const look = await ui.eval(`(() => { const s = getComputedStyle(document.querySelector('[data-download="${disguised.id}"] .name')); return s.direction + " " + s.unicodeBidi; })()`);
+    if (look !== "ltr isolate") throw new Error(`the name is drawn with ${look}`);
+    await closeSheet();
+
+    // A right-to-left override would make the program read "invoiceexe.pdf": it is
+    // replaced, on disk and in the list.
+    const reordered = await download(origin, "invoice\u202Efdp.exe");
+    if (reordered.name !== "invoice_fdp.exe") throw new Error(`saved as ${JSON.stringify(reordered.name)}`);
+    if (!readdirSync(downloads).includes("invoice_fdp.exe")) throw new Error("invoice_fdp.exe is not in the download folder");
     await closeSheet();
 
     // A script from that well-known site is not marked; the same from a site new to the

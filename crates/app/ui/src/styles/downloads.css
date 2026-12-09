@@ -204,3 +204,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* File names come from websites: read left to right and isolated from the text around
+   them, so that a name cannot reorder what is next to it. (The browser also replaces
+   the characters that reorder or hide text in a downloaded file's name.) */
+.download .name,
+.download-drag-image span:last-child {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
