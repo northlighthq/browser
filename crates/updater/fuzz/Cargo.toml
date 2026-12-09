@@ -1,0 +1,32 @@
+# Fuzz targets for the updater's reader of the AppImage's squashfs image, which runs as
+# root, run with `cargo +nightly fuzz run <target>` from this directory. Development
+# only: never part of the updater. Seed the corpus with the test images in
+# `src/squashfs/` (`cargo +nightly fuzz run squashfs corpus ../src/squashfs`).
+#
+# A workspace of its own: the browser's workspace lists `crates/updater` as a member,
+# and Cargo treats everything under a member's directory as part of that workspace
+# whatever its `exclude` says, so an `exclude` there cannot keep this crate out.
+[workspace]
+
+[package]
+name = "updater-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+# The rust-fuzz project's binding to LLVM's libFuzzer (MIT OR Apache-2.0, and NCSA
+# for the bundled libFuzzer runtime), which `cargo fuzz` builds targets against.
+libfuzzer-sys = "=0.4.13"
+updater = { path = ".." }
+
+[[bin]]
+name = "squashfs"
+path = "fuzz_targets/squashfs.rs"
+test = false
+doc = false
+bench = false

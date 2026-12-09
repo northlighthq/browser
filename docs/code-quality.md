@@ -51,7 +51,11 @@ there that is out of range or inside a UTF-8 character would panic, and with
 `get` and return an error instead. `clippy.toml` exempts tests
 (`allow-indexing-slicing-in-tests`). The crates among them other than `app` also check
 integer overflow in release builds (`[profile.release.package.<crate>]` in
-`Cargo.toml`), as every crate does in debug builds.
+`Cargo.toml`), as every crate does in debug builds. `cargo fuzz` targets cover the
+result-page and answer readers (`crates/metasearch/fuzz`), the sync decoders
+(`crates/sync/fuzz`), the backup file (`crates/app/fuzz`, which compiles
+`backup/format.rs` on its own) and the squashfs reader (`crates/updater/fuzz`); each is a
+workspace of its own, run with `cargo +nightly fuzz run <target>` from its directory.
 
 A documented invariant that cannot fail (the one exception the error rules allow) states
 it in the attribute:
