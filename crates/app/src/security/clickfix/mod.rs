@@ -17,6 +17,7 @@
 //! (`confusables`).
 
 pub mod inject;
+pub mod removal;
 
 use super::confusables;
 

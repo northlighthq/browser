@@ -64,7 +64,7 @@ pub(super) use autofill::*;
 pub(super) use cards::card_action;
 use cards::send_card;
 use clipboard::*;
-pub(in crate::shell) use clipboard::{clear_clipboard, copy_recovery_code};
+pub(in crate::shell) use clipboard::{copy_recovery_code, remove_page_text};
 use save_offer::*;
 pub(super) use sealed::*;
 use sessions::*;

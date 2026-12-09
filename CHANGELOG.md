@@ -1827,6 +1827,11 @@ All notable changes to this project are documented in this file. The format is b
   a link under the name of the browser's temporary file, and the next round overwrote
   the file it pointed at (any file of the user) with sealed data. Reading a synced file
   checks what it opened, so a link or a pipe swapped in after a check is refused too.
+- A page can no longer empty the clipboard by pretending to copy a disguised
+  command. The browser now removes a command only while the clipboard still holds
+  what the page wrote, so text the user copied in the meantime, or never replaced,
+  stays. The comparison happens inside the browser's own interface; nothing of the
+  clipboard is sent anywhere.
 - A file name a website suggests for a download can no longer hide or reorder its
   characters: invisible format characters (right-to-left overrides and other
   direction controls, zero-width characters) become `_`, so a program named

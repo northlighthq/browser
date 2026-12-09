@@ -352,13 +352,9 @@ pub(super) fn reuse_found(tab: TabId, url: &str, sent: bool, matched: Matched) -
     true
 }
 
-/// How long after a page's write the clipboard is emptied a second time, in ms: the
-/// write reaches Chromium's clipboard host on a channel of its own, which is not
-/// ordered with the report.
-const CLEAR_AGAIN_MS: i64 = 500;
-
 /// A tab's page put text on the clipboard (`clickfix::inject`): a disguised command is
-/// removed from the clipboard and explained (see `clickfix`). Returns whether the
+/// removed from the clipboard, if the clipboard still holds it (`clickfix::removal`),
+/// and explained (see `clickfix`). Returns whether the
 /// message was this one. The renderer is not trusted: the text is judged here, bounded
 /// again, and only for a tab.
 pub(super) fn clipboard_written(
@@ -386,7 +382,17 @@ pub(super) fn clipboard_written(
     let Some(tab) = tab_of(browser) else {
         return true;
     };
-    clear_clipboard_now_and_later();
+    let opened = with_shell(|s| {
+        s.clipboard_removals.entry(tab).or_default().written(
+            &how,
+            clipboard_guard::bounded(&text),
+            flood_clock(),
+        )
+    });
+    if opened {
+        // In a task of its own, not inside the CEF handler that found the command.
+        schedule(RemovalTask::new(tab), 0);
+    }
     // The frame that wrote is named; a frame without a site of its own (`about:blank`,
     // `data:`) by its tab's page.
     let top = with_shell(|s| s.entries.get(&tab).map(|e| e.url.clone()));
@@ -406,20 +412,31 @@ pub(super) fn clipboard_written(
     true
 }
 
-/// Empties the clipboard in a task of its own (not inside the CEF handler that found the
-/// command), and once more a little later.
-fn clear_clipboard_now_and_later() {
-    schedule(ClearClipboardTask::new(), 0);
-    schedule(ClearClipboardTask::new(), CLEAR_AGAIN_MS);
-}
-
+// A check of tab `tab`'s round (`clickfix::removal`): the UI page empties the clipboard
+// if it holds what the round expects; the task comes again while the round is open. The
+// round's state stays when the tab closes, until its last check.
 wrap_task! {
-    struct ClearClipboardTask {}
+    struct RemovalTask {
+        tab: TabId,
+    }
 
     impl Task {
         fn execute(&self) {
+            let tab = self.tab;
+            let step = with_shell(|s| {
+                let step = s.clipboard_removals.get_mut(&tab)?.check(flood_clock());
+                if matches!(step, Some((_, None))) {
+                    s.clipboard_removals.remove(&tab);
+                }
+                step
+            });
+            let Some((check, again)) = step else { return };
             let w = with_shell(|s| s.focused_window()).unwrap_or_default();
-            passwords::clear_clipboard(w);
+            passwords::remove_page_text(w, &check);
+            if let Some(again) = again {
+                let ms = i64::try_from(again.as_millis()).unwrap_or(i64::MAX);
+                schedule(RemovalTask::new(tab), ms);
+            }
         }
     }
 }

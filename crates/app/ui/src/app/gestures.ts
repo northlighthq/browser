@@ -4,36 +4,17 @@
 
 import type { Gesture } from "../bindings/Gesture";
 import { send } from "./bridge";
+import { pasteText } from "./clipboard";
 import { ui } from "./store";
 
 /** Longest clipboard text sent; matches `omnibox::MAX_CLIPBOARD_URL`, beyond which the
  * browser opens nothing from it anyway. */
 const MAX_CLIPBOARD = 8 * 1024;
 
-/**
- * The clipboard's text (not the primary selection), or `null`.
- *
- * This page is a data: URL, not a secure context, so the asynchronous Clipboard API is
- * missing; the browser allows this page alone `execCommand("paste")`, and Chromium hands
- * over the clipboard only while the page handles the user's own input. Call it from an
- * input event handler, never later.
- */
+/** The clipboard's text (see `pasteText`), or `null` when it is refused or too long. */
 function readClipboard(): string | null {
-  // Set by the paste event, which `execCommand` dispatches synchronously.
-  const got: { text: string | null } = { text: null };
-  const onPaste = (e: ClipboardEvent) => {
-    got.text = e.clipboardData?.getData("text/plain") ?? null;
-    // Nothing is inserted, whatever has the focus.
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  };
-  document.addEventListener("paste", onPaste, { capture: true });
-  try {
-    document.execCommand("paste");
-  } finally {
-    document.removeEventListener("paste", onPaste, { capture: true });
-  }
-  return got.text !== null && got.text.length <= MAX_CLIPBOARD ? got.text : null;
+  const text = pasteText();
+  return text !== null && text.length <= MAX_CLIPBOARD ? text : null;
 }
 
 /** Sends a gesture, reading the clipboard only if its action uses it. */

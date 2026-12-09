@@ -162,6 +162,10 @@ pub(super) struct Shell {
     /// What each tab's page did to keep the user from leaving (see `flood`): its
     /// dialogs and the permission requests the user refused; memory only.
     pub(super) pressure: HashMap<TabId, crate::security::flood::Pressure>,
+    /// Each tab's open round of checks for a disguised command its page copied (see
+    /// `clickfix::removal`); a round's entry goes with its last check, even after its
+    /// tab closed.
+    pub(super) clipboard_removals: HashMap<TabId, crate::security::clickfix::removal::Removal>,
     /// Where interface preferences are saved; `None` until `open`.
     pub(super) settings_file: Option<std::path::PathBuf>,
     /// Pages visited in this session (memory only, see `history`).

@@ -3,6 +3,7 @@
 //! since.
 
 use super::*;
+use crate::security::clickfix::removal::Check;
 
 /// How long a copied password stays on the clipboard, if nothing else was copied since.
 const CLIPBOARD_MS: i64 = 30_000;
@@ -42,11 +43,28 @@ pub(in crate::shell) fn copy_recovery_code(w: WindowId, code: &str) {
     schedule(ClipboardTask::new(w, token), CLIPBOARD_MS);
 }
 
-/// Empties the clipboard from the UI page (a command a page copied, see `warnings`). A
-/// copied password it replaces needs no clearing later.
-pub(in crate::shell) fn clear_clipboard(w: WindowId) {
-    with_shell(|s| s.passwords.clipboard = None);
-    copy_secret(w, "");
+/// Asks window `w`'s UI page to empty the clipboard if it holds what `check` names (a
+/// command a page copied, see `warnings` and `clickfix::removal`): the page reads the
+/// clipboard and compares it there, so the user's own text never leaves it. The texts
+/// cross in the evaluated expression, like a copied password. Whether the page emptied
+/// the clipboard is not reported back, so a copied password's clearing stays scheduled
+/// (it empties the clipboard only if nothing the browser copied replaced it since).
+pub(in crate::shell) fn remove_page_text(w: WindowId, check: &Check) {
+    let Some(ui) = with_shell(|s| s.win(w).ui_browser.clone()) else {
+        return eprintln!(
+            "error: the UI page is not there to remove a command a page copied from the clipboard"
+        );
+    };
+    let written = match check {
+        Check::Whatever => serde_json::Value::Null,
+        Check::Holding(texts) => texts
+            .iter()
+            .map(|e| serde_json::json!({ "text": e.text, "cut": e.cut }))
+            .collect(),
+    };
+    if let Err(e) = evaluate_as_gesture(&ui, &format!("clearClipboardIf({written})")) {
+        eprintln!("warning: cannot remove a command a page copied from the clipboard: {e}");
+    }
 }
 
 /// Puts `text` on the clipboard from the UI page, as a user gesture: Chromium lets a

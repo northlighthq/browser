@@ -202,6 +202,17 @@ export const pageCommandsLeaveClipboard = check("a disguised command a page copi
     if ((await uiState()).warning) throw new Error(`warned about an install command: ${JSON.stringify((await uiState()).warning)}`);
     const kept = await clipboardText();
     if (kept !== clickfixInstall) throw new Error(`the install command did not stay: ${JSON.stringify(kept)}`);
+    // A page that only reports a command, without putting it on the clipboard (setData
+    // on a DataTransfer of its own, no click), leaves what the user copied alone.
+    const mine = `${marker}-mine`;
+    await copy(mine);
+    await page.eval(`new DataTransfer().setData("text/plain", ${JSON.stringify(clickfixHidden)}), 1`);
+    await waitFor("its report judged", async () => (await uiState()).warning);
+    await sleep(1000);
+    const untouched = await clipboardText();
+    if (untouched !== mine) throw new Error(`the user's clipboard was changed to ${JSON.stringify(untouched)}`);
+    await clickWarning("Dismiss");
+    await waitFor("dismissed", async () => !(await uiState()).warning);
     // writeText, then setData in a copy event.
     for (const [button, done, expected] of [
       ["#bad", "bad", '127.0.0.1 put a command on your clipboard that downloads and runs a program in a hidden window, hidden behind the text "I am not a robot - Verification ID: 4821". The browser removed it. Never paste commands a page asks you to run.'],
