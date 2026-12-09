@@ -18,6 +18,10 @@
 //! Layout reference: the squashfs format as written by squashfs-tools 4.x
 //! (`squashfs_fs.h`); all integers are little-endian.
 
+// This module reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
+
 use std::collections::HashSet;
 use std::fmt;
 use std::io::Write;
@@ -57,7 +61,10 @@ impl Source for [u8] {
             .checked_add(buf.len())
             .filter(|&end| end <= <[u8]>::len(self))
             .ok_or(std::io::ErrorKind::UnexpectedEof)?;
-        buf.copy_from_slice(&self[start..end]);
+        buf.copy_from_slice(
+            self.get(start..end)
+                .ok_or(std::io::ErrorKind::UnexpectedEof)?,
+        );
         Ok(())
     }
 
@@ -188,18 +195,25 @@ pub struct Image<'a, S: Source + ?Sized> {
     sb: Superblock,
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+/// The `N` bytes at `at`; refused if `bytes` ends before them.
+fn bytes_at<const N: usize>(bytes: &[u8], at: usize) -> Result<[u8; N], Refusal> {
+    bytes
+        .get(at..)
+        .and_then(<[u8]>::first_chunk::<N>)
+        .copied()
+        .ok_or_else(|| Refusal("a field lies past the end of its structure".to_string()))
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+fn u16_at(bytes: &[u8], at: usize) -> Result<u16, Refusal> {
+    bytes_at(bytes, at).map(u16::from_le_bytes)
 }
 
-fn u64_at(bytes: &[u8], at: usize) -> u64 {
-    let mut b = [0u8; 8];
-    b.copy_from_slice(&bytes[at..at + 8]);
-    u64::from_le_bytes(b)
+fn u32_at(bytes: &[u8], at: usize) -> Result<u32, Refusal> {
+    bytes_at(bytes, at).map(u32::from_le_bytes)
+}
+
+fn u64_at(bytes: &[u8], at: usize) -> Result<u64, Refusal> {
+    bytes_at(bytes, at).map(u64::from_le_bytes)
 }
 
 /// Inflates a zlib stream that must come out at most `max` bytes long.
@@ -221,26 +235,26 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
         source
             .read_exact_at(&mut raw, base)
             .or_else(|e| refuse(format!("cannot read the superblock: {e}")))?;
-        if u32_at(&raw, 0) != MAGIC {
+        if u32_at(&raw, 0)? != MAGIC {
             return refuse("it is not a squashfs image");
         }
-        let (major, minor) = (u16_at(&raw, 28), u16_at(&raw, 30));
+        let (major, minor) = (u16_at(&raw, 28)?, u16_at(&raw, 30)?);
         if (major, minor) != (4, 0) {
             return refuse(format!("it is squashfs {major}.{minor}, not 4.0"));
         }
-        let block_size = u32_at(&raw, 12);
-        let block_log = u16_at(&raw, 22);
+        let block_size = u32_at(&raw, 12)?;
+        let block_log = u16_at(&raw, 22)?;
         if !(12..=20).contains(&block_log) || block_size != 1 << block_log {
             return refuse(format!(
                 "its block size {block_size} is not a power of two from 4 KiB to 1 MiB \
                  matching its logarithm {block_log}"
             ));
         }
-        let flags = u16_at(&raw, 24);
+        let flags = u16_at(&raw, 24)?;
         if flags & !KNOWN_FLAGS != 0 {
             return refuse(format!("it has unknown flags {flags:#06x}"));
         }
-        let compression = u16_at(&raw, 20);
+        let compression = u16_at(&raw, 20)?;
         if compression != GZIP {
             return refuse(format!(
                 "it is compressed with method {compression}; only gzip is read"
@@ -248,14 +262,14 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
         }
         let sb = Superblock {
             block_size,
-            fragment_count: u32_at(&raw, 16),
+            fragment_count: u32_at(&raw, 16)?,
             compression,
-            root: u64_at(&raw, 32),
-            bytes_used: u64_at(&raw, 40),
-            inode_table: u64_at(&raw, 64),
-            directory_table: u64_at(&raw, 72),
-            fragment_table: u64_at(&raw, 80),
-            xattr_table: u64_at(&raw, 56),
+            root: u64_at(&raw, 32)?,
+            bytes_used: u64_at(&raw, 40)?,
+            inode_table: u64_at(&raw, 64)?,
+            directory_table: u64_at(&raw, 72)?,
+            fragment_table: u64_at(&raw, 80)?,
+            xattr_table: u64_at(&raw, 56)?,
         };
         if base
             .checked_add(sb.bytes_used)
@@ -318,7 +332,7 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
             return refuse("a metadata block lies outside its table");
         }
         let header = self.read(offset, 2)?;
-        let header = u16_at(&header, 0);
+        let header = u16_at(&header, 0)?;
         let size = usize::from(header & 0x7fff);
         let compressed = header & 0x8000 == 0;
         if size == 0 || size > METADATA_SIZE {
@@ -383,9 +397,9 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
     fn inode(&self, reference: u64) -> Result<Inode, Refusal> {
         let mut meta = self.inode_reader(reference)?;
         let header = meta.take(16)?;
-        let kind = u16_at(&header, 0);
-        let mode = u16_at(&header, 2);
-        let number = u32_at(&header, 12);
+        let kind = u16_at(&header, 0)?;
+        let mode = u16_at(&header, 2)?;
+        let number = u32_at(&header, 12)?;
         if mode & 0o7000 != 0 {
             return refuse(format!(
                 "inode {number} has the setuid, setgid or sticky bit ({mode:o})"
@@ -397,23 +411,23 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
                 Ok(Inode {
                     number,
                     kind: InodeKind::Directory {
-                        block: u64::from(u32_at(&body, 0)),
-                        size: u32::from(u16_at(&body, 8)),
-                        offset: u16_at(&body, 10),
+                        block: u64::from(u32_at(&body, 0)?),
+                        size: u32::from(u16_at(&body, 8)?),
+                        offset: u16_at(&body, 10)?,
                     },
                 })
             }
             8 => {
                 let body = meta.take(24)?;
-                if u32_at(&body, 20) != NONE32 {
+                if u32_at(&body, 20)? != NONE32 {
                     return refuse(format!("inode {number} has extended attributes"));
                 }
                 Ok(Inode {
                     number,
                     kind: InodeKind::Directory {
-                        block: u64::from(u32_at(&body, 8)),
-                        size: u32_at(&body, 4),
-                        offset: u16_at(&body, 18),
+                        block: u64::from(u32_at(&body, 8)?),
+                        size: u32_at(&body, 4)?,
+                        offset: u16_at(&body, 18)?,
                     },
                 })
             }
@@ -421,10 +435,10 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
                 let body = meta.take(16)?;
                 let data = self.file_data(
                     number,
-                    u64::from(u32_at(&body, 0)),
-                    u64::from(u32_at(&body, 12)),
-                    u32_at(&body, 4),
-                    u32_at(&body, 8),
+                    u64::from(u32_at(&body, 0)?),
+                    u64::from(u32_at(&body, 12)?),
+                    u32_at(&body, 4)?,
+                    u32_at(&body, 8)?,
                     &mut meta,
                 )?;
                 Ok(Inode {
@@ -436,18 +450,18 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
                 // Bytes 16..24 count the bytes of zero blocks squashfs-tools did not
                 // store (size word 0), which `read_file` writes as zeros.
                 let body = meta.take(40)?;
-                if u32_at(&body, 24) != 1 {
+                if u32_at(&body, 24)? != 1 {
                     return refuse(format!("inode {number} has hard links"));
                 }
-                if u32_at(&body, 36) != NONE32 {
+                if u32_at(&body, 36)? != NONE32 {
                     return refuse(format!("inode {number} has extended attributes"));
                 }
                 let data = self.file_data(
                     number,
-                    u64_at(&body, 0),
-                    u64_at(&body, 8),
-                    u32_at(&body, 28),
-                    u32_at(&body, 32),
+                    u64_at(&body, 0)?,
+                    u64_at(&body, 8)?,
+                    u32_at(&body, 28)?,
+                    u32_at(&body, 32)?,
                     &mut meta,
                 )?;
                 Ok(Inode {
@@ -531,9 +545,9 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
             }
             let header = meta.take(12)?;
             left -= 12;
-            let count = u32_at(&header, 0) + 1;
-            let start = u32_at(&header, 4);
-            let base_number = u32_at(&header, 8);
+            let count = u32_at(&header, 0)? + 1;
+            let start = u32_at(&header, 4)?;
+            let base_number = u32_at(&header, 8)?;
             if count > HEADER_ENTRIES {
                 return refuse(format!("a directory header introduces {count} entries"));
             }
@@ -542,22 +556,22 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
                     return refuse("a directory listing ends inside an entry");
                 }
                 let fixed = meta.take(8)?;
-                let name_len = usize::from(u16_at(&fixed, 6)) + 1;
+                let name_len = usize::from(u16_at(&fixed, 6)?) + 1;
                 left -= 8;
                 if left < name_len {
                     return refuse("a directory listing ends inside a name");
                 }
                 let name = meta.take(name_len)?;
                 left -= name_len;
-                let delta = i32::from(u16_at(&fixed, 2) as i16);
+                let delta = i32::from(u16_at(&fixed, 2)? as i16);
                 let number = base_number.checked_add_signed(delta).ok_or_else(|| {
                     Refusal("a directory entry's inode number is out of range".to_string())
                 })?;
                 entries.push(DirEntry {
                     name,
-                    reference: (u64::from(start) << 16) | u64::from(u16_at(&fixed, 0)),
+                    reference: (u64::from(start) << 16) | u64::from(u16_at(&fixed, 0)?),
                     number,
-                    kind: u16_at(&fixed, 4),
+                    kind: u16_at(&fixed, 4)?,
                 });
             }
         }
@@ -670,7 +684,7 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
             return refuse("a file names a fragment that does not exist");
         }
         let pointer_at = self.sb.fragment_table + u64::from(index / 512) * 8;
-        let pointer = u64_at(&self.read(pointer_at, 8)?, 0);
+        let pointer = u64_at(&self.read(pointer_at, 8)?, 0)?;
         if pointer >= self.sb.fragment_table {
             return refuse("a fragment table block lies after the table's index");
         }
@@ -678,7 +692,7 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
         let mut meta = self.metadata(0, self.sb.fragment_table, pointer, 0)?;
         meta.skip(inner as usize)?;
         let entry = meta.take(16)?;
-        Ok((u64_at(&entry, 0), u32_at(&entry, 8)))
+        Ok((u64_at(&entry, 0)?, u32_at(&entry, 8)?))
     }
 
     /// Reads a data block stored at `offset` with size word `word`, which must inflate
@@ -747,7 +761,10 @@ impl<'a, S: Source + ?Sized> Image<'a, S> {
                 .checked_add(left as usize)
                 .filter(|&to| to <= fragment.len())
                 .ok_or_else(|| Refusal("a file's tail lies outside its fragment".to_string()))?;
-            write(out, &fragment[from..to])?;
+            let tail = fragment
+                .get(from..to)
+                .ok_or_else(|| Refusal("a file's tail lies outside its fragment".to_string()))?;
+            write(out, tail)?;
             left = 0;
         }
         if left != 0 {
@@ -777,7 +794,11 @@ impl<S: Source + ?Sized> Meta<'_, '_, S> {
                 self.next = next;
             }
             let n = len.min(self.data.len() - self.pos);
-            out.extend_from_slice(&self.data[self.pos..self.pos + n]);
+            let chunk = self
+                .data
+                .get(self.pos..self.pos + n)
+                .ok_or_else(|| Refusal("a metadata read ran past its block".to_string()))?;
+            out.extend_from_slice(chunk);
             self.pos += n;
             len -= n;
         }

@@ -37,6 +37,10 @@
 //! The hash that the next file names is SHA-256 over the plaintext up to and including
 //! the signature.
 
+// This module reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
+
 use std::fmt;
 
 use package::key::{PublicKey, SIGNATURE_LEN, SigningKey};
@@ -62,6 +66,10 @@ pub const HEADER_LEN: usize = 8 + 1 + 4 + 16 + 16 + 32 + 8 + 32 + 4;
 /// tag (16).
 pub const SEAL_OVERHEAD: usize = 26 + 24 + 16;
 /// The sizes a sealed file may have: 1 KiB, 2 KiB, 4 KiB, ... 16 MiB.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "constant evaluation: an index out of bounds fails the build, never a run"
+)]
 pub const BUCKETS: [usize; 15] = {
     let mut out = [0usize; 15];
     let mut i = 0;
@@ -72,6 +80,10 @@ pub const BUCKETS: [usize; 15] = {
     out
 };
 /// The largest sealed file.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "constant evaluation: an index out of bounds fails the build, never a run"
+)]
 pub const MAX_FILE_BYTES: usize = BUCKETS[BUCKETS.len() - 1];
 /// The largest payload that fits in [`MAX_FILE_BYTES`].
 pub const MAX_PAYLOAD_BYTES: usize = MAX_FILE_BYTES - SEAL_OVERHEAD - HEADER_LEN - SIGNATURE_LEN;
@@ -244,21 +256,23 @@ pub fn decode(plain: &[u8]) -> Result<Opened, FileError> {
     if counter == 0 {
         return Err(malformed("counters start at 1"));
     }
+    let does_not_fit = || malformed("the payload length does not fit the file");
     if len > MAX_PAYLOAD_BYTES || plain.len() - at < len + SIGNATURE_LEN {
-        return Err(malformed("the payload length does not fit the file"));
+        return Err(does_not_fit());
     }
-    let payload = &plain[at..at + len];
-    let signed = &plain[..at + len];
+    let payload = plain.get(at..at + len).ok_or_else(does_not_fit)?;
+    let signed = plain.get(..at + len).ok_or_else(does_not_fit)?;
     let signature: [u8; SIGNATURE_LEN] = take(plain, &mut { at + len })?;
     let end = at + len + SIGNATURE_LEN;
-    if plain[end..].iter().any(|&b| b != 0) {
+    let (signed_and_signature, padding) = plain.split_at_checked(end).ok_or_else(does_not_fit)?;
+    if padding.iter().any(|&b| b != 0) {
         return Err(malformed("the padding is not zeros"));
     }
     let key = PublicKey::from_bytes(&public)
         .map_err(|e| FileError::Malformed(format!("the device key is unusable: {e}")))?;
     key.verify(SIGN_DOMAIN, &[signed], &signature)
         .map_err(|_| FileError::Signature)?;
-    let hash: [u8; 32] = Sha256::digest(&plain[..end]).into();
+    let hash: [u8; 32] = Sha256::digest(signed_and_signature).into();
     Ok(Opened {
         header: Header {
             kind,

@@ -14,6 +14,9 @@
 //! prefetching and no suggestions (see [`source::request`]).
 
 #![forbid(unsafe_code)]
+// Everything in this crate reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
 
 pub mod card;
 pub mod html;

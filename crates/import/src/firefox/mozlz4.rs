@@ -20,16 +20,13 @@ pub fn decompress(file: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
     let rest = file
         .strip_prefix(MAGIC.as_slice())
         .ok_or_else(|| Error("the file is not in Firefox's compressed format".into()))?;
-    let size = u32::from_le_bytes(
-        rest.get(..4)
-            .ok_or_else(|| bad("no size"))?
-            .try_into()
-            .map_err(|_| bad("no size"))?,
-    ) as usize;
+    let (size, input) = rest
+        .split_first_chunk::<4>()
+        .ok_or_else(|| bad("no size"))?;
+    let size = u32::from_le_bytes(*size) as usize;
     if size > MAX_SIZE {
         return Err(bad("it claims to hold more than the importer reads"));
     }
-    let input = &rest[4..];
     let mut out = Zeroizing::new(Vec::with_capacity(size));
     let mut i = 0;
     let length = |i: &mut usize, base: usize| -> Result<usize, Error> {
@@ -50,8 +47,7 @@ pub fn decompress(file: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
         }
         Ok(len)
     };
-    while i < input.len() {
-        let token = input[i];
+    while let Some(&token) = input.get(i) {
         i += 1;
         let literals = length(&mut i, (token >> 4) as usize)?;
         let end = i
@@ -89,7 +85,9 @@ pub fn decompress(file: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
         let start = out.len() - offset;
         // Byte by byte: a match may overlap the bytes it produces.
         for k in 0..matched {
-            let byte = out[start + k];
+            let byte = *out
+                .get(start + k)
+                .ok_or_else(|| bad("a match points before the start"))?;
             out.push(byte);
         }
     }

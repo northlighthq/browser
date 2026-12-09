@@ -42,6 +42,15 @@ are warnings, which `-D warnings` makes errors. `clippy.toml` lets `#[test]` fun
 `#[cfg(test)]` modules unwrap, expect and panic; helpers in `tests/*.rs` that are not
 themselves tests allow it with a file-level `#![allow(..., reason = "...")]`.
 
+Modules that read hostile input also deny `clippy::indexing_slicing` and
+`clippy::string_slice` with an inner attribute: the whole of `metasearch` and `import`,
+`sync::file`, `backup::format`, `security::certificate`, `updater::squashfs`,
+`vault::methods::tpm::wire`, `plugins::net` and `plugins::netrules`. An index or slice
+there that is out of range or inside a UTF-8 character would panic, and with
+`panic = "abort"` a panic ends the browser (or the root-owned updater); they read with
+`get` and return an error instead. `clippy.toml` exempts tests
+(`allow-indexing-slicing-in-tests`).
+
 A documented invariant that cannot fail (the one exception the error rules allow) states
 it in the attribute:
 

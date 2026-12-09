@@ -17,6 +17,10 @@
 //! All integers are little-endian. `keyring` is a `vault` keyring file; `sealed` is
 //! `UnlockedKeyring::seal` of the archive under [`seal_context`].
 
+// This module reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
+
 use std::fmt;
 
 /// The first bytes of a backup file.
@@ -130,7 +134,7 @@ pub fn encode_outer(header: &[u8], keyring: &[u8], sealed: &[u8]) -> Result<Vec<
 
 /// Splits a backup file into its parts, checking every length.
 pub fn parse_outer(bytes: &[u8]) -> Result<Outer<'_>, FormatError> {
-    if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
+    if !bytes.starts_with(MAGIC) {
         return Err(FormatError::NotABackup);
     }
     let mut r = Reader::new(bytes);
@@ -145,7 +149,9 @@ pub fn parse_outer(bytes: &[u8]) -> Result<Outer<'_>, FormatError> {
             "its keyring would be {keyring_len} bytes"
         )));
     }
-    let header = &bytes[..HEADER_LEN];
+    let header = bytes
+        .get(..HEADER_LEN)
+        .ok_or_else(|| FormatError::Malformed("it is cut short".into()))?;
     let keyring = r.take(keyring_len)?;
     let sealed_len = r.u64()?;
     if sealed_len == 0 || sealed_len > MAX_SEALED {
@@ -206,10 +212,10 @@ impl EntryName {
         if name.ends_with(".tmp") {
             return Err(bad("names a temporary file"));
         }
-        let allowed = if parts.len() == 1 {
-            ROOT_FILES.contains(&parts[0])
-        } else {
-            ROOT_DIRS.contains(&parts[0])
+        let allowed = match parts.as_slice() {
+            [file] => ROOT_FILES.contains(file),
+            [dir, _, ..] => ROOT_DIRS.contains(dir),
+            [] => false,
         };
         if !allowed {
             return Err(bad("is outside what a backup holds"));
@@ -256,7 +262,10 @@ impl Archive {
     pub fn encode(&self) -> Result<Vec<u8>, FormatError> {
         let mut entries: Vec<&(EntryName, Vec<u8>)> = self.entries.iter().collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
-        if entries.windows(2).any(|w| w[0].0 == w[1].0) {
+        if entries
+            .windows(2)
+            .any(|w| matches!(w, [a, b] if a.0 == b.0))
+        {
             return Err(FormatError::Malformed("a file is named twice".into()));
         }
         if entries.len() > MAX_ENTRIES as usize {
@@ -371,7 +380,10 @@ impl<'a> Reader<'a> {
             .checked_add(len)
             .filter(|end| *end <= self.bytes.len())
             .ok_or_else(|| FormatError::Malformed("it is cut short".into()))?;
-        let out = &self.bytes[self.at..end];
+        let out = self
+            .bytes
+            .get(self.at..end)
+            .ok_or_else(|| FormatError::Malformed("it is cut short".into()))?;
         self.at = end;
         Ok(out)
     }

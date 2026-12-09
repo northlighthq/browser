@@ -42,8 +42,11 @@ pub fn parse_prefs(text: &str) -> BTreeMap<String, Pref> {
             let end = rest
                 .find(|c: char| !(c.is_ascii_digit() || c == '-'))
                 .unwrap_or(rest.len());
-            let Ok(n) = rest[..end].parse() else { continue };
-            (Pref::Number(n), &rest[end..])
+            let Some((digits, after)) = rest.split_at_checked(end) else {
+                continue;
+            };
+            let Ok(n) = digits.parse() else { continue };
+            (Pref::Number(n), after)
         };
         if rest.trim_start().starts_with(')') {
             out.insert(name, value);
@@ -57,10 +60,11 @@ pub fn parse_prefs(text: &str) -> BTreeMap<String, Pref> {
 fn string(text: &str) -> Option<(String, &str)> {
     let quote = text.chars().next().filter(|c| *c == '"' || *c == '\'')?;
     let mut out = String::new();
-    let mut chars = text[1..].char_indices();
+    // The quote is one byte, so the text after it starts at 1.
+    let mut chars = text.get(1..)?.char_indices();
     while let Some((i, c)) = chars.next() {
         match c {
-            c if c == quote => return Some((out, &text[1 + i + 1..])),
+            c if c == quote => return Some((out, text.get(1 + i + 1..)?)),
             '\\' => match chars.next()?.1 {
                 'n' => out.push('\n'),
                 't' => out.push('\t'),

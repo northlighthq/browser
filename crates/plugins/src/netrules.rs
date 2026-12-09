@@ -19,6 +19,10 @@
 //! then upgrade, then redirect); the verdicts of the plugins are then combined so that
 //! a block of any plugin wins, and one plugin's allow never lifts another's block.
 
+// This module reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
+
 use serde::Deserialize;
 use std::fmt;
 
@@ -718,13 +722,20 @@ impl UrlFilter {
     pub fn matches(&self, url: &[u8], host_start: usize, host_end: usize) -> bool {
         if self.domain_anchor {
             // The host itself or a subdomain boundary inside it.
+            let Some(host) = url.get(host_start..host_end) else {
+                return false;
+            };
             let starts = std::iter::once(host_start).chain(
-                (host_start..host_end)
-                    .filter(|&i| url[i] == b'.')
-                    .map(|i| i + 1),
+                host.iter()
+                    .enumerate()
+                    .filter(|&(_, &b)| b == b'.')
+                    .map(|(i, _)| host_start + i + 1),
             );
             for start in starts {
-                if glob(&self.body, &url[start..], self.end_anchor) {
+                if url
+                    .get(start..)
+                    .is_some_and(|rest| glob(&self.body, rest, self.end_anchor))
+                {
                     return true;
                 }
             }
@@ -733,7 +744,10 @@ impl UrlFilter {
         if self.start_anchor {
             return glob(&self.body, url, self.end_anchor);
         }
-        (0..=url.len()).any(|start| glob(&self.body, &url[start..], self.end_anchor))
+        (0..=url.len()).any(|start| {
+            url.get(start..)
+                .is_some_and(|rest| glob(&self.body, rest, self.end_anchor))
+        })
     }
 }
 
@@ -753,19 +767,14 @@ fn glob(pattern: &[u8], text: &[u8], to_end: bool) -> bool {
         if p == pattern.len() && (!to_end || t == text.len()) {
             return true;
         }
-        if p < pattern.len() {
-            let c = pattern[p];
+        if let Some(&c) = pattern.get(p) {
             if c == b'*' {
                 star = Some((p, t));
                 p += 1;
                 continue;
             }
-            if t < text.len() {
-                let ok = if c == b'^' {
-                    separator(text[t])
-                } else {
-                    c == text[t]
-                };
+            if let Some(&b) = text.get(t) {
+                let ok = if c == b'^' { separator(b) } else { c == b };
                 if ok {
                     p += 1;
                     t += 1;
@@ -834,9 +843,8 @@ pub struct Verdict {
 fn in_sites(host: &str, sites: &[(String, bool)]) -> bool {
     sites.iter().any(|(site, under)| {
         if *under {
-            host.len() > site.len()
-                && host.ends_with(site.as_str())
-                && host.as_bytes()[host.len() - site.len() - 1] == b'.'
+            host.strip_suffix(site.as_str())
+                .is_some_and(|rest| rest.ends_with('.'))
         } else {
             host == site
         }
@@ -847,9 +855,9 @@ fn in_sites(host: &str, sites: &[(String, bool)]) -> bool {
 fn in_domains(host: &str, domains: &[String]) -> bool {
     domains.iter().any(|d| {
         host == d
-            || (host.len() > d.len()
-                && host.ends_with(d.as_str())
-                && host.as_bytes()[host.len() - d.len() - 1] == b'.')
+            || host
+                .strip_suffix(d.as_str())
+                .is_some_and(|rest| rest.ends_with('.'))
     })
 }
 
@@ -897,16 +905,18 @@ impl Condition {
 fn host_range(url: &[u8]) -> Option<(usize, usize)> {
     let scheme_end = url.windows(3).position(|w| w == b"://")?;
     let start = scheme_end + 3;
-    let end = url[start..]
+    let end = url
+        .get(start..)?
         .iter()
         .position(|&b| matches!(b, b'/' | b'?' | b'#'))
         .map_or(url.len(), |i| start + i);
-    let authority = &url[start..end];
+    let authority = url.get(start..end)?;
     let host_start = authority
         .iter()
         .rposition(|&b| b == b'@')
         .map_or(start, |i| start + i + 1);
-    let host_end = url[host_start..end]
+    let host_end = url
+        .get(host_start..end)?
         .iter()
         .position(|&b| b == b':')
         .map_or(end, |i| host_start + i);
@@ -952,9 +962,11 @@ pub fn verdict<'a>(
             }
             // A redirect that does not apply here is not a match at all.
             if let Action::Redirect { url, cross_site } = &rule.action {
-                let applies = match host_range(url.to_ascii_lowercase().as_bytes()) {
-                    Some((s, e)) => {
-                        let target = &url.to_ascii_lowercase()[s..e];
+                let lower_url = url.to_ascii_lowercase();
+                let target =
+                    host_range(lower_url.as_bytes()).and_then(|(s, e)| lower_url.get(s..e));
+                let applies = match target {
+                    Some(target) => {
                         if *cross_site {
                             in_sites(request.top_host, &plugin.redirect_sites)
                                 || same_site(target, request.host)
@@ -1032,8 +1044,10 @@ pub fn verdict<'a>(
 /// `url` with `http` turned into `https` (and `ws` into `wss`).
 fn upgraded(url: &str) -> String {
     for (from, to) in [("http://", "https://"), ("ws://", "wss://")] {
-        if url.len() >= from.len() && url[..from.len()].eq_ignore_ascii_case(from) {
-            return format!("{to}{}", &url[from.len()..]);
+        if let Some((scheme, rest)) = url.split_at_checked(from.len())
+            && scheme.eq_ignore_ascii_case(from)
+        {
+            return format!("{to}{rest}");
         }
     }
     url.to_string()

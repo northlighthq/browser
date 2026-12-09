@@ -107,7 +107,9 @@ impl Results {
             };
             match found {
                 Some(at) => {
-                    let entry = &mut self.entries[at];
+                    let Some(entry) = self.entries.get_mut(at) else {
+                        continue;
+                    };
                     if !entry.sources.contains(&source) {
                         entry.sources.push(source);
                         entry.score += gain;
@@ -157,21 +159,25 @@ impl Results {
             // Later answers go below what is shown, ranked among themselves.
             let fixed = self.fixed.min(self.entries.len());
             let rank = |e: &Entry| e.score * e.sources.len() as f64;
-            self.entries[fixed..].sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+            if let Some(later) = self.entries.get_mut(fixed..) {
+                later.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+            }
             self.fixed = self.entries.len();
             return;
         }
         let fixed = self.fixed.min(self.entries.len());
         let rank = |e: &Entry| e.score * e.sources.len() as f64;
         // Stable: equal scores keep the order they arrived in.
-        self.entries[fixed..].sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+        if let Some(later) = self.entries.get_mut(fixed..) {
+            later.sort_by(|a, b| rank(b).total_cmp(&rank(a)));
+        }
     }
 }
 
 /// The path and query of an address, as shown under a title.
 fn path_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let tail = rest.find('/').map_or("", |i| &rest[i..]);
+    let tail = rest.find('/').and_then(|i| rest.get(i..)).unwrap_or("");
     let tail = tail.split('#').next().unwrap_or("");
     if tail == "/" {
         String::new()

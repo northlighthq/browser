@@ -76,7 +76,10 @@ pub fn parse(json: &[u8]) -> Result<Read<Window>, Error> {
                 .and_then(|i| usize::try_from(i).ok())
                 .unwrap_or(entries.len())
                 .clamp(1, entries.len());
-            let entry = &entries[index - 1];
+            let Some(entry) = entries.get(index - 1) else {
+                read.skip("tabs without a page");
+                continue;
+            };
             let url = entry.get("url").and_then(Value::as_str).unwrap_or_default();
             if !web_url(url) {
                 read.skip("tabs that did not show a web page");

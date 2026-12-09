@@ -102,10 +102,7 @@ impl<'a> Decryptor<'a> {
                         .into(),
                 )));
             }
-            _ if value.len() >= 3
-                && value[0] == b'v'
-                && value[1..3].iter().all(u8::is_ascii_digit) =>
-            {
+            [b'v', a, b, ..] if a.is_ascii_digit() && b.is_ascii_digit() => {
                 return Err(Failure::Key(Error(
                     "these values are encrypted in a format the importer does not know".into(),
                 )));

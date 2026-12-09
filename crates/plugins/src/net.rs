@@ -25,6 +25,10 @@
 //! transport is tested against a local TLS server with a test certificate authority
 //! (`tests/net.rs`).
 
+// This module reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
+
 use crate::broker::{self, Grants};
 use ipc::limits::{MAX_RESPONSE_BODY_BYTES, MAX_RESPONSE_HEADERS};
 use ipc::request::{
@@ -164,8 +168,8 @@ pub fn redirect_target(base: &str, location: &str) -> Option<String> {
     }
     let (scheme, rest) = base.split_once("://")?;
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let origin = format!("{scheme}://{}", &rest[..authority_end]);
-    let path = &rest[authority_end..];
+    let (authority, path) = rest.split_at_checked(authority_end)?;
+    let origin = format!("{scheme}://{authority}");
     let path = path.split(['?', '#']).next().unwrap_or("");
     if location.contains("://") {
         return Some(location.to_string());
@@ -183,7 +187,7 @@ pub fn redirect_target(base: &str, location: &str) -> Option<String> {
         return Some(format!("{origin}{path}"));
     }
     let directory = match path.rfind('/') {
-        Some(i) => &path[..=i],
+        Some(i) => path.get(..=i)?,
         None => "/",
     };
     Some(format!("{origin}{directory}{location}"))
@@ -523,7 +527,10 @@ fn read_body(
                 ));
             }
         };
-        bytes.extend_from_slice(&chunk[..n]);
+        let read = chunk
+            .get(..n)
+            .ok_or_else(|| broker::error(ErrorCode::Unavailable, "the response broke off"))?;
+        bytes.extend_from_slice(read);
         if bytes.len() as u64 > limit {
             return Err(broker::error(
                 ErrorCode::TooLarge,

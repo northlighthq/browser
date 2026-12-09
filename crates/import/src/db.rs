@@ -110,9 +110,11 @@ pub fn from_bytes(mut bytes: Zeroizing<Vec<u8>>, name: &str) -> Result<Database,
     // database file"). Its log is empty (`open` checks), so the file alone is the whole
     // database: marking this copy as a rollback-journal database (value 1) reads the same
     // pages. Only the importer's buffer changes, never the file.
-    if bytes.starts_with(SQLITE_MAGIC) && bytes.len() >= 20 && bytes[18] == 2 && bytes[19] == 2 {
-        bytes[18] = 1;
-        bytes[19] = 1;
+    if bytes.starts_with(SQLITE_MAGIC)
+        && let Some(versions) = bytes.get_mut(18..20)
+        && versions == [2, 2]
+    {
+        versions.copy_from_slice(&[1, 1]);
     }
     // SAFETY: `conn` is a live connection and "main" a NUL-terminated name. Without
     // `SQLITE_DESERIALIZE_FREEONCLOSE` and `RESIZEABLE` SQLite neither frees nor

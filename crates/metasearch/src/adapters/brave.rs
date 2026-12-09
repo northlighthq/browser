@@ -68,9 +68,10 @@ fn result(doc: &Document, snippet: NodeId, strip: Strip) -> Option<Hit> {
     }
     // Only Brave's redirect; any other path on its site is not a result.
     if !href.starts_with("/go/")
-        || !href[1..]
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_/.=".contains(&b))
+        || !href.get(1..).is_some_and(|path| {
+            path.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_/.=".contains(&b))
+        })
     {
         return None;
     }

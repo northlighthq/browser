@@ -244,7 +244,9 @@ fn pbe_decrypt(
         let tk = hmac::sign(&mac, &padded);
         let k2 = hmac::sign(&mac, &[tk.as_ref(), salt].concat());
         let k = Zeroizing::new([k1.as_ref(), k2.as_ref()].concat());
-        let (key, iv) = (&k[..24], &k[k.len() - 8..]);
+        let (Some(key), Some(iv)) = (k.first_chunk::<24>(), k.last_chunk::<8>()) else {
+            return Err(bad());
+        };
         Ok(decrypt::cbc(Cipher::TripleDes, key, iv, ciphertext))
     } else {
         Err(bad())
@@ -273,7 +275,10 @@ impl Keys {
             .0
             .iter()
             .find(|(key_id, _)| key_id.as_slice() == id)
-            .or_else(|| (self.0.len() == 1).then(|| &self.0[0]))?;
+            .or(match self.0.as_slice() {
+                [only] => Some(only),
+                _ => None,
+            })?;
         let key = key.1.get(..cipher.key_len())?;
         let plain = decrypt::cbc(cipher, key, iv, ciphertext)?;
         std::str::from_utf8(&plain)

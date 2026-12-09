@@ -82,7 +82,12 @@ pub struct Document {
 impl Document {
     /// Every element, in document order.
     pub fn elements(&self) -> impl Iterator<Item = NodeId> + '_ {
-        (1..self.nodes.len()).filter(|&i| matches!(self.nodes[i].kind, Kind::Element { .. }))
+        self.nodes
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, node)| matches!(node.kind, Kind::Element { .. }))
+            .map(|(i, _)| i)
     }
 
     /// The element's lowercase name; empty for text and the root.
@@ -172,14 +177,14 @@ pub fn parse(input: &str) -> Result<Document, HtmlError> {
     let mut open: Vec<NodeId> = vec![0];
     let bytes = input.as_bytes();
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] != b'<' {
-            let end = input[i..].find('<').map_or(input.len(), |e| i + e);
-            add(&mut doc, &open, Kind::Text(decode(&input[i..end])))?;
+    while let Some(&byte) = bytes.get(i) {
+        if byte != b'<' {
+            let end = after(input, i).find('<').map_or(input.len(), |e| i + e);
+            add(&mut doc, &open, Kind::Text(decode(between(input, i, end))))?;
             i = end;
             continue;
         }
-        let rest = &input[i..];
+        let rest = after(input, i);
         if let Some(comment) = rest.strip_prefix("<!--") {
             i = comment.find("-->").map_or(input.len(), |e| i + 4 + e + 3);
             continue;
@@ -191,7 +196,9 @@ pub fn parse(input: &str) -> Result<Document, HtmlError> {
         }
         if next == b'/' {
             let (name, end) = tag_name(input, i + 2);
-            i = input[end..].find('>').map_or(input.len(), |e| end + e + 1);
+            i = after(input, end)
+                .find('>')
+                .map_or(input.len(), |e| end + e + 1);
             if let Some(at) = open.iter().rposition(|&n| doc.name(n) == name)
                 && at > 0
             {
@@ -229,7 +236,7 @@ pub fn parse(input: &str) -> Result<Document, HtmlError> {
         )?;
         if RAW_TEXT.contains(&name.as_str()) {
             let end = find_end_tag(input, i, &name);
-            add(&mut doc, &[id], Kind::Text(decode(&input[i..end])))?;
+            add(&mut doc, &[id], Kind::Text(decode(between(input, i, end))))?;
             i = skip_to_end_tag(input, i, &name);
             continue;
         }
@@ -261,10 +268,13 @@ fn add(doc: &mut Document, open: &[NodeId], kind: Kind) -> Result<NodeId, HtmlEr
 fn tag_name(input: &str, at: usize) -> (String, usize) {
     let bytes = input.as_bytes();
     let mut end = at;
-    while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-') {
+    while bytes
+        .get(end)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'-')
+    {
         end += 1;
     }
-    (input[at..end].to_ascii_lowercase(), end)
+    (between(input, at, end).to_ascii_lowercase(), end)
 }
 
 /// The attributes from `at` to the tag's `>`, where the tag ends, and whether it
@@ -273,50 +283,54 @@ fn attributes(input: &str, mut at: usize) -> (Vec<(String, String)>, usize, bool
     let bytes = input.as_bytes();
     let mut attrs = Vec::new();
     loop {
-        while at < bytes.len() && (bytes[at].is_ascii_whitespace() || bytes[at] == b'/') {
-            if bytes[at] == b'/' && bytes.get(at + 1) == Some(&b'>') {
+        while let Some(&b) = bytes.get(at)
+            && (b.is_ascii_whitespace() || b == b'/')
+        {
+            if b == b'/' && bytes.get(at + 1) == Some(&b'>') {
                 return (attrs, at + 2, true);
             }
             at += 1;
         }
-        if at >= bytes.len() {
+        let Some(&b) = bytes.get(at) else {
             return (attrs, at, false);
-        }
-        if bytes[at] == b'>' {
+        };
+        if b == b'>' {
             return (attrs, at + 1, false);
         }
         let start = at;
-        while at < bytes.len()
-            && !matches!(bytes[at], b'=' | b'>' | b'/')
-            && !bytes[at].is_ascii_whitespace()
+        while let Some(&b) = bytes.get(at)
+            && !matches!(b, b'=' | b'>' | b'/')
+            && !b.is_ascii_whitespace()
         {
             at += 1;
         }
-        let name = input[start..at].to_ascii_lowercase();
-        while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+        let name = between(input, start, at).to_ascii_lowercase();
+        while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
             at += 1;
         }
         let mut value = String::new();
         if bytes.get(at) == Some(&b'=') {
             at += 1;
-            while at < bytes.len() && bytes[at].is_ascii_whitespace() {
+            while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
                 at += 1;
             }
             match bytes.get(at) {
                 Some(&q @ (b'"' | b'\'')) => {
-                    let end = input[at + 1..]
+                    let end = after(input, at + 1)
                         .find(q as char)
                         .map_or(input.len(), |e| at + 1 + e);
-                    value = decode(&input[at + 1..end]);
+                    value = decode(between(input, at + 1, end));
                     at = (end + 1).min(input.len());
                 }
                 _ => {
                     let start = at;
-                    while at < bytes.len() && bytes[at] != b'>' && !bytes[at].is_ascii_whitespace()
+                    while let Some(&b) = bytes.get(at)
+                        && b != b'>'
+                        && !b.is_ascii_whitespace()
                     {
                         at += 1;
                     }
-                    value = decode(&input[start..at]);
+                    value = decode(between(input, start, at));
                 }
             }
         }
@@ -330,11 +344,13 @@ fn attributes(input: &str, mut at: usize) -> (Vec<(String, String)>, usize, bool
 fn find_end_tag(input: &str, at: usize, name: &str) -> usize {
     let bytes = input.as_bytes();
     let mut i = at;
-    while let Some(e) = input[i..].find("</") {
+    while let Some(e) = after(input, i).find("</") {
         let start = i + e;
         let tag_end = start + 2 + name.len();
         // Compared as bytes: `tag_end` may fall inside a multibyte character.
-        if bytes.len() >= tag_end && bytes[start + 2..tag_end].eq_ignore_ascii_case(name.as_bytes())
+        if bytes
+            .get(start + 2..tag_end)
+            .is_some_and(|tag| tag.eq_ignore_ascii_case(name.as_bytes()))
         {
             return start;
         }
@@ -346,9 +362,23 @@ fn find_end_tag(input: &str, at: usize, name: &str) -> usize {
 /// Just after the end tag `</name ...>` that follows `at`, or the input's end.
 fn skip_to_end_tag(input: &str, at: usize, name: &str) -> usize {
     let start = find_end_tag(input, at, name);
-    input[start..]
+    after(input, start)
         .find('>')
         .map_or(input.len(), |e| start + e + 1)
+}
+
+// Positions in this reader are those of ASCII bytes it found, or the input's end, so
+// they always fall on character boundaries. Markup never fails to parse: a position
+// outside the input reads as empty text.
+
+/// `input` from byte `at` on; empty if `at` is past its end.
+fn after(input: &str, at: usize) -> &str {
+    input.get(at..).unwrap_or("")
+}
+
+/// `input` from byte `from` to byte `to`; empty for a range outside it.
+fn between(input: &str, from: usize, to: usize) -> &str {
+    input.get(from..to).unwrap_or("")
 }
 
 /// Named character references result pages use; the rest stay as written.
@@ -386,15 +416,15 @@ pub fn decode(text: &str) -> String {
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find('&') {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let Some(semi) = rest[1..].find(';').map(|s| s + 1).filter(|&s| s <= 12) else {
+    while let Some((before, from_amp)) = rest.split_once('&') {
+        out.push_str(before);
+        // A reference is at most 11 bytes between `&` and `;`.
+        let Some((name, after_semi)) = from_amp.split_once(';').filter(|(n, _)| n.len() <= 11)
+        else {
             out.push('&');
-            rest = &rest[1..];
+            rest = from_amp;
             continue;
         };
-        let name = &rest[1..semi];
         let decoded = if let Some(num) = name.strip_prefix('#') {
             let value = match num.strip_prefix(['x', 'X']) {
                 Some(hex) => u32::from_str_radix(hex, 16).ok(),
@@ -411,11 +441,11 @@ pub fn decode(text: &str) -> String {
         match decoded {
             Some(c) => {
                 out.push(c);
-                rest = &rest[semi + 1..];
+                rest = after_semi;
             }
             None => {
                 out.push('&');
-                rest = &rest[1..];
+                rest = from_amp;
             }
         }
     }

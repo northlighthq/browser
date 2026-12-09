@@ -25,6 +25,9 @@
 //! refuses to import with a message.
 
 #![cfg(target_os = "linux")]
+// Everything in this crate reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
 
 pub mod chromium;
 pub mod cleanup;

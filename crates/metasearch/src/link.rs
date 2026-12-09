@@ -93,8 +93,8 @@ pub fn percent_decode(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
+    while let Some(&b) = bytes.get(i) {
+        match b {
             b'%' => {
                 let hex = raw.get(i + 1..i + 3)?;
                 out.push(u8::from_str_radix(hex, 16).ok()?);
@@ -159,10 +159,10 @@ fn normalized(url: &str) -> Option<String> {
         return None;
     }
     let host = if host.starts_with('[') {
-        if !host.ends_with(']')
-            || !host[1..host.len() - 1]
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() || b == b':')
+        if !host
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .is_some_and(|inner| inner.bytes().all(|b| b.is_ascii_hexdigit() || b == b':'))
         {
             return None;
         }

@@ -140,15 +140,19 @@ pub fn parse(bytes: &[u8]) -> Result<Read<Window>, Error> {
     let mut windows: HashMap<i32, WindowState> = HashMap::new();
     let mut closed_windows: HashSet<i32> = HashSet::new();
     let mut read = Read::default();
-    let mut rest = &bytes[8..];
-    while rest.len() >= 2 {
-        let size = u16::from_le_bytes([rest[0], rest[1]]) as usize;
-        let Some(command) = rest.get(2..2 + size).filter(|c| !c.is_empty()) else {
+    let mut rest = bytes
+        .get(8..)
+        .ok_or_else(|| Error("the session file is empty".into()))?;
+    while let [low, high, after @ ..] = rest {
+        let size = u16::from_le_bytes([*low, *high]) as usize;
+        let Some(((&id, contents), next)) = after
+            .split_at_checked(size)
+            .and_then(|(command, next)| Some((command.split_first()?, next)))
+        else {
             read.skip("an incomplete record at the end of the session");
             break;
         };
-        rest = &rest[2 + size..];
-        let (id, contents) = (command[0], &command[1..]);
+        rest = next;
         if apply(id, contents, &mut tabs, &mut windows, &mut closed_windows).is_none() {
             read.skip("a damaged record in the session");
             break;

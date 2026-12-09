@@ -8,6 +8,10 @@
 //! names only as plain, cut-down text. Everything here is pure, so it is tested
 //! without CEF.
 
+// This module reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
+
 use std::fmt::Write as _;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -414,8 +418,10 @@ fn element<'a>(
         if count == 0 || count > 4 {
             return Err("the certificate has an unsupported length");
         }
-        let bytes = rest.get(..count).ok_or("the certificate is truncated")?;
-        rest = &rest[count..];
+        let (bytes, after) = rest
+            .split_at_checked(count)
+            .ok_or("the certificate is truncated")?;
+        rest = after;
         bytes.iter().fold(0usize, |n, &b| (n << 8) | usize::from(b))
     };
     if length > rest.len() {

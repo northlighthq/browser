@@ -33,6 +33,10 @@
 //!   3 wrong authorization, 4 lockout: nothing
 //! ```
 
+// This module reads hostile input, and a panic ends the whole process (the release
+// profile aborts on panic): indexing and slicing that can panic are refused here.
+#![deny(clippy::indexing_slicing, clippy::string_slice)]
+
 use std::fmt;
 use std::io::{self, Read, Write};
 
@@ -170,18 +174,23 @@ impl<'a> Reader<'a> {
         Ok(head)
     }
 
+    fn fixed<const N: usize>(&mut self, field: &str) -> Result<[u8; N], WireError> {
+        self.take(N, field)?
+            .try_into()
+            .map_err(|_| invalid(format!("truncated at {field}")))
+    }
+
     fn byte(&mut self, field: &str) -> Result<u8, WireError> {
-        Ok(self.take(1, field)?[0])
+        let [byte] = self.fixed(field)?;
+        Ok(byte)
     }
 
     fn u16(&mut self, field: &str) -> Result<usize, WireError> {
-        let bytes = self.take(2, field)?;
-        Ok(usize::from(u16::from_le_bytes([bytes[0], bytes[1]])))
+        Ok(usize::from(u16::from_le_bytes(self.fixed(field)?)))
     }
 
     fn u32(&mut self, field: &str) -> Result<u32, WireError> {
-        let bytes = self.take(4, field)?;
-        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        Ok(u32::from_le_bytes(self.fixed(field)?))
     }
 
     fn array<const N: usize>(&mut self, field: &str) -> Result<Zeroizing<[u8; N]>, WireError> {

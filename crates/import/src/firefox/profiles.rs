@@ -25,9 +25,8 @@ pub fn parse(text: &str) -> Vec<Listed> {
     };
     for line in text.lines() {
         let line = line.trim();
-        if line.starts_with('[') && line.ends_with(']') {
+        if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             push(current.take(), &mut out);
-            let section = &line[1..line.len() - 1];
             if section
                 .strip_prefix("Profile")
                 .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))

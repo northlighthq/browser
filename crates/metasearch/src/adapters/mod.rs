@@ -58,9 +58,6 @@ fn hit(url: &str, title: &str, snippet: &str, strip: Strip) -> Option<Hit> {
 
 /// The text of a page for block detection: its start, where challenges say so.
 fn head(body: &str) -> &str {
-    let mut end = body.len().min(30_000);
-    while !body.is_char_boundary(end) {
-        end -= 1;
-    }
-    &body[..end]
+    let (start, _) = body.split_at(body.floor_char_boundary(30_000));
+    start
 }

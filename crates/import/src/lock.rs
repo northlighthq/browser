@@ -104,8 +104,8 @@ pub fn hostname() -> String {
     if rc != 0 {
         return String::new();
     }
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    String::from_utf8_lossy(&buf[..end]).into_owned()
+    let name = std::ffi::CStr::from_bytes_until_nul(&buf).map_or(buf.as_slice(), |c| c.to_bytes());
+    String::from_utf8_lossy(name).into_owned()
 }
 
 #[cfg(test)]
