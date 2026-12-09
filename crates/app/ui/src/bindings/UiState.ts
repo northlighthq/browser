@@ -209,6 +209,12 @@ sessionRestore: UiSessionRestore,
  */
 lockedSaves: UiLockedSaves | null, 
 /**
+ * The names of installed plugins waiting for the Passwords keyring to be unlocked,
+ * so that the plugin-set seal is checked before they start (ADR 0084); empty when
+ * none waits or the user hid the notice.
+ */
+pluginsWaiting: Array<string>, 
+/**
  * The window has no frame of its own: the top bar draws minimize, maximize and
  * close (see `FRAMELESS`).
  */

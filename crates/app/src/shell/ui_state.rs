@@ -128,6 +128,10 @@ struct UiState<'a> {
     session_restore: session_restore::UiSessionRestore,
     /// Logins saved while the saved passwords were locked were merged at an unlock.
     locked_saves: Option<passwords::UiLockedSaves>,
+    /// The names of installed plugins waiting for the Passwords keyring to be unlocked,
+    /// so that the plugin-set seal is checked before they start (ADR 0084); empty when
+    /// none waits or the user hid the notice.
+    plugins_waiting: Vec<String>,
     /// The window has no frame of its own: the top bar draws minimize, maximize and
     /// close (see `FRAMELESS`).
     window_buttons: bool,
@@ -966,6 +970,10 @@ fn send_state(w: WindowId) {
             restore_offer: passwords::ui_offer(s),
             session_restore: session_restore::ui_session_restore(s),
             locked_saves: passwords::ui_locked_saves(s),
+            #[cfg(target_os = "linux")]
+            plugins_waiting: super::plugin_install::waiting_names(),
+            #[cfg(not(target_os = "linux"))]
+            plugins_waiting: Vec::new(),
             plugin_widgets: plugin_widgets::ui_plugin_widgets(),
             card: s
                 .win(w)
@@ -1099,6 +1107,7 @@ fn waiting<'a>(state: &UiState<'a>) -> notices::Waiting<'a> {
         session_offer,
         install_offer: state.install_offer.is_some(),
         container_restore: state.restore_offer.is_some(),
+        plugins_waiting: !state.plugins_waiting.is_empty(),
         locked_saves: state.locked_saves.is_some(),
         update: state
             .update

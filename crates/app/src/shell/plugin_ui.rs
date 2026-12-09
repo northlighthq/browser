@@ -15,7 +15,9 @@ pub(super) struct UiPlugin {
     /// Installed rather than unpacked: its grants change through consent
     /// (`plugin_install`), and its event switches are kept in its install record.
     pub(super) installed: bool,
-    /// `idle`, `starting`, `running` or `failed`.
+    /// `idle`, `starting`, `running` or `failed`; an installed plugin that is not
+    /// loaded is `off`, `disabled`, or `waiting` while what it holds keeps it from
+    /// starting before the plugin-set seal's check (`plugin_install`).
     pub(super) state: &'static str,
     /// Why it failed.
     pub(super) reason: Option<String>,

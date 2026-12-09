@@ -12,11 +12,12 @@ export type UiInstalledPlugin = { id: string, name: string, version: string, pub
  */
 fingerprint: string, 
 /**
- * `on`, `off` or `disabled`.
+ * `on`, `off`, `disabled`, or `waiting`: on, but held back by what it holds
+ * until the plugin-set seal was checked or Passwords & keys is set up.
  */
 state: string, 
 /**
- * Why the browser disabled it.
+ * Why the browser disabled it or holds it back.
  */
 reason: string | null, auto_update: boolean, 
 /**

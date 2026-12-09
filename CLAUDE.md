@@ -380,7 +380,8 @@ crates/plugins/       browser-side plugin logic without CEF (`app` does the CEF 
   src/consent/        the install card's content, hold-to-confirm decisions, optional
                       capability asks, audit counts (pure, tested)
   src/install/        install records, update decisions, the plugin-set seal and
-                      sealed grants' plaintext, verifying a package (pure, tested)
+                      sealed grants' plaintext, verifying a package, when an installed
+                      plugin may start (start.rs, ADR 0084) (pure, tested)
   tests/              hosts.rs runs the real `plugin-host` and `plugin-host-js`;
                       requests.rs a real plugin's requests; fixture_plugin.rs checks
                       the end-to-end fixture plugins (tools/e2e/fixtures/plugin and

@@ -6,9 +6,12 @@
 //! read at start-up: plugins added or changed since the browser last sealed are turned
 //! off, with the reason, before anything is sealed again. A missing seal while the
 //! profile had a keyring at start-up counts as every plugin changed; without a keyring
-//! at start-up there was nothing to compare with, and the first seal is made then.
-//! Sensitive grants are read only after that check, so a plugin added behind the
-//! browser's back never gets them.
+//! at start-up there was nothing to compare with, and the first seal is made then,
+//! except of plugins holding a Critical or Sensitive grant, which nothing could have
+//! sealed: those are turned off (`start::unproved`). Sensitive grants are read only
+//! after that check, so a plugin added behind the browser's back never gets them, and
+//! a plugin holding a Critical or Sensitive grant starts only once the check passed it
+//! (`start::start`, ADR 0084).
 //!
 //! What the browser changes while the keyring is locked only takes access away
 //! (ADR 0067): each successful seal keeps a copy of the records it sealed
@@ -22,12 +25,19 @@ use plugins::install::seal::{self, Seal};
 use vault::{KeyringId, Zeroizing};
 
 /// The first keyring list of the session: whether the profile has a Passwords keyring.
+/// The plugins held back until it was known start, or wait on with their reason.
 pub(in crate::shell) fn keyrings_known(passwords: bool) {
-    with_plugins(|p| {
-        if p.keyring_at_start.is_none() {
+    let first = with_plugins(|p| {
+        let first = p.keyring_at_start.is_none();
+        if first {
             p.keyring_at_start = Some(passwords);
         }
+        first
     });
+    if first {
+        start_held();
+        push();
+    }
 }
 
 /// Keyrings were unlocked: when the Passwords keyring is one of them, the seal is
@@ -84,8 +94,19 @@ fn compare(plain: Option<Zeroizing<Vec<u8>>>) {
                 flag(None);
             }
         },
-        // Nothing installed, or no keyring to seal with when the browser started.
-        None if records.is_empty() || !had_keyring => flag(Some(Vec::new())),
+        // Nothing installed, or no keyring to seal with when the browser started: the
+        // records were never sealed, and only those holding a Critical or Sensitive
+        // grant are refused the first seal.
+        None if records.is_empty() || !had_keyring => {
+            let unproved = start::unproved(&list);
+            for id in &unproved {
+                turn_off(
+                    id,
+                    "holds permissions granted while Passwords & keys was not set up, which cannot be checked, and has been turned off; turn it on again if you installed it",
+                );
+            }
+            flag(Some(Vec::new()));
+        }
         None => {
             notice("The plugin seal is missing; every plugin is treated as changed".to_string());
             flag(None);
@@ -101,30 +122,37 @@ fn flag(changed: Option<Vec<String>>) {
     });
     with_plugins(|p| p.seal_checked = true);
     for id in &changed {
-        let name = with_plugins(|p| {
-            let plugin = p.list.get_mut(id)?;
-            plugin.record.enabled = false;
-            let name = plugin
-                .manifest
-                .as_ref()
-                .map_or_else(|| id.clone(), |m| m.name.clone());
-            plugin.state = EntryState::Disabled(format!(
-                "{name} was added or changed outside the browser and has been turned off"
-            ));
-            Some(name)
-        });
-        if let Some(name) = name {
-            deactivate(id, UnloadReason::Disabled);
-            notice(format!(
-                "{name} was added or changed outside the browser and has been turned off"
-            ));
-        }
+        turn_off(
+            id,
+            "was added or changed outside the browser and has been turned off",
+        );
     }
     // Sealed by the save, whether anything was flagged or not: the records as the
     // browser keeps them are what the next start compares with.
     save();
     grants_after_check();
+    // What waited for this check starts now, the plugins just turned off apart.
+    start_held();
     push();
+}
+
+/// Turns plugin `id` off with the reason `why` (after its name), in its record and its
+/// state, and says so; saved by the caller.
+fn turn_off(id: &str, why: &str) {
+    let name = with_plugins(|p| {
+        let plugin = p.list.get_mut(id)?;
+        plugin.record.enabled = false;
+        let name = plugin
+            .manifest
+            .as_ref()
+            .map_or_else(|| id.to_string(), |m| m.name.clone());
+        plugin.state = EntryState::Disabled(format!("{name} {why}"));
+        Some(name)
+    });
+    if let Some(name) = name {
+        deactivate(id, UnloadReason::Disabled);
+        notice(format!("{name} {why}"));
+    }
 }
 
 /// Reads the sensitive grants of plugins that are on, and seals those changed while

@@ -37,9 +37,10 @@ pub(super) struct UiInstalledPlugin {
     publisher: String,
     /// The pinned key's short fingerprint.
     fingerprint: String,
-    /// `on`, `off` or `disabled`.
+    /// `on`, `off`, `disabled`, or `waiting`: on, but held back by what it holds
+    /// until the plugin-set seal was checked or Passwords & keys is set up.
     state: &'static str,
-    /// Why the browser disabled it.
+    /// Why the browser disabled it or holds it back.
     reason: Option<String>,
     auto_update: bool,
     /// The version "Roll back" goes back to.
@@ -111,7 +112,10 @@ pub(in crate::shell) fn push() {
         plugins: p
             .list
             .values_mut()
-            .map(|i| ui_plugin(i, &mut p.audit, now))
+            .map(|i| {
+                let held = p.held.get(&i.record.id).copied();
+                ui_plugin(i, held, &mut p.audit, now)
+            })
             .collect(),
         card: p
             .pending
@@ -157,9 +161,53 @@ pub(in crate::shell) fn push() {
     broadcast(&message);
 }
 
-fn ui_plugin(i: &mut Plugin, audit: &mut Audit, now: Instant) -> UiInstalledPlugin {
+/// Why a plugin that is on does not run, when `held` holds it back.
+fn held_reason(held: Start) -> Option<String> {
+    match held {
+        Start::Now => None,
+        Start::AfterSealCheck => Some(
+            "Waits for saved passwords to be unlocked: it holds permissions that start only once the browser has checked that no other program installed or changed it".to_string(),
+        ),
+        Start::NeedsKeyring => Some(
+            "It holds permissions that need Passwords & keys, which checks that no other program granted them. Set up Passwords & keys first".to_string(),
+        ),
+    }
+}
+
+/// The names of the plugins waiting for the plugin-set seal's check, for the notice
+/// that offers to unlock; none once the user hid it.
+pub(in crate::shell) fn waiting_names() -> Vec<String> {
+    with_plugins(|p| {
+        if p.waiting_dismissed {
+            return Vec::new();
+        }
+        p.held
+            .iter()
+            .filter(|(_, held)| **held == Start::AfterSealCheck)
+            .filter_map(|(id, _)| {
+                let plugin = p.list.get(id)?;
+                Some(
+                    plugin
+                        .manifest
+                        .as_ref()
+                        .map_or_else(|| id.clone(), |m| m.name.clone()),
+                )
+            })
+            .collect()
+    })
+}
+
+fn ui_plugin(
+    i: &mut Plugin,
+    held: Option<Start>,
+    audit: &mut Audit,
+    now: Instant,
+) -> UiInstalledPlugin {
     let (state, reason) = match &i.state {
-        EntryState::On => ("on", None),
+        EntryState::On => match held.and_then(held_reason) {
+            Some(why) => ("waiting", Some(why)),
+            None => ("on", None),
+        },
         EntryState::Off => ("off", None),
         EntryState::Disabled(why) => ("disabled", Some(why.clone())),
     };
@@ -248,7 +296,11 @@ pub(in crate::shell) fn categories_not_loaded(
             .filter_map(|i| {
                 let m = i.manifest.as_ref().filter(|m| m.logic.is_some())?;
                 let (state, reason) = match &i.state {
-                    EntryState::On => ("starting", None),
+                    EntryState::On => match p.held.get(&i.record.id).copied().and_then(held_reason)
+                    {
+                        Some(why) => ("waiting", Some(why)),
+                        None => ("starting", None),
+                    },
                     EntryState::Off => ("off", None),
                     EntryState::Disabled(why) => ("disabled", Some(why.clone())),
                 };

@@ -1491,6 +1491,12 @@ pub enum PluginAction {
     InstallListed { url: String, plugin: String },
     /// Sends the plugins' state again.
     Refresh,
+    /// Asks for the Passwords keyring to be unlocked, so that the plugins waiting for
+    /// the plugin-set seal's check can start.
+    UnlockWaiting,
+    /// Hides the notice about plugins waiting for that check for the rest of the
+    /// session; they still wait.
+    DismissWaiting,
 }
 
 /// A report from the hold-to-confirm sheet.

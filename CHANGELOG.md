@@ -1802,6 +1802,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- An installed plugin that holds a critical or sensitive permission (scripts in pages,
+  live address-bar input, private tabs, protected containers, page snapshots, reading
+  the clipboard, filling logins, automation) no longer starts until saved passwords are
+  unlocked in the session and the browser has checked that no other program installed
+  or changed it. At start a notice names the plugins that wait and offers Unlock; they
+  start right after, without a restart, and Settings, Plugins shows them as waiting and
+  why. Plugins with lesser permissions start at once as before. Without Passwords &
+  keys set up such a plugin does not start, critical permissions cannot be granted and
+  a plugin that requires one is not installed ("set up Passwords & keys first"); when
+  Passwords & keys is then set up, plugins that already held such permissions are
+  turned off once and can be turned on again in Settings, Plugins. Before, another
+  program of the user could add a plugin with scripts in every page, and it ran until
+  the first unlock, or for good on a profile without saved passwords.
 - The JSON parser the browser uses for answers from the network and messages about
   pages is updated past an advisory: crafted input could overflow its stack and end
   the browser (serde_json 1.0.157, RUSTSEC-2026-0650).

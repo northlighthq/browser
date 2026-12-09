@@ -189,7 +189,12 @@ plain install records, or sealed for another plugin or key, is ignored and repor
 Using a sensitive capability therefore needs that keyring unlocked in the session; the
 first request after start-up gets 423 and the browser shows "Agent needs your saved
 passwords and keys unlocked", naming the plugin. Same-user malware that writes the
-profile cannot grant a sensitive capability without unlocking the keyring. A sensitive
+profile cannot grant a sensitive capability without unlocking the keyring. Critical
+grants are kept in the plain records, which the plugin-set seal covers: a plugin holding
+one, or listing a sensitive capability on a profile with a keyring, does not start
+before the seal was checked in the session, and without a Passwords keyring a Critical capability cannot be granted and
+a plugin holding one never starts ([packages](packages.md), section 9;
+[ADR 0084](../adr/0084-critical-plugins-wait-for-the-plugin-set-seal.md)). A sensitive
 grant revoked while that keyring is locked is written at once to the plugin's
 tombstone, `plugins/<id>/grants.revoked` (unsealed: it can only take grants away),
 taken from the sealed grants when they are next read, and removed once they are sealed

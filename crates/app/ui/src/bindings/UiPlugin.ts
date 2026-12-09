@@ -18,7 +18,9 @@ export type UiPlugin = { id: string, name: string,
  */
 installed: boolean, 
 /**
- * `idle`, `starting`, `running` or `failed`.
+ * `idle`, `starting`, `running` or `failed`; an installed plugin that is not
+ * loaded is `off`, `disabled`, or `waiting` while what it holds keeps it from
+ * starting before the plugin-set seal's check (`plugin_install`).
  */
 state: string, 
 /**

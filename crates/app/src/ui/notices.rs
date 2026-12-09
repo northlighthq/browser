@@ -228,6 +228,9 @@ pub(crate) enum Kind {
     InstallOffer,
     /// The tabs a protected container had open, once it is unlocked.
     ContainerRestore,
+    /// Installed plugins wait for the Passwords keyring to be unlocked, so that the
+    /// plugin-set seal is checked before they start (`UiState::plugins_waiting`).
+    PluginsWaiting,
     /// Logins saved while the saved passwords were locked were merged.
     LockedSaves,
     /// A newer release exists.
@@ -283,6 +286,7 @@ pub(crate) struct Waiting<'a> {
     pub(crate) session_offer: bool,
     pub(crate) install_offer: bool,
     pub(crate) container_restore: bool,
+    pub(crate) plugins_waiting: bool,
     pub(crate) locked_saves: bool,
     /// A newer release; `Some(true)` when this copy is below its minimum (a security fix).
     pub(crate) update: Option<bool>,
@@ -306,7 +310,7 @@ pub(crate) struct Waiting<'a> {
 ///   program to open it and is waiting to answer (a standing message about the
 ///   browser's protection would otherwise hide every question; the questions are few,
 ///   one at a time, and the message comes back as soon as they are answered), then
-///   security (a message about the browser's protection), then a security update, then what the start offers (safe mode, tabs to restore), then failures,
+///   security (a message about the browser's protection), then a security update, then what the start offers (safe mode, tabs to restore, an unlock for plugins that wait for it), then failures,
 ///   then information, and plugins' notices last, after the browser's own.
 /// - Toast: the notice that "Clear" closed tabs.
 pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
@@ -350,6 +354,7 @@ pub(crate) fn arrange(w: &Waiting) -> Vec<Slot> {
         (w.session_offer, Kind::SessionOffer),
         (w.install_offer, Kind::InstallOffer),
         (w.container_restore, Kind::ContainerRestore),
+        (w.plugins_waiting, Kind::PluginsWaiting),
     ] {
         if waiting {
             out.push(slot(kind, Placement::Tray, None));
@@ -584,6 +589,7 @@ mod tests {
             session_offer: true,
             install_offer: true,
             container_restore: true,
+            plugins_waiting: true,
             locked_saves: true,
             update: Some(true),
             update_stale: true,
@@ -603,6 +609,7 @@ mod tests {
                 (Kind::SessionOffer, None),
                 (Kind::InstallOffer, None),
                 (Kind::ContainerRestore, None),
+                (Kind::PluginsWaiting, None),
                 (Kind::Notice, Some(error)),
                 (Kind::LockedSaves, None),
                 (Kind::UpdateStale, None),
@@ -656,6 +663,7 @@ mod tests {
             session_offer: true,
             install_offer: true,
             container_restore: true,
+            plugins_waiting: true,
             locked_saves: true,
             update: Some(false),
             update_stale: true,
@@ -668,7 +676,7 @@ mod tests {
         let slots = arrange(&w);
         assert_eq!(kinds(&slots, Placement::Toast), [(Kind::ClearNotice, None)]);
         // Every waiting notice has exactly one slot.
-        assert_eq!(slots.len(), 3 + queued + 9 + 1 + 1);
+        assert_eq!(slots.len(), 3 + queued + 10 + 1 + 1);
     }
 
     #[test]

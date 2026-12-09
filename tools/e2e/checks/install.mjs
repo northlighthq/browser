@@ -9,15 +9,21 @@
 // and the plugin is disabled at the next start; uninstalling deletes its files. The
 // demo plugin (fixtures/demo-plugin, uqlock/devkit's demo as its SDK builds it) is
 // packed and signed with `devkit`, installed the same way, and its widget placed, drawn
-// by its logic and uninstalled.
+// by its logic and uninstalled. A third package requires `page.scripts` on one host:
+// installed, its script runs at once; after a restart it waits, with its script not
+// run, until the Passwords keyring is unlocked from the notice that names it, and then
+// runs without another restart (ADR 0084).
 //
 // Order: after the Passwords keyring exists (installing may ask to unlock it) and
 // after the unpacked plugin's checks (the capabilities fixture's main-world script,
 // which also names /plugin-main.html, is revoked by then). `buildAndInstall`,
 // `grantsAndRevoke`, `sensitiveGrantHolds`, `mainWorldGrantHolds`, `offKeepsCategory`
 // and `demoPackage` run in one session;
-// `tamperWhileStopped` runs between a clean exit and a restart; `disabledAfterTamper`
-// and `uninstallDeletes` run after that restart. Each leaves the settings closed.
+// `installScriptsPlugin` runs in that session too; `tamperWhileStopped` runs between a
+// clean exit and a restart; `scriptsWaitForUnlock` runs first after that restart,
+// while the Passwords keyring is still locked, and leaves it locked again with that
+// plugin uninstalled; `disabledAfterTamper` and `uninstallDeletes` run after it. Each
+// leaves the settings closed.
 // They need `devkit` (uqlock/devkit; see `authorTool` in lib/harness.mjs).
 // Linux only (plugin hosts).
 
@@ -25,7 +31,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { origin, vaultPassword } from "../lib/fixtures.mjs";
+import { origin, redirectFrom, vaultPassword } from "../lib/fixtures.mjs";
 import { authorTool, check, command, pluginFixture, profile, sleep, step, stderr, surf, ui, uiState, waitFor } from "../lib/harness.mjs";
 import { centerOf, mouse } from "../lib/input.mjs";
 import { clickInPasswordCard, passwordCardGone, typeInPasswordCard } from "./passwords.mjs";
@@ -513,3 +519,123 @@ export const uninstallDeletes = check("uninstalling deletes the plugin's files a
   await waitFor("its record removed", () => !readFileSync(join(profile, "plugins", "installed.json"), "utf8").includes(ID));
   await closeSettings();
 }));
+
+const SCRIPTS = "org.example.e2e.scripts";
+const SCRIPTS_NAME = "Scripts fixture";
+/** The page its script marks: the fixture server under a host name of its own, since
+ * match patterns name no IP address and a pattern for every host asks with a sheet. */
+const scriptsPage = () => `http://${redirectFrom}:${new URL(origin).port}/plugin-main.html`;
+/** Its entry in the Plugins category as drawn. */
+const scriptsEntry = () =>
+  ui.eval(`(() => { const p = document.querySelector('.plugin-page[data-plugin="${SCRIPTS}"]'); if (!p) return null;
+    return { state: p.dataset.state, text: p.innerText }; })()`);
+/** What its script left on the page, once the page has loaded. */
+const scriptsMark = (page) => page.eval(`JSON.stringify({
+  marked: document.documentElement.dataset.scriptsFixture ?? null,
+  loaded: document.readyState === "complete" && !!document.getElementById("m"),
+})`).then(JSON.parse);
+
+export const installScriptsPlugin = check("a plugin requiring page.scripts on one host installs through its card and its script runs at once", tidy(async () => {
+  const devkit = authorTool("devkit");
+  const dir = mkdtempSync(join(tmpdir(), "e2e-install-scripts-"));
+  let opened = null;
+  try {
+    const plugin = join(dir, "plugin");
+    cpSync(pluginFixture, plugin, { recursive: true });
+    rmSync(join(plugin, "logic.wat"), { force: true });
+    const manifest = JSON.parse(readFileSync(join(plugin, "plugin.json"), "utf8"));
+    manifest.id = SCRIPTS;
+    manifest.name = SCRIPTS_NAME;
+    manifest.capabilities = { required: ["page.scripts"], optional: ["tabs.read"] };
+    // In its own isolated world; the mark is on the page's element, which the page sees.
+    manifest.contributes = { content_scripts: [{ matches: [`*://${redirectFrom}/plugin-main.html*`], js: ["scripts/mark.js"] }] };
+    mkdirSync(join(plugin, "scripts"));
+    writeFileSync(join(plugin, "scripts", "mark.js"), `document.documentElement.dataset.scriptsFixture = "ran";\n`);
+    writeFileSync(join(plugin, "plugin.json"), JSON.stringify(manifest));
+    writeFileSync(join(dir, "passphrase"), "a throwaway passphrase for the scripts package\n");
+    const run = (...args) => execFileSync(devkit, args, { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+    run("key", "new", "publisher.key", "--passphrase-file", "passphrase");
+    run("pack", plugin, "--out", "scripts.nlplugin");
+    run("sign", "--key", "publisher.key", "scripts.nlplugin", "--passphrase-file", "passphrase");
+    await openPlugins();
+    await ok({ cmd: "plugins", action: { do: "open", path: join(dir, "scripts.nlplugin") } });
+    const card = await waitFor("the install card", () => ui.eval(`document.querySelector(".plugin-card")?.innerText ?? null`), 15000);
+    if (!card.includes(`Install ${SCRIPTS_NAME}?`)) throw new Error(`the card: ${card}`);
+    await waitFor("Install armed", () => ui.eval(`document.querySelector("#plugin-install")?.disabled === false`));
+    await ui.eval(`document.querySelector("#plugin-install").click(), 1`);
+    if (await holdSheet()) throw new Error("a pattern for one host asked with a sheet");
+    await unlockIfAsked(async () => (await scriptsEntry())?.state === "on");
+    await waitFor("the plugin on", async () => (await scriptsEntry())?.state === "on", 15000);
+    await closeSettings();
+    // It held its grant from the start: the seal was checked this session.
+    opened = await openPage(scriptsPage());
+    await waitFor("its mark", async () => (await scriptsMark(opened.page)).marked === "ran", 15000);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    if (opened) await closePage(opened).catch(() => {});
+  }
+}));
+
+export const scriptsWaitForUnlock = check("after a restart a plugin holding page.scripts runs no script until the Passwords keyring is unlocked, then runs it without a restart", tidy(async () => {
+  let opened = null;
+  try {
+    if (!existsSync(join(profile, "plugins", SCRIPTS))) throw new Error("the scripts fixture is not installed, so this proves nothing");
+    // The keyring is locked after the restart: the plugin waits, and says why.
+    await openPlugins();
+    const entry = await waitFor("its entry", async () => {
+      const e = await scriptsEntry();
+      return e?.state === "waiting" ? e : null;
+    }, 15000);
+    if (!entry.text.includes("saved passwords to be unlocked")) throw new Error(`its entry: ${entry.text}`);
+    await closeSettings();
+    const state = await uiState();
+    if (!state.pluginsWaiting.includes(SCRIPTS_NAME)) throw new Error(`the notice's names: ${JSON.stringify(state.pluginsWaiting)}`);
+    if (!state.noticeOrder.some((s) => s.kind === "plugins_waiting" && s.placement === "tray")) {
+      throw new Error(`no notice in the tray: ${JSON.stringify(state.noticeOrder)}`);
+    }
+    // Its script does not run.
+    opened = await openPage(scriptsPage());
+    await sleep(3000);
+    await reloadPage(opened.page);
+    await sleep(2000);
+    const before = (await scriptsMark(opened.page)).marked;
+    if (before !== null) throw new Error(`its script ran before the unlock: ${before}`);
+    // Unlock from the notice: its button when the tray shows it in front, otherwise the
+    // command that button sends.
+    const clicked = await ui.eval(`(() => { const b = [...document.querySelectorAll(".plugins-waiting button")].find((x) => x.textContent.trim() === "Unlock");
+      if (!b) return false; b.click(); return true; })()`);
+    if (!clicked) await ok({ cmd: "plugins", action: { do: "unlock_waiting" } });
+    // The vault card: on the surface, or in its sheet in the sidebar with the settings
+    // closed.
+    await waitFor("the unlock card", async () =>
+      (await surf.eval(`document.querySelectorAll(".password-card:not(.closing) input").length === 1`)) ||
+      ui.eval(`document.querySelectorAll(".password-sheet:not(.closing) input").length === 1`), 15000);
+    await typeInPasswordCard(0, vaultPassword);
+    await clickInPasswordCard("button", "Unlock");
+    await passwordCardGone();
+    await waitFor("no plugin waiting", async () => (await uiState()).pluginsWaiting.length === 0, 15000);
+    // It starts once the seal was checked, without a restart.
+    const seen = await waitFor("its script ran", async () => {
+      await reloadPage(opened.page);
+      return waitFor("its mark", async () => (await scriptsMark(opened.page)).marked, 3000).catch(() => null);
+    }, 20000);
+    if (seen !== "ran") throw new Error(`its mark: ${seen}`);
+    await openPlugins();
+    await waitFor("its entry on", async () => (await scriptsEntry())?.state === "on");
+  } finally {
+    if (opened) await closePage(opened).catch(() => {});
+    // The checks after this one find the keyring locked, as the restart left it, and
+    // no plugin of this check.
+    await openPlugins().catch(() => {});
+    await ui.eval(`document.querySelector('.plugin-page[data-plugin="${SCRIPTS}"] .plugin-uninstall')?.click(), 1`).catch(() => {});
+    await waitFor("the confirmation", () => ui.eval(`!!document.querySelector('.plugin-page[data-plugin="${SCRIPTS}"] .plugin-uninstall-confirm')`)).catch(() => {});
+    await ui.eval(`document.querySelector('.plugin-page[data-plugin="${SCRIPTS}"] .plugin-uninstall-confirm')?.click(), 1`).catch(() => {});
+    await waitFor("the scripts fixture uninstalled", () => !existsSync(join(profile, "plugins", SCRIPTS))).catch(() => {});
+    await ok({ cmd: "passwords", action: { do: "lock" } }).catch(() => {});
+  }
+}));
+
+async function reloadPage(page) {
+  await page.send("Page.reload", { ignoreCache: true });
+  await waitFor("reloaded", async () => (await scriptsMark(page)).loaded);
+}

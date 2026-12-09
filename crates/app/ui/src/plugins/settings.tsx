@@ -14,7 +14,7 @@ import { Marketplaces } from "./marketplaces";
 
 const [confirming, setConfirming] = createSignal<string | null>(null);
 
-const STATE_LABELS: Record<string, string> = { on: "On", off: "Off", disabled: "Disabled" };
+const STATE_LABELS: Record<string, string> = { on: "On", off: "Off", disabled: "Disabled", waiting: "Waiting" };
 
 function PluginPage(props: { plugin: UiInstalledPlugin }) {
   const p = () => props.plugin;
@@ -35,10 +35,10 @@ function PluginPage(props: { plugin: UiInstalledPlugin }) {
             type="checkbox"
             class="switch-input plugin-enabled"
             aria-label={`${p().name} on`}
-            checked={p().state === "on"}
+            checked={p().state === "on" || p().state === "waiting"}
             onChange={(e) => {
               const on = e.currentTarget.checked;
-              e.currentTarget.checked = p().state === "on";
+              e.currentTarget.checked = p().state === "on" || p().state === "waiting";
               void runPlugin({ do: "enable", plugin: p().id, on });
             }}
           />

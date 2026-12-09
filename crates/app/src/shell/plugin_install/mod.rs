@@ -28,6 +28,7 @@ use plugins::consent::card::{self, HoldItem};
 use plugins::consent::hold::{self, Hold, Outcome};
 use plugins::events::KindRules;
 use plugins::install::records::{Record, Source};
+use plugins::install::start::{self, Keyring, Start};
 use plugins::install::update::{self, Kind};
 use plugins::settings::Schema;
 use plugins::supervisor::PluginSpec;
@@ -45,6 +46,7 @@ use sealing::{after_save, seal_grants};
 pub(super) use sealing::{keyring_unlocked, keyrings_known};
 pub(super) use ui::categories_not_loaded;
 pub(super) use ui::push;
+pub(super) use ui::waiting_names;
 
 /// Install is armed this long after the card is shown (packages.md, section 5).
 const ARMING: Duration = Duration::from_millis(500);
@@ -129,6 +131,11 @@ struct Plugins {
     /// Plugins whose sensitive grants changed while the keyring was locked: sealed
     /// again at the next unlock rather than read back.
     grants_dirty: BTreeSet<String>,
+    /// Plugins that are on but held back by what they hold (`start::start`): waiting
+    /// for the seal's check, or for a Passwords keyring.
+    held: BTreeMap<String, Start>,
+    /// The user hid the notice about plugins waiting for the seal's check.
+    waiting_dismissed: bool,
     market: market::Market,
 }
 
@@ -326,8 +333,69 @@ fn grants_of(record: &Record) -> (BTreeSet<Capability>, BTreeSet<String>) {
     (capabilities, hosts)
 }
 
+/// Whether the profile has a Passwords keyring: the vault's list, or the first one
+/// of the session while the shell does not have it yet.
+fn keyring() -> Keyring {
+    if passwords_keyring().is_some() {
+        return Keyring::Present;
+    }
+    match with_plugins(|p| p.keyring_at_start) {
+        Some(true) => Keyring::Present,
+        Some(false) => Keyring::Missing,
+        None => Keyring::Unknown,
+    }
+}
+
+/// Whether `manifest` lists a sensitive capability, whose grant is sealed.
+fn lists_sensitive(manifest: &Manifest) -> bool {
+    manifest.required.iter().chain(&manifest.optional).any(|c| {
+        matches!(c, Listed::Named(n) if Capability::from_name(n).is_some_and(|c| c.grade() == Grade::Sensitive))
+    })
+}
+
+/// Whether plugin `id` may start now (`start::start`); one that may not is kept in
+/// `held` until the seal's check or the keyring list changes that.
+fn may_start(id: &str) -> bool {
+    let keyring = keyring();
+    let decision = with_plugins(|p| {
+        let plugin = p.list.get(id)?;
+        let granted = start::recorded(&plugin.record)
+            .into_iter()
+            .chain(plugin.sensitive.iter().copied());
+        let lists = plugin.manifest.as_ref().is_some_and(lists_sensitive);
+        let decision = start::start(granted, lists, keyring, p.seal_checked);
+        match decision {
+            Start::Now => p.held.remove(id),
+            held => p.held.insert(id.to_string(), held),
+        };
+        Some(decision)
+    });
+    match decision {
+        Some(Start::Now) | None => decision.is_some(),
+        Some(_) => {
+            push_state();
+            false
+        }
+    }
+}
+
+/// Starts the plugins held back that may start now; the others stay held, with the
+/// reason as it is now.
+fn start_held() {
+    let held: Vec<String> = with_plugins(|p| p.held.keys().cloned().collect());
+    for id in held {
+        activate(&id);
+    }
+    push_state();
+}
+
 /// Runs plugin `id`: its logic in the hosts with its grants, its themes in the gallery.
+/// Not while what it holds keeps it waiting for the plugin-set seal's check or for a
+/// Passwords keyring (`may_start`).
 fn activate(id: &str) {
+    if !may_start(id) {
+        return;
+    }
     let Some((spec, settings, widgets, manifest, record, sensitive, themes, blocking, row_icons)) =
         with_plugins(|p| {
             let plugin = p.list.get(id)?;
@@ -393,6 +461,7 @@ fn activate(id: &str) {
 
 /// Stops plugin `id`: its logic and its themes.
 fn deactivate(id: &str, reason: UnloadReason) {
+    with_plugins(|p| p.held.remove(id));
     plugin_hosts::stop(id, reason);
     plugin_widgets::plugin_unloaded(id, reason != UnloadReason::Uninstalled);
     push_state();
@@ -439,6 +508,12 @@ pub(super) fn run(w: WindowId, action: PluginAction) -> Result<(), String> {
         PluginAction::OpenMarketplace { url, refresh } => market::open(&url, refresh),
         PluginAction::CloseMarketplace => market::close(),
         PluginAction::InstallListed { url, plugin } => market::install(&url, &plugin),
+        PluginAction::UnlockWaiting => unlock_passwords_then(w, Box::new(|| {})),
+        PluginAction::DismissWaiting => {
+            with_plugins(|p| p.waiting_dismissed = true);
+            push_state();
+            Ok(())
+        }
         PluginAction::Refresh => Ok(()),
     };
     with_plugins(|p| p.refusal = result.as_ref().err().cloned());
@@ -743,6 +818,19 @@ fn install(candidate: Candidate, kind: Kind) {
         ));
         return push();
     }
+    let keyring = keyring();
+    if let Some(c) = required
+        .iter()
+        .filter_map(|name| Capability::from_name(name))
+        .find(|c| !start::may_grant(*c, keyring))
+    {
+        notice(format!(
+            "{} needs {}, which is granted only with a keyring that checks no other program granted it. Set up Passwords & keys first.",
+            candidate.manifest.name,
+            c.name()
+        ));
+        return push();
+    }
     let id = candidate.manifest.id.clone();
     let version = candidate.manifest.version.to_string();
     let now = now_ms();
@@ -979,6 +1067,12 @@ fn grant(id: &str, name: &str, granted: bool) -> Result<(), String> {
         });
         return Ok(());
     }
+    if let Some(c) = capability.filter(|c| granted && !start::may_grant(*c, keyring())) {
+        return Err(format!(
+            "{} is granted only with a keyring that checks no other program granted it; set up Passwords & keys first",
+            c.name()
+        ));
+    }
     // Other capabilities the card asks with a sheet (`page.scripts.main`, scripts on
     // every site) get the same sheet before they are recorded like any grant.
     if let Some(c) = capability.filter(|c| granted && card::asks_with_hold(*c, &manifest)) {
@@ -1089,19 +1183,30 @@ fn write_revoked(id: &str, revoked: &BTreeSet<Capability>) {
     }));
 }
 
-/// Hands plugin `id`'s grants to the hosts.
+/// Hands plugin `id`'s grants to the hosts. A plugin held back is started if what it
+/// holds now lets it; a running one that now holds what must wait for the seal's check
+/// is stopped and held instead of getting it.
 fn refresh_grants(id: &str) {
-    let Some((record, sensitive, on)) = with_plugins(|p| {
+    let Some((record, sensitive, on, held)) = with_plugins(|p| {
         p.list.get(id).map(|i| {
             (
                 i.record.clone(),
                 i.sensitive.clone(),
                 i.state == EntryState::On,
+                p.held.contains_key(id),
             )
         })
     }) else {
         return;
     };
+    if on && held {
+        return activate(id);
+    }
+    if on && !may_start(id) {
+        // `deactivate` forgets it was held; `activate` holds it again.
+        deactivate(id, UnloadReason::Disabled);
+        return activate(id);
+    }
     if on {
         let (mut capabilities, hosts) = grants_of(&record);
         capabilities.extend(sensitive);

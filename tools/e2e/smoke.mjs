@@ -412,6 +412,7 @@ await runSuite([
     install.mainWorldGrantHolds,
     install.offKeepsCategory,
     install.demoPackage,
+    install.installScriptsPlugin,
     marketplaces.addBrowseInstall,
     marketplaces.installFromReleases,
   ]),
@@ -433,7 +434,7 @@ await runSuite([
   // Not a check: writes chrome://flags choices into Local State while the browser is stopped.
   chromium.plantLabFlags,
   shutdown.restart,
-  ...(process.platform === "win32" ? [] : [install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
+  ...(process.platform === "win32" ? [] : [install.scriptsWaitForUnlock, install.disabledAfterTamper, install.uninstallDeletes, marketplaces.notFetchedAtStart]),
   permissions.afterRestart,
   chromium.labFlagsAddNoSwitch,
   chromium.optionAppliedAfterRestart,

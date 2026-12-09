@@ -379,6 +379,33 @@ export function CrashLoopNotice(props: { failures: number; more?: number | undef
 }
 
 /**
+ * Installed plugins that hold what starts only once the browser has checked, with the
+ * saved passwords' keyring, that no other program installed or changed them. Unlock
+ * opens the keyring's card; they start once the check passes. "Not now" hides it for
+ * the session; they still wait, and their pages in Settings say why.
+ */
+export function PluginsWaitingNotice(props: { names: string[]; more?: number | undefined }) {
+  const run = (action: "unlock_waiting" | "dismiss_waiting") => send({ cmd: "plugins", action: { do: action } });
+  const names = () => (props.names.length === 1 ? props.names[0] : `${props.names.slice(0, -1).join(", ")} and ${props.names[props.names.length - 1]}`);
+  return (
+    <NoticeCard class="plugins-waiting" role="status" label="Plugins waiting" onEscape={() => run("dismiss_waiting")}>
+      <NoticeHead icon={<KeyIcon size={16} />} title="Saved passwords" sub={`${names()} ${props.names.length === 1 ? "waits" : "wait"} to start`} onClose={() => run("dismiss_waiting")} />
+      <NoticeText>
+        Unlock saved passwords so the browser can check that no other program installed or changed {props.names.length === 1 ? "it" : "them"}.
+      </NoticeText>
+      <NoticeActions more={props.more}>
+        <button class="button" onClick={() => run("dismiss_waiting")}>
+          Not now
+        </button>
+        <button class="button primary" onClick={() => run("unlock_waiting")}>
+          Unlock
+        </button>
+      </NoticeActions>
+    </NoticeCard>
+  );
+}
+
+/**
  * Logins saved while the saved passwords were locked, merged at the unlock: how many were
  * added and how many wait for a decision, with the way to the review list. It does not
  * block anything and stays until dismissed.

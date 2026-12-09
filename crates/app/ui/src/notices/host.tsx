@@ -24,6 +24,7 @@ import {
   CrashLoopNotice,
   LockedSavesNotice,
   PluginNotice,
+  PluginsWaitingNotice,
   ProgramLinkNotice,
   PromptNotice,
   RestoreNotice,
@@ -81,6 +82,8 @@ function Body(props: { slot: NoticeSlot; more?: number | undefined }) {
       return <Show when={ui.sessionRestore.offer}>{(o) => <SessionNotice offer={o()} more={props.more} />}</Show>;
     case "container_restore":
       return <Show when={ui.restoreOffer}>{(o) => <RestoreNotice offer={o()} more={props.more} />}</Show>;
+    case "plugins_waiting":
+      return <Show when={ui.pluginsWaiting.length > 0 && ui.pluginsWaiting}>{(n) => <PluginsWaitingNotice names={n()} more={props.more} />}</Show>;
     case "locked_saves":
       return <Show when={ui.lockedSaves}>{(s) => <LockedSavesNotice saves={s()} more={props.more} />}</Show>;
     case "update":

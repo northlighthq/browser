@@ -10,6 +10,7 @@
 pub mod marketplaces;
 pub mod records;
 pub mod seal;
+pub mod start;
 pub mod update;
 
 use package::container::{self, Package};

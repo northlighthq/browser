@@ -175,6 +175,7 @@ export const [ui, setUi] = createStore<UiState>({
   restoreOffer: null,
   sessionRestore: { mode: "every_start", saved: false, problem: null, leftOut: 0, unclean: false, offer: null, crashLoop: null },
   lockedSaves: null,
+  pluginsWaiting: [],
   windowButtons: false,
 });
 

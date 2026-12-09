@@ -542,7 +542,7 @@ that does not validate disables that plugin with a warning and leaves the others
 ### 6.3 Implementation
 
 Pure decisions in `plugins::install` (records, update decisions, the seal's plaintext
-and comparison, `check` and `verify_installed`); files and sealing in the browser
+and comparison, when a plugin may start, `check` and `verify_installed`); files and sealing in the browser
 (`app::installed`, `shell/plugin_install/`, sealing through the vault's worker thread).
 Every file is read without following links and with a size bound, and written through
 a temporary file and a rename.
@@ -626,10 +626,21 @@ Same-user malware can write the profile. What the design does about it:
   uninstalling ask to unlock it. When the keyring is next unlocked, the browser compares
   the seal with the file; a mismatch disables every plugin added or changed since and
   says so.
-- Between start-up and that unlock, non-sensitive plugins run on the unverified records.
-  Sensitive grants are not usable before the unlock anyway (permissions, section 4.4).
+- Between start-up and that unlock, only plugins that hold nothing of the Critical or
+  Sensitive grade run, on the unverified records. A plugin holding a Critical or
+  Sensitive grant (or whose manifest lists a Sensitive capability, whose grant is sealed
+  and unknown until then) does not start until the seal was checked in the session and
+  did not turn it off ([ADR 0084](../adr/0084-critical-plugins-wait-for-the-plugin-set-seal.md)).
+  At start, one notice names the plugins that wait and offers to unlock Passwords; they
+  start once the check passes, without a restart, and their page in Settings, Plugins
+  says "waiting" and why.
 - Without any keyring, the plugins page says "Changes made to your plugins by other
-  programs cannot be detected. Set up a keyring to detect them."
+  programs cannot be detected. Set up a keyring to detect them." A plugin holding a
+  Critical grant never starts there, Critical grants cannot be granted, and a package
+  that requires one is not installed ("set up Passwords & keys first"). The first seal
+  made after the user sets up Passwords in such a session turns off the plugins whose
+  records hold a Critical or Sensitive grant, since nothing sealed those grants; the
+  user turns them on again if they installed them.
 - Rolling `installed.json` and `seal` back together to an older authentic pair is not
   detected (the vault's known limit for rollback).
 
@@ -645,7 +656,12 @@ when the seal's digest of the whole file proves the copy (ADR 0067,
 `seal::narrows`). The seal is compared once per
 session, at the first unlock, with the records read at start-up. A missing seal counts
 as "everything changed" only when a keyring existed at start-up; plugins found changed
-are turned off (not deleted) and the notice names them.
+are turned off (not deleted) and the notice names them. When to start a plugin is
+`plugins::install::start` (pure, tested over every capability of the catalog): every
+start and every hand-over of grants to the hosts goes through it, so a Critical grant
+given to a running plugin before the check stops it until the check instead.
+`--load-plugin` plugins are not affected: the switch is refused on the real profile
+(section 10).
 
 ## 10. Development install
 
