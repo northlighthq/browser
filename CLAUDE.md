@@ -127,7 +127,8 @@ crates/app/           binary `browser` (package `app`); every folder has a `mod.
                       and updates, cosmetic.rs and inject.rs element hiding), sitecard.rs
                       (what the shield and lock cards show; gathered in shell/site_cards/),
                       certificate.rs (DER facts, fingerprint; hostile input), cookies.rs
-                      (names and attributes, never values), prompts.rs (words for
+                      (names and attributes, never values), cookie_key.rs (Linux: whether
+                      the cookie key's keyring is on the bus), prompts.rs (words for
                       permission requests; unknown ones are denied), web_store.rs (keeps
                       the Chrome Web Store from Chromium's installer, ADR 0059),
                       relaunch.rs (a second start's command line: hostile input, the

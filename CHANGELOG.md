@@ -1869,6 +1869,11 @@ All notable changes to this project are documented in this file. The format is b
   the frame that asked, not the page around it, and a frame of another site (an
   advertisement inside a bank's page, say) is refused without a question. Before, such
   a frame's link was asked about in the page's name.
+- On Linux, when no system keyring (the Secret Service, or KWallet on KDE) is
+  available, the browser says at start, in the window and on standard error, that the
+  cookies of your default session are encrypted only with a fixed key that any program
+  can undo, and that only protected containers keep cookies sealed then. With a keyring
+  the cookies were and remain encrypted with its key.
 - A plugin host that another program is tracing when it finishes starting is killed
   before any plugin is loaded into it, and the browser says so. The browser also warns
   once when the system lets any of your programs attach to another

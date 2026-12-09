@@ -326,6 +326,28 @@ a command line and an environment of its choice.
 | Adversary | Gets | Does not get |
 |---|---|---|
 | A program that can start the browser on the real profile | Links (asked about, ADR 0063), the switches on `guard::REAL_PROFILE_SWITCHES` (the profile, X11 or Wayland, safe mode, `--portable`, the tab governor's budget and discard rules), and an environment whose loader variables are only warned about. A throwaway profile with any switch but the sandbox's: it holds none of the user's data. | Any other switch: a debugging channel, code loading, a weaker sandbox, TLS key logging (`--ssl-key-log-file`, or `SSLKEYLOGFILE` in a release build or on the real profile), logs with URLs, field trials, or `--password-store=basic`; the browser does not start (`docs/security/claims.md`, "Startup and the profile directory"). |
+
+## Cookies of the default session
+
+Chromium encrypts the cookie values of the default session (`Default/Cookies` below the
+profile's root) and of plain containers and protected containers at the "Passwords"
+level (their own directories) with one key for the whole browser. It keeps that key in
+the desktop's keyring: the Secret Service, or KWallet on KDE. Observed with CEF 158 on a
+throwaway profile (a local page set a persistent cookie; `sqlite3` on `Default/Cookies`):
+values tagged `v11` (the keyring's key) with a Secret Service on the session bus, under
+Hyprland and with no desktop named; `v10` (a fixed key, the same for every Chromium)
+without a session bus, also with `--password-store=gnome-libsecret`. In both cases the
+`value` column was empty. KDE sessions and the containers' cookie files were not
+observed. The browser does not choose the store itself: Chromium's own choice already
+uses the keyring wherever one runs, and `--password-store` is refused on the real
+profile, so a program cannot ask for the fixed key (ADR 0082). When the service
+Chromium will use is not on the session bus, the browser starts and says so on standard
+error and, on the real profile, in the window (`security::cookie_key`).
+
+| Adversary | Gets | Does not get |
+|---|---|---|
+| Copies the profile and leaves | With a keyring: the cookie names, sites and times, and values it cannot decrypt without the keyring's secret, which is not in the profile (with GNOME Keyring or KWallet its own files hold it, sealed by the login password). Without a keyring: every cookie value of the default session and of the containers that keep cookies on disk; the browser had warned. | Protected containers' cookies at the Cookies or Everything levels: kept in memory and sealed by the browser (ADR 0025). |
+| Resident as the user, keyring unlocked | Every cookie: any program of the user can ask the Secret Service or KWallet for the key, as the browser's own importer does for other browsers. The keyring protects against copies and other users, not against this. | Protected containers' cookies at the Cookies or Everything levels while their keyring is locked. |
 ## Other users of the machine
 
 Chromium writes the default session's cookies, history and site data below the profile's

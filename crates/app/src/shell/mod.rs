@@ -271,6 +271,9 @@ pub struct Launch {
     /// On the real profile, why another program may be injecting code into the
     /// browser (`LD_PRELOAD`, a library directory it can write), for the window.
     pub injection: Option<String>,
+    /// On the real profile, that the default session's cookies get only Chromium's
+    /// fixed key because no system keyring is available (`security::cookie_key`).
+    pub cookie_key: Option<String>,
     /// Sync may use WebDAV over plain http to a loopback address
     /// (`--sync-allow-http-loopback`, throwaway profiles only).
     pub sync_allow_http_loopback: bool,
@@ -313,6 +316,7 @@ pub fn open(
         last_run,
         profile_notices,
         injection,
+        cookie_key,
         sync_allow_http_loopback,
         first_links,
         wayland_session,
@@ -468,6 +472,9 @@ pub fn open(
     syncing::start(sync_allow_http_loopback);
     if let Some(injection) = injection {
         protection_notice(&format!("{injection}."));
+    }
+    if let Some(text) = cookie_key {
+        protection_notice(&text);
     }
     report_keyboard_lock();
     components::start(components_launch);

@@ -104,6 +104,15 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
     } else {
         (None, false, None)
     };
+    // Before CEF: whether Chromium will find the keyring it keeps the cookie key in.
+    #[cfg(target_os = "linux")]
+    let cookie_key = if is_browser_process {
+        missing_cookie_keyring()
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    let cookie_key: Option<String> = None;
     // Refused on the real profile by the preflight's switch check.
     let plugin_dirs = if is_browser_process {
         match unpacked_plugin_dirs(&switches) {
@@ -452,6 +461,8 @@ pub fn run(raw_args: Vec<String>, main_args: Option<MainArgs>, sandbox_info: *mu
         last_run,
         profile_notices,
         injection,
+        // The window says it on the real profile only; throwaway ones hold no sessions.
+        cookie_key: cookie_key.filter(|_| !throwaway),
         first_links: first.handed,
         wayland_session: security::permissions::wayland_session(|name| {
             std::env::var_os(name).map(|v| v.to_string_lossy().into_owned())
@@ -943,6 +954,45 @@ fn desktop_notification(summary: &str, body: &str) {
     if let Err(e) = result {
         eprintln!("warning: cannot show a desktop notification: {e}");
     }
+}
+
+/// Says on standard error, and returns for the window, that the default session's
+/// cookies get only Chromium's fixed key, when the keyring service Chromium keeps the
+/// key in is not on the session bus (`security::cookie_key`). `None` when it is.
+#[cfg(target_os = "linux")]
+fn missing_cookie_keyring() -> Option<String> {
+    let service = security::cookie_key::keyring_service(|k| std::env::var(k).ok());
+    // The bus's running names and the ones it can start (a keyring started on demand).
+    let names: Result<Vec<String>, String> = zbus::block_on(async {
+        let connection = zbus::Connection::session()
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut names = Vec::new();
+        for method in ["ListNames", "ListActivatableNames"] {
+            let reply = connection
+                .call_method(
+                    Some("org.freedesktop.DBus"),
+                    "/org/freedesktop/DBus",
+                    Some("org.freedesktop.DBus"),
+                    method,
+                    &(),
+                )
+                .await
+                .map_err(|e| format!("{method}: {e}"))?;
+            let list: Vec<String> = reply
+                .body()
+                .deserialize()
+                .map_err(|e| format!("{method}: {e}"))?;
+            names.extend(list);
+        }
+        Ok(names)
+    });
+    let warning = security::cookie_key::missing_keyring_warning(
+        service,
+        names.as_deref().map_err(String::as_str),
+    )?;
+    eprintln!("warning: {warning}");
+    Some(format!("{}.", capitalized(&warning)))
 }
 
 /// The absolute directories of the unpacked plugins to load (`--load-plugin`).

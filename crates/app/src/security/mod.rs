@@ -4,6 +4,8 @@ pub(crate) mod certificate;
 pub(crate) mod clickfix;
 pub(crate) mod components;
 pub(crate) mod confusables;
+#[cfg(target_os = "linux")]
+pub(crate) mod cookie_key;
 pub(crate) mod cookies;
 pub(crate) mod disguise;
 pub(crate) mod flood;
