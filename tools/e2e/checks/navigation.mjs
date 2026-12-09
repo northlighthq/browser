@@ -15,7 +15,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { cardOrigin, origin, server, flakyDown } from "../lib/fixtures.mjs";
+import { cardOrigin, origin, server, flakyDown, fetchMetaHost, fetchMetaLog } from "../lib/fixtures.mjs";
 import { allTargets, targets, waitFor, Session, Skipped, check, uiState, command, activeTitle, ui, surf, stderr, sleep, profile } from "../lib/harness.mjs";
 import { answerWith, startFakePortal } from "../lib/portal.mjs";
 import { press } from "../lib/input.mjs";
@@ -202,6 +202,95 @@ export const popupKeys = check("a pop-up window's page keeps neither the Escape 
     await s.eval("window.keysPop.close(); true");
     s.close();
     await waitFor("the pop-up closed", async () => !(await targets()).some((t) => t.url === url));
+  }
+});
+
+// A page's pop-ups and its target=_blank links and forms are the page's own requests,
+// as Chromium makes them: another site gets `Sec-Fetch-Site: cross-site`, the referrer,
+// a form's method and body, and no SameSite=Strict cookie, so its defences against
+// cross-site requests hold. A data: pop-up opens nothing, and a target=_blank link to
+// another program asks in the page's tab instead of opening a tab. Opens its own opener
+// tab and closes everything it opened.
+export const popupsAreThePagesRequests = check("a page's pop-ups and new-tab links are its own cross-site requests, without Strict cookies", async () => {
+  const site = `http://${fetchMetaHost}:${server.address().port}`;
+  const before = await uiState();
+  const known = new Set(before.tabs.map((t) => t.id));
+  const groups = new Set(before.groups.map((g) => g.id));
+  const openerUrl = `${origin}/two.html?fetch-meta-opener`;
+  const pop = `${site}/fetch-meta?tag=window`;
+  let s = null;
+  try {
+    // The other site's cookies, set by a tab the browser opened.
+    await command({ cmd: "open_tab", url: `${site}/fetch-meta-cookies` });
+    const cookies = await waitFor("the cookie page", async () => (await uiState()).tabs.find((t) => t.title === "Fetch meta cookies" && !t.loading));
+    await command({ cmd: "close_tab", id: cookies.id });
+    await command({ cmd: "open_tab", url: openerUrl });
+    const openerTab = await waitFor("the opener tab", async () => (await uiState()).tabs.find((t) => t.url === openerUrl && !t.loading));
+    s = new Session((await waitFor("the opener's page", async () => (await targets()).find((t) => t.url === openerUrl))).webSocketDebuggerUrl);
+
+    // A link to another program asks in the page's own tab.
+    await s.eval(`const m = document.createElement("a"); m.href = "mailto:fetch-meta@example.org"; m.target = "_blank";
+      document.body.append(m); m.click(); true`, true);
+    const ask = await waitFor("the question about the mail link", async () => {
+      const p = (await uiState()).prompt;
+      return p?.kind === "external" ? p : null;
+    });
+    if (!ask.origin.startsWith(origin)) throw new Error(`the question names ${ask.origin}`);
+    await command({ cmd: "answer_prompt", id: ask.id, accept: false, text: "" });
+    if ((await uiState()).tabs.some((t) => t.url.startsWith("mailto:"))) throw new Error("the mail link opened a tab");
+
+    fetchMetaLog.length = 0;
+    await s.eval(`const a = document.createElement("a"); a.href = ${JSON.stringify(`${site}/fetch-meta?tag=link`)}; a.target = "_blank";
+      document.body.append(a); a.click(); true`, true);
+    await s.eval(`window.open(${JSON.stringify(`${site}/fetch-meta?tag=open`)}); true`, true);
+    await s.eval(`const f = document.createElement("form"); f.method = "post"; f.target = "_blank";
+      f.action = ${JSON.stringify(`${site}/fetch-meta?tag=form`)};
+      const i = document.createElement("input"); i.name = "v"; i.value = "posted"; f.append(i);
+      document.body.append(f); f.submit(); true`, true);
+    // A pop-up window and a tab asked for one after the other each land where they
+    // belong. (Each needs a click of its own: Chromium takes the click with a pop-up.)
+    await s.eval(`window.metaPop = window.open(${JSON.stringify(pop)}, "metapop", "width=400,height=400"); true`, true);
+    await s.eval(`window.open(${JSON.stringify(`${site}/fetch-meta?tag=mixed`)}); true`, true);
+    const seen = await waitFor("every request at the other site", async () => {
+      const tags = ["link", "open", "form", "window", "mixed"];
+      return tags.every((t) => fetchMetaLog.some((r) => r.tag === t)) ? tags.map((t) => fetchMetaLog.find((r) => r.tag === t)) : null;
+    });
+    const problems = [];
+    for (const r of seen) {
+      if (r.site !== "cross-site") problems.push(`${r.tag}: Sec-Fetch-Site ${r.site}`);
+      if (/(^|; )fmstrict=1/.test(r.cookie)) problems.push(`${r.tag}: sent the Strict cookie`);
+      if (!r.referer?.startsWith(origin)) problems.push(`${r.tag}: referrer ${r.referer}`);
+    }
+    for (const r of seen.filter((r) => r.tag !== "form")) {
+      if (!/(^|; )fmlax=1/.test(r.cookie)) problems.push(`${r.tag}: no Lax cookie (${r.cookie || "none"})`);
+    }
+    const form = seen.find((r) => r.tag === "form");
+    if (form.method !== "POST" || form.body !== "v=posted") problems.push(`form: ${form.method} ${JSON.stringify(form.body)}`);
+    if (problems.length) throw new Error(problems.join("; "));
+    const st = await waitFor("the tabs at the other site", async () => {
+      const st = await uiState();
+      return ["link", "open", "form", "mixed"].every((t) => st.tabs.some((x) => x.title === `Fetch meta ${t}`)) ? st : null;
+    });
+    if (st.tabs.some((t) => t.url === pop)) throw new Error("the sized pop-up opened as a tab");
+    if (!(await targets()).some((t) => t.url === pop)) throw new Error("the sized pop-up has no window");
+    if (st.tabs.find((t) => t.title === "Fetch meta open")?.group !== st.tabs.find((t) => t.id === openerTab.id)?.group) throw new Error("a pop-up's tab is not placed as a link of its opener");
+
+    // A data: pop-up opens nothing.
+    const count = (await uiState()).tabs.length;
+    await s.eval(`window.open("data:text/html,<title>Fetch meta data</title>"); true`, true);
+    await sleep(1000);
+    if ((await targets()).some((t) => t.url.startsWith("data:text/html,<title>Fetch meta")) || (await uiState()).tabs.length !== count) throw new Error("a page opened a data: pop-up");
+  } finally {
+    if (s) {
+      await s.eval("window.metaPop?.close(); true").catch(() => {});
+      s.close();
+    }
+    await waitFor("the pop-up closed", async () => !(await targets()).some((t) => t.url === pop));
+    const st = await uiState();
+    for (const g of st.groups.filter((g) => !groups.has(g.id))) await command({ cmd: "ungroup", id: g.id });
+    for (const t of st.tabs.filter((t) => !known.has(t.id))) await command({ cmd: "close_tab", id: t.id });
+    await waitFor("only the tabs from before", async () => (await uiState()).tabs.every((t) => known.has(t.id)));
+    if ((await uiState()).tabs.some((t) => t.id === before.active)) await command({ cmd: "activate", id: before.active, focus: false });
   }
 });
 

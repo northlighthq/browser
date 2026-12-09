@@ -197,6 +197,19 @@ further links, each asked about. Chrome registers `"…\chrome.exe" --single-arg
 the command line as one argument; whether the browser should do the same is open, and
 neither form was tried on Windows (UNVERIFIED).
 
+## Pages that open tabs
+
+Source: `docs/adr/0081-pop-ups-made-by-chromium-and-adopted-as-tabs.md`. A request the
+browser starts itself carries the target site's SameSite=Strict cookies and
+`Sec-Fetch-Site: none`, which sites use to tell the user's own navigation from another
+site's. A page's `target=_blank` links, `window.open` and forms posted to a new tab are
+therefore made by Chromium, as the page's requests, and their views adopted as tabs;
+a page can open only web pages and blank tabs. Still opened by the browser, and so
+still with Strict cookies: links opened with Ctrl or the middle button (CEF can only
+cancel them or load them in the same tab), a pop-up window's own pop-ups and links,
+and a blocked pop-up the user opens from its notice. In each case the user's click on
+the page, or on the notice, comes first.
+
 ## Links to other programs
 
 Sources: `docs/adr/0080-links-to-other-programs-policy-per-scheme.md`,

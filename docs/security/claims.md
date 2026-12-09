@@ -631,6 +631,14 @@ test proves it harmless.
 | No address from another program is written to the browser's log. | Verified | "a second start's switches change nothing and its non-web addresses are refused" (searches the log for the refused addresses) |
 | On Wayland the window is focused when a link arrives. | Not claimed | The second start's activation token cannot be passed on through CEF (ADR 0063); untested on Wayland |
 
+## Pages that open tabs (`crates/app/src/shell/popup_windows.rs`, `docs/adr/0081-pop-ups-made-by-chromium-and-adopted-as-tabs.md`)
+
+| Claim | Status | Tests |
+|---|---|---|
+| A page's `target=_blank` link, `window.open` without features and form posted to a new tab reach another site as the page's own requests: `Sec-Fetch-Site: cross-site`, the page's referrer, a form's POST body, and none of that site's SameSite=Strict cookies; the tab is placed as a link of its opener. A `window.open("data:…")` opens nothing. | Verified on Linux, from `127.0.0.1` to a `*.localhost` site | "a page's pop-ups and new-tab links are its own cross-site requests, without Strict cookies" |
+| A page can open only `http`, `https` and blank tabs, and a `blob:` of the asking frame's own origin; `data:`, `javascript:`, `file:`, `filesystem:`, another origin's `blob:` and internal pages are refused, whatever their letter case. | Verified (the decision) | `shell::popup_windows::tests::pages_open_web_pages_and_blank_ones_in_tabs`, `shell::popup_windows::tests::pages_cannot_open_other_addresses_in_tabs`, `shell::popup_windows::tests::only_a_pop_up_chromium_makes_may_open_its_own_origin_s_blob` |
+| A link opened with Ctrl or the middle button, a pop-up window's own pop-ups and links, and a blocked pop-up opened from its notice are still opened by the browser: no referrer, `Sec-Fetch-Site: none`, Strict cookies sent. | Not claimed | ADR 0081 |
+
 ## Links to other programs (`crates/app/src/navigation/external.rs`, `crates/app/src/shell/external_links.rs`)
 
 | Claim | Status | Tests |

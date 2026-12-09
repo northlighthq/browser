@@ -15,7 +15,7 @@ const BLOCKED_REFRESH_MS: i64 = 500;
 
 /// Who asks to open a link to another program from `frame` of `browser`'s page (see
 /// `navigation::external::asking_origin`), and the page's address.
-fn external_asker(
+pub(super) fn external_asker(
     browser: &Browser,
     frame: &Frame,
 ) -> (Result<String, crate::navigation::external::Refusal>, String) {
@@ -78,7 +78,7 @@ wrap_request_handler! {
         fn on_open_urlfrom_tab(
             &self,
             browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             target_url: Option<&CefString>,
             target_disposition: WindowOpenDisposition,
             user_gesture: i32,
@@ -91,6 +91,16 @@ wrap_request_handler! {
                 return 1;
             }
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            // A link to another program asks in the page's tab, however it was clicked.
+            if crate::navigation::external::external_scheme(&url).is_some() {
+                if let (Some(browser), Some(frame)) = (browser.as_deref(), frame.as_deref())
+                    && let Some(tab) = tab_of(browser)
+                {
+                    let (asker, page) = external_asker(browser, frame);
+                    external_link(tab, asker, &page, &url, true);
+                }
+                return 1;
+            }
             if !url.is_empty() {
                 open_from(browser.as_deref(), url, show);
             }

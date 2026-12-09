@@ -63,8 +63,9 @@ pub(super) struct Shell {
     pub(super) quitting: bool,
     /// Pages' pop-ups waiting for their view delegate (see `take_popup`).
     pub(super) popup_requests: std::collections::VecDeque<PopupRequest>,
-    /// Pop-ups waiting for their view, by key, in order (see `show_popup`).
-    pub(super) popup_views: std::collections::VecDeque<u32>,
+    /// Pop-ups waiting for their view, in order, with their opener and CEF's pop-up id
+    /// (see `show_popup`, `popup_aborted`).
+    pub(super) popup_views: std::collections::VecDeque<((TabId, i32), PopupView)>,
     /// Open pop-up windows by key (see `popup_windows`).
     pub(super) popups: HashMap<u32, PopupWindow>,
     pub(super) next_popup: u32,

@@ -69,6 +69,60 @@ impl Place {
 /// usual place). A placement that would split a group or put the tab among the pinned
 /// tabs is refused and nothing opens.
 pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Result<(), String> {
+    let (opened, closed) = register_tab(w, url, open, place);
+    // A protected container opens once its keyring is unlocked; the tab opens then.
+    if let Some(session::Closed::Locked { keyring, name }) = closed {
+        let retry = url.to_string();
+        let asked = passwords::unlock_then(
+            w,
+            &keyring,
+            Box::new(move || {
+                if let Err(e) = open_tab(w, &retry, open, place) {
+                    eprintln!("error: {e}");
+                }
+            }),
+        );
+        if let Err(e) = &asked {
+            // Shown to the user: a container that cannot be unlocked must not fail
+            // silently.
+            with_shell(|s| {
+                s.notices.push(
+                    Level::Error,
+                    Topic::Containers,
+                    format!("Cannot open a tab in \"{name}\": {e}."),
+                )
+            });
+            push_state();
+        }
+        return asked;
+    }
+    let (id, workspace) = match opened {
+        Ok(opened) => opened,
+        Err(e) => {
+            push_state();
+            return Err(format!("cannot open a tab for {url}: {e}"));
+        }
+    };
+    if let Err(e) = create_view(id, url) {
+        remove_tab(id);
+        return Err(e);
+    }
+    tab_opened(id, workspace, url, place);
+    Ok(())
+}
+
+/// Registers a tab in the session `open` calls for, at `place` (see `open_tab`), before
+/// it has a view: its id and workspace, or why not, and the session that was closed
+/// when that is why.
+fn register_tab(
+    w: WindowId,
+    url: &str,
+    open: Open,
+    place: Place,
+) -> (
+    Result<(TabId, WorkspaceId), String>,
+    Option<session::Closed>,
+) {
     let Place { group, .. } = place;
     let mut closed = None;
     let opened = with_shell(|s| {
@@ -133,43 +187,11 @@ pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Resu
         }
         Ok::<_, String>((id, workspace))
     });
-    // A protected container opens once its keyring is unlocked; the tab opens then.
-    if let Some(session::Closed::Locked { keyring, name }) = closed {
-        let retry = url.to_string();
-        let asked = passwords::unlock_then(
-            w,
-            &keyring,
-            Box::new(move || {
-                if let Err(e) = open_tab(w, &retry, open, place) {
-                    eprintln!("error: {e}");
-                }
-            }),
-        );
-        if let Err(e) = &asked {
-            // Shown to the user: a container that cannot be unlocked must not fail
-            // silently.
-            with_shell(|s| {
-                s.notices.push(
-                    Level::Error,
-                    Topic::Containers,
-                    format!("Cannot open a tab in \"{name}\": {e}."),
-                )
-            });
-            push_state();
-        }
-        return asked;
-    }
-    let (id, workspace) = match opened {
-        Ok(opened) => opened,
-        Err(e) => {
-            push_state();
-            return Err(format!("cannot open a tab for {url}: {e}"));
-        }
-    };
-    if let Err(e) = create_view(id, url) {
-        remove_tab(id);
-        return Err(e);
-    }
+    (opened, closed)
+}
+
+/// Reports tab `id`, which has its view now, and shows it if `place` says so.
+fn tab_opened(id: TabId, workspace: WorkspaceId, url: &str, place: Place) {
     // Plugins may re-place a link's tab after the browser placed it. A private tab's
     // event, or its opener, reaches only plugins holding `tabs.private`, with the
     // fields of their other grants (`events::public_view`).
@@ -184,7 +206,6 @@ pub(super) fn open_tab(w: WindowId, url: &str, open: Open, place: Place) -> Resu
     } else {
         push_state();
     }
-    Ok(())
 }
 
 /// Whether window `w`'s list keeps its rules after a tab was placed in `workspace`:
@@ -209,6 +230,18 @@ fn placement_holds(s: &Shell, w: WindowId, workspace: WorkspaceId) -> bool {
 /// two named after the opener's site. `show` activates the new tab; a link opened in
 /// the background (middle click, Ctrl+click) leaves the opener on screen.
 pub(super) fn link_tab(opener: TabId, url: &str, show: bool) -> Result<(), String> {
+    let (w, session, place, formed) = link_place(opener, show)?;
+    let opened = open_tab(w, url, Open::FromOpener(session), place);
+    link_settled(opener, formed, opened.is_ok());
+    opened
+}
+
+/// Where a link of tab `opener` goes (see `link_tab`): its window, its session, its
+/// place, and the group formed for the two when the setting asks for one.
+fn link_place(
+    opener: TabId,
+    show: bool,
+) -> Result<(WindowId, Session, Place, Option<GroupId>), String> {
     let plan = with_shell(|s| {
         let w = s.window_of_tab(opener)?;
         let entry = s.entries.get(&opener)?;
@@ -259,24 +292,125 @@ pub(super) fn link_tab(opener: TabId, url: &str, show: bool) -> Result<(), Strin
         show,
         from_program: false,
     };
-    let opened = open_tab(w, url, Open::FromOpener(session), place);
-    if let Some(group) = formed {
-        if opened.is_ok() {
-            report_new_group(opener);
-        } else {
-            // The opener goes back to no group, as it was.
-            with_shell(|s| {
-                if let Some(entry) = s.entries.get_mut(&opener) {
-                    entry.group = None;
-                }
-                if let Err(e) = s.spaces.remove_group(group) {
-                    eprintln!("warning: cannot remove the group a link did not join: {e}");
-                }
-            });
-            push_state();
+    Ok((w, session, place, formed))
+}
+
+/// Settles the group `formed` for a link of tab `opener` (see `link_place`): reported
+/// when the link's tab `opened`, undone otherwise.
+fn link_settled(opener: TabId, formed: Option<GroupId>, opened: bool) {
+    let Some(group) = formed else {
+        return;
+    };
+    if opened {
+        report_new_group(opener);
+    } else {
+        // The opener goes back to no group, as it was.
+        with_shell(|s| {
+            if let Some(entry) = s.entries.get_mut(&opener) {
+                entry.group = None;
+            }
+            if let Err(e) = s.spaces.remove_group(group) {
+                eprintln!("warning: cannot remove the group a link did not join: {e}");
+            }
+        });
+        push_state();
+    }
+}
+
+/// The tab a page's pop-up becomes, registered before CEF creates its browser and
+/// waiting for its view (see `popup_windows::popup_delegate`).
+#[derive(Clone)]
+pub(super) struct PopupTab {
+    pub(super) id: TabId,
+    workspace: WorkspaceId,
+    opener: TabId,
+    place: Place,
+    formed: Option<GroupId>,
+    url: String,
+}
+
+/// Registers the tab that a pop-up of tab `opener`'s page to `url` becomes, placed as a
+/// link of it (`link_place`) and shown unless `show` is false. Chromium makes the
+/// pop-up, so its first request is the page's own; its view comes from CEF afterwards
+/// (`adopt_popup_tab`).
+pub(super) fn register_popup_tab(opener: TabId, url: &str, show: bool) -> Result<PopupTab, String> {
+    let (w, session, place, formed) = link_place(opener, show)?;
+    match register_tab(w, url, Open::FromOpener(session), place).0 {
+        Ok((id, workspace)) => Ok(PopupTab {
+            id,
+            workspace,
+            opener,
+            place,
+            formed,
+            url: url.to_string(),
+        }),
+        Err(e) => {
+            link_settled(opener, formed, false);
+            Err(e)
         }
     }
-    opened
+}
+
+/// Puts the view CEF made for pop-up tab `tab` in the page area, hidden, as
+/// `create_view` does for other tabs; the tab is reported and shown from a task, since
+/// CEF is handing the view over while this runs. A view that cannot be placed has its
+/// browser closed and its tab removed.
+pub(super) fn adopt_popup_tab(view: &BrowserView, tab: PopupTab) {
+    let id = tab.id;
+    let placed = (|| {
+        let w = with_shell(|s| s.window_of_tab(id)).ok_or("its tab is gone")?;
+        let (content, layout) =
+            with_shell(|s| (s.win(w).content.clone(), s.win(w).content_layout.clone()));
+        let (Some(content), Some(layout)) = (content, layout) else {
+            return Err("the window is not ready".to_string());
+        };
+        with_shell(|s| {
+            if let Some(entry) = s.entries.get_mut(&id) {
+                entry.view = Some(view.clone());
+                entry.loading = true;
+            }
+        });
+        frame_page(&content, &layout, view)
+    })();
+    if let Err(e) = &placed {
+        eprintln!("error: cannot show a pop-up as a tab: {e}");
+        if let Some(host) = view.browser().and_then(|b| b.host()) {
+            host.close_browser(1);
+        }
+    }
+    let mut task = PopupTabTask::new(Arc::new(Mutex::new(Some((tab, placed.is_ok())))));
+    if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+        eprintln!("error: cannot post showing a pop-up's tab to the UI thread");
+    }
+}
+
+/// Removes pop-up tab `tab`, which will get no view, and undoes the group formed for it.
+pub(super) fn abandon_popup_tab(tab: PopupTab) {
+    remove_tab(tab.id);
+    push_state();
+    link_settled(tab.opener, tab.formed, false);
+}
+
+wrap_task! {
+    struct PopupTabTask {
+        tab: Arc<Mutex<Option<(PopupTab, bool)>>>,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            // A poisoned lock still holds the tab: taking it out cannot leave it
+            // half-written.
+            let Some((tab, placed)) = self.tab.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+                return;
+            };
+            if placed {
+                tab_opened(tab.id, tab.workspace, &tab.url, tab.place);
+                link_settled(tab.opener, tab.formed, true);
+            } else {
+                abandon_popup_tab(tab);
+            }
+        }
+    }
 }
 
 /// Creates the browser view for a tab (new or discarded) and attaches it, hidden.

@@ -108,6 +108,7 @@ await runSuite([
   navigation.windowOpenOpensTab,
   navigation.popupWindows,
   navigation.popupKeys,
+  navigation.popupsAreThePagesRequests,
   navigation.unreachableShowsErrorPage,
   navigation.reloadRetriesErrorPage,
   // Reads renderer processes from /proc.

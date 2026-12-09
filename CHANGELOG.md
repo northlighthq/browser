@@ -1845,6 +1845,16 @@ All notable changes to this project are documented in this file. The format is b
   the same rule. The downloads sheet and the upload menu show file names left to
   right. Names that use zero-width joiners (some scripts, emoji sequences) now show
   `_` in their place.
+- A page's `target=_blank` links, `window.open` and forms posted to a new tab now open
+  as the page's own requests: another site gets its referrer and `Sec-Fetch-Site:
+  cross-site`, a form keeps its POST body, and the site's SameSite=Strict cookies are no
+  longer sent. Before, the browser opened them itself, as if the address had been
+  typed, which let any page send another site's Strict cookies with a request it chose.
+  A page can open only web pages and blank tabs this way: `data:`, `javascript:`,
+  `file:`, `filesystem:` and another site's `blob:` addresses are refused, and the tab
+  says so. A link to another program with `target=_blank` is asked about like any
+  other. Links opened with Ctrl or the middle button still open as before (see
+  `docs/adr/0081-pop-ups-made-by-chromium-and-adopted-as-tabs.md`).
 - Links to other programs refuse more schemes by default, each with its reason: Office
   (`ms-word:`, `ms-excel:`, `ms-powerpoint:`), `ms-appinstaller:`, `microsoft-edge:`,
   Windows help (`hcp:`, `ms-its:`, `mk:`, `its:`), `jnlp:`, `ldap:`, `ms-cxh:`,

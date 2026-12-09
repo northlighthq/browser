@@ -330,7 +330,7 @@ pub fn check(url: &str, overrides: &Overrides) -> Result<(), Refusal> {
 /// The origin of web address `url` (`scheme://host[:port]`, the scheme lowercased),
 /// without a user name or password, which could pose as a host (`https://bank.example@
 /// evil.example`); `None` for anything but http and https.
-fn web_origin(url: &str) -> Option<String> {
+pub fn web_origin(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     if scheme != "http" && scheme != "https" {

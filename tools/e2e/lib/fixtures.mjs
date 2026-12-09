@@ -40,6 +40,12 @@ export const siteDataPassphrase = `Sites-${Math.random().toString(16).slice(2, 1
 // browser's internal documents (`/__nl_*`), which must never reach a server.
 export const siteDataReports = [];
 export const internalRequests = [];
+// Another site for the check that a page's pop-ups and new-tab links are the page's
+// own requests (navigation.mjs): /fetch-meta-cookies on it sets a Strict and a Lax
+// cookie; every request for /fetch-meta is kept in `fetchMetaLog` with its Fetch
+// Metadata headers, cookies, referrer, method and body, by the `tag` of its query.
+export const fetchMetaHost = `fetchmeta${Math.random().toString(16).slice(2, 10)}.localhost`;
+export const fetchMetaLog = [];
 // Every connection to the HTTP server and how many requests it carried: a connection
 // that carries none was opened ahead of a request that never came (a preconnect).
 export const connections = [];
@@ -318,6 +324,35 @@ export const server = createServer((req, res) => {
   const connection = connections.find((c) => c.socket === req.socket);
   if (connection) connection.requests++;
   if (path.startsWith("/__nl_")) internalRequests.push(path);
+  if (path === "/fetch-meta-cookies") {
+    res.writeHead(200, {
+      "content-type": "text/html",
+      "cache-control": "no-store",
+      "set-cookie": ["fmstrict=1; SameSite=Strict; Path=/", "fmlax=1; SameSite=Lax; Path=/"],
+    });
+    res.end("<!doctype html><title>Fetch meta cookies</title>");
+    return;
+  }
+  if (path === "/fetch-meta") {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const tag = new URLSearchParams(query).get("tag");
+      fetchMetaLog.push({
+        tag,
+        method: req.method,
+        body: Buffer.concat(chunks).toString(),
+        site: req.headers["sec-fetch-site"] ?? null,
+        mode: req.headers["sec-fetch-mode"] ?? null,
+        user: req.headers["sec-fetch-user"] ?? null,
+        referer: req.headers.referer ?? null,
+        cookie: req.headers.cookie ?? "",
+      });
+      res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+      res.end(`<!doctype html><title>Fetch meta ${tag}</title>`);
+    });
+    return;
+  }
   // /sitedata.html?write=marker keeps the marker in local storage, IndexedDB, Cache
   // Storage and the origin private file system; without `write` the page reports what it
   // finds in each, the moment it runs, to /sitedata-report and in its title.

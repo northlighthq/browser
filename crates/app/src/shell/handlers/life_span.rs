@@ -1,5 +1,12 @@
 //! Tab browsers' life span: popups become tabs of the opener's session, and closing
 //! browsers are detached and counted.
+//!
+//! A pop-up or a `target=_blank` link is made by Chromium and its view adopted as a tab
+//! (ADR 0081), so its first request is the page's own. Links the browser opens itself
+//! from a page (a modified click, which CEF only reports, and a blocked pop-up opened
+//! from its question) are browser-initiated navigations: no referrer, `Sec-Fetch-Site:
+//! none`, and another site's SameSite=Strict cookies. Those, and every address a page
+//! opens in a tab, are limited to web pages (`page_may_open`).
 
 use super::*;
 
@@ -16,8 +23,13 @@ pub(in crate::shell) fn open_from(opener: Option<&Browser>, url: String, show: b
 }
 
 /// Opens `url` as a link of tab `opener` (see `link_tab`) from a task: CEF is asking
-/// about a pop-up or a navigation while this runs. Runs on the UI thread.
+/// about a pop-up or a navigation while this runs. Only a web page or a blank one opens
+/// (`page_may_open`); anything else is refused with a notice. Runs on the UI thread.
 pub(in crate::shell) fn open_link(opener: TabId, url: String, show: bool) {
+    if let Err(what) = page_may_open(&url, None) {
+        refused_page_link(&what);
+        return;
+    }
     let mut task = OpenLinkTask::new(opener, url, show);
     if post_task(ThreadId::UI, Some(&mut task)) != 1 {
         eprintln!("error: cannot post opening a tab to the UI thread");
@@ -100,12 +112,12 @@ wrap_life_span_handler! {
         fn on_before_popup(
             &self,
             browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
-            _popup_id: i32,
+            frame: Option<&mut Frame>,
+            popup_id: i32,
             target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
             target_disposition: WindowOpenDisposition,
-            _user_gesture: i32,
+            user_gesture: i32,
             popup_features: Option<&PopupFeatures>,
             _window_info: Option<&mut WindowInfo>,
             client: Option<&mut Option<Client>>,
@@ -113,12 +125,25 @@ wrap_life_span_handler! {
             extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
+            let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            // A link to another program (`<a target=_blank href="mailto:…">`) asks in the
+            // page's tab, as one without a target does.
+            if crate::navigation::external::external_scheme(&url).is_some() {
+                if let (Some(browser), Some(frame)) = (browser.as_deref(), frame.as_deref())
+                    && let Some(tab) = tab_of(browser)
+                {
+                    let (asker, page) = super::request::external_asker(browser, frame);
+                    external_link(tab, asker, &page, &url, user_gesture == 1);
+                }
+                return 1;
+            }
             // `window.open` with window features opens a pop-up window (see
             // `popup_windows`); other pop-ups and target=_blank links open as tabs in
             // this window, in the opener's session.
-            if let Some(client) = client
-                && let Some(session) = take_popup(browser.as_deref(), target_disposition, popup_features)
-            {
+            let Some(client) = client else {
+                return 1;
+            };
+            if let Some(session) = take_popup(browser.as_deref(), popup_id, target_disposition, popup_features) {
                 *client = Some(PopupClient::new(session));
                 // The current scriptlet index, not the opener's, which CEF would copy.
                 if let Some(extra_info) = extra_info {
@@ -126,12 +151,35 @@ wrap_life_span_handler! {
                 }
                 return 0;
             }
-            let url = target_url.map(|u| u.to_string()).unwrap_or_default();
-            if !url.is_empty() {
-                let show = link_disposition(target_disposition) != Some(false);
-                open_from(browser.as_deref(), url, show);
+            let Some(tab) = browser.as_deref().and_then(tab_of) else {
+                eprintln!("error: refused to open a page from an unknown tab");
+                return 1;
+            };
+            let opener = frame
+                .as_deref()
+                .map(|f| CefString::from(&f.url()).to_string())
+                .unwrap_or_default();
+            if let Err(what) = page_may_open(&url, Some(&opener)) {
+                refused_page_link(&what);
+                return 1;
             }
-            1
+            let show = link_disposition(target_disposition) != Some(false);
+            let Some((plugins, session)) = take_tab_popup(tab, popup_id, &url, show) else {
+                return 1;
+            };
+            // Chromium makes the pop-up in the opener's request context; the tab's
+            // view is adopted when CEF hands it over (`popup_delegate`, `show_popup`).
+            *client = Some(TabClient::new(plugins, session));
+            if let Some(extra_info) = extra_info {
+                *extra_info = inject::extra_info();
+            }
+            0
+        }
+
+        fn on_before_popup_aborted(&self, browser: Option<&mut Browser>, popup_id: i32) {
+            if let Some(tab) = browser.as_deref().and_then(tab_of) {
+                popup_aborted(tab, popup_id);
+            }
         }
 
         fn on_after_created(&self, _browser: Option<&mut Browser>) {

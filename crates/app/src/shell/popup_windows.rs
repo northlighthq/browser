@@ -1,8 +1,12 @@
 //! Pop-up windows: a page's `window.open` with window features (Chromium's `NEW_POPUP`
 //! disposition, used by sign-in and payment flows) opens in a small window of its own
 //! instead of a tab, so the page keeps its link to the window it opened
-//! (`window.opener`, `postMessage`) and gets its answer. Links and `window.open` without
-//! features still open tabs (`open_from`).
+//! (`window.opener`, `postMessage`) and gets its answer. Links with `target=_blank` and
+//! `window.open` without features open as tabs: Chromium makes them too, and the
+//! browser adopts their views as tabs placed as links of the opener
+//! (`tab_views::register_popup_tab`, ADR 0081), so their first request is the page's
+//! own (its referrer, a form's body, `Sec-Fetch-Site`, no SameSite=Strict cookie of
+//! another site).
 //!
 //! CEF creates the pop-up's browser in the opener's request context, so a private tab's
 //! pop-up stays in its private session. The pop-up is no tab: the tab list, the
@@ -43,12 +47,52 @@ const MAX_SIZE: Size = Size {
 /// Height of the line with the pop-up's host above its page, in DIP.
 const ORIGIN_HEIGHT: i32 = 28;
 
-/// A pop-up between `on_before_popup` and its window.
-pub(super) struct PopupRequest {
-    opener: TabId,
-    session: Session,
-    group: Option<GroupId>,
-    size: Size,
+/// A pop-up between `on_before_popup` and its view: a window of its own, or a tab.
+pub(super) enum PopupRequest {
+    Window {
+        opener: TabId,
+        popup_id: i32,
+        session: Session,
+        group: Option<GroupId>,
+        size: Size,
+    },
+    /// A tab placed as a link of `opener` (see `link_tab`), shown unless `show` is
+    /// false; `url` is the address Chromium will load in it.
+    Tab {
+        opener: TabId,
+        popup_id: i32,
+        url: String,
+        show: bool,
+    },
+}
+
+impl PopupRequest {
+    fn opener(&self) -> TabId {
+        match self {
+            PopupRequest::Window { opener, .. } | PopupRequest::Tab { opener, .. } => *opener,
+        }
+    }
+
+    /// The opener's tab and CEF's id of the pop-up, unique among that opener's pop-ups.
+    fn id(&self) -> (TabId, i32) {
+        match self {
+            PopupRequest::Window {
+                opener, popup_id, ..
+            }
+            | PopupRequest::Tab {
+                opener, popup_id, ..
+            } => (*opener, *popup_id),
+        }
+    }
+}
+
+/// What the next pop-up view CEF hands over becomes, in the order their delegates were
+/// given: a window (`popups`' key), a tab registered for it, or nothing (its tab could
+/// not be registered: the pop-up is closed rather than shown in a window of CEF's).
+pub(super) enum PopupView {
+    Window(u32),
+    Tab(PopupTab),
+    Refused,
 }
 
 /// An open pop-up window.
@@ -104,12 +148,49 @@ pub(super) fn origin_line(url: &str) -> String {
     }
 }
 
+/// Whether a page may open `url` in a tab of its own: a web page (http, https) or a
+/// blank one (`about:blank`, or no address), which its opener fills. `opener` is the
+/// address of the frame that asks, when Chromium itself makes the tab (an adopted
+/// pop-up, see `take_tab_popup`): a `blob:` address of that frame's own origin is then
+/// allowed too, the page's own document. Anything else (`data:`, `javascript:`,
+/// `file:`, `filesystem:`, another origin's `blob:`, internal pages) is refused, and
+/// the error names its scheme: Chromium filters some of these before it asks, but the
+/// browser does not rely on that.
+pub(super) fn page_may_open(url: &str, opener: Option<&str>) -> Result<(), String> {
+    if url.is_empty() || url.eq_ignore_ascii_case("about:blank") {
+        return Ok(());
+    }
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return Err("an unknown".to_string());
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    let web = |url: &str| crate::navigation::external::web_origin(url);
+    let allowed = match scheme.as_str() {
+        "http" | "https" => web(url).is_some(),
+        "blob" => opener.is_some_and(|o| web(o).is_some_and(|o| web(rest) == Some(o))),
+        _ => false,
+    };
+    match allowed {
+        true => Ok(()),
+        false => Err(format!("a {scheme}:")),
+    }
+}
+
+/// Says that a page's link or pop-up to `what` (as `page_may_open` names it) did not
+/// open. Runs on the UI thread.
+pub(super) fn refused_page_link(what: &str) {
+    link_not_opened(format!(
+        "A page tried to open {what} address in a tab of its own; only web pages open from a page."
+    ));
+}
+
 /// Whether a pop-up of the page in `opener` opens in a window of its own: `window.open`
 /// with window features from a known tab. Records the request for the opener's view
 /// delegate and returns the opener's session; the caller then lets CEF create the
 /// pop-up with a `PopupClient` of that session. `None` when it opens as a tab.
 pub(super) fn take_popup(
     opener: Option<&Browser>,
+    popup_id: i32,
     disposition: WindowOpenDisposition,
     features: Option<&PopupFeatures>,
 ) -> Option<Session> {
@@ -119,8 +200,9 @@ pub(super) fn take_popup(
     let tab = opener.and_then(tab_of)?;
     with_shell(|s| {
         let entry = s.entries.get(&tab)?;
-        let request = PopupRequest {
+        let request = PopupRequest::Window {
             opener: tab,
+            popup_id,
             session: entry.session,
             group: entry.group,
             size: popup_size(features),
@@ -130,43 +212,111 @@ pub(super) fn take_popup(
     })
 }
 
-/// The delegate of the next pop-up of tab `opener`'s page, or `None` when no pop-up of
-/// that tab is waiting (CEF then shows it in a window of its own making).
-pub(super) fn popup_delegate(opener: TabId) -> Option<BrowserViewDelegate> {
-    let key = with_shell(|s| {
-        let at = s.popup_requests.iter().position(|r| r.opener == opener)?;
-        let request = s.popup_requests.remove(at)?;
-        s.next_popup = s.next_popup.wrapping_add(1);
-        let key = s.next_popup;
-        s.popups.insert(
-            key,
-            PopupWindow {
-                session: request.session,
-                group: request.group,
-                size: request.size,
-                view: None,
-                window: None,
-                browser: None,
-                origin: None,
-            },
-        );
-        s.popup_views.push_back(key);
-        Some(key)
-    })?;
-    Some(PopupViewDelegate::new(key))
+/// Records that a pop-up of tab `opener`'s page, to `url`, becomes a tab placed as a
+/// link of it, shown unless `show` is false. Returns what the caller gives CEF for the
+/// pop-up's browser: the opener's plugin reach and session, whose request context
+/// Chromium uses for it. `None` when the opener is no tab.
+pub(super) fn take_tab_popup(
+    opener: TabId,
+    popup_id: i32,
+    url: &str,
+    show: bool,
+) -> Option<(shield::plugin_lists::Reach, Session)> {
+    with_shell(|s| {
+        let session = s.entries.get(&opener)?.session;
+        let scope = s.containers.plugin_scope(session);
+        s.popup_requests.push_back(PopupRequest::Tab {
+            opener,
+            popup_id,
+            url: url.to_string(),
+            show,
+        });
+        Some((shield::plugin_lists::Reach::of_tab(scope), session))
+    })
 }
 
-/// Puts the view of tab `opener`'s pop-up in a window of its own. Returns false when no
-/// pop-up was waiting for its view, so that CEF shows it in a window of its own making.
+/// The delegate of the next pop-up of tab `opener`'s page, or `None` when no pop-up of
+/// that tab is waiting (CEF then shows it in a window of its own making). A pop-up that
+/// becomes a tab is registered here, before CEF creates its browser, so that the tab's
+/// delegate binds it (`on_browser_created`).
+pub(super) fn popup_delegate(opener: TabId) -> Option<BrowserViewDelegate> {
+    let request = with_shell(|s| {
+        let at = s.popup_requests.iter().position(|r| r.opener() == opener)?;
+        s.popup_requests.remove(at)
+    })?;
+    let id = request.id();
+    match request {
+        PopupRequest::Window {
+            session,
+            group,
+            size,
+            ..
+        } => {
+            let key = with_shell(|s| {
+                s.next_popup = s.next_popup.wrapping_add(1);
+                let key = s.next_popup;
+                s.popups.insert(
+                    key,
+                    PopupWindow {
+                        session,
+                        group,
+                        size,
+                        view: None,
+                        window: None,
+                        browser: None,
+                        origin: None,
+                    },
+                );
+                s.popup_views.push_back((id, PopupView::Window(key)));
+                key
+            });
+            Some(PopupViewDelegate::new(key))
+        }
+        PopupRequest::Tab {
+            opener, url, show, ..
+        } => match register_popup_tab(opener, &url, show) {
+            Ok(tab) => {
+                let tab_id = tab.id;
+                with_shell(|s| s.popup_views.push_back((id, PopupView::Tab(tab))));
+                Some(TabViewDelegate::new(tab_id))
+            }
+            Err(e) => {
+                eprintln!("error: cannot open a pop-up as a tab: {e}");
+                with_shell(|s| s.popup_views.push_back((id, PopupView::Refused)));
+                None
+            }
+        },
+    }
+}
+
+/// Puts the view of a tab's pop-up in a window of its own, or adopts it as a tab.
+/// Returns false when no pop-up was waiting for its view, so that CEF shows it in a
+/// window of its own making.
 pub(super) fn show_popup(popup: &BrowserView) -> bool {
-    let Some(key) = with_shell(|s| {
-        let key = s.popup_views.pop_front()?;
-        let entry = s.popups.get_mut(&key)?;
-        entry.view = Some(popup.clone());
-        Some(key)
-    }) else {
-        return false;
+    let key = match with_shell(|s| s.popup_views.pop_front()).map(|(_, view)| view) {
+        Some(PopupView::Window(key)) => key,
+        Some(PopupView::Tab(tab)) => {
+            adopt_popup_tab(popup, tab);
+            return true;
+        }
+        Some(PopupView::Refused) => {
+            // Closed rather than shown as a stray window.
+            if let Some(host) = popup.browser().and_then(|b| b.host()) {
+                host.close_browser(1);
+            }
+            return true;
+        }
+        None => return false,
     };
+    if with_shell(|s| {
+        s.popups
+            .get_mut(&key)
+            .map(|entry| entry.view = Some(popup.clone()))
+    })
+    .is_none()
+    {
+        return false;
+    }
     let mut delegate = PopupWindowDelegate::new(key);
     if window_create_top_level(Some(&mut delegate)).is_none() {
         eprintln!("error: cannot create a pop-up window; it opens in a window of CEF's");
@@ -174,6 +324,28 @@ pub(super) fn show_popup(popup: &BrowserView) -> bool {
         return false;
     }
     true
+}
+
+/// Forgets pop-up `popup_id` of tab `opener`'s page, which Chromium did not create after
+/// all (`on_before_popup_aborted`): its request, or the window entry or tab registered
+/// for its view, so that the opener's next pop-up does not take its place.
+pub(super) fn popup_aborted(opener: TabId, popup_id: i32) {
+    let id = (opener, popup_id);
+    let view = with_shell(|s| {
+        if let Some(at) = s.popup_requests.iter().position(|r| r.id() == id) {
+            s.popup_requests.remove(at);
+            return None;
+        }
+        let at = s.popup_views.iter().position(|(v, _)| *v == id)?;
+        s.popup_views.remove(at).map(|(_, view)| view)
+    });
+    match view {
+        Some(PopupView::Window(key)) => {
+            with_shell(|s| s.popups.remove(&key));
+        }
+        Some(PopupView::Tab(tab)) => abandon_popup_tab(tab),
+        Some(PopupView::Refused) | None => {}
+    }
 }
 
 /// Lays out pop-up `key`'s window: the line with its host above its page.
@@ -528,8 +700,13 @@ wrap_life_span_handler! {
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut i32>,
         ) -> i32 {
-            // A pop-up's own pop-ups and links open as tabs of its session.
+            // A pop-up's own pop-ups and links open as tabs of its session, made by the
+            // browser: only web pages (`page_may_open`).
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
+            if let Err(what) = page_may_open(&url, None) {
+                refused_page_link(&what);
+                return 1;
+            }
             let place = browser
                 .as_deref()
                 .and_then(popup_of)
@@ -650,6 +827,69 @@ mod tests {
         assert_eq!(origin_line("data:text/html,https://bank.example/"), "data:");
         assert_eq!(origin_line("file:///etc/passwd"), "file:");
         assert_eq!(origin_line(""), "about:blank");
+    }
+
+    #[test]
+    fn pages_open_web_pages_and_blank_ones_in_tabs() {
+        for url in [
+            "https://example.org/a?b",
+            "http://127.0.0.1:8080/",
+            "HTTPS://example.org/",
+            "about:blank",
+            "ABOUT:BLANK",
+            "",
+        ] {
+            assert_eq!(page_may_open(url, None), Ok(()), "{url:?}");
+            assert_eq!(
+                page_may_open(url, Some("https://example.org/")),
+                Ok(()),
+                "{url:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pages_cannot_open_other_addresses_in_tabs() {
+        for (url, named) in [
+            ("data:text/html,<h1>Bank</h1>", "data"),
+            ("DATA:text/html,x", "data"),
+            ("javascript:alert(1)", "javascript"),
+            ("file:///etc/passwd", "file"),
+            ("filesystem:https://example.org/temporary/x", "filesystem"),
+            ("blob:https://evil.example/0b1c", "blob"),
+            ("chrome://settings", "chrome"),
+            ("view-source:https://example.org/", "view-source"),
+            ("about:srcdoc", "about"),
+            ("https:", "https"),
+        ] {
+            for opener in [None, Some("https://example.org/page")] {
+                assert_eq!(
+                    page_may_open(url, opener),
+                    Err(format!("a {named}:")),
+                    "{url:?} from {opener:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_pop_up_chromium_makes_may_open_its_own_origin_s_blob() {
+        let blob = "blob:https://example.org/0b1c";
+        assert_eq!(
+            page_may_open(blob, Some("https://example.org/page")),
+            Ok(())
+        );
+        // The browser making the tab itself: no frame to compare with.
+        assert!(page_may_open(blob, None).is_err());
+        for opener in [
+            "https://example.org.evil.example/",
+            "http://example.org/",
+            "https://example.org:444/",
+            "about:blank",
+            "data:text/html,x",
+        ] {
+            assert!(page_may_open(blob, Some(opener)).is_err(), "{opener}");
+        }
     }
 
     #[test]
