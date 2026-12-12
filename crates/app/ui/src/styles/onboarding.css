@@ -204,12 +204,6 @@ body:has(.onboarding) {
   color: var(--text);
 }
 
-/* Nyzuri's tile over the word, small beside it; it rises in as the pen starts. */
-.onboarding-brand {
-  width: calc(52px * var(--ui-scale));
-  height: calc(52px * var(--ui-scale));
-}
-
 /* The hand-written words (Written in onboarding.tsx): the ink is the font's outline,
    thickened by a stroke of its own colour into a pen's even line; the pen is the mask's
    stroke that uncovers it, wider than any letter's line.
@@ -501,4 +495,26 @@ body:has(.onboarding) {
   .onboarding-dot::before {
     transition: none;
   }
+}
+
+/* The privacy step holds a summary and two choices: tighter, so it fits the window
+   without scrolling. */
+.onboarding-step[data-step="protections"] {
+  gap: 8px;
+}
+
+.onboarding-step[data-step="protections"] .onboarding-written.step {
+  font-size: calc(56px * var(--ui-scale));
+}
+
+.onboarding-step[data-step="protections"] .onboarding-lead {
+  margin-bottom: 2px;
+}
+
+.onboarding-step[data-step="protections"] .onboarding-protections {
+  gap: 0 8px;
+}
+
+.onboarding-step[data-step="protections"] .onboarding-protections .setting {
+  padding-block: 3px;
 }

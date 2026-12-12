@@ -68,7 +68,6 @@ export const shownOverThePages = check("a new profile opens on the first-run flo
   if (!s.settingsOpen) throw new Error("the flow is not over the pages");
   if ((await shownStep()) !== "welcome") throw new Error(`it starts at ${await shownStep()}`);
   if (!(await ui.eval(`!!document.querySelector("#onboarding-skip")?.getClientRects().length`))) throw new Error("no Skip");
-  if (!(await ui.eval(`!!document.querySelector(".onboarding-step.welcome .brand-tile")?.getClientRects().length`))) throw new Error("no Nyzuri tile on the welcome");
   if (await ui.eval(`!!document.querySelector(".tab, .settings")`)) throw new Error("the tab list or the settings show beside it");
   // Pending until it ends, on disk from the start: CEF's own profile, which tells a used
   // profile apart, exists from now on.
@@ -167,7 +166,7 @@ export const sessionModeSaved = check("the startup choice made in the first-run 
   await waitFor("saved", () => savedSettings()?.restore_session === "after_crash");
 });
 
-export const summaryEnds = check("the summary only shows what is blocked, scriptlets are a choice there, and the last step ends the flow for good", async () => {
+export const summaryEnds = check("the summary only shows what is blocked, suggestions and scriptlets are choices there, both off, and the last step ends the flow for good", async () => {
   await next("protections");
   const shown = await ui.eval(`(() => {
     const body = document.querySelector(".onboarding-body");
@@ -176,7 +175,7 @@ export const summaryEnds = check("the summary only shows what is blocked, script
       choices: [...body.querySelectorAll("input, select, [role=switch], button")].map((c) => c.closest("[data-setting]")?.dataset.setting ?? "?"),
       text: body.innerText };
   })()`);
-  if (shown.rows < 5 || shown.controls !== 0 || JSON.stringify(shown.choices) !== JSON.stringify(["privacy/scriptlets"])) {
+  if (shown.rows < 5 || shown.controls !== 0 || JSON.stringify(shown.choices) !== JSON.stringify(["search/remote-suggestions", "privacy/scriptlets"])) {
     throw new Error(`summary: ${JSON.stringify(shown)}`);
   }
   for (const what of ["Ads and trackers", "Global Privacy Control", "Third-party cookies", "uBlock Origin", "GitHub", "GPL"]) {
@@ -184,6 +183,7 @@ export const summaryEnds = check("the summary only shows what is blocked, script
   }
   // Scriptlets are off on a new profile; the choice turns them on (from the fixture
   // server) and off again, as the settings do.
+  if (await ui.eval(`document.querySelector("[data-setting='search/remote-suggestions'] input").checked`)) throw new Error("suggestions are on by default");
   const toggle = "[data-setting='privacy/scriptlets'] input";
   if (await ui.eval(`document.querySelector(${JSON.stringify(toggle)}).checked`)) throw new Error("scriptlets are on by default");
   await clickUi(toggle);
