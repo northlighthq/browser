@@ -7,20 +7,16 @@ import { ui } from "../../app/store";
 import { pinnedTabs, unpinnedTabs, viewedWorkspace } from "./state";
 
 /**
- * Shown while clearing would close something worth closing: unpinned tabs beside pinned
- * ones, or more than one (a lone tab would only be replaced by a new one). A peeked
- * workspace is not cleared.
+ * Always shown in the active workspace, so "Clear" keeps its place; it closes nothing
+ * while there is no unpinned tab. A peeked workspace is not cleared.
  */
 export function TabsDivider() {
-  const shown = () => {
-    const unpinned = unpinnedTabs().length;
-    return viewedWorkspace() === ui.activeWorkspace && (unpinned > 1 || (unpinned === 1 && pinnedTabs().length > 0));
-  };
+  const shown = () => viewedWorkspace() === ui.activeWorkspace;
   return (
     <Show when={shown()}>
-      <div class="tabs-divider">
+      <div class="tabs-divider" classList={{ alone: pinnedTabs().length === 0 }}>
         <span class="tabs-divider-line" aria-hidden="true" />
-        <button class="tabs-clear" title="Close the tabs that are not pinned" onClick={() => send({ cmd: "clear_tabs" })}>
+        <button class="tabs-clear" title="Close the tabs that are not pinned" disabled={unpinnedTabs().length === 0} onClick={() => send({ cmd: "clear_tabs" })}>
           Clear
         </button>
       </div>
