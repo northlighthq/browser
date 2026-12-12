@@ -37,6 +37,38 @@ export function glide(el: HTMLElement, change: () => void) {
   glideFrom(el, from);
 }
 
+/** Where each widget on the board is drawn now, by id, with its kind. */
+export function rectsOfWidgets(): Map<string, { kind: string; rect: DOMRect }> {
+  const rects = new Map<string, { kind: string; rect: DOMRect }>();
+  for (const el of document.querySelectorAll<HTMLElement>(".board .widget")) {
+    rects.set(el.dataset["id"] ?? "", { kind: el.dataset["kind"] ?? "", rect: el.getBoundingClientRect() });
+  }
+  return rects;
+}
+
+/**
+ * Glides every widget from where `before` had it, or a new widget from where a gone one
+ * of the same kind stood. A widget already moving (its own cell changed) is left to
+ * that motion; a new one without a counterpart keeps its fade (`appear`).
+ */
+export function glideBoard(before: Map<string, { kind: string; rect: DOMRect }>) {
+  if (reducedMotion() || before.size === 0) return;
+  const now = [...document.querySelectorAll<HTMLElement>(".board .widget")];
+  const ids = new Set(now.map((el) => el.dataset["id"] ?? ""));
+  const gone = [...before].filter(([id]) => !ids.has(id)).map(([, v]) => v);
+  for (const el of now) {
+    const kept = before.get(el.dataset["id"] ?? "");
+    if (kept) {
+      if (el.getAnimations().length === 0) glideFrom(el, kept.rect);
+      continue;
+    }
+    const i = gone.findIndex((g) => g.kind === el.dataset["kind"]);
+    if (i < 0) continue;
+    const [from] = gone.splice(i, 1);
+    glideFrom(el, from!.rect);
+  }
+}
+
 /** Fades `el` in as it joins the board. */
 export function appear(el: HTMLElement) {
   if (reducedMotion()) return;

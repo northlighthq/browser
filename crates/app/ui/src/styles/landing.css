@@ -198,6 +198,15 @@ body[data-editing] .stage {
   padding-right: 376px;
 }
 
+/* The board moves aside for the edit bar, and back, with it. */
+.stage {
+  transition: padding-right var(--motion-enter) var(--spring);
+}
+
+body:not([data-editing]) .stage {
+  transition-duration: var(--motion-exit);
+}
+
 .board {
   --gap: 16px;
   --row: 56px;
@@ -259,6 +268,13 @@ body[data-density="spacious"] .board {
   background: var(--landing-card);
 }
 
+.widget {
+  transition:
+    background var(--motion-enter) var(--ease),
+    border-color var(--motion-enter) var(--ease),
+    box-shadow var(--motion-fast) var(--ease);
+}
+
 .board.editing .widget:hover {
   box-shadow: var(--landing-held-shadow);
 }
@@ -292,6 +308,15 @@ body[data-density="spacious"] .board {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  animation: landing-chrome var(--motion-enter) var(--spring) backwards;
+  animation-delay: calc(var(--x) * 12ms + var(--y) * 18ms);
+}
+
+@keyframes landing-chrome {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
 }
 
 .widget-name {
@@ -367,6 +392,13 @@ body[data-density="spacious"] .board {
   cursor: pointer;
   opacity: 0.72;
   transition: opacity var(--fast) var(--ease);
+  animation: landing-fade-in var(--motion-slow) var(--spring);
+}
+
+@keyframes landing-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .customize:hover,
@@ -432,14 +464,40 @@ body[data-density="spacious"] .board {
   background: var(--landing-card-solid);
   border: 1px solid var(--landing-card-edge);
   box-shadow: var(--landing-held-shadow);
-  animation: landing-slide 260ms var(--ease);
+  animation: landing-slide var(--motion-enter) var(--spring);
+}
+
+.edit-bar.closing {
+  animation: landing-slide-out var(--motion-exit) var(--spring) forwards;
 }
 
 @keyframes landing-slide {
   from {
     opacity: 0;
-    transform: translateX(24px);
+    transform: translateX(32px);
   }
+}
+
+@keyframes landing-slide-out {
+  to {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+
+/* The edit bar's rows follow it in, one after another. */
+.edit-bar > * {
+  animation: landing-rise var(--motion-slow) var(--spring) backwards;
+}
+
+.edit-bar > :nth-child(2) { animation-delay: 30ms; }
+.edit-bar > :nth-child(3) { animation-delay: 60ms; }
+.edit-bar > :nth-child(4) { animation-delay: 90ms; }
+.edit-bar > :nth-child(5) { animation-delay: 120ms; }
+.edit-bar > :nth-child(n + 6) { animation-delay: 150ms; }
+
+.edit-bar.closing > * {
+  animation: none;
 }
 
 .edit-head {
@@ -516,6 +574,10 @@ body[data-density="spacious"] .board {
   border-radius: 9px;
   color: var(--text-2);
   font-size: 13px;
+  transition:
+    background var(--motion-fast) var(--ease),
+    color var(--motion-fast) var(--ease),
+    box-shadow var(--motion-fast) var(--ease);
 }
 
 .edit-bar .choice button[aria-checked="true"] {
@@ -558,6 +620,15 @@ body[data-density="spacious"] .board {
   background: var(--landing-card-solid);
   border: 1px solid var(--landing-card-edge);
   box-shadow: var(--landing-held-shadow);
+  transform-origin: top left;
+  animation: landing-pop var(--motion-enter) var(--spring);
+}
+
+@keyframes landing-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
 }
 
 .edit-bar .add-menu button {
@@ -1032,12 +1103,18 @@ body.plugin-tile-body {
  * while the per-layer rules put an animation name back. */
 @media (prefers-reduced-motion: reduce) {
   .edit-bar,
+  .edit-bar > *,
+  .add-menu,
+  .customize,
+  .widget-chrome,
   .toast {
     animation: none;
   }
 
   .board,
-  .ghost {
+  .ghost,
+  .stage,
+  .widget {
     transition: none;
   }
 }

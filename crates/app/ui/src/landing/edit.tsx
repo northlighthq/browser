@@ -142,7 +142,7 @@ function AddMenu(props: { close: () => void }) {
   );
 }
 
-export function EditBar() {
+export function EditBar(props: { closing: boolean }) {
   const state = () => page.state!;
   const [adding, setAdding] = createSignal(false);
   const bg = () => state().board.background;
@@ -158,7 +158,7 @@ export function EditBar() {
     setBackground({ ...b, [key]: value });
   };
   return (
-    <aside class="edit-bar" aria-label="Customize the new tab page">
+    <aside class="edit-bar" classList={{ closing: props.closing }} inert={props.closing} aria-label="Customize the new tab page">
       <div class="edit-head">
         <div class="add">
           <button class="primary" aria-expanded={adding()} onClick={() => setAdding(!adding())}>

@@ -5,13 +5,19 @@ import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { LandingKind } from "../bindings/LandingKind";
 import type { LandingState } from "../bindings/LandingState";
+import { glideBoard, rectsOfWidgets } from "./flip";
 import type { Cell } from "./grid";
 
 export const [page, setPage] = createStore<{ state: LandingState | null }>({ state: null });
 
 /** Shows the browser's answer, keeping each widget's element (keyed by id). */
 export function show(next: LandingState) {
+  const before = rectsOfWidgets();
   setPage("state", reconcile(next, { key: "id", merge: false }));
+  // Every widget goes to its new place from where it was: a widget of a new layout
+  // comes from where the old one of its kind stood, and a change of density or
+  // alignment moves the ones that kept their cells.
+  queueMicrotask(() => glideBoard(before));
 }
 
 /** The page is in edit mode. */
