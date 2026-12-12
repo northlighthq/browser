@@ -293,9 +293,12 @@ export function BrowserNotice(props: { notice: Notice; more?: number | undefined
         onClose={dismiss}
       />
       <NoticeText>{props.notice.text}</NoticeText>
-      <Show when={props.more}>
-        <NoticeActions more={props.more} />
-      </Show>
+      {/* A message only to read still gets a button that says it was read. */}
+      <NoticeActions more={props.more}>
+        <button class="button primary" onClick={dismiss}>
+          OK
+        </button>
+      </NoticeActions>
     </NoticeCard>
   );
 }
@@ -446,7 +449,16 @@ export function PluginNotice(props: { notice: UiPluginNotice; more?: number | un
     <NoticeCard class="plugin-notice" role="status" label={`${props.notice.name}: notice`} data={props.notice.plugin} onEscape={() => answer(null)}>
       <NoticeHead icon={<PuzzleIcon size={16} />} title={props.notice.name} sub="Plugin" onClose={() => answer(null)} />
       <NoticeText>{props.notice.text}</NoticeText>
-      <Show when={props.notice.actions.length > 0 || props.more}>
+      <Show
+        when={props.notice.actions.length > 0}
+        fallback={
+          <NoticeActions more={props.more}>
+            <button class="button primary" onClick={() => answer(null)}>
+              OK
+            </button>
+          </NoticeActions>
+        }
+      >
         <NoticeActions more={props.more}>
           <For each={props.notice.actions}>
             {(a, i) => (
@@ -519,9 +531,11 @@ export function UpdateStaleNotice(props: { stale: UiUpdateStale; more?: number |
         The browser cannot tell whether this copy is up to date: something on the network may be keeping the list of
         releases from it. Look for news of a new release on the project's site. Last error: {props.stale.why}
       </NoticeText>
-      <Show when={props.more}>
-        <NoticeActions more={props.more} />
-      </Show>
+      <NoticeActions more={props.more}>
+        <button class="button primary" onClick={dismiss}>
+          OK
+        </button>
+      </NoticeActions>
     </NoticeCard>
   );
 }
