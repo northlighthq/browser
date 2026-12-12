@@ -98,9 +98,9 @@ body.dock-splitter-doc {
   border-radius: 2px;
   background: var(--grip);
   transition:
-    height 210ms var(--spring),
-    margin 210ms var(--spring),
-    background-color 160ms ease;
+    height var(--motion-enter) var(--spring),
+    margin var(--motion-enter) var(--spring),
+    background-color var(--motion-exit) ease;
 }
 
 body.dock-splitter-doc:hover .dock-grip,
@@ -120,9 +120,9 @@ body.dock-splitter-doc.dragging .dock-grip {
     height: 4px;
     margin: -2px 0 0 -14px;
     transition:
-      width 210ms var(--spring),
-      margin 210ms var(--spring),
-      background-color 160ms ease;
+      width var(--motion-enter) var(--spring),
+      margin var(--motion-enter) var(--spring),
+      background-color var(--motion-exit) ease;
   }
 
   body.dock-splitter-doc:hover .dock-grip,

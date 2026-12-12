@@ -252,7 +252,7 @@
   min-height: 34px;
   overflow-y: auto;
   outline: none;
-  animation: upload-folder-in 200ms var(--ease-out);
+  animation: upload-folder-in var(--motion-enter) var(--ease-out);
 }
 
 .upload-remote-list.up {
@@ -329,12 +329,12 @@
 
 .upload-remote-loading span:nth-child(2) {
   width: 72%;
-  animation-delay: 120ms;
+  animation-delay: var(--motion-fast);
 }
 
 .upload-remote-loading span:nth-child(3) {
   width: 48%;
-  animation-delay: 240ms;
+  animation-delay: var(--motion-enter);
 }
 
 @keyframes upload-listing {

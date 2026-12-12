@@ -10,7 +10,7 @@
   border-radius: 9px;
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: tab-in 210ms var(--spring);
+  animation: tab-in var(--motion-enter) var(--spring);
 }
 
 .find:focus-within {

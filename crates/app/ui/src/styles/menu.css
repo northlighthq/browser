@@ -39,7 +39,7 @@
    differ from the veil and show the window colour around and under it until the
    snapshots under the surface arrive. */
 .menu:not(.sub) > * {
-  animation: panel-contents-in 180ms var(--ease-out);
+  animation: panel-contents-in var(--motion-enter) var(--ease-out);
 }
 
 @keyframes panel-contents-in {
@@ -50,12 +50,12 @@
 }
 
 .menu.sub {
-  animation: submenu-in 180ms var(--ease-out);
+  animation: submenu-in var(--motion-enter) var(--ease-out);
 }
 
 .menu.closing {
   pointer-events: none;
-  animation: menu-out 120ms ease forwards;
+  animation: menu-out var(--motion-exit) ease forwards;
 }
 
 /* Short and starting half visible: a menu is there the moment it is asked for. */
@@ -91,8 +91,8 @@
   pointer-events: none;
   transform: translateY(var(--y, 0));
   transition:
-    transform 200ms var(--spring),
-    height 200ms var(--spring),
+    transform var(--motion-enter) var(--spring),
+    height var(--motion-enter) var(--spring),
     opacity var(--fast) ease;
 }
 
@@ -158,11 +158,11 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  animation: menu-mark-in 200ms var(--spring);
+  animation: menu-mark-in var(--motion-enter) var(--spring);
 }
 
 .menu-mark svg {
-  animation: menu-mark-in 200ms var(--spring);
+  animation: menu-mark-in var(--motion-enter) var(--spring);
 }
 
 @keyframes menu-mark-in {
@@ -204,7 +204,7 @@
   display: flex;
   margin-right: -4px;
   color: var(--text-3);
-  transition: transform 160ms var(--spring);
+  transition: transform var(--motion-exit) var(--spring);
 }
 
 .menu-item.open .menu-chevron {

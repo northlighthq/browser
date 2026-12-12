@@ -390,7 +390,7 @@ body.compact .notice-toast .button {
     inset 0 1px 0 var(--edge-highlight),
     0 2px 6px var(--shadow-float),
     0 14px 32px var(--shadow-float);
-  animation: notice-drop 260ms var(--ease-out) both;
+  animation: notice-drop var(--motion-enter) var(--ease-out) both;
   transition: none;
 }
 
@@ -400,7 +400,7 @@ body.compact .notice-toast .button {
 }
 
 .notice-page .password-sheet.closing {
-  animation: notice-lift 150ms ease-in forwards;
+  animation: notice-lift var(--motion-exit) ease-in forwards;
 }
 
 /* Motion: the page card drops from the address bar, a tray card rises from the footer
@@ -408,20 +408,26 @@ body.compact .notice-toast .button {
    a card that went fades on its own (`leaveWithGhost`), so these never wait. */
 .notice-frame {
   transform-origin: 21px 0;
-  animation: notice-drop 260ms var(--ease-out) both;
+  animation: notice-drop var(--motion-enter) var(--ease-out) both;
 }
 
 .notice-stack {
   transform-origin: 50% 0;
-  animation: notice-rise 300ms var(--ease-out) both;
+  animation: notice-rise var(--motion-slow) var(--ease-out) both;
 }
 
 .notice-stack.promoted {
   animation-name: notice-forward;
 }
 
+/* Arrived while the sidebar was compact: enters once the sidebar has widened. */
+.notice-frame.after-widen,
+.notice-stack.after-widen {
+  animation-delay: var(--motion-sidebar);
+}
+
 .notice-toast {
-  animation: notice-rise 220ms var(--ease-out) both;
+  animation: notice-rise var(--motion-enter) var(--ease-out) both;
 }
 
 .leaving {
@@ -484,7 +490,7 @@ body.compact .notice-toast .button {
   .notice-toast,
   .notice-page .password-sheet {
     animation-name: notice-fade;
-    animation-duration: 120ms;
+    animation-duration: var(--motion-fast);
   }
 }
 
@@ -499,7 +505,7 @@ body.compact .notice-toast .button {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  animation: webauthn-step-in 240ms var(--spring);
+  animation: webauthn-step-in var(--motion-enter) var(--spring);
 }
 
 @keyframes webauthn-step-in {
@@ -610,7 +616,7 @@ body.compact .notice-toast .button {
   border-radius: 12px;
   background: var(--qr-light);
   color: var(--qr-dark);
-  animation: webauthn-qr-in 320ms var(--spring);
+  animation: webauthn-qr-in var(--motion-slow) var(--spring);
 }
 
 .webauthn-qr svg {

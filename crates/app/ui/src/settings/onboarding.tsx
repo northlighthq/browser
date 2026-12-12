@@ -327,12 +327,12 @@ const STEPS: Step[] = [
     title: "Blocked by default",
     heading: () => <Written word="privacy" class="step" />,
     lead:
-      "What the browser does for you without asking, and one choice that downloads code from another project. Each " +
-      "of these can be changed in the settings.",
+      "What the browser does for you without asking, and two choices: suggestions from the search engine while you " +
+      "type, and code downloaded from another project. Both start off; each can be changed in the settings.",
     body: () => (
       <>
         <Summary />
-        <Items keys={["privacy/scriptlets", "privacy/scriptlets-status"]} />
+        <Items keys={["search/remote-suggestions", "privacy/scriptlets", "privacy/scriptlets-status"]} />
       </>
     ),
     next: () => "Start browsing",
@@ -385,10 +385,6 @@ export function Onboarding() {
         <Show when={step()} keyed>
           {(s) => (
             <section class="onboarding-step" classList={{ welcome: s.id === "welcome" }} data-step={s.id}>
-              {/* The welcome is the one place the flow says whose browser this is. */}
-              <Show when={s.id === "welcome"}>
-                <span class="brand-tile onboarding-brand" role="img" aria-label="Nyzuri Browser" />
-              </Show>
               <h1
                 id="onboarding-title"
                 aria-label={s.heading ? s.title : undefined}

@@ -1,7 +1,7 @@
 /* Search engines in the settings (engines.tsx). */
 
 .engines .engine {
-  animation: row-in 220ms var(--spring) backwards;
+  animation: row-in var(--motion-enter) var(--spring) backwards;
 }
 
 .engine:focus-visible,
@@ -37,7 +37,7 @@
   transform: translateX(4px);
   transition:
     opacity var(--fast) ease,
-    transform 200ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .engine:hover .engine-actions,
@@ -49,7 +49,7 @@
 /* Duration matches REMOVE_MS in engines.tsx. */
 .engine.removing {
   pointer-events: none;
-  animation: engine-out 180ms ease-in forwards;
+  animation: engine-out var(--motion-exit) ease-in forwards;
 }
 
 @keyframes engine-out {
@@ -64,7 +64,7 @@
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .engine-add:hover {
@@ -88,7 +88,7 @@
   border-radius: 10px;
   background: var(--fill-hover);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: form-in 240ms var(--spring);
+  animation: form-in var(--motion-enter) var(--spring);
   transform-origin: top center;
 }
 
@@ -130,7 +130,7 @@
   color: var(--text);
   font: inherit;
   user-select: text;
-  transition: box-shadow 160ms ease;
+  transition: box-shadow var(--motion-exit) ease;
 }
 
 .engine-field.wide input {

@@ -15,7 +15,7 @@
   text-align: left;
   transition:
     background-color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .space-row:hover {
@@ -91,10 +91,10 @@
   border-radius: 9px;
   color: var(--text-3);
   transition:
-    flex-grow 230ms var(--spring),
-    background-color 200ms ease,
-    color 200ms ease,
-    transform 180ms var(--spring);
+    flex-grow var(--motion-enter) var(--spring),
+    background-color var(--motion-enter) ease,
+    color var(--motion-enter) ease,
+    transform var(--motion-enter) var(--spring);
 }
 
 .switch:hover {
@@ -104,7 +104,7 @@
 
 .switch:active {
   transform: scale(0.94);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-instant);
 }
 
 /* The viewed workspace: a neutral fill, no colour. */
@@ -120,7 +120,7 @@
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
-  animation: badge-in 210ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 /* While a tab is dragged, workspaces show they accept it. */
@@ -147,7 +147,7 @@
   border-radius: 7px;
   color: var(--text-2);
   cursor: pointer;
-  transition: transform 180ms var(--spring);
+  transition: transform var(--motion-enter) var(--spring);
 }
 
 .space-icon:hover {
@@ -180,7 +180,7 @@ body.compact .switch-label {
   flex-direction: column;
   gap: 6px;
   padding: 4px 0 8px 34px;
-  animation: tab-in 180ms var(--spring);
+  animation: tab-in var(--motion-enter) var(--spring);
 }
 
 .swatches {
@@ -201,7 +201,7 @@ body.compact .switch-label {
   background: var(--fill);
   color: var(--text-2);
   cursor: pointer;
-  transition: transform 160ms var(--spring);
+  transition: transform var(--motion-exit) var(--spring);
 }
 
 .swatch:hover {

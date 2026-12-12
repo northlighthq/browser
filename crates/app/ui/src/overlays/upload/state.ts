@@ -10,6 +10,7 @@ import type { UiUploadMenu } from "../../bindings/UiUploadMenu";
 import type { UploadAction } from "../../bindings/UploadAction";
 import { send } from "../../app/bridge";
 import { endSurface } from "../../layout/surface";
+import { MOTION } from "../../app/motion";
 
 declare global {
   // The open menu's contents, for the end-to-end tests (never a path or a full address).
@@ -17,7 +18,7 @@ declare global {
 }
 
 /** How long the menu's closing animation runs, in ms; the menus' (styles/menu.css). */
-const CLOSE_MS = 120;
+const CLOSE_MS = MOTION.exit;
 
 export type Menu = { token: number; body: UiUploadBody };
 

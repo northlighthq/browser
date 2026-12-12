@@ -7,10 +7,11 @@
 // the keyboard, each widget is a stop for Tab: the arrows move it a cell, Shift and
 // the arrows resize it, Delete removes it, Escape leaves edit mode.
 
-import { For, Match, Show, Switch, batch, createEffect, createMemo, on, onCleanup, onMount, untrack } from "solid-js";
+import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import type { LandingWidget } from "../bindings/LandingWidget";
 import { CloseIcon, EditIcon } from "../components/icons";
 import { change, loadState } from "./api";
+import { MOTION } from "../app/motion";
 import { Background } from "./background";
 import { EditBar } from "./edit";
 import { appear, glide, glideFrom } from "./flip";
@@ -230,6 +231,7 @@ function Widget(props: { widget: LandingWidget; board: () => HTMLElement }) {
       ref={el}
       class="widget"
       data-kind={props.widget.kind}
+      data-id={props.widget.id}
       classList={{ held: held()?.id === props.widget.id }}
       tabindex={editing() ? 0 : undefined}
       role={editing() ? "group" : undefined}
@@ -325,6 +327,15 @@ export function Landing() {
     document.body.toggleAttribute("data-quiet", s.quiet);
   });
 
+  // The edit bar stays while it slides out after Done.
+  const [barShown, setBarShown] = createSignal(editing());
+  let barTimer: number | undefined;
+  createEffect(() => {
+    clearTimeout(barTimer);
+    if (editing()) setBarShown(true);
+    else barTimer = window.setTimeout(() => setBarShown(false), MOTION.exit);
+  });
+
   // The board is as tall as its lowest widget, and one row more while editing.
   const rows = createMemo(() => {
     const s = state();
@@ -344,8 +355,8 @@ export function Landing() {
       {(s) => (
         <>
           <Background background={s().board.background} motion={s().motion} />
-          <Show when={editing()}>
-            <EditBar />
+          <Show when={barShown()}>
+            <EditBar closing={!editing()} />
           </Show>
           <main class="stage">
             <Show when={s().notice}>{(notice) => <p class="notice">{notice()}</p>}</Show>

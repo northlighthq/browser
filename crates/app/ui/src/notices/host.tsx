@@ -14,7 +14,7 @@
 // notice keeps the sidebar peeking wide until it is answered (peek.ts), instead of
 // turning the compact sidebar off.
 
-import { createEffect, createMemo, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { placed, ui } from "../app/store";
 import { PasswordSheetSlot, sheetCard } from "../sheets/passwords";
 import type { NoticeSlot } from "../bindings/NoticeSlot";
@@ -33,6 +33,7 @@ import {
   UpdateStaleNotice,
   WarningNotice,
 } from "./bodies";
+import { MOTION } from "../app/motion";
 import { leaveWithGhost } from "./card";
 import { InstallSheet, RestartSheet } from "../sheets/install";
 import { CaretQuestion, caretAsked } from "../sheets/caret";
@@ -155,11 +156,15 @@ function PageNotices() {
   );
 }
 
+/** A card that comes while the sidebar is compact waits for it to widen (it peeks for
+ *  the card, `holdPeekWhile`) before its own entrance plays. */
+const afterWiden = () => ui.compact && !ui.sidebarPeek && !ui.settingsOpen;
+
 function PageCard(props: { slot: NoticeSlot; k: string }) {
   let el: HTMLDivElement | undefined;
   leaveWithGhost(() => el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-6px) scale(0.98)" }], 150);
   return (
-    <div ref={el} class="notice-frame" data-key={props.k}>
+    <div ref={el} class="notice-frame" classList={{ "after-widen": untrack(afterWiden) }} data-key={props.k}>
       <Body slot={props.slot} />
     </div>
   );
@@ -190,12 +195,13 @@ function TrayNotices() {
 
 function TrayCard(props: { slot: NoticeSlot; k: string; behind: number; more: number; promoted: boolean }) {
   let el: HTMLDivElement | undefined;
-  leaveWithGhost(() => el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(10px) scale(0.98)" }], 170);
+  // A dismissed card goes back down into the footer it rose from.
+  leaveWithGhost(() => el, [{ opacity: 1, transform: "none" }, { opacity: 1, offset: 0.6 }, { opacity: 0, transform: "translateY(calc(100% + 24px))" }], MOTION.enter);
   return (
     <div
       ref={el}
       class="notice-stack"
-      classList={{ "behind-1": props.behind >= 1, "behind-2": props.behind >= 2, promoted: props.promoted }}
+      classList={{ "behind-1": props.behind >= 1, "behind-2": props.behind >= 2, promoted: props.promoted, "after-widen": untrack(afterWiden) }}
       data-key={props.k}
     >
       <Body slot={props.slot} more={props.more} />

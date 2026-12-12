@@ -42,7 +42,7 @@ body.right .settings {
     linear-gradient(var(--backdrop-top), var(--backdrop-bottom)),
     url("../assets/settings-backdrop.jpg") center / cover;
   box-shadow: inset 0 0 0 1px var(--hairline);
-  animation: page-in 280ms var(--ease-out);
+  animation: page-in var(--motion-slow) var(--ease-out);
 }
 
 body.right .settings-page {
@@ -73,7 +73,7 @@ body.right .settings-page {
   gap: 8px;
   min-height: 0;
   padding: 8px;
-  animation: nav-in 240ms var(--ease-out);
+  animation: nav-in var(--motion-enter) var(--ease-out);
 }
 
 body.right .settings-nav {
@@ -106,6 +106,12 @@ body.right .settings-nav {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* A page row folding away (settings/fold.ts) is placed over the list, where it was
+   seen, never in the list's flow below the last row. */
+.settings-tree .settings-row.row-ghost {
+  position: absolute;
 }
 
 .settings-tree .settings-section-row {
@@ -174,8 +180,8 @@ body.right .settings-nav {
   opacity: 1;
   transform: none;
   transition:
-    transform 240ms var(--spring),
-    opacity 160ms ease;
+    transform var(--motion-enter) var(--spring),
+    opacity var(--motion-exit) ease;
 }
 
 /* A plugin's page under one of its category headings. */
@@ -197,7 +203,7 @@ body.right .settings-nav {
   width: 18px;
   justify-content: center;
   color: var(--text-3);
-  transition: color 200ms ease;
+  transition: color var(--motion-enter) ease;
 }
 
 .settings-row.active .settings-row-icon,
@@ -214,7 +220,7 @@ body.right .settings-nav {
   justify-content: center;
   color: var(--text-4);
   transition:
-    transform 240ms var(--spring),
+    transform var(--motion-enter) var(--spring),
     color var(--fast) ease;
 }
 
@@ -272,7 +278,7 @@ body.right .settings-nav {
   width: min(clamp(640px, 62vw, 960px), 100%);
   margin: 0 auto;
   padding: clamp(16px, 5vw, 32px) clamp(12px, 4vw, 28px) 48px;
-  animation: content-in 220ms var(--ease-out);
+  animation: content-in var(--motion-enter) var(--ease-out);
 }
 
 /* Another page fades in where the last one was, moving a little: no layout moves. */
@@ -424,7 +430,7 @@ label.setting:hover {
 .setting-error {
   color: var(--error);
   font-size: calc(11.5px * var(--ui-scale));
-  animation: row-in 200ms var(--spring);
+  animation: row-in var(--motion-enter) var(--spring);
 }
 
 .path {
@@ -466,7 +472,7 @@ label.setting:hover {
   appearance: none;
   background: var(--switch-off);
   cursor: pointer;
-  transition: background-color 220ms ease;
+  transition: background-color var(--motion-enter) ease;
 }
 
 .switch-input::after {
@@ -480,8 +486,8 @@ label.setting:hover {
   box-shadow: 0 1px 3px var(--shadow-knob);
   content: "";
   transition:
-    transform 210ms var(--spring),
-    width 160ms ease;
+    transform var(--motion-enter) var(--spring),
+    width var(--motion-exit) ease;
 }
 
 .switch-input:active::after {
@@ -534,10 +540,10 @@ label.setting:hover {
   font: inherit;
   cursor: pointer;
   transition:
-    background-color 200ms ease,
-    color 200ms ease,
-    box-shadow 200ms ease,
-    transform 180ms var(--spring);
+    background-color var(--motion-enter) ease,
+    color var(--motion-enter) ease,
+    box-shadow var(--motion-enter) ease,
+    transform var(--motion-enter) var(--spring);
 }
 
 .segment:active {
@@ -579,7 +585,7 @@ label.setting:hover {
   cursor: pointer;
   transition:
     background-color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .choice:hover {
@@ -601,7 +607,7 @@ label.setting:hover {
   height: 15px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--text-3);
-  transition: box-shadow 210ms var(--spring);
+  transition: box-shadow var(--motion-enter) var(--spring);
 }
 
 .choice.selected .choice-dot {
@@ -628,7 +634,7 @@ label.setting:hover {
   border-radius: 8px;
   background: var(--bad-wash);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
-  animation: confirm-in 220ms var(--ease-out);
+  animation: confirm-in var(--motion-enter) var(--ease-out);
 }
 
 .confirm-text {

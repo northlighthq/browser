@@ -159,11 +159,9 @@ fn add_corner_mask(
 /// window coordinates; the content panel's offset in the window is taken from screen
 /// coordinates (`convert_point_to_window` reports (0, 0) for it in CEF 158).
 pub(super) fn place_corner_masks(w: WindowId) {
-    let (masks, window, peek) = with_shell(|s| {
+    let (masks, window) = with_shell(|s| {
         let win = s.win(w);
-        // The corners on the sidebar's side, which the peeking sidebar covers.
-        let peek = (win.peek_shown > 0.0 || win.sidebar_peek).then(|| sidebar_side_shown(s, w));
-        (win.corner_masks.clone(), win.window.clone(), peek)
+        (win.corner_masks.clone(), win.window.clone())
     });
     let Some(window) = window else {
         return;
@@ -185,19 +183,8 @@ pub(super) fn place_corner_masks(w: WindowId) {
         })
         .collect();
     pages.sort_by_key(|r| r.x);
-    let last = pages.len().saturating_sub(1);
     for mask in masks {
-        let covered = match peek {
-            Some(SidebarSide::Left) => {
-                mask.page == 0 && matches!(mask.corner, Corner::TopLeft | Corner::BottomLeft)
-            }
-            Some(SidebarSide::Right) => {
-                mask.page == last && matches!(mask.corner, Corner::TopRight | Corner::BottomRight)
-            }
-            None => false,
-        };
-        let page = pages.get(mask.page).filter(|_| !covered);
-        let Some(page) = page else {
+        let Some(page) = pages.get(mask.page) else {
             mask.overlay.set_visible(0);
             continue;
         };

@@ -33,11 +33,11 @@
   box-shadow:
     inset 0 1px 0 var(--edge-highlight),
     0 -12px 32px var(--shadow-sheet);
-  animation: sheet-in 320ms var(--bounce);
+  animation: sheet-in var(--motion-slow) var(--bounce);
   /* Released after a drag, it springs back to its place or to its new height. */
   transition:
-    max-height 380ms var(--bounce),
-    translate 420ms var(--bounce);
+    max-height var(--motion-slow) var(--bounce),
+    translate var(--motion-slow) var(--bounce);
 }
 
 /* The overshoot lifts the sheet off the window's bottom edge for a moment: its
@@ -53,7 +53,7 @@
 }
 
 .sheet.closing {
-  animation: sheet-out 180ms ease-in forwards;
+  animation: sheet-out var(--motion-exit) ease-in forwards;
 }
 
 @keyframes sheet-in {

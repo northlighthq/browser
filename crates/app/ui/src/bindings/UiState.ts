@@ -50,9 +50,14 @@ export type UiState = { type: "state", tabs: Array<UiTab>, active: number | null
  */
 zoom: number, compact: boolean, 
 /**
- * The compact sidebar is shown wide over the pages while the pointer is on it.
+ * The compact sidebar is wide while the pointer rests on it (`peek_sidebar`).
  */
 sidebarPeek: boolean, 
+/**
+ * The width the sidebar narrows from while it narrows (`sidebar_narrowing_from`),
+ * at which the page keeps drawing its wide layout until the motion is over.
+ */
+sidebarNarrowing: number | null, 
 /**
  * The window as the layout in use arranges it: which region holds each piece,
  * and the regions' sizes and sides.

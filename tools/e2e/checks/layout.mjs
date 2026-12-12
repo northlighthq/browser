@@ -92,7 +92,7 @@ export const compactShortcutGlides = check("Ctrl+Shift+S compacts and widens the
   }
 });
 
-export const compactSidebarPeeks = check("the compact sidebar peeks wide over the page while the pointer rests on it, and the page keeps its size", async () => {
+export const compactSidebarPeeks = check("the compact sidebar widens while the pointer rests on it, the page making room, and is compact again once the pointer has left", async () => {
   const st = await uiState();
   const url = st.tabs.find((t) => t.id === st.active)?.url;
   const target = await waitFor("active tab target", async () => (await targets()).find((t) => t.type === "page" && t.url === url));
@@ -112,7 +112,7 @@ export const compactSidebarPeeks = check("the compact sidebar peeks wide over th
     // The pointer rests on the compact sidebar: it peeks, drawn wide.
     await move(compact / 2, 300);
     await waitFor("peeking", async () => (await uiState()).sidebarPeek === true);
-    await waitFor("drawn wide", () => ui.eval("!document.body.classList.contains('compact') && document.body.classList.contains('peek')"));
+    await waitFor("drawn wide", () => ui.eval("!document.body.classList.contains('compact')"));
     await sleep(500);
     const wide = await ui.eval("innerWidth");
     if (!(wide > compact + 100)) throw new Error(`the peeking sidebar is ${wide} wide, compact ${compact}`);
@@ -124,9 +124,11 @@ export const compactSidebarPeeks = check("the compact sidebar peeks wide over th
     await waitFor("compact again", async () => (await uiState()).sidebarPeek === false && (await ui.eval("innerWidth")) === compact);
     const narrowing = await ui.eval("widths");
     if (!narrowing.some((w) => w > compact && w < wide)) throw new Error(`the sidebar jumped back: ${narrowing}`);
-    // The page never moved or changed size.
+    // The page made room for the wide sidebar and took it back; the setting stayed.
     const pageWidths = await page.eval("widths");
-    if (pageWidths.length || (await page.eval("innerWidth")) !== pageWidth) throw new Error(`the page was resized: ${pageWidths}`);
+    if (!pageWidths.some((w) => w < pageWidth)) throw new Error(`the page made no room: ${pageWidths}`);
+    await waitFor("the page as wide as before", async () => (await page.eval("innerWidth")) === pageWidth);
+    if (!(await uiState()).compact) throw new Error("the peek changed the compact setting");
   } finally {
     // Later checks rely on the wide sidebar.
     await command({ cmd: "set_compact", compact: false });

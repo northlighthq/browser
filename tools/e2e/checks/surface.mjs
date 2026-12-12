@@ -241,7 +241,7 @@ export const compactMenusOverPage = check("menus in the compact sidebar are draw
   await command({ cmd: "set_compact", compact: true });
   await waitFor("compact", async () => (await uiState()).compact && (await ui.eval("innerWidth")) < 100);
   // The page starts where the compact sidebar ends; read before the pointer rests on the
-  // sidebar, which then peeks wide over the page.
+  // sidebar, which then widens.
   const sidebarWidth = await ui.eval("innerWidth");
   const id = (await uiState()).active;
   await rightClick(ui, await centerOf(ui, `.tab[data-id="${id}"]`));

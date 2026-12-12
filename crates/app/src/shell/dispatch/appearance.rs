@@ -71,10 +71,8 @@ pub(in crate::shell) fn set_compact(compact: bool) -> Result<(), String> {
                 changed && win.window.is_some() && !win.settings_open
             });
             let win = s.win_mut(w);
-            // A peek ends with the sidebar's change of width.
+            // A peek ends with the setting's change.
             win.sidebar_peek = false;
-            win.peek_motion = None;
-            win.peek_shown = 0.0;
             let running = win.sidebar_motion.is_some();
             if let Some(from) = from {
                 win.sidebar_motion = Some(SidebarMotion {
@@ -136,97 +134,40 @@ pub(in crate::shell) fn set_link_tabs(links: LinkTabs) -> Result<(), String> {
     settings_changed(Setting::LinkTabs)
 }
 
-/// Shows window `w`'s compact sidebar wide over the pages, or compact again: only its
-/// overlay changes, so the pages keep their place and size.
+/// Shows window `w`'s compact sidebar wide while the pointer rests on it, or compact
+/// again: the window is laid out as for a wide sidebar, the pages make room, and the
+/// sidebar moves there as it does when `compact` changes. Nothing is saved.
 pub(super) fn peek_sidebar(w: WindowId, peek: bool) {
     let start = with_shell(|s| {
-        let compact = s.compact;
-        let win = s.win_mut(w);
-        let peek = peek && compact && !win.settings_open;
-        if std::mem::replace(&mut win.sidebar_peek, peek) == peek {
-            return false;
+        let peek = peek && s.compact && !s.win(w).settings_open;
+        if s.win(w).sidebar_peek == peek {
+            return None;
         }
-        let running = win.peek_motion.is_some();
-        win.peek_motion = Some(PeekMotion {
-            from: win.peek_shown,
+        // From the width it has now, also when it was already moving.
+        let from = sidebar_width(s, w).filter(|_| s.win(w).window.is_some());
+        let win = s.win_mut(w);
+        win.sidebar_peek = peek;
+        let running = win.sidebar_motion.is_some();
+        let from = from?;
+        win.sidebar_motion = Some(SidebarMotion {
+            from: f64::from(from),
             started: Instant::now(),
         });
-        !running
+        Some(!running)
     });
+    let Some(start) = start else {
+        return;
+    };
+    apply_layout(w);
     if start {
-        // The page corners under the wide sidebar would be drawn over it.
-        place_corner_masks(w);
-        push_state();
-        step_peek(w);
+        step_sidebar(w);
     }
+    push_state();
 }
 
-/// The compact sidebar widening over the pages or narrowing back (see `peek_sidebar`).
-pub(in crate::shell) struct PeekMotion {
-    /// How much of the wide sidebar was shown when the motion started, 0 to 1.
-    from: f64,
-    started: Instant,
-}
-
-/// One step of the peek's motion in window `w`: the overlay takes the width it has now,
-/// and the next step is scheduled until the motion is over. Narrowing back, the UI page
-/// draws the sidebar wide until it is compact again.
-fn step_peek(w: WindowId) {
-    let (more, ended) = with_shell(|s| {
-        let win = s.win_mut(w);
-        let Some(motion) = &win.peek_motion else {
-            return (false, false);
-        };
-        let to = if win.sidebar_peek { 1.0 } else { 0.0 };
-        let duration = Duration::from_millis(if win.sidebar_peek {
-            dock::OPEN_MS
-        } else {
-            dock::CLOSE_MS
-        });
-        let time = motion.started.elapsed().as_secs_f64() / duration.as_secs_f64();
-        if time >= 1.0 {
-            win.peek_shown = to;
-            win.peek_motion = None;
-            return (false, true);
-        }
-        win.peek_shown = motion.from + (to - motion.from) * dock::spring(time);
-        (true, false)
-    });
-    place_sidebar(w);
-    if ended {
-        place_corner_masks(w);
-        push_state();
-    }
-    if more {
-        let mut task = PeekStepTask::new(w);
-        if post_delayed_task(ThreadId::UI, Some(&mut task), SIDEBAR_STEP_MS) != 1 {
-            eprintln!("error: cannot schedule the sidebar's peek; it takes its width at once");
-            with_shell(|s| {
-                let win = s.win_mut(w);
-                win.peek_motion = None;
-                win.peek_shown = if win.sidebar_peek { 1.0 } else { 0.0 };
-            });
-            place_sidebar(w);
-            place_corner_masks(w);
-            push_state();
-        }
-    }
-}
-
-wrap_task! {
-    struct PeekStepTask {
-        w: WindowId,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            step_peek(self.w);
-        }
-    }
-}
-
-/// How long the sidebar takes to widen or narrow, bouncing at the end (`dock::bounce`).
-const SIDEBAR_MOTION: Duration = Duration::from_millis(dock::BOUNCE_MS);
+/// How long the sidebar takes to widen or narrow (`dock::SIDEBAR_MS`), without an
+/// overshoot, since every step lays out the pages beside it again.
+const SIDEBAR_MOTION: Duration = Duration::from_millis(dock::SIDEBAR_MS);
 
 /// Time between two steps of the sidebar's motion, in ms.
 const SIDEBAR_STEP_MS: i64 = 8;
@@ -247,14 +188,24 @@ pub(in crate::shell) fn sidebar_width(s: &Shell, w: WindowId) -> Option<i32> {
         return Some(target as i32);
     };
     let time = motion.started.elapsed().as_secs_f64() / SIDEBAR_MOTION.as_secs_f64();
-    // It passes the new width a little and comes back (`dock::bounce`): the pages follow
-    // it in the same layout, so they have room to. The overshoot stays within 10 % of
-    // the distance between two widths that fit in u16, so the cast cannot overflow.
+    // `dock::spring` stays within 0 and 1, so the width stays between two widths that
+    // fit in u16 and the cast cannot overflow.
     Some(
-        (motion.from + (target - motion.from) * dock::bounce(time))
+        (motion.from + (target - motion.from) * dock::spring(time))
             .round()
             .max(0.0) as i32,
     )
+}
+
+/// The width window `w`'s sidebar narrows from while it moves to a narrower one, in
+/// DIP: the UI page keeps its wide layout at that width until the motion is over, so the
+/// narrowing sidebar cuts it at the pace of the motion. `None` while it does not narrow.
+pub(in crate::shell) fn sidebar_narrowing_from(s: &Shell, w: WindowId) -> Option<i32> {
+    let win = s.win(w);
+    let target = f64::from(win.arrangement.as_ref()?.sidebar.size);
+    let from = win.sidebar_motion.as_ref()?.from;
+    // A width the layout gave, so it fits in i32.
+    (from > target).then_some(from.round() as i32)
 }
 
 /// One step of the sidebar's motion in window `w`: the window is laid out with the
@@ -276,6 +227,10 @@ fn step_sidebar(w: WindowId) {
         // pages and the UI view's overlay follow in the same layout.
         View::from(&room).invalidate_layout();
         window.layout();
+    }
+    // Narrowed: the UI page draws the narrow layout now (`sidebar_narrowing_from`).
+    if !more {
+        push_state();
     }
     if more {
         let mut task = SidebarStepTask::new(w);

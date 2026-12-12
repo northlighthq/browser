@@ -31,6 +31,7 @@ import { createSignal } from "solid-js";
 import type { BookmarkNode } from "../bindings/BookmarkNode";
 import { send } from "./bridge";
 import { ui } from "./store";
+import { MOTION } from "./motion";
 
 export type Payload =
   | { kind: "tab"; ids: number[] }
@@ -145,7 +146,7 @@ function pick(d: Drag, id: number, x: number, y: number) {
         { transform: "translate(0, 0) scale(1)", opacity: 1 },
         { transform: `translate(${dx}px, ${dy}px) scale(0.55)`, opacity: 0 },
       ],
-      { duration: 260, easing: "cubic-bezier(0.55, 0, 0.75, 0.4)", fill: "forwards" },
+      { duration: MOTION.enter, easing: "cubic-bezier(0.55, 0, 0.75, 0.4)", fill: "forwards" },
     ).onfinish = () => ghost.remove();
   }
   el.classList.add("drag-source");
@@ -242,7 +243,7 @@ function showCount(payload: Payload, d: Drag, x: number, y: number) {
   if (count.textContent !== text) {
     count.textContent = text;
     if (!reducedMotion.matches) {
-      count.animate([{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 220, easing: "cubic-bezier(0.22, 1.18, 0.36, 1)" });
+      count.animate([{ transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: MOTION.enter, easing: "cubic-bezier(0.22, 1.18, 0.36, 1)" });
     }
   }
   count.style.setProperty("--x", `${x - d.grab.x + 10}px`);

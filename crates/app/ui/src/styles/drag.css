@@ -110,10 +110,10 @@ body.dragging * {
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring),
-    height 170ms var(--spring),
-    margin 170ms var(--spring),
-    opacity 160ms ease;
+    transform var(--motion-enter) var(--spring),
+    height var(--motion-exit) var(--spring),
+    margin var(--motion-exit) var(--spring),
+    opacity var(--motion-exit) ease;
 }
 
 .tabs > .row.shift-down {
@@ -124,7 +124,7 @@ body.dragging * {
    below the drop slot slide down by one row, and the last of them would otherwise slide
    under it. */
 .tabs + .new-tab-row {
-  transition: transform 180ms var(--spring);
+  transition: transform var(--motion-enter) var(--spring);
 }
 
 .tabs:has(.row.shift-down) + .new-tab-row {

@@ -250,6 +250,10 @@ async function clickCloseButton(id) {
 
 export const closedRowCollapsesOnce = check("a closed tab's row collapses once, never drawn again or twice, by its button, a middle click and Ctrl+W, alone or with the tab below", async () => {
   const { opened, done } = await openTabsToSelect(7);
+  // The new tab row after the last tab is the row below that must not be overlapped
+  // or pushed down; it is above the tabs by default, so it is moved and put back.
+  await command({ cmd: "set_new_tab_position", position: "bottom" });
+  await waitFor("new tab row last", async () => (await uiState()).settings.newTabPosition === "bottom");
   try {
     const [a, b, c, d, e, f, g] = opened;
     const report = [];
@@ -286,6 +290,7 @@ export const closedRowCollapsesOnce = check("a closed tab's row collapses once, 
     await watch("Ctrl+W on two tabs", [f, g], ctrlW);
     if (report.length) throw new Error(report.join("; "));
   } finally {
+    await command({ cmd: "set_new_tab_position", position: "top" });
     await done();
   }
 });

@@ -9,14 +9,15 @@
 // The selected page's mark on the guide along a section's pages (styles/settings.css)
 // slides along the guide when another page of the same section is selected.
 
+import { MOTION, SPRING } from "../app/motion";
+
 /** The tab list's glide (styles/tabs.css, tablist/glide.ts). */
-const MOVE_MS = 240;
-const SPRING = "cubic-bezier(0.22, 1.18, 0.36, 1)";
+const MOVE_MS = MOTION.enter;
 /** Marks this module's animations, so only they are cancelled when a row moves again. */
 const FOLD = "fold";
 /** The mark's slide: the sliding highlight's duration and curve (`--spring`, styles/tabs.css). */
-const MARK_MS = 240;
-const MARK_EASE = "cubic-bezier(0.2, 0, 0, 1)";
+const MARK_MS = MOTION.enter;
+const MARK_EASE = SPRING;
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 

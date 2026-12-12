@@ -15,6 +15,7 @@ import type { UiSiteCard } from "../../bindings/UiSiteCard";
 import { send } from "../../app/bridge";
 import { ui } from "../../app/store";
 import { endSurface } from "../../layout/surface";
+import { MOTION } from "../../app/motion";
 
 declare global {
   // The open card's contents, read by the end-to-end tests through DevTools (which
@@ -23,7 +24,7 @@ declare global {
 }
 
 /** How long a card's closing animation runs, in ms; matches styles/sitecard.css. */
-const CARD_CLOSE_MS = 120;
+const CARD_CLOSE_MS = MOTION.exit;
 
 export const [data, setData] = createSignal<UiSiteCard | null>(null);
 /** The card on the surface, while it is drawn (closing included). */

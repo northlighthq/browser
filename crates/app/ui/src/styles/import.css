@@ -51,8 +51,8 @@
   box-shadow: inset 0 0 0 1px var(--hairline);
   font-variant-numeric: tabular-nums;
   transition:
-    background-color 200ms ease,
-    color 200ms ease;
+    background-color var(--motion-enter) ease,
+    color var(--motion-enter) ease;
 }
 
 .flow-step-label {

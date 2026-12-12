@@ -396,11 +396,9 @@ pub(super) struct WindowState {
     /// The overlay that holds the UI view, over the sidebar's room or, while the settings
     /// are open, over the whole window.
     pub(super) sidebar_overlay: Option<OverlayController>,
-    /// The compact sidebar shows wide over the pages while the pointer is on it.
+    /// The compact sidebar is wide while the pointer rests on it: this window is laid
+    /// out as if it were not compact, and the setting stays as it is.
     pub(super) sidebar_peek: bool,
-    /// How much of the wide sidebar the peek shows, 0 to 1, and its motion there.
-    pub(super) peek_shown: f64,
-    pub(super) peek_motion: Option<PeekMotion>,
     /// The sidebar moving to its width after `compact` changed (see `set_compact`).
     pub(super) sidebar_motion: Option<SidebarMotion>,
     /// The top bar: a window the UI page opens and draws into (see `adopt_top_bar`).

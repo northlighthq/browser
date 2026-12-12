@@ -243,8 +243,8 @@ pub enum AddressBar {
 #[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = crate::UI_BINDINGS))]
 #[serde(rename_all = "snake_case")]
 pub enum NewTabPosition {
-    Top,
     #[default]
+    Top,
     Bottom,
 }
 

@@ -62,7 +62,7 @@ body.surface:not(.shown) .site-card * {
 
 .site-card.closing {
   pointer-events: none;
-  animation: menu-out 120ms ease forwards;
+  animation: menu-out var(--motion-exit) ease forwards;
 }
 
 .site-card-scroll {
@@ -281,7 +281,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   display: flex;
   flex: none;
   color: var(--text-3);
-  transition: transform 220ms var(--spring);
+  transition: transform var(--motion-enter) var(--spring);
 }
 
 .card-section.open .card-chevron {
@@ -293,7 +293,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   flex-direction: column;
   gap: 8px;
   padding-bottom: 4px;
-  animation: fold-in 240ms var(--spring);
+  animation: fold-in var(--motion-enter) var(--spring);
 }
 
 @keyframes fold-in {
@@ -444,7 +444,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   background: var(--tone);
   transform: scaleX(var(--fill, 0));
   transform-origin: left;
-  animation: meter-in 620ms var(--spring) calc(80ms + var(--i, 0) * 35ms) backwards;
+  animation: meter-in 620ms var(--spring) calc(var(--motion-instant) + var(--i, 0) * 35ms) backwards;
 }
 
 @keyframes meter-in {
@@ -611,7 +611,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .card-icon-button:hover {
@@ -621,7 +621,7 @@ body.light .site-card-scroll::-webkit-scrollbar-thumb {
 
 .card-icon-button:active {
   transform: scale(0.9);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-instant);
 }
 
 .card-cookies {
