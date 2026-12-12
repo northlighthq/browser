@@ -11,6 +11,7 @@ import type { SearchEngine } from "../bindings/SearchEngine";
 import { ask, send } from "../app/bridge";
 import { EditIcon, PlusIcon, TrashIcon } from "../components/icons";
 import { ui } from "../app/store";
+import { MOTION } from "../app/motion";
 
 export const BUILT_IN: { value: SearchEngine; label: string; note: string }[] = [
   { value: "search", label: "Search", note: "DuckDuckGo in the browser's look" },
@@ -23,7 +24,7 @@ export const BUILT_IN: { value: SearchEngine; label: string; note: string }[] = 
 ];
 
 /** How long a removed engine's row takes to collapse, in ms; matches styles/engines.css. */
-const REMOVE_MS = 180;
+const REMOVE_MS = MOTION.exit;
 
 const isSelected = (id: EngineId) => {
   const current = ui.settings.search;

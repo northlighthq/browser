@@ -11,6 +11,7 @@ import { ui } from "../app/store";
 import { CloseIcon, PuzzleIcon } from "../components/icons";
 import { current, endSurface, layoutSize, placePanel, visible } from "../layout/surface";
 import { PluginTree } from "./render";
+import { MOTION } from "../app/motion";
 
 declare global {
   // The open modal, read by the end-to-end tests through DevTools.
@@ -18,7 +19,7 @@ declare global {
 }
 
 /** How long the closing animation runs, in ms; matches styles/plugins.css. */
-const CLOSE_MS = 120;
+const CLOSE_MS = MOTION.fast;
 
 const [modal, setModal] = createSignal<UiPluginModal | null>(null);
 const [closing, setClosing] = createSignal(false);

@@ -30,9 +30,9 @@
   white-space: nowrap;
   transform: translate(var(--x), var(--y));
   transition:
-    opacity 90ms var(--ease),
-    scale 90ms var(--ease);
-  animation: hint-in 160ms var(--ease-out) both;
+    opacity var(--motion-instant) var(--ease),
+    scale var(--motion-instant) var(--ease);
+  animation: hint-in var(--motion-exit) var(--ease-out) both;
   will-change: transform, opacity;
 }
 

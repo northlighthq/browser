@@ -19,6 +19,7 @@ import type { UiCard } from "../../bindings/UiCard";
 import type { UiPasswordCard } from "../../bindings/UiPasswordCard";
 import { send } from "../../app/bridge";
 import { endSurface } from "../../layout/surface";
+import { MOTION } from "../../app/motion";
 
 declare global {
   // The open card's contents, for the end-to-end tests (never holds a saved password).
@@ -26,7 +27,7 @@ declare global {
 }
 
 /** How long a card's closing animation runs, in ms; the menus' (styles/passwords.css). */
-const CLOSE_MS = 120;
+const CLOSE_MS = MOTION.exit;
 
 /** `sheet`: drawn in a sheet in the sidebar, not on the surface. */
 export type Card = { token: number; body: UiCard; sheet: boolean };

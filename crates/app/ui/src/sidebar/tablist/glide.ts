@@ -7,14 +7,14 @@ import { moveHighlight } from "../../app/highlight";
 import { drag } from "../../app/interact";
 import { ui } from "../../app/store";
 import { landing, setLanding } from "./state";
+import { MOTION, SPRING } from "../../app/motion";
 
 // ------------------------------------------------------------------ smooth layout changes
 
 /** Duration and curve of the active tab's highlight (styles/tabs.css), shared by moving rows. */
-const MOVE_MS = 240;
-const SPRING = "cubic-bezier(0.22, 1.18, 0.36, 1)";
+const MOVE_MS = MOTION.enter;
 /** How long a row that leaves the list takes to fade where it was. */
-const FADE_MS = 140;
+const FADE_MS = MOTION.exit;
 /** Marks this module's animations, so only they are cancelled when a row moves again. */
 const GLIDE = "glide";
 

@@ -20,6 +20,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* The sidebar's width at the end of its motion (main.tsx), so a moving sidebar
+     clips the page instead of squeezing it. */
+  width: var(--sidebar-page-width, auto);
   padding: 8px;
 }
 
@@ -51,7 +54,7 @@ svg {
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .icon:hover:not(:disabled) {
@@ -61,7 +64,7 @@ svg {
 
 .icon:active:not(:disabled) {
   transform: scale(0.86);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-instant);
 }
 
 .icon:disabled {

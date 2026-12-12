@@ -8,7 +8,7 @@
   color: var(--text);
   transition:
     background-color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .button:hover {
@@ -17,7 +17,7 @@
 
 .button:active {
   transform: scale(0.95);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-instant);
 }
 
 /* The keyboard focus, in the focus colour and outside the button so that it shows on

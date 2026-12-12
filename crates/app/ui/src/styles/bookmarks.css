@@ -13,7 +13,7 @@
   color: var(--text-3);
   transition:
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 /* Not bookmarked yet: an outline, which reads as something to click. */
@@ -27,7 +27,7 @@
 /* Bookmarked: the ribbon unfolds forward from the top edge, like a tag dropping. */
 .tab .ribbon.on svg {
   transform-origin: 50% 0;
-  animation: ribbon-unfold 140ms ease-out;
+  animation: ribbon-unfold var(--motion-exit) ease-out;
 }
 
 @keyframes ribbon-unfold {
@@ -92,10 +92,10 @@ body.compact .tab .ribbon {
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-2);
-  animation: tab-in 230ms var(--spring);
+  animation: tab-in var(--motion-enter) var(--spring);
   transition:
     background-color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .bm-tile:hover {
@@ -104,7 +104,7 @@ body.compact .tab .ribbon {
 
 .bm-tile:active {
   transform: scale(0.92);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-instant);
 }
 
 /* A coloured favourite: its colour as a short bar along the tile's lower edge. */
@@ -265,7 +265,7 @@ body.compact .tab .ribbon {
   width: 12px;
   margin-right: -4px;
   color: var(--text-4);
-  transition: transform 220ms var(--spring);
+  transition: transform var(--motion-enter) var(--spring);
 }
 
 .bm-chevron svg {
@@ -297,7 +297,7 @@ body.compact .tab .ribbon {
 .bm-children {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 240ms var(--ease-out);
+  transition: grid-template-rows var(--motion-enter) var(--ease-out);
 }
 
 .bm-folder.open > .bm-children {
@@ -330,7 +330,7 @@ body.compact .tab .ribbon {
 
 /* A dropped row settles with a small bounce. */
 .bm-row.landed {
-  animation: bm-land 380ms var(--spring);
+  animation: bm-land var(--motion-slow) var(--spring);
 }
 
 @keyframes bm-land {

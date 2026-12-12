@@ -190,7 +190,7 @@
   place-items: center;
   color: var(--text-4);
   transform: rotate(90deg);
-  transition: transform 220ms var(--spring);
+  transition: transform var(--motion-enter) var(--spring);
 }
 
 .remote-device-chevron svg {
@@ -222,8 +222,8 @@
   display: grid;
   grid-template-rows: 1fr;
   transition:
-    grid-template-rows 260ms var(--ease-out),
-    opacity 200ms ease;
+    grid-template-rows var(--motion-enter) var(--ease-out),
+    opacity var(--motion-enter) ease;
 }
 
 .remote-device.folded .remote-device-body {

@@ -16,8 +16,8 @@
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-3);
   transition:
-    background-color 160ms ease,
-    box-shadow 160ms ease;
+    background-color var(--motion-exit) ease,
+    box-shadow var(--motion-exit) ease;
 }
 
 .omnibox:hover,
@@ -145,7 +145,7 @@
   color: var(--text-2);
   font-size: calc(11px * var(--ui-scale));
   font-variant-numeric: tabular-nums;
-  animation: badge-in 220ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 .zoom:hover {
@@ -179,7 +179,7 @@
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .shield:hover .icon-face {
@@ -202,7 +202,7 @@
 }
 
 .shield-count {
-  animation: badge-in 220ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 /* Plugins changing the page: a mark the browser draws, opening the lock card. */
@@ -225,7 +225,7 @@
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .page-plugins:hover .icon-face,
@@ -236,7 +236,7 @@
 
 .page-plugins:active .icon-face {
   transform: scale(0.9);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-instant);
 }
 
 .page-plugins:focus-visible {
@@ -248,7 +248,7 @@
 }
 
 .page-plugins-count {
-  animation: badge-in 220ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 body.light .shield:hover .icon-face {
@@ -289,7 +289,7 @@ body.light .settings-search:has(input:focus) {
     inset 0 1px 0 var(--edge-highlight),
     0 12px 32px var(--shadow-float);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
-  animation: suggestions-in 160ms ease-out;
+  animation: suggestions-in var(--motion-exit) ease-out;
 }
 
 body.light .suggestions {
@@ -412,7 +412,7 @@ body.compact .omnibox-wrap {
 
 /* Suggestions from the search engine arrive after the local ones and slide in below. */
 .suggestion.search {
-  animation: row-in 200ms var(--spring) backwards;
+  animation: row-in var(--motion-enter) var(--spring) backwards;
 }
 
 .suggestion-query {
@@ -449,7 +449,7 @@ body.compact .omnibox-wrap {
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .site-button.insecure {
@@ -466,7 +466,7 @@ body.compact .omnibox-wrap {
 .site-button:active .icon-face,
 .shield:active .icon-face {
   transform: scale(0.9);
-  transition-duration: 80ms;
+  transition-duration: var(--motion-instant);
 }
 
 body.light .site-button:hover .icon-face,

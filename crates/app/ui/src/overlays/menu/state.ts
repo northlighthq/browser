@@ -20,9 +20,10 @@ import type { UiSurface } from "../../bindings/UiSurface";
 import { send } from "../../app/bridge";
 import { settingTarget } from "../../settings/registry";
 import { endSurface } from "../../layout/surface";
+import { MOTION } from "../../app/motion";
 
 /** How long a menu's closing animation runs, in ms; matches styles/menu.css. */
-const MENU_CLOSE_MS = 120;
+const MENU_CLOSE_MS = MOTION.exit;
 
 // ------------------------------------------------------------------ opening
 

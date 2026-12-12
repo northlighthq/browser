@@ -17,7 +17,7 @@
   position: relative;
   display: inline-flex;
   gap: 3px;
-  animation: badge-in 200ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 /* The remove button appears over the chord's corner while the row is hovered. */
@@ -40,7 +40,7 @@
   transform: scale(0.6);
   transition:
     opacity var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .shortcut:hover .chord-remove,
@@ -68,7 +68,7 @@
   transition:
     background-color var(--fast) ease,
     color var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .chord-add {
@@ -94,8 +94,8 @@
   color: var(--text);
   font-size: calc(11.5px * var(--ui-scale));
   animation:
-    badge-in 200ms var(--spring),
-    listen 1.4s 200ms ease-in-out infinite;
+    badge-in var(--motion-enter) var(--spring),
+    listen 1.4s var(--motion-exit) ease-in-out infinite;
 }
 
 @keyframes listen {
@@ -118,7 +118,7 @@
   background: var(--fill);
   color: var(--text-2);
   font-size: calc(11.5px * var(--ui-scale));
-  animation: row-in 200ms var(--spring);
+  animation: row-in var(--motion-enter) var(--spring);
 }
 
 .shortcut-notice > span {
@@ -143,7 +143,7 @@
 .shortcut-fold-chevron {
   display: flex;
   color: var(--text-3);
-  transition: transform 220ms var(--spring);
+  transition: transform var(--motion-enter) var(--spring);
 }
 
 .shortcut-fold.open .shortcut-fold-chevron {

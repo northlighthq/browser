@@ -40,7 +40,7 @@
   grid-area: 1 / 1;
   transition:
     opacity var(--fast) ease,
-    transform 200ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .group-folder,
@@ -109,7 +109,7 @@
   grid-area: 1 / 1;
   transition:
     opacity var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .group-count {

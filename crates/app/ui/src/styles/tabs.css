@@ -78,7 +78,7 @@
 
 .tab {
   position: relative;
-  animation: tab-in 220ms var(--ease-out);
+  animation: tab-in var(--motion-enter) var(--ease-out);
 }
 
 @keyframes tab-in {
@@ -104,9 +104,9 @@
   pointer-events: none;
   transform: translateY(var(--y, 0));
   transition:
-    transform 240ms var(--spring),
-    height 240ms var(--spring),
-    opacity 160ms ease;
+    transform var(--motion-enter) var(--spring),
+    height var(--motion-enter) var(--spring),
+    opacity var(--motion-exit) ease;
 }
 
 .highlight.visible {
@@ -129,10 +129,10 @@
     0 1px 2px var(--shadow-raise);
   transition:
     color var(--fast) ease,
-    transform 180ms var(--spring),
-    height 170ms var(--spring),
-    margin 170ms var(--spring),
-    opacity 160ms ease;
+    transform var(--motion-enter) var(--spring),
+    height var(--motion-exit) var(--spring),
+    margin var(--motion-exit) var(--spring),
+    opacity var(--motion-exit) ease;
 }
 
 body.light .list.moving .tabs > .row.active {
@@ -166,8 +166,8 @@ body.light .list.moving .tabs > .row.active {
   border-radius: 4px;
   object-fit: contain;
   transition:
-    opacity 200ms ease,
-    filter 200ms ease;
+    opacity var(--motion-enter) ease,
+    filter var(--motion-enter) ease;
 }
 
 /* No favicon: an empty tile. */
@@ -277,7 +277,7 @@ body.light .spinner {
 .tab.closing {
   overflow: hidden;
   pointer-events: none;
-  animation: tab-out 160ms ease-in forwards;
+  animation: tab-out var(--motion-exit) ease-in forwards;
 }
 
 @keyframes tab-out {
@@ -308,7 +308,7 @@ body.light .spinner {
   grid-area: 1 / 1;
   transition:
     opacity var(--fast) ease,
-    transform 180ms var(--spring);
+    transform var(--motion-enter) var(--spring);
 }
 
 .private-close .cross {
@@ -390,7 +390,7 @@ body.compact .new-tab-row .new-container {
   right: -6px;
   display: grid;
   place-items: center;
-  animation: badge-in 200ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 /* A tab another program opened: a window symbol on the icon's lower left corner, the one
@@ -409,7 +409,7 @@ body.compact .new-tab-row .new-container {
   background: var(--ground);
   color: var(--text-2);
   pointer-events: none;
-  animation: badge-in 200ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 .lightning {

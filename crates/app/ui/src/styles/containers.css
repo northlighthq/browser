@@ -37,7 +37,7 @@
   border: 2px solid var(--ground);
   border-radius: 50%;
   background: var(--tint);
-  animation: badge-in 200ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 .menu-lock {
@@ -121,7 +121,7 @@
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--fill);
-  animation: row-in 220ms var(--spring);
+  animation: row-in var(--motion-enter) var(--spring);
 }
 
 .level-limits-title {
@@ -176,7 +176,7 @@ body.light .level-limits .level-warn {
 
 .level-apply {
   justify-content: space-between;
-  animation: row-in 220ms var(--spring);
+  animation: row-in var(--motion-enter) var(--spring);
 }
 
 /* Setting up a protected container: Cancel and the next step, at the end. */
@@ -251,7 +251,7 @@ body.light .level-limits .level-warn {
 .space-row > .space-containers {
   flex-basis: 100%;
   padding: 4px 0 8px 34px;
-  animation: tab-in 180ms var(--spring);
+  animation: tab-in var(--motion-enter) var(--spring);
 }
 
 /* The plugins that may see a protected container, each with its switch. */

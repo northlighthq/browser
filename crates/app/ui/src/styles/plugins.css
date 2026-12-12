@@ -317,8 +317,8 @@ body.compact .widget-library {
   opacity: 0;
   transform: scale(0.97);
   transition:
-    opacity 120ms var(--ease),
-    transform 120ms var(--ease);
+    opacity var(--motion-fast) var(--ease),
+    transform var(--motion-fast) var(--ease);
 }
 
 body.shown .plugin-modal.placed {

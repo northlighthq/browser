@@ -5,7 +5,7 @@
 .layout-preview {
   --sidebar: 27%;
   --bar: 0px;
-  --glide: 260ms var(--spring);
+  --glide: var(--motion-enter) var(--spring);
   position: relative;
   height: 112px;
   margin: 2px 10px 10px;
@@ -63,7 +63,7 @@
   transition:
     height var(--glide),
     margin var(--glide),
-    opacity 180ms ease;
+    opacity var(--motion-enter) ease;
 }
 
 .preview-sidebar .preview-address {

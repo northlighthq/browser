@@ -21,9 +21,21 @@
   --shadow-strength: 1;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --fast: 120ms;
+  /* The browser's durations: every motion takes one of these steps. Opening and
+     closing are also the browser's own motions (the sidebar, its peek, the dock):
+     `developer::dock` and app/motion.ts hold the same values, and tests compare them
+     with these. */
+  --motion-instant: 80ms;
+  --motion-fast: 120ms;
+  --motion-exit: 140ms;
+  --motion-enter: 180ms;
+  --motion-slow: 240ms;
+  /* The sidebar changing width, which the pages beside it follow. */
+  --motion-sidebar: 260ms;
   /* The browser's motion: fast out, gentle settle, no overshoot, as native controls
      move. Every moving part uses it with a short duration, so the interface keeps up
-     with what changes at once (the page, the window) instead of arriving late. */
+     with what changes at once (the page, the window) instead of arriving late. The
+     browser's own motions use the same curve (`developer::dock::spring`). */
   --spring: cubic-bezier(0.2, 0, 0, 1);
   /* The sidebar's width until the arrangement sets it (titlebar.tsx); matches the
      default layout's (uqlock/commons, crates/theme/layouts/default.json). */
@@ -280,7 +292,7 @@ body.fade {
   transition-property:
     --ground, --surface, --fill, --fill-hover, --fill-active, --hairline, --text, --text-2,
     --text-3, --text-4, --text-off, --focus, --ui-accent, --good, --warn, --bad;
-  transition-duration: 240ms;
+  transition-duration: var(--motion-slow);
   transition-timing-function: var(--ease);
 }
 
