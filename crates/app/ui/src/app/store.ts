@@ -6,6 +6,7 @@ import { createStore } from "solid-js/store";
 import type { Piece } from "../bindings/Piece";
 import type { UiState } from "../bindings/UiState";
 import { send } from "./bridge";
+import { MOTION } from "./motion";
 
 /** The browser state, updated in place by `main.tsx` on every push (keyed by id). */
 export const [ui, setUi] = createStore<UiState>({
@@ -21,6 +22,7 @@ export const [ui, setUi] = createStore<UiState>({
   zoom: 100,
   compact: false,
   sidebarPeek: false,
+  sidebarNarrowing: null,
   arrangement: null,
   safeMode: false,
   replacements: true,
@@ -233,7 +235,7 @@ export function applyLook(doc: Document) {
 }
 
 /** How long a closing tab collapses before it is closed, in ms; matches styles/tabs.css. */
-const TAB_CLOSE_MS = 160;
+const TAB_CLOSE_MS = MOTION.exit;
 
 /**
  * How long a collapsed row waits for the browser to close its tab, in ms, before it

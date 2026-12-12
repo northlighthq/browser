@@ -28,7 +28,7 @@ fn layout_settings(s: &Shell, win: &WindowState) -> rules::Settings {
             SidebarSide::Left => rules::SidebarSide::Left,
             SidebarSide::Right => rules::SidebarSide::Right,
         },
-        compact: s.compact,
+        compact: s.compact && !win.sidebar_peek,
         dock_side: match win.dock.setting {
             DockSide::Right => rules::DockSide::Right,
             DockSide::Bottom => rules::DockSide::Bottom,
@@ -76,21 +76,6 @@ pub(super) fn sidebar_side_shown(s: &Shell, w: WindowId) -> SidebarSide {
         Some(rules::SidebarSide::Right) => SidebarSide::Right,
         None => s.sidebar_side,
     }
-}
-
-/// How wide the sidebar is when it is not compact, by the layout in use for the other
-/// settings now: the width the compact sidebar takes while it peeks.
-pub(super) fn wide_sidebar_width(s: &Shell, w: WindowId) -> Option<i32> {
-    let own = s.own_layout.as_ref()?;
-    let layout = looks::layout_in_use(&s.themes, &s.theme, own, s.safe_mode);
-    let settings = rules::Settings {
-        compact: false,
-        ..layout_settings(s, s.win(w))
-    };
-    layout
-        .arrange(&settings)
-        .ok()
-        .map(|a| i32::from(a.sidebar.size))
 }
 
 /// The address field is in the top bar.

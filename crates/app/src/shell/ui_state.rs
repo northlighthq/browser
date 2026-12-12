@@ -33,8 +33,11 @@ struct UiState<'a> {
     /// Zoom of the active tab in percent.
     zoom: u32,
     compact: bool,
-    /// The compact sidebar is shown wide over the pages while the pointer is on it.
+    /// The compact sidebar is wide while the pointer rests on it (`peek_sidebar`).
     sidebar_peek: bool,
+    /// The width the sidebar narrows from while it narrows (`sidebar_narrowing_from`),
+    /// at which the page keeps drawing its wide layout until the motion is over.
+    sidebar_narrowing: Option<u32>,
     /// The window as the layout in use arranges it: which region holds each piece,
     /// and the regions' sizes and sides.
     arrangement: Option<&'a theme::layout::Arrangement>,
@@ -819,8 +822,8 @@ fn send_state(w: WindowId) {
             // Bounded by the largest zoom step (500 %).
             zoom: current.map_or(100, |e| zoom::percent(e.zoom).round() as u32),
             compact: s.compact,
-            // Drawn wide until it has narrowed back.
-            sidebar_peek: s.win(w).sidebar_peek || s.win(w).peek_shown > 0.0,
+            sidebar_peek: s.win(w).sidebar_peek,
+            sidebar_narrowing: sidebar_narrowing_from(s, w).and_then(|v| u32::try_from(v).ok()),
             arrangement: s.win(w).arrangement.as_ref(),
             safe_mode: s.safe_mode,
             replacements: s.consent.enabled(),

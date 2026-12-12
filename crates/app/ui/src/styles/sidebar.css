@@ -65,6 +65,11 @@ body.compact .footer .switcher {
   margin: 0;
 }
 
+/* The profile button closes the column, at the sidebar's bottom edge. */
+body.compact .footer .profile {
+  order: 1;
+}
+
 body.compact .footer .switch {
   flex: none;
   height: 30px;
@@ -84,8 +89,8 @@ body.compact .footer .switch {
   border-radius: 50%;
   background: var(--text);
   animation:
-    badge-in 240ms var(--spring),
-    pulse 1.4s 240ms ease-in-out infinite;
+    badge-in var(--motion-enter) var(--spring),
+    pulse 1.4s var(--motion-exit) ease-in-out infinite;
 }
 
 @keyframes pulse {
@@ -126,8 +131,8 @@ body.compact .footer .switch {
   opacity: 0;
   transform: translateY(4px);
   transition:
-    opacity 140ms ease,
-    transform 180ms var(--spring);
+    opacity var(--motion-exit) ease,
+    transform var(--motion-enter) var(--spring);
 }
 
 /* The profile button: a round avatar, a person icon until a picture exists. */
@@ -162,6 +167,12 @@ body.compact .footer .switch {
 body.compact {
   align-items: center;
   padding: 8px 0;
+}
+
+/* Under the top bar the sidebar starts level with the page beside it (not the settings,
+   drawn in the same page over the whole window). */
+body.top-bar:has(> .list) {
+  padding-top: 0;
 }
 
 body.compact .compact-only {
@@ -207,7 +218,7 @@ body.compact .highlight {
   background: var(--fill);
   color: var(--text-2);
   font-size: calc(11.5px * var(--ui-scale));
-  animation: badge-in 210ms var(--spring);
+  animation: badge-in var(--motion-enter) var(--spring);
 }
 
 .chip:hover {
@@ -226,7 +237,7 @@ body.compact .chip {
   align-items: center;
   gap: 8px;
   height: 22px;
-  padding: 0 4px 0 10px;
+  padding: 0;
 }
 
 .tabs-divider-line {
@@ -249,7 +260,12 @@ body.compact .chip {
     background-color var(--fast) ease;
 }
 
-.tabs-clear:hover {
+.tabs-clear:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tabs-clear:not(:disabled):hover {
   background: var(--fill-hover);
   color: var(--text);
 }
@@ -259,17 +275,49 @@ body.compact .chip {
   outline-offset: -1px;
 }
 
-/* Icons only: the line stays, its word has no room. */
+/* Icons only: the line stays, its word has no room, and it is no taller than a gap.
+   Without pinned tabs above it, it separates nothing. */
 body.compact .tabs-clear {
   display: none;
 }
 
-/* The compact sidebar peeking over the pages: a hairline on the side facing them, so
-   the page under it does not run into the sidebar's own ground. */
-body.peek {
-  box-shadow: inset -1px 0 0 var(--hairline);
+body.compact .tabs-divider {
+  height: 9px;
+  padding: 0 6px;
 }
 
-body.peek.right {
-  box-shadow: inset 1px 0 0 var(--hairline);
+body.compact .tabs-divider.alone {
+  display: none;
+}
+
+/* The wide layout slides with the sidebar's change of width (main.tsx). */
+body.slide-in {
+  animation: sidebar-slide-in var(--motion-sidebar) var(--spring);
+}
+body.slide-out {
+  animation: sidebar-slide-out var(--motion-sidebar) var(--spring) forwards;
+}
+body.right.slide-in {
+  animation-name: sidebar-slide-in-right;
+}
+body.right.slide-out {
+  animation-name: sidebar-slide-out-right;
+}
+@keyframes sidebar-slide-in {
+  from { transform: translateX(calc(-1 * var(--slide-shift))); }
+}
+@keyframes sidebar-slide-out {
+  to { transform: translateX(calc(-1 * var(--slide-shift))); }
+}
+@keyframes sidebar-slide-in-right {
+  from { transform: translateX(var(--slide-shift)); }
+}
+@keyframes sidebar-slide-out-right {
+  to { transform: translateX(var(--slide-shift)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.slide-in,
+  body.slide-out {
+    animation: none;
+  }
 }

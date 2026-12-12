@@ -840,37 +840,24 @@ fn refresh_sidebar_screen(w: WindowId) {
     overlay.set_bounds(Some(&bounds));
 }
 
-/// Puts window `w`'s UI view's overlay over the sidebar's room, as wide as a wide
-/// sidebar while the compact one peeks, on the side of the room that faces the pages.
+/// Puts window `w`'s UI view's overlay over the sidebar's room.
 pub(super) fn place_sidebar(w: WindowId) {
-    let Some((overlay, room, window, peek, side)) = with_shell(|s| {
+    let Some((overlay, room, window)) = with_shell(|s| {
         let win = s.win(w);
         Some((
             win.sidebar_overlay.clone()?,
             win.sidebar_room.clone()?,
             win.window.clone()?,
-            (win.peek_shown > 0.0)
-                .then(|| wide_sidebar_width(s, w).map(|wide| (wide, win.peek_shown)))
-                .flatten(),
-            sidebar_side_shown(s, w),
         ))
     }) else {
         return;
     };
     let origin = client_origin(&window);
     let b = View::from(&room).bounds_in_screen();
-    // Between two widths that fit in u16, so the cast cannot overflow.
-    let width = peek.map_or(b.width, |(wide, shown)| {
-        b.width + (f64::from((wide - b.width).max(0)) * shown).round() as i32
-    });
-    let x = match side {
-        SidebarSide::Left => b.x - origin.x,
-        SidebarSide::Right => b.x - origin.x + b.width - width,
-    };
     overlay.set_bounds(Some(&Rect {
-        x,
+        x: b.x - origin.x,
         y: b.y - origin.y,
-        width,
+        width: b.width,
         height: b.height,
     }));
 }

@@ -258,10 +258,43 @@ document.addEventListener("pointerdown", notePress, true);
 // The settings cover the whole window, so the compact layout never applies to them; a
 // peeking sidebar is drawn wide (sidebar/peek.ts).
 createRoot(() => {
-  bodyClass(document, "compact", () => ui.compact && !ui.sidebarPeek && !ui.settingsOpen);
-  bodyClass(document, "peek", () => ui.sidebarPeek && !ui.settingsOpen);
+  // A narrowing sidebar keeps the wide layout until it is narrow, so its edge cuts the
+  // layout at the pace of the motion instead of leaving compact icons in a wide room.
+  bodyClass(document, "compact", () => ui.compact && !ui.sidebarPeek && ui.sidebarNarrowing === null && !ui.settingsOpen);
   bodyClass(document, "light", () => ui.light);
+  // The sidebar's page keeps the width of the layout it draws (compact or wide) while
+  // the browser moves the sidebar's width: the overlay then clips the page instead of
+  // squeezing the wide layout into a narrow sidebar for a few frames.
+  createEffect(() => {
+    const width = ui.settingsOpen ? null : (ui.sidebarNarrowing ?? ui.arrangement?.sidebar.size);
+    if (width) document.body.style.setProperty("--sidebar-page-width", `${width}px`);
+    else document.body.style.removeProperty("--sidebar-page-width");
+  });
   createEffect(() => applyLook(document));
+  // The wide layout slides in with a widening sidebar and out with a narrowing one, by
+  // the difference of the two widths, instead of the sidebar's edge uncovering it.
+  let lastSize: number | undefined;
+  createEffect(() => {
+    const size = ui.settingsOpen ? undefined : ui.arrangement?.sidebar.size;
+    const narrowing = ui.sidebarNarrowing;
+    const body = document.body;
+    if (narrowing !== null && size !== undefined) {
+      body.style.setProperty("--slide-shift", `${narrowing - size}px`);
+      body.classList.remove("slide-in");
+      body.classList.add("slide-out");
+    } else if (size !== undefined && lastSize !== undefined && size > lastSize) {
+      body.style.setProperty("--slide-shift", `${size - lastSize}px`);
+      body.classList.remove("slide-out", "slide-in");
+      void body.offsetWidth; // restart the animation
+      body.classList.add("slide-in");
+    } else {
+      body.classList.remove("slide-out");
+    }
+    lastSize = size;
+  });
+  document.body.addEventListener("animationend", (e) => {
+    if (e.target === document.body && e.animationName === "sidebar-slide-in") document.body.classList.remove("slide-in");
+  });
 });
 
 render(

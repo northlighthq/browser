@@ -14,7 +14,7 @@ mod space;
 mod tab;
 use appearance::*;
 pub(super) use appearance::{
-    PeekMotion, SidebarMotion, overridden, quit, sidebar_width, theme_refusal,
+    SidebarMotion, overridden, quit, sidebar_narrowing_from, sidebar_width, theme_refusal,
 };
 use bookmarking::*;
 // What applying synced settings changes (`syncing`).

@@ -2,7 +2,7 @@
 // tabs and the tab list, the sheets that rise from its bottom, the notices
 // (notices/host.tsx), the link status and the footer.
 
-import { createEffect, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { send } from "../app/bridge";
 import { FindBar } from "./findbar";
 import { escapeRequest, findOpen, focusAddress, requestAddressFocus, requestFind, setFindStep } from "../app/focus";
@@ -16,7 +16,7 @@ import { BookmarkSheet, doneEditing, editing } from "../sheets/bookmark";
 import { DownloadsSheet } from "../sheets/downloads";
 import { HistorySheet } from "../sheets/history";
 import { TabSearchSheet } from "../sheets/tabsearch";
-import { createSheet, SHEET_CLOSE_MS, SIDEBAR_MOTION_MS } from "../sheets/sheet";
+import { createSheet, SIDEBAR_MOTION_MS } from "../sheets/sheet";
 import { WorkspacesSheet } from "../sheets/workspaces";
 import { NoticeHost, noticeWaiting } from "../notices/host";
 import { deleteWorkspace, renameWorkspace } from "./spaces";
@@ -50,9 +50,8 @@ export function Sidebar() {
   createEffect(() => {
     if (ui.compact && findOpen()) setCompact(false);
   });
-  // A notice the user has to read or answer shows the compact sidebar wide over the
-  // page until it is gone, and leaves the compact sidebar on.
-  holdPeekWhile(noticeWaiting);
+  // A notice the user has to read or answer keeps the compact sidebar peeking until it
+  // is gone, and leaves the compact sidebar on (with the sheets, below).
 
   // One highlight for the active tab that slides between rows instead of each row
   // painting its own background (see highlight.ts).
@@ -143,14 +142,16 @@ export function Sidebar() {
     tabSearch.hide();
     bookmarkCard.hide();
   };
-  // A sheet needs the wide sidebar. From the compact one, the sidebar widens first and
-  // the sheet rises once it has its width; when the last sheet has gone down, the
-  // sidebar narrows again, unless the user changed it meanwhile.
-  let widenedForSheet = false;
+  // A sheet needs the wide sidebar. From the compact one, the sidebar peeks first and
+  // the sheet rises once it has its width; the open sheet keeps it peeking (as a
+  // waiting notice does), and when the last sheet has gone down it narrows again unless
+  // the pointer is still on it. The compact setting never changes.
+  const [widening, setWidening] = createSignal(false);
+  const sheetOpen = () => downloads.open() || spaces.open() || history.open() || tabSearch.open() || bookmarkCard.open();
+  holdPeekWhile(() => noticeWaiting() || widening() || sheetOpen());
   let pendingSheet: (() => void) | undefined;
-  createEffect(on(() => ui.compact, (compact) => compact && (widenedForSheet = false), { defer: true }));
   const showWide = (show: () => void) => {
-    if (!ui.compact) {
+    if (!ui.compact || ui.sidebarPeek) {
       pendingSheet = undefined;
       show();
       return;
@@ -158,28 +159,14 @@ export function Sidebar() {
     const waiting = pendingSheet !== undefined;
     pendingSheet = show;
     if (waiting) return;
-    widenedForSheet = true;
-    setCompact(false);
+    setWidening(true);
     setTimeout(() => {
       const next = pendingSheet;
       pendingSheet = undefined;
       next?.();
+      setWidening(false);
     }, SIDEBAR_MOTION_MS);
   };
-  createEffect(
-    on(
-      () => downloads.open() || spaces.open() || history.open() || tabSearch.open() || bookmarkCard.open(),
-      (anyOpen) => {
-        if (anyOpen || !widenedForSheet) return;
-        setTimeout(() => {
-          if (!widenedForSheet || downloads.open() || spaces.open() || history.open() || tabSearch.open() || bookmarkCard.open() || pendingSheet) return;
-          widenedForSheet = false;
-          setCompact(true);
-        }, SHEET_CLOSE_MS);
-      },
-      { defer: true },
-    ),
-  );
   const showSpaces = () =>
     showWide(() => {
       downloads.hide();
@@ -304,7 +291,6 @@ export function Sidebar() {
       <PluginSlot placement="sidebar.compact" />
       <PinnedGrid />
       <BookmarksSection />
-      <TabsDivider />
       <div
         class="list"
         classList={{ moving: rowsMoving() }}
@@ -322,6 +308,8 @@ export function Sidebar() {
         <Show when={ui.settings.newTabPosition === "top"}>
           <NewTabRow />
         </Show>
+        {/* Below a new tab row at the top, so "Clear" stays with the tabs it closes. */}
+        <TabsDivider />
         <TabRows />
         <Show when={ui.settings.newTabPosition === "bottom"}>
           <NewTabRow />

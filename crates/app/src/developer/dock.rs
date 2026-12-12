@@ -96,32 +96,26 @@ pub fn split(rest: i32, shown: f64) -> (i32, i32) {
 }
 
 /// Length of the dock's motion when it opens and when it closes, in ms: the short
-/// durations the interface uses for everything that moves (`ui/src/styles/`).
-pub const OPEN_MS: u64 = 220;
-pub const CLOSE_MS: u64 = 180;
+/// steps the interface uses for opening and closing (`--motion-enter` and
+/// `--motion-exit` in `ui/src/styles/tokens.css`; a test compares them).
+pub const OPEN_MS: u64 = 180;
+pub const CLOSE_MS: u64 = 140;
 
-/// The browser's spring, `--spring: cubic-bezier(0.22, 1.18, 0.36, 1)` in
-/// `ui/src/styles/tokens.css`, at `time` (0 to 1) of the motion. Its slight overshoot is cut
-/// off: the pages keep their size during the motion, so the dock has no room to
-/// overshoot into.
+/// Length of the sidebar's change of width, in ms (`--motion-sidebar`; a test compares
+/// them): longer than a panel opening, since the pages beside it move with it.
+/// The UI page waits as long for the sidebar to widen before a sheet rises
+/// (`SIDEBAR_MOTION_MS` in `ui/src/sheets/sheet.tsx`).
+pub const SIDEBAR_MS: u64 = 260;
+
+/// The browser's curve, `--spring: cubic-bezier(0.2, 0, 0, 1)` in
+/// `ui/src/styles/tokens.css` (a test compares them), at `time` (0 to 1) of the motion:
+/// fast out, gentle settle, never past its end.
 pub fn spring(time: f64) -> f64 {
-    cubic_bezier((0.22, 1.18), (0.36, 1.0), time).min(1.0)
+    cubic_bezier(SPRING.0, SPRING.1, time).min(1.0)
 }
 
-/// Length of a motion that bounces (`bounce`), in ms: long enough for the overshoot and
-/// its return to read as one motion. The UI page waits as long for the sidebar to
-/// widen before a sheet rises (`SIDEBAR_MOTION_MS` in `ui/src/sheets/sheet.tsx`).
-pub const BOUNCE_MS: u64 = 420;
-
-/// A damped spring at `time` (0 to 1) of the motion: it passes its end by about 7 %
-/// around a third of the way, comes back and rests exactly at 1 when `time` is 1. For
-/// what has room to overshoot, such as the sidebar, whose width the pages follow.
-pub fn bounce(time: f64) -> f64 {
-    let time = time.clamp(0.0, 1.0);
-    // Damping 5 and one oscillation over the motion; the `1 - time` factor brings the
-    // remainder (e^-5, under 1 %) to rest at the end instead of cutting it off.
-    1.0 - (1.0 - time) * (-5.0 * time).exp() * (std::f64::consts::TAU * time).cos()
-}
+/// The control points of `spring`.
+const SPRING: ((f64, f64), (f64, f64)) = ((0.2, 0.0), (0.0, 1.0));
 
 /// The CSS easing `cubic-bezier(p1, p2)` at `time` (0 to 1): the curve's y where its x
 /// is `time`, found by bisection (x grows with t for control points with x in 0..=1).
@@ -259,31 +253,32 @@ mod tests {
         assert_eq!(split(-5, 0.5), (0, 0));
     }
 
-    #[test]
-    fn the_bounce_starts_and_ends_at_rest_and_overshoots_once_by_a_few_percent() {
-        assert!(bounce(0.0).abs() < 1e-9);
-        assert!((bounce(1.0) - 1.0).abs() < 1e-9);
-        let ys: Vec<f64> = (0..=400).map(|i| bounce(f64::from(i) / 400.0)).collect();
-        let (peak_at, peak) = ys
-            .iter()
-            .copied()
-            .enumerate()
-            .fold(
-                (0, f64::MIN),
-                |best, (i, y)| if y > best.1 { (i, y) } else { best },
-            );
-        // Past the end by a few percent, a third of the way in.
-        assert!(peak > 1.04 && peak < 1.09, "peak {peak}");
-        assert!((100..200).contains(&peak_at), "peak at {peak_at}");
-        // Rising until the peak, then never back under 99 %: one bounce, no wobble.
-        assert!(ys[..peak_at].windows(2).all(|w| w[1] >= w[0]));
-        assert!(ys[peak_at..].iter().all(|&y| y > 0.99));
+    /// The interface's style tokens, which the UI page's animations use.
+    const TOKENS: &str = include_str!("../../ui/src/styles/tokens.css");
+
+    fn token(name: &str) -> Option<&'static str> {
+        let start = TOKENS.find(&format!("--{name}:"))? + name.len() + 3;
+        let rest = &TOKENS[start..];
+        Some(rest[..rest.find(';')?].trim())
     }
 
     #[test]
-    fn the_bounce_stays_put_outside_its_motion() {
-        assert_eq!(bounce(-1.0), bounce(0.0));
-        assert_eq!(bounce(2.0), bounce(1.0));
+    fn open_and_close_take_the_interfaces_steps() {
+        assert_eq!(token("motion-enter"), Some(format!("{OPEN_MS}ms").as_str()));
+        assert_eq!(token("motion-exit"), Some(format!("{CLOSE_MS}ms").as_str()));
+        assert_eq!(
+            token("motion-sidebar"),
+            Some(format!("{SIDEBAR_MS}ms").as_str())
+        );
+    }
+
+    #[test]
+    fn the_spring_is_the_interfaces_curve() {
+        let ((a, b), (c, d)) = SPRING;
+        assert_eq!(
+            token("spring"),
+            Some(format!("cubic-bezier({a}, {b}, {c}, {d})").as_str())
+        );
     }
 
     #[test]
@@ -294,20 +289,16 @@ mod tests {
             let y = spring(f64::from(step) / 100.0);
             assert!((0.0..=1.0).contains(&y), "{step}: {y}");
         }
-        // The curve itself overshoots: its first y control point is above 1.
-        let peak = (0..=100)
-            .map(|s| cubic_bezier((0.22, 1.18), (0.36, 1.0), f64::from(s) / 100.0))
-            .fold(0.0, f64::max);
-        assert!(peak > 1.0, "{peak}");
     }
 
     #[test]
     fn the_spring_is_fast_early_like_its_css_curve() {
-        // cubic-bezier(0.22, 1.18, 0.36, 1) at its own parameter t = 0.3:
-        // x = 3(0.49)(0.3)(0.22) + 3(0.7)(0.09)(0.36) + 0.027 = 0.19206,
-        // y = 3(0.49)(0.3)(1.18) + 3(0.7)(0.09)(1.0) + 0.027 = 0.73638.
-        let y = cubic_bezier((0.22, 1.18), (0.36, 1.0), 0.192_06);
-        assert!((y - 0.736_38).abs() < 1e-3, "{y}");
-        assert!(spring(0.5) > 0.9);
+        // cubic-bezier(0.2, 0, 0, 1) at its own parameter t = 0.3:
+        // x = 3(0.49)(0.3)(0.2) + 3(0.7)(0.09)(0) + 0.027 = 0.1152,
+        // y = 3(0.49)(0.3)(0) + 3(0.7)(0.09)(1) + 0.027 = 0.216.
+        assert!((spring(0.1152) - 0.216).abs() < 1e-3);
+        // At t = 0.78: x = 3(0.0484)(0.78)(0.2) + 0.474552 = 0.497203,
+        // y = 3(0.22)(0.6084) + 0.474552 = 0.876096: most of the way at half the time.
+        assert!((spring(0.497_203) - 0.876_096).abs() < 1e-3);
     }
 }
